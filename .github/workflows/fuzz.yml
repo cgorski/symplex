@@ -67,7 +67,7 @@ jobs:
       # frames and a 64 MB quarantine: the same replay peaks at 396 MB.
       ASAN_OPTIONS: malloc_context_size=5:quarantine_size_mb=64
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
