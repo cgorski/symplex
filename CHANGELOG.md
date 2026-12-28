@@ -8,6 +8,45 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+### Infrastructure
+
+- **Windows and macOS are tested.**  A new workflow, `platforms.yml`, runs
+  the test suite on Windows (x86-64, MSVC) and macOS (arm64) once a week and
+  on demand; `ci.yml` stays on Linux.
+- **When a release may be tagged.**  CI, the statistics oracle and the 13
+  randomized targets have to be green on the commit, with one exception: an
+  input that is only slow does not hold up a release when a replay shows it
+  to be as slow on the previous release.  A failed check, a wrong answer, a
+  crash and a new slowdown always do.
+- `actions/checkout` 5 → 7 in all workflows.
+
+### Known issues
+
+- **A definite integral with parameters is refused although their declared
+  signs settle it** (issue #10).  `integrate_definite` of
+  `1/(a·x + b·(1 − x))²` over `[0, 1]` stays an unevaluated `Integral` when
+  `a` and `b` are both declared positive, or both negative; the value is
+  `1/(a·b)`.  The reason given is that the zero of the denominator,
+  `−b/(a − b)`, cannot be placed: the sign of `a − b` is open, although a
+  linear denominator whose two end values have one sign has no zero between
+  them.
+- **The nightly randomized tests on the code of 0.60.1.**  In the 32 nights
+  from 2026-11-26 to 2026-12-28, 30 were green.  The two red ones are one
+  input of `fuzz_stats` at the edge of the 30 s limit: four quantiles at the
+  level `10⁻³⁰⁰` of the first of two draws from `ChiSquared(61)`, slow and
+  not wrong.
+- **The campaign that 0.60.1 announced as still to be run** (its *Known
+  issues*, "The nightly run of `fuzz_stats`, honestly") was run on the
+  library code of the release: the sanitizer build, 48 processes, half of
+  the nightly job's time limit.  Inside the envelope (24 minutes): 25
+  timeouts, 15 slow inputs, 5 failed checks, 4 of them the numeric integral
+  that misses a part of its integrand and one the truncated point mass.
+  With the wider draws (26 minutes): 28, 16, and 6, all of the integral.
+  One more expectation of the test program itself failed in both runs and
+  was corrected before the release.  Most of the slow inputs are
+  characteristic functions and moments left as integrals, and quantiles at
+  far levels.
+
 ## [0.60.1] - 2026-11-26
 
 A release of fixes before the work on the 1.0 interface begins; no public

@@ -1,0 +1,58 @@
+name: Platforms
+
+# ci.yml tests on x86-64 Linux only.  This workflow runs the same test suite
+# on Windows (x86-64, MSVC) and macOS (arm64): users build the crate there,
+# and what differs is what a library of numbers can trip over — the C
+# library's elementary functions behind `f64`, the default stack size, line
+# endings and paths in the tests that read files.
+#
+# It runs once a week and on demand (`gh workflow run Platforms --ref <branch>`),
+# not on every push: a run takes far longer than the Linux job.  Before a
+# release it is started on the candidate branch.
+
+on:
+  schedule:
+    # Tuesdays 06:11 UTC.
+    - cron: "11 6 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  # Line tables are enough for backtraces and keep the test binaries small.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      # `tests/perf_assert` measures the CPU time of the test's thread; on
+      # Windows it has no such clock and measures wall-clock time, hence a
+      # wider factor than the 2 of ci.yml.
+      SYMPLEX_TEST_TIME_SCALE: "5"
+    steps:
+      # The library is tested, not git's line-ending conversion.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # As the `test` job of ci.yml, the toolchain-pinned UI snapshots apart.
+      - run: cargo nextest run --profile ci --lib --bins --tests --examples -E 'not test(units_compile_fail)'

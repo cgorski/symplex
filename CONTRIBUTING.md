@@ -1346,8 +1346,14 @@ hangs is cancelled and reported:
 | **API snapshot** | `API_TOOLCHAIN` (nightly-2026-10-14) | 30 min | `scripts/api_snapshot/api_snapshot.sh --check`: regenerates the listing of the public API from rustdoc's JSON and fails if it differs from `api/*.txt` (see "The API snapshot" below) |
 | **Examples run** | `stable` | 45 min | Every `examples/*.rs` except `repl` is run to completion with a 300 s timeout |
 
-All jobs run on `ubuntu-latest` (x86-64 Linux); the only other target CI
-builds is `wasm32-unknown-unknown`, for `symplex-wasm`.
+All jobs run on `ubuntu-latest` (x86-64 Linux); the only other target
+`ci.yml` builds is `wasm32-unknown-unknown`, for `symplex-wasm`.
+
+**Windows and macOS** (`.github/workflows/platforms.yml`).  The test suite
+runs on `windows-latest` and `macos-latest` once a week and on demand
+(`gh workflow run Platforms --ref <branch>`); start it on a release
+candidate.  Windows has no per-thread CPU clock for `tests/perf_assert`, so
+its time budgets are wall-clock there and scaled by 5.
 
 **The lint toolchain is pinned** (`LINT_TOOLCHAIN` in `ci.yml`, since 0.59).
 rustfmt, clippy and rustdoc change what they accept from one release to the
@@ -1461,9 +1467,16 @@ set (data files `cases/<prefix>_*.tsv`, its scipy mapping and mpmath formula
 in `refs.py`); run the oracle before a release that touches `stats` or the
 special functions it uses (`betainc`, `gammainc`, `erfc`, `erfinv`, `ln Γ`).
 
-**Before a release: the campaign.**  A release is not tagged unless the
-nightly randomized tests are green on its commit, and a campaign on the
-project's own machines says beforehand whether `fuzz_stats` will be.  Run
+**When a release may be tagged.**  CI, the statistics oracle and the 13
+randomized targets are green on the commit.  One exception: an input that
+is only *slow* does not hold up the release when a replay on both builds
+shows it to be as slow on the previous release (within a factor of 1.2); it
+is then listed in the CHANGELOG's known issues.  A failed check, a wrong
+answer, a crash, running out of memory, and anything slower than on the
+previous release always hold it up.
+
+**Before a release: the campaign.**  A campaign on the project's own
+machines says beforehand whether `fuzz_stats` will be green.  Run
 it in both modes: the default one (parameters inside the envelope, what the
 nightly job draws) and with `FUZZ_STATS_BEYOND=1`.  The script is kept
 outside the repository, because it is tied to those machines; this is what

@@ -135,6 +135,13 @@ seconds was left, and that hid certified wrong digits (a mixture of
 `Laplace(0, 1/10)` and `FDistribution(2⁻⁹⁰⁰, 1)`: `0.25` for an integral
 that is 1, failing under the sanitizer and skipped without it).
 
+**The record on the released code of 0.60.1:** 30 of 32 nights green
+(2026-11-26 to 2026-12-28).  Both red nights are one input of `fuzz_stats`
+at the edge of the 30 s limit (base64 `AXwBfADV/Mk=`: four quantiles at the
+level `10⁻³⁰⁰` of the first of two draws from `ChiSquared(61)`), slow and
+not wrong.  A slow input does not hold up a release when it is as slow on
+the previous one (`CONTRIBUTING.md`, "When a release may be tagged").
+
 ## Known slow inputs and the five skips of `fuzz_stats`
 
 `fuzz_stats` has five temporary skips at 0.60.1 (three at 0.60).  Each

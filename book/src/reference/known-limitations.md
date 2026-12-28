@@ -172,6 +172,11 @@ interface work for 1.0.
 
 **Refusals that have an answer**
 
+- A definite integral whose denominator is linear in the variable and holds parameters is refused even when
+  their declared signs rule out a zero: `1/(a*x + b*(1 - x))^2` over `[0, 1]` with `a` and `b` both declared
+  positive stays an unevaluated `Integral`, and the value is `1/(a*b)`. Until this is fixed, check an
+  antiderivative yourself: `F = x/(b*(a*x + b*(1 - x)))` satisfies `F' = f`, and `F(1) - F(0)` simplifies to
+  the value.
 - `try_` twins, and the Fourier and Mellin transforms, refuse a result that merely carries an
   unevaluated node over from the input (`Sum(sin(k^2), k, 1, m)*exp(-t)` has a `laplace`, no
   `try_laplace`).

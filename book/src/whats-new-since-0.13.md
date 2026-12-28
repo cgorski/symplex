@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.60.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.60.1.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -11,6 +11,26 @@ From 0.23 on, almost every release changes *results* rather than signatures: an 
 wrong is corrected, or a claim that could not be proved is refused (an `Err`, an unevaluated node, a
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
+
+## 0.60.1
+
+A release of fixes; no public signature changed.
+
+- **Behaviour — matrices.**  An entry that is zero without looking it (`sin(1)^2 + cos(1)^2 - 1`) is no
+  longer taken for a pivot.  `inv`, `lu`, `solve`, `eigenvects` and others return an error where an entry
+  can be proved neither zero nor non-zero; `rank`, `rref` and `nullspace` keep the generic reading and say
+  so.  `is_diagonalizable` is `None` for `[[1, 1], [0, x]]` (it is false at `x = 1`).
+- **Behaviour — limits.**  The two one-sided limits at a jump, left unevaluated, are different expressions
+  and print their side; they used to be equal.
+- **Behaviour — small ones.**  `args()` of a relation is empty (its sides are `as_ex().args()`), and
+  `eval_decimal(0)` is an error.
+- **New.**  `Context::clear_numeric_cache`, `Ex::inverse_mellin_transform_in_strip`,
+  `groebner::try_groebner_basis`.
+- **Faster.**  `eval_decimal` keeps π, e, ln 2 and ln 10 between calls: π to ten million digits takes 50 s
+  instead of 115 s, a second request 10.5 s.  Many quantiles of discrete distributions take milliseconds
+  instead of seconds.
+- **Still wrong.**  A numeric integral can miss a part of its integrand and certify the rest: see
+  [Known limitations](./reference/known-limitations.md).
 
 ## 0.60 (this release)
 
