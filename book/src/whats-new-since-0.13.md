@@ -12,7 +12,7 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.60.1
+## 0.60.1 (this release)
 
 A release of fixes; no public signature changed.
 
@@ -32,7 +32,7 @@ A release of fixes; no public signature changed.
 - **Still wrong.**  A numeric integral can miss a part of its integrand and certify the rest: see
   [Known limitations](./reference/known-limitations.md).
 
-## 0.60 (this release)
+## 0.60
 
 - **Behaviour — digits next to a zero.**  `eval_decimal` and `eval_f64` printed wrong trailing
   digits for a Bessel `J`, `Y` or `I` function, an Airy function, `Ci`, `Chi`, `li` or an orthogonal

@@ -19,6 +19,13 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   to be as slow on the previous release.  A failed check, a wrong answer, a
   crash and a new slowdown always do.
 - `actions/checkout` 5 → 7 in all workflows.
+- **Dependencies with security advisories updated in the lock file:**
+  `serde_json` 1.0.149 → 1.0.157 (RUSTSEC-2026-0649, -0650 and -0659: two
+  of them concern its `RawValue` type, whose feature this crate does not
+  enable) and `rand` 0.8.5 → 0.8.8 and 0.9.2 → 0.9.5 (a soundness advisory
+  of low severity; `rand` comes in through `astro-float` and `proptest`).
+  A program that uses the crate resolves its own versions: run `cargo
+  update`.
 
 ### Known issues
 
