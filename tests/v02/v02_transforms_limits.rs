@@ -65,6 +65,10 @@ fn sample_points(point: &Ex, side: Side) -> Vec<Vec<f64>> {
 ///    catastrophic cancellation may destroy the *later* samples, as in
 ///    `(sin x − x + x³/6 − x⁵/120)/x⁷`), or
 /// 2. the best of the last three finite samples is within `10⁻⁴·scale`, or
+///    the best of all is and the errors fall to it by a factor of at least 5
+///    per step over two steps or more (linear convergence until cancellation
+///    takes over: how early that happens in `(eˣ − 1 − x − x²/2 − x³/6)/x⁴`
+///    depends on the last bit of the platform's `exp`), or
 /// 3. (slow convergence, e.g. `√x·ln x` at `0⁺` or `W(x)/ln x` at `∞`) the
 ///    last four finite errors decrease monotonically, the last one is below
 ///    `0.3·scale`, and it is at most 85 % of the fourth-from-last.
@@ -85,6 +89,11 @@ fn check_finite_convergence(vals: &[f64], target: f64, label: &str) {
             .cloned()
             .fold(f64::INFINITY, f64::min);
         if tail_min <= 1e-4 * scale {
+            return;
+        }
+        let best = (0..errs.len()).fold(0, |b, i| if errs[i] < errs[b] { i } else { b });
+        let linear = errs[..=best].windows(2).all(|w| 5.0 * w[1] <= w[0]);
+        if best >= 2 && errs[best] <= 1e-4 * scale && linear {
             return;
         }
     }

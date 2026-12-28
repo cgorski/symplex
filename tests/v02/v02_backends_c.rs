@@ -392,7 +392,16 @@ fn generated_c_compiles_and_matches_compile() {
     std::fs::write(&c_file, &src).unwrap();
     let exe = dir.join("gen_bin");
     let out = Command::new(&cc)
-        .args(["-std=c99", "-O2", "-Wall", "-Werror", "-o"])
+        // The whole runtime is compiled here, so most helpers are unused; clang (unlike gcc)
+        // warns about an unused `static inline` function of the main file.
+        .args([
+            "-std=c99",
+            "-O2",
+            "-Wall",
+            "-Werror",
+            "-Wno-unused-function",
+            "-o",
+        ])
         .arg(&exe)
         .arg(&c_file)
         .arg("-lm")
@@ -411,7 +420,7 @@ fn generated_c_compiles_and_matches_compile() {
         .map(|l| {
             let t = l.trim();
             match t {
-                "nan" | "-nan" | "nan(ind)" => f64::NAN,
+                "nan" | "-nan" | "nan(ind)" | "-nan(ind)" => f64::NAN,
                 "inf" => f64::INFINITY,
                 "-inf" => f64::NEG_INFINITY,
                 _ => t

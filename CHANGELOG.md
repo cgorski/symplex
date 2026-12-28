@@ -13,6 +13,11 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 - **Windows and macOS are tested.**  A new workflow, `platforms.yml`, runs
   the test suite on Windows (x86-64, MSVC) and macOS (arm64) once a week and
   on demand; `ci.yml` stays on Linux.
+  The first run failed in two tests, both of which assumed Linux: one
+  compiled the whole C runtime with a flag under which clang rejects unused
+  functions and did not know how Windows prints a NaN, the other sampled a
+  cancelling quotient in `f64` further than the platform's `exp` allows.
+  No library code was involved.
 - **When a release may be tagged.**  CI, the statistics oracle and the 13
   randomized targets have to be green on the commit, with one exception: an
   input that is only slow does not hold up a release when a replay shows it
@@ -24,6 +29,8 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   of them concern its `RawValue` type, whose feature this crate does not
   enable) and `rand` 0.8.5 → 0.8.8 and 0.9.2 → 0.9.5 (a soundness advisory
   of low severity; `rand` comes in through `astro-float` and `proptest`).
+  `pin-project-lite` 0.2.17 → 0.2.19 (0.2.17 was withdrawn).  The corpus of
+  6.2 million results is unchanged.
   A program that uses the crate resolves its own versions: run `cargo
   update`.
 

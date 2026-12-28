@@ -160,6 +160,24 @@ mod v36_s18l_integrate;
 mod v36_s18m_order;
 #[path = "v36/v36_s18q_quadrature.rs"]
 mod v36_s18q_quadrature;
+#[path = "v36/v36_s19b_budget.rs"]
+mod v36_s19b_budget;
+#[path = "v36/v36_s19c_limits.rs"]
+mod v36_s19c_limits;
+#[path = "v36/v36_s19d_inequalities.rs"]
+mod v36_s19d_inequalities;
+#[path = "v36/v36_s19e_sums.rs"]
+mod v36_s19e_sums;
+#[path = "v36/v36_s19f_distributions.rs"]
+mod v36_s19f_distributions;
+#[path = "v36/v36_s19g_matrices.rs"]
+mod v36_s19g_matrices;
+#[path = "v36/v36_s19i_issue10.rs"]
+mod v36_s19i_issue10;
+#[path = "v36/v36_s19n_num.rs"]
+mod v36_s19n_num;
+#[path = "v36/v36_s19q_quadrature.rs"]
+mod v36_s19q_quadrature;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]
