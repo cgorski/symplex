@@ -1,6 +1,6 @@
 [package]
 name = "symplex"
-version = "0.60.1"
+version = "0.61.0"
 edition = "2024"
 rust-version = "1.93.0"
 license = "MIT OR Apache-2.0"
@@ -71,4 +71,8 @@ harness = false
 
 [[bench]]
 name = "exact_matrix"
+harness = false
+
+[[bench]]
+name = "number_types"
 harness = false

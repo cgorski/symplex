@@ -99,7 +99,7 @@
 //! [`formal_series`], [`finite_diff`], [`fourier_transform`], [`mellin`],
 //! [`z_transform`], [`ode`], [`rsolve`], [`sets`], [`logic`], [`parse`],
 //! [`tree`], [`codegen`], [`lambdify`], [`units`], [`assumptions`],
-//! [`numeric`], [`errors`], [`config`], [`stats`] (random variables and
+//! [`numeric`], [`num`], [`errors`], [`config`], [`stats`] (random variables and
 //! statistics on data), [`certificates`] (Handelman / half-line /
 //! polyhedron / sums-of-squares non-negativity proofs), [`polytope`],
 //! [`discrete`], [`decompositions`], [`lean`], [`mathml`], [`data_export`],
@@ -160,8 +160,8 @@ pub use num_traits;
 // base
 /// Assumption system for symbolic variables.
 pub use base::assumptions;
-/// Limits on one call — deadline, time limit, step cap — shared by the simplex and the certificate provers.
-pub use base::budget::{Budget, BudgetHit, BudgetKind};
+/// Limits on a call, a block or a context — deadline, time limit, work, step cap, cancellation — and what they report.
+pub use base::budget::{Budget, BudgetHit, BudgetKind, Budgeted, CancelToken};
 /// Library-wide configuration knobs.
 pub use base::config;
 /// Error types used throughout the library.
@@ -307,6 +307,47 @@ pub use output::lambdify;
 
 // ── Proc macro re-exports ──────────────────────────────────────────────
 pub use symplex_macros::{dim, eq, expr, matrix, rule};
+
+/// The library's own number types: exact integers, fractions and decimals of
+/// any size, and complex doubles.
+///
+/// | Type | Value | Arithmetic |
+/// |---|---|---|
+/// | [`Integer`](num::Integer) | an integer | `+ - * / %`, exact; `/` rounds toward zero |
+/// | [`Rational`](num::Rational) | a fraction in lowest terms | `+ - * /`, exact |
+/// | [`Decimal`](num::Decimal) | `±coefficient · 10^exponent` | none: a number to read, print, compare and convert |
+/// | [`Complex64`](num::Complex64) | two `f64` | `+ - * /`, rounded |
+///
+/// The operators of the first two accept every primitive integer on either
+/// side.  `/` and `%` by zero panic, as for Rust's integers, and each has a
+/// `checked_` method that returns `None`.  The three exact types parse what
+/// they print, and serialize as that text.
+///
+/// [`ExtendedGcd`](num::ExtendedGcd), [`DivRem`](num::DivRem) and
+/// [`RationalParts`](num::RationalParts) are the named results of methods that
+/// return more than one number.
+///
+/// These types are new in 0.61 and nothing else in the library takes or
+/// returns them yet; until it does, exchange integers with
+/// `num_bigint::BigInt` through
+/// [`to_signed_bytes_le`](num::Integer::to_signed_bytes_le).
+///
+/// # Examples
+///
+/// ```
+/// use symplex::num::{Decimal, Integer, Rational};
+///
+/// // The tenth harmonic number, exactly and to 12 digits.
+/// let h: Rational = (1..=10).map(|k| 1 / Rational::from(k)).sum();
+/// assert_eq!(h.to_string(), "7381/2520");
+/// assert_eq!(Decimal::from_rational(&h, 12).unwrap().to_string(), "2.92896825397");
+/// assert_eq!(Integer::from(2520).gcd(&Integer::from(7381)), Integer::from(1));
+/// ```
+pub mod num {
+    pub use crate::base::number::{
+        Complex64, Decimal, DivRem, ExtendedGcd, Integer, Rational, RationalParts,
+    };
+}
 
 // ── Macro support (hidden internals used by generated code) ────────────
 #[doc(hidden)]

@@ -675,6 +675,44 @@ fn puiseux_series(
 /// result is returned).
 const LOG_PLACEHOLDER: &str = "__series_ln_t";
 
+/// Refuse an expression that holds a constant without a value
+/// ([`never_has_a_value`](crate::calculus::limit::never_has_a_value)), as
+/// the limit does: it is no coefficient.  Up to 0.60 `series(x²·E₁(0), x, 0,
+/// 4)` was `x²·E₁(0)` (`E₁(0) = +∞`: mpmath `e1(0)`).  (An infinity the
+/// constructors or `eval` fold keeps its extended-real reading, as in a
+/// limit: `x·K₀(0)` is `x·∞`; and `Γ(y, 0)` is `Γ(y)`.)
+fn refuse_valueless(arena: &mut Arena, expr: ExprId, var: ExprId) -> Result<(), SymplexError> {
+    let e = eval::eval(arena, expr);
+    if crate::calculus::limit::never_has_a_value(arena, e, var) {
+        return Err(SymplexError::ComputationFailed {
+            operation: "series",
+            reason: "a part of the expression has no value at any point".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Refuse an expression with a function that is at a pole at the point for
+/// some values of the parameters and off it for others
+/// ([`meets_pole_region`](crate::calculus::limit::meets_pole_region)): it
+/// has no one expansion there.  Decided before the attempts, whose pole
+/// retries do not change the function: `tan(π/2 + H(y) + x)` took 1.3 s
+/// through all of them, a sum with `ψ′` 17 s.
+fn refuse_pole_region(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    point: ExprId,
+) -> Result<(), SymplexError> {
+    if crate::calculus::limit::meets_pole_region(arena, expr, var, point) {
+        return Err(SymplexError::ComputationFailed {
+            operation: "series",
+            reason: "a function is at a pole for some values of the parameters".into(),
+        });
+    }
+    Ok(())
+}
+
 /// [`series_in_mode`], retried as `(x − a)⁻ᵏ·series((x − a)ᵏ·f)` for
 /// `k = 1..=5` when the direct expansion fails: a pole of a function the
 /// engine only knows through the differentiation fallback (`sinh(ln x) =
@@ -691,15 +729,50 @@ fn series_with_pole_retry(
     order: u32,
     mode: Mode,
 ) -> Result<ExprId, SymplexError> {
+    refuse_valueless(arena, expr, var)?;
+    refuse_pole_region(arena, expr, var, point)?;
     let err = match series_in_mode(arena, expr, var, point, order, mode) {
         Ok(s) => return Ok(s),
         Err(e) => e,
     };
+    // `c + g` with a constant `c`: the engine refuses a coefficient it cannot
+    // decide to be 0 or not (`sign(y) + 1` in `x + sign(y) + 1`), which only
+    // matters for a leading one; the expansion of `g` plus `c` is exact.
+    if order > 0
+        && let ExprNode::Add(terms) = arena.node(expr).clone()
+    {
+        let (deps, consts): (Vec<ExprId>, Vec<ExprId>) = terms
+            .iter()
+            .copied()
+            .partition(|&t| walk::contains(arena, t, var));
+        // (Only for such a `c`, or one with a step in it, whose sum with a
+        // coefficient of `g` may be undecided: `π + Π(y, x)` is refused for the
+        // sake of `Π`, and a second attempt at it cost as much as the first.)
+        if !consts.is_empty() && !deps.is_empty() {
+            let c = arena.add(&consts);
+            if matches!(settle_constant(arena, c), ZeroTest::Undecided(_))
+                || crate::calculus::calculus_util::step_part(arena, c, 0).is_some()
+            {
+                let g = arena.add(&deps);
+                if let Ok(s) = series_in_mode(arena, g, var, point, order, mode) {
+                    let sum = arena.add(&[s, c]);
+                    return Ok(eval::eval(arena, sum));
+                }
+            }
+        }
+    }
     if matches!(
         arena.node(point),
         ExprNode::Infinity | ExprNode::NegInfinity
     ) || !matches!(arena.node(var), ExprNode::Symbol(_))
     {
+        return Err(err);
+    }
+    // A `betainc` with a limit at an end point where its integral diverges: the
+    // engine knows the function through its derivatives only, so no retry finds
+    // an expansion (`x·P − betainc_regularized(0, 3, 5x, acos x)` took 4.5 s
+    // through all of them to refuse).
+    if crate::calculus::limit::meets_divergent_betainc(arena, expr, var, point) {
         return Err(err);
     }
     // A retry expands `xᵏ·expr` to an order `≥ 1`.  Where `expr` holds a
@@ -883,6 +956,7 @@ pub(crate) fn series_at_infinity(
     negative: bool,
 ) -> Result<ExprId, SymplexError> {
     let _evaluations = EvaluationScope::enter(SERIES_EVALUATION_UNITS);
+    refuse_valueless(arena, expr, var)?;
     let err = match series_at_infinity_integer(arena, expr, var, order, negative) {
         Ok(s) => return Ok(s),
         Err(e) => e,
@@ -1130,6 +1204,8 @@ pub(crate) fn laurent_series(
     order: u32,
 ) -> Result<ExprId, SymplexError> {
     let _evaluations = EvaluationScope::enter(SERIES_EVALUATION_UNITS);
+    refuse_valueless(arena, expr, var)?;
+    refuse_pole_region(arena, expr, var, point)?;
     let mode = Mode {
         side: Side::Both,
         log_var: None,

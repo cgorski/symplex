@@ -203,6 +203,7 @@ impl PolyhedronOpts {
             deadline: self.deadline,
             time_limit: self.time_limit,
             max_pivots: self.max_pivots,
+            ..Budget::unlimited()
         }
     }
 

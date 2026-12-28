@@ -217,7 +217,7 @@ const KERNEL_TIE_BAND: f64 = 1.0 / 1_073_741_824.0;
 /// digits left near its level.  `1 − v` is exact for `v ≥ ½` (Sterbenz),
 /// so the swapped level is the exact complement of the double given.
 #[derive(Clone, Copy, Debug)]
-enum Level {
+pub(super) enum Level {
     /// `F(k) ≥ p`.
     Lower(f64),
     /// `S(k) ≤ q`.
@@ -332,6 +332,14 @@ const BRACKET_MAX_STEPS: usize = 28;
 /// lies 500 quadruplings away.
 const BRACKET_PLAIN_STEPS: usize = 16;
 
+/// The first step around the quantile of an order statistic's parent at the
+/// transformed level, as a fraction of it: `4ε`, the relative tolerance of
+/// the search.  That estimate comes from the parent's own quantile and is a
+/// few units in the last place off (measured against mpmath, at worst
+/// `8·10⁻¹⁴` at a level near `10⁻³⁰⁶`), so the second probe usually ends the
+/// search, where one without an estimate made about forty.
+const PARENT_FIRST_STEP: f64 = 4.0 * f64::EPSILON;
+
 /// The most steps of Brent's method in a quantile search
 /// ([`Distribution::continuous_quantile_f64`]), on a bracket that
 /// [`narrow_bracket`] has brought within a factor 16: bisection alone
@@ -394,8 +402,8 @@ fn narrow_bracket(
 /// step past an end of the hull probes that end, on an unbounded side the
 /// largest double.  At most `most` probes after the first.
 ///
-/// Around an estimate: `first = 2⁻²⁶`, [`BRACKET_PLAIN_STEPS`] and
-/// [`BRACKET_MAX_STEPS`].  Near the start of a search without one:
+/// Around an estimate: `first = 2⁻²⁶` (or [`PARENT_FIRST_STEP`]),
+/// [`BRACKET_PLAIN_STEPS`] and [`BRACKET_MAX_STEPS`].  Near the start of a search without one:
 /// [`NEAR_FIRST_STEP`], [`NEAR_PLAIN_STEPS`], [`NEAR_MAX_STEPS`].
 fn grow_bracket(
     g: &impl Fn(f64) -> f64,
@@ -420,7 +428,8 @@ fn grow_bracket(
     }
     let up = gs < 0.0;
     let mut near = s;
-    let mut d = if s == 0.0 { 1.0 } else { s.abs() } * first;
+    // At least the spacing of the subnormals, so that the steps grow.
+    let mut d = (if s == 0.0 { 1.0 } else { s.abs() } * first).max(f64::from_bits(1));
     let mut factor = 4.0_f64;
     for step in 0..most {
         // The hull's end, or the largest double on an unbounded side.
@@ -1324,13 +1333,19 @@ impl Distribution {
         self.kind() == Kind::Continuous
     }
 
-    /// The density (continuous) or probability mass function (discrete) as
-    /// an expression in `x`.  Outside the support the value is `0`
-    /// mathematically; the returned expression is the formula on the
-    /// support, so integrate it over [`support`](Self::support).  SymPy:
-    /// `density(X)(x)`.
+    /// The density (continuous) or probability mass function (discrete) at
+    /// `x`.  At a number outside the support (for a lattice, also between
+    /// its integers) the value is `0`.  For an `x` with a symbol in it, and
+    /// where the parameters leave open whether `x` lies in the support, the
+    /// result is the formula that holds *on the support*, without the
+    /// condition: integrate or sum it over [`support`](Self::support), and
+    /// do not substitute a point outside.  SymPy: `density(X)(x)`.
     ///
-    /// At a finite end of a continuous support where the formula is
+    /// Up to 0.60.1 the formula was returned at every number:
+    /// `Uniform(0, 1)` under `exp((x − 1/10)³)`, whose values are at least
+    /// `e^(−1/1000)`, had the density `0.851` at `1/2`.
+    ///
+    /// At a finite end that belongs to a continuous support where the formula is
     /// undefined (`0/0`, `0^(−½)`) the value is the one-sided limit from
     /// inside the support, scipy's convention; up to 0.45 the log-normal
     /// and F densities at 0 were NaN and the Gamma/Beta/Weibull ones with
@@ -1347,11 +1362,55 @@ impl Distribution {
     /// let f2 = Distribution::f_distribution(ctx.int(2), ctx.int(5)).density(&zero);
     /// assert!((f2.eval_f64()? - 1.0).abs() < 1e-15);
     /// assert_eq!(Distribution::gamma(ctx.rational(1, 2), ctx.int(1)).density(&zero), ctx.infinity());
+    /// // Outside the support:
+    /// assert_eq!(Distribution::exponential(ctx.int(2)).density(&ctx.int(-1)), zero);
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn density(&self, x: &Ex) -> Ex {
+        if self.proved_outside(x) {
+            return self.context().zero();
+        }
         let f = self.0.density(x);
         self.density_at_end(x, &f).unwrap_or(f)
+    }
+
+    /// Is the number `x` proved to lie outside the support?  `false` for an
+    /// `x` with a symbol and where it is not decided.  A listed value is
+    /// compared as a rational only: the mass function of a table is 0 off
+    /// its values by itself.  For a table, or an affine image of one, it is
+    /// not asked at all: the support is the list of the values, formed for
+    /// every call (1,000 masses of a table of 3,000 values took 208 ms for
+    /// 45 ms, and `transformed` asks once per value).
+    fn proved_outside(&self, x: &Ex) -> bool {
+        if !x.free_symbols().is_empty() {
+            return false;
+        }
+        let mut law = self;
+        while let Some(a) = law.downcast_ref::<super::wrappers::Affine>() {
+            law = &a.inner;
+        }
+        if law.downcast_ref::<super::discrete::Finite>().is_some() {
+            return false;
+        }
+        let support = self.support();
+        let lattice = support.kind() == Kind::Discrete;
+        let at = x.as_rational();
+        // `d` is the distance inwards from an end, which may be excluded.
+        let beyond = |d: Ex, open: bool| {
+            Truth::from(d.is_negative()).is_true() || (open && Truth::from(d.is_zero()).is_true())
+        };
+        !support.is_empty()
+            && support.pieces().iter().all(|piece| match piece {
+                Piece::Interval(iv) => {
+                    (lattice && Truth::from(x.is_integer()).is_false())
+                        || (!is_neg_inf(&iv.lower) && beyond(x - &iv.lower, iv.kind.lower_open()))
+                        || (!is_pos_inf(&iv.upper) && beyond(&iv.upper - x, iv.kind.upper_open()))
+                }
+                Piece::Point(v) => match (&at, v.as_rational()) {
+                    (Some(a), Some(b)) => *a != b,
+                    _ => false,
+                },
+            })
     }
 
     /// The one-sided limit of the density at `x` when `x` is a finite end
@@ -2523,23 +2582,32 @@ impl Distribution {
             }
             probe(v)
         };
-        // With an estimate (the root of the classic CDF in doubles) the
-        // bracket is grown around it; without one it is the hull, after a
+        // With an estimate (for an order statistic the parent's quantile at
+        // the transformed level, else the root of the classic CDF in
+        // doubles) the bracket is grown around it; without one it is the hull, after a
         // few probes near the start of 0.60 that spare the far ones.  As
         // in 0.60, a start at which the tail meets the level exactly is the
         // answer (the median 0 of a symmetric law: the search over the hull
         // ended at another float whose tail rounds to the level, `2·10⁻¹⁷`
         // for a Student t, `10³⁰⁷` for the cube of a wide triangular law).
-        let x0 = self
-            .classic_quantile_estimate(level.lower_f64(), lo, hi)
-            .filter(|v| v.is_finite() && *v > lo && *v < hi);
+        let inside = |v: &f64| v.is_finite() && *v > lo && *v < hi;
+        let by_parent = self
+            .downcast_ref::<super::order::OrderStatistic>()
+            .and_then(|d| d.inner.quantile_at(d.parent_level(level)?).ok())
+            .filter(inside)
+            .map(|s| (s, PARENT_FIRST_STEP));
+        let x0 = by_parent.or_else(|| {
+            self.classic_quantile_estimate(level.lower_f64(), lo, hi)
+                .filter(inside)
+                .map(|s| (s, 2.0_f64.powi(-26)))
+        });
         let (mut a, mut b) = match x0 {
-            Some(s) => grow_bracket(
+            Some((s, first)) => grow_bracket(
                 &probe,
                 s,
                 lo,
                 hi,
-                2.0_f64.powi(-26),
+                first,
                 BRACKET_PLAIN_STEPS,
                 BRACKET_MAX_STEPS,
             )?,
@@ -2590,8 +2658,12 @@ impl Distribution {
             }
         }
         let (a, b) = narrow_bracket(&side, a, b)?;
+        // The absolute tolerance is the spacing of the subnormals: among the
+        // smallest doubles the relative one is below it.  (Up to 0.60.1 it
+        // was the least normal double, as wide as that whole range: quantiles
+        // near `10⁻³⁰⁸` missed their level by 1 to 75 %.)
         let opts = crate::domains::optimize::RootOpts {
-            xtol: f64::MIN_POSITIVE,
+            xtol: f64::from_bits(1),
             rtol: 4.0 * f64::EPSILON,
             max_iter: QUANTILE_ROOT_STEPS,
         };
@@ -3537,6 +3609,19 @@ impl Distribution {
     pub fn entropy(&self) -> Ex {
         if let Some(h) = self.0.entropy() {
             return h;
+        }
+        // A listed value of mass 0 adds nothing (`p ln p → 0`); the
+        // expectation below would read `0·∞` there, a `nan` up to 0.60.1.
+        if let Some(values) = self.support().as_points() {
+            let masses: Vec<Ex> = values.iter().map(|v| self.0.density(v).eval()).collect();
+            let empty = |p: &Ex| Truth::from(p.is_zero()).is_true();
+            if masses.iter().any(empty) {
+                let mut acc = self.context().zero();
+                for p in masses.iter().filter(|p| !empty(p)) {
+                    acc += -(p * p.ln());
+                }
+                return acc.simplify();
+            }
         }
         let x = self.fresh_var("x", &[]);
         let neg_log_density = (-self.0.density(&x).ln().expand_log()).simplify();

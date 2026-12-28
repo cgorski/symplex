@@ -213,6 +213,49 @@ impl RingOps for Fp64 {
         self.mul_reduced(*a, *b)
     }
 
+    /// Euclid's algorithm with the products of one division collected in 64
+    /// bits and reduced once (`None` where `n·p²` does not fit): the
+    /// distinct-degree factorization takes a gcd per degree.
+    fn dense_gcd(&self, a: &[u64], b: &[u64]) -> Option<Vec<u64>> {
+        let p = self.p;
+        let terms = u64::try_from(a.len().max(b.len())).ok()?.checked_add(1)?;
+        p.checked_mul(p)?.checked_mul(terms)?;
+        if a.is_empty() || b.is_empty() {
+            return None;
+        }
+        let inverse = u64::MAX / p;
+        // `x mod p`: the estimated quotient is at most 1 too small.
+        let reduce = |x: u64| {
+            let q = ((u128::from(x) * u128::from(inverse)) >> 64) as u64;
+            let r = x - q * p;
+            if r >= p { r - p } else { r }
+        };
+        let (mut a, mut b) = (a.to_vec(), b.to_vec());
+        while let Some(lead) = b.last() {
+            let lead_inverse = RingOps::inv(self, lead)?;
+            let low = b.len() - 1;
+            for k in (low..a.len()).rev() {
+                let c = reduce(reduce(a[k]) * lead_inverse);
+                if c != 0 {
+                    let c = p - c;
+                    for (x, &y) in a[k - low..k].iter_mut().zip(&b) {
+                        *x += c * y;
+                    }
+                }
+            }
+            a.truncate(low);
+            for x in &mut a {
+                *x = reduce(*x);
+            }
+            while a.last() == Some(&0) {
+                a.pop();
+            }
+            std::mem::swap(&mut a, &mut b);
+        }
+        let lead_inverse = RingOps::inv(self, a.last()?)?;
+        Some(a.into_iter().map(|x| reduce(x * lead_inverse)).collect())
+    }
+
     #[inline]
     fn neg(&self, a: &u64) -> u64 {
         if *a == 0 { 0 } else { self.p - a }

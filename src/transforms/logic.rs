@@ -159,8 +159,10 @@ fn fold_rel(arena: &mut Arena, rel: Rel) -> ExprId {
         };
         let order = mask != EQ && mask != LT | GT;
         let mut cache = AssumptionCache::new();
-        if !(order && (known_nonreal(arena, &mut cache, a) || known_nonreal(arena, &mut cache, b)))
-        {
+        let not_real = |cache: &mut AssumptionCache, side: ExprId| {
+            known_nonreal(arena, cache, side) || may_be_nonreal(arena, cache, side)
+        };
+        if !(order && (not_real(&mut cache, a) || not_real(&mut cache, b))) {
             return if mask & bit != 0 {
                 arena.bool_true
             } else {
@@ -205,6 +207,15 @@ pub(crate) fn known_nonreal(arena: &Arena, cache: &mut AssumptionCache, e: ExprI
         evalf_settled(arena, e, 16, ZeroSearch::Cap),
         Ok((z, Settled::Certified)) if !z.1.is_zero()
     )
+}
+
+/// Has `e` a constant that is not real next to its symbols, without being
+/// proved real itself (`t + acos(2)`; not `|t + i|`)?  Its order against
+/// another value is no matter of their difference: up to 0.60 `t + acos(2) <
+/// ∞` was `True` for `satisfiable` (it holds for no real `t`).
+fn may_be_nonreal(arena: &Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
+    crate::transforms::inequalities::has_nonreal_constant(arena, e)
+        && !Truth::from(cache.query(arena, e, Props::REAL)).is_true()
 }
 
 /// Negate a literal (an atom or the negation of an atom).
@@ -1952,8 +1963,10 @@ pub(crate) fn eval_bool(
                     // No order between non-real values (see `known_nonreal`).
                     Some(_)
                         if order
-                            && (known_nonreal(arena, assumptions, a)
-                                || known_nonreal(arena, assumptions, b)) =>
+                            && [a, b].into_iter().any(|side| {
+                                known_nonreal(arena, assumptions, side)
+                                    || may_be_nonreal(arena, assumptions, side)
+                            }) =>
                     {
                         id
                     }

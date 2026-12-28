@@ -167,6 +167,7 @@ impl SosOpts {
             deadline: self.deadline,
             time_limit: self.time_limit,
             max_pivots: None,
+            ..Budget::unlimited()
         }
     }
 

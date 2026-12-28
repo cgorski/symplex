@@ -162,8 +162,18 @@ fn piecewise_parameters_are_not_generic_nonzero_constants() {
         assert!(e.try_series(&x, &zero, 4).is_err(), "series of {src}");
         // (0.59: the limit with a constant power `0^y` is taken case by
         // case of `re y`, below; it was refused from 0.57.)
-        if src != "sin(x)/(x + 0^y)" {
-            assert!(e.try_limit(&x, &zero).is_err(), "limit of {src}");
+        // (0.61: a limit past a step has its condition: `1/⌊y⌋` where `⌊y⌋ ≠ 0`.)
+        match src {
+            "sin(x)/(x + 0^y)" => {}
+            "1/(x + floor(y))" => assert_eq!(
+                e.try_limit(&x, &zero).unwrap().to_string(),
+                "Piecewise(1/floor(y) if floor(y) != 0)"
+            ),
+            "1/(x + Heaviside(y))" => assert_eq!(
+                e.try_limit(&x, &zero).unwrap().to_string(),
+                "Piecewise(1/H(y) if H(y) != 0)"
+            ),
+            _ => assert!(e.try_limit(&x, &zero).is_err(), "limit of {src}"),
         }
     }
     // `sin(x)/x → 1` for `re y > 0`, `sin(x)/(x + 1) → 0` at `y = 0`,

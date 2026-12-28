@@ -948,6 +948,18 @@ pub(super) fn arb_betainc(
     if [a, b, x1, x2].iter().any(|v| v.is_nan() || v.is_inf()) {
         return Err(unevaluable(format!("{name} of special float value")));
     }
+    // The guard bits, the step estimates and the sensitivities of this module
+    // are formed from the shapes as doubles.  Beyond the doubles they say
+    // nothing: up to 0.60.1 `Beta(4.37·10³⁰⁸, 14)` had both a distribution
+    // function of 1 and a survival function of 0.54 at its mean, and
+    // `FDistribution(4.37·10⁴⁰⁰, 1).cdf(1/2)` was `0.1319` for `0.1573`.
+    let shapes = f64_of(&a.abs().add(&b.abs(), 64, RM))?;
+    if !shapes.is_finite() {
+        return Err(unevaluable(format!(
+            "{name}: the shapes a, b must not exceed the largest double (about 1.8e308) for \
+             numerical evaluation"
+        )));
+    }
     let one = BigFloat::from_i32(1, prec);
     if [x1, x2].iter().any(|x| x.is_negative() || bf_gt(x, &one)) {
         return Err(unevaluable(format!(

@@ -377,6 +377,21 @@ pub struct Arena {
     /// count at which it is spent.
     work_scopes: Vec<(BudgetKind, u64)>,
 
+    /// Do the engines working in this arena stop when the caller's budget
+    /// has run out ([`budget::stop`](crate::base::budget::stop))?  Only in
+    /// the arena of a context.  A private arena serves a search whose
+    /// outcome is remembered beyond the call (the quadrature's memo of
+    /// closed forms): cut short, "none found" would be remembered too.
+    heed_stop: bool,
+
+    /// Is each `intern` counted on the thread's meter
+    /// ([`budget::tick`](crate::base::budget::tick))?  The arena of a
+    /// context is counted from the first call on it under a budget (the
+    /// lock of the context sees to that), so that a program without budgets
+    /// pays for one test of this flag and no more.  Every other arena always
+    /// is.
+    metered: bool,
+
     /// A number no other arena of this process has.  Nodes are only ever
     /// appended, so `(serial, id)` names one node for good (the
     /// quadrature's memo of failures; an address can be reused).
@@ -444,6 +459,8 @@ impl Arena {
             last_compact_size: 0,
             interns: 0,
             work_scopes: Vec::new(),
+            heed_stop: false,
+            metered: true,
             serial: NEXT_ARENA_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             next_wild: 0,
         };
@@ -748,6 +765,9 @@ impl Arena {
     /// arithmetic never meets such an atom (`sin(0)/sin(0)` is `nan`, not 1).
     pub(crate) fn intern(&mut self, node: ExprNode) -> ExprId {
         self.interns += 1;
+        if self.metered {
+            crate::base::budget::tick();
+        }
         if let Some(value) = crate::base::canon::canon_function(self, &node) {
             return value;
         }
@@ -1298,13 +1318,29 @@ impl Arena {
     }
 
     /// Has the innermost open work scope of `kind` been spent?  `false`
-    /// when none is open.
+    /// when none is open.  An integration is spent as well when the caller's
+    /// budget has run out (see `heed_stop`); a series expansion does not
+    /// look at it yet, because a formal power series keeps what it expands.
     pub(crate) fn work_exhausted(&self, kind: BudgetKind) -> bool {
         self.work_scopes
             .iter()
             .rev()
             .find(|(k, _)| *k == kind)
             .is_some_and(|&(_, end)| self.interns > end)
+            || (kind == BudgetKind::Integration
+                && self.heed_stop
+                && crate::base::budget::stop().is_some())
+    }
+
+    /// Makes this the arena of a context (see `heed_stop` and `metered`).
+    pub(crate) fn enter_context(&mut self) {
+        self.heed_stop = true;
+        self.metered = false;
+    }
+
+    /// Counts the work of this arena from now on (see `metered`).
+    pub(crate) fn meter(&mut self) {
+        self.metered = true;
     }
 
     /// Returns the interned name of a symbol.

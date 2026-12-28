@@ -76,6 +76,8 @@ fn main() {
 
 A limit is also refused when a part of the expression has no value near the point. `expint(1, 0)` (`E₁(0)`) is infinite, so `x^2*expint(1, 0)` is not a number at any `x`, and its limit at 0 is the unevaluated `Limit(x^2*expint(1, 0), x, 0)`, not `0`; `try_limit` returns `Err(ComputationFailed)` with the reason "a part of the expression has no value at any point". The same holds when a step function inside the expression puts a function at a pole near the point (`x^2*expint(1, Heaviside(x - 1))` at 0).
 
+Where a parameter decides whether a function is at a pole, the limit comes with its condition: `limit(gamma(k + x), x, 0)` for an integer `k` is `Piecewise(Gamma(k) if k > 0)`, and `limit(x*gamma(floor(y) - 3), x, 0)` is `Piecewise(0 if floor(y) - 3 > 0)`. Declare the parameter (`k` a positive integer) for the plain value.
+
 ```rust
 use symplex::prelude::*;
 

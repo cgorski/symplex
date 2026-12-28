@@ -326,7 +326,7 @@ fn square_root_by_factoring(disc: &Ex) -> Option<Ex> {
 
 /// A coefficient of [`parametric_radical_roots`] in normal form: a rational
 /// function of the symbols by `ratsimp`, anything else (radicals) expanded.
-pub(super) fn parametric_normal(e: &Ex) -> Ex {
+pub(crate) fn parametric_normal(e: &Ex) -> Ex {
     if has_radical(e) || has_root_of(e) {
         e.expand()
     } else {
@@ -1184,6 +1184,113 @@ pub(super) trait PivotOracle {
     fn clean_zero_rows(&self) -> bool {
         false
     }
+    /// Is an elimination with an undecided pivot of no use to the caller?
+    /// It then ends at the first one ([`Gap::Undecided`]).
+    fn refuses_undecided(&self) -> bool {
+        false
+    }
+    /// The elimination is about to build expressions that cost `units`
+    /// ([`row_operation_units`]): `false` stops it ([`Gap::OutOfWork`]).
+    fn may_build(&mut self, _units: u64) -> bool {
+        true
+    }
+}
+
+/// Why the result of an elimination is not proved.
+pub(super) enum Gap {
+    /// A pivot was taken that is neither proved zero nor proved nonzero:
+    /// this entry.
+    Undecided(Ex),
+    /// The elimination was stopped: its work budget is spent
+    /// ([`EliminationWork`]).
+    OutOfWork,
+}
+
+impl Gap {
+    /// The refusal of `operation`.
+    pub(super) fn refusal(&self, operation: &'static str) -> SymplexError {
+        match self {
+            Gap::Undecided(entry) => undecided_pivot(operation, entry),
+            Gap::OutOfWork => SymplexError::computation_failed(
+                operation,
+                "the elimination of A − λI exceeded its work budget: its entries grow too large; \
+                 simplify the entries or substitute values first",
+            ),
+        }
+    }
+}
+
+/// The work budget of the eliminations of one `eigenvects` or `jordan_form`
+/// call, in nodes of the operands of the products built and of the entries
+/// tested (a deterministic count: the same call meets the same limit on
+/// every machine).
+///
+/// The entries of `A − λI` are expressions, and an elimination on them
+/// writes nested quotients that no step simplifies, so an entry can grow by
+/// a factor with every row operation.  Up to 0.60.1 there was no limit, and
+/// `eigenvects` did not return for 23 of the 1,632 matrices of the spectrum
+/// hunt (100 s each).
+///
+/// This is a local count; it is the place where a general work budget of
+/// the crate would be charged.
+pub(super) struct EliminationWork {
+    left: u64,
+}
+
+/// Work units of the eliminations of one call.  In the spectrum hunt the
+/// largest single elimination that succeeded took 1.7 million units and 0.4 s
+/// (release build), and a budget of 2 million for a call refused four 7×7 and
+/// 8×8 matrices over `ℚ(√2, i)` that have an answer; this one refuses none.
+const ELIMINATION_WORK: u64 = 10_000_000;
+
+impl EliminationWork {
+    pub(super) fn new() -> Self {
+        EliminationWork {
+            left: ELIMINATION_WORK,
+        }
+    }
+
+    /// Take `units`; `false` when fewer are left, and then nothing is left:
+    /// a call that met its limit does not go on with smaller steps.
+    fn charge(&mut self, units: u64) -> bool {
+        match self.left.checked_sub(units) {
+            Some(left) => {
+                self.left = left;
+                true
+            }
+            None => {
+                self.left = 0;
+                false
+            }
+        }
+    }
+}
+
+/// Work units per node of an operand with symbols (1 per node of a
+/// constant): the eigenvectors with symbols are brought to normal form at the
+/// end, which costs more than the products.  An 8×8 matrix of the spectrum
+/// hunt with one symbol took 3 s with a budget of 2 million nodes and more
+/// than a minute with 10 million.
+const SYMBOLIC_WEIGHT: u64 = 5;
+
+/// The work units of one row operation, by the nodes of its operands:
+/// `row − factor·pivot_row` (`factor` also for the division of a row by its
+/// pivot, with no `pivot_row`).
+pub(super) fn row_operation_units(row: &[Ex], factor: &Ex, pivot_row: &[Ex]) -> u64 {
+    /// More nodes than any budget: the count saturates there.
+    const MOST: usize = ELIMINATION_WORK as usize;
+    let units = |e: &Ex| {
+        let constant = e.inner.read().arena.is_symbol_free(e.raw_id());
+        let weight = if constant { 1 } else { SYMBOLIC_WEIGHT };
+        weight * tree_size_capped(e, MOST) as u64
+    };
+    let of_factor = units(factor);
+    row.iter().map(units).sum::<u64>()
+        + pivot_row
+            .iter()
+            .filter(|p| !p.is_zero_structural())
+            .map(|p| units(p) + of_factor)
+            .sum::<u64>()
 }
 
 /// A zero test on the expression alone; `clean` asks for the zero rows of
@@ -1194,6 +1301,11 @@ pub(super) struct ClosureOracle<'a> {
     pub(super) test: &'a dyn Fn(&Ex) -> Truth,
     pub(super) clean: bool,
     pub(super) seen: rustc_hash::FxHashMap<crate::base::node::ExprId, Truth>,
+    /// End at the first undecided pivot?
+    refuses: bool,
+    /// The work budget of the elimination, if it has one: the test is then
+    /// [`pivot_truth_within`] it.
+    work: Option<&'a mut EliminationWork>,
 }
 
 impl<'a> ClosureOracle<'a> {
@@ -1202,6 +1314,25 @@ impl<'a> ClosureOracle<'a> {
             test,
             clean,
             seen: rustc_hash::FxHashMap::default(),
+            refuses: false,
+            work: None,
+        }
+    }
+
+    /// [`pivot_truth`] for a caller that refuses a result with an undecided
+    /// pivot.
+    pub(super) fn deciding(clean: bool) -> Self {
+        ClosureOracle {
+            refuses: true,
+            ..Self::new(&pivot_truth, clean)
+        }
+    }
+
+    /// [`deciding`](Self::deciding), charged to `work`.
+    pub(super) fn within(work: &'a mut EliminationWork, clean: bool) -> Self {
+        ClosureOracle {
+            work: Some(work),
+            ..Self::deciding(clean)
         }
     }
 }
@@ -1214,12 +1345,21 @@ impl PivotOracle for ClosureOracle<'_> {
         if let Some(t) = self.seen.get(&e.raw_id()) {
             return *t;
         }
-        let t = (self.test)(e);
+        let t = match self.work.as_deref_mut() {
+            Some(work) => pivot_truth_within(e, work),
+            None => (self.test)(e),
+        };
         self.seen.insert(e.raw_id(), t);
         t
     }
     fn clean_zero_rows(&self) -> bool {
         self.clean
+    }
+    fn refuses_undecided(&self) -> bool {
+        self.refuses
+    }
+    fn may_build(&mut self, units: u64) -> bool {
+        self.work.as_mut().is_none_or(|w| w.charge(units))
     }
 }
 
@@ -1364,6 +1504,12 @@ pub(crate) fn pivot_truth(e: &Ex) -> Truth {
     if exact.is_known() {
         return exact;
     }
+    certified_truth(e)
+}
+
+/// The steps of [`pivot_truth`] after the exact tests of number fields and
+/// rational functions, for an expression those do not decide.
+fn certified_truth(e: &Ex) -> Truth {
     let _work = PivotWork::enter();
     let symbol_free = e.free_symbols().is_empty();
     // A `RootOf` binds a variable that `free_symbols` may report: no
@@ -1432,6 +1578,70 @@ pub(crate) fn pivot_truth(e: &Ex) -> Truth {
         return Truth::True;
     }
     ex_is_zero(&plain)
+}
+
+/// Most nodes of an entry that the elimination of an eigenvector solve
+/// hands to every test of [`pivot_truth`].  Some of them have no budget of
+/// their own (what [`Ex::is_zero`] and `simplify` do about a constant that is
+/// zero to the precision reached, or an entry with a `RootOf` and symbols),
+/// and their cost jumps with the size: over the 62,000 tests of the spectrum
+/// hunt the slowest one of an entry of at most 2,000 nodes took 0.45 s,
+/// of at most 4,000 nodes 12 s, of 16,000 nodes 25 s.
+const SOLVE_TEST_NODES: usize = 2_000;
+
+/// Most nodes of an entry with symbols that such an elimination hands to
+/// the exact test of rational functions: 0.25 s at this size in the same
+/// hunt, 3 s at 30,000 nodes.
+const SOLVE_EXACT_NODES: usize = 8_000;
+
+/// Work units ([`EliminationWork`]) per node of an entry that the exact tests
+/// do not decide: with [`SOLVE_TEST_NODES`] at most 25 of the slowest tests
+/// in one call.
+const SOLVE_TEST_WEIGHT: u64 = 200;
+
+/// [`pivot_truth`] within the budget of an eigenvector solve: the same
+/// verdict for an entry of at most [`SOLVE_TEST_NODES`] nodes; for a larger
+/// one what a certified value and the exact tests prove, else `Unknown`.
+fn pivot_truth_within(e: &Ex, work: &mut EliminationWork) -> Truth {
+    if e.is_zero_structural() {
+        return Truth::True;
+    }
+    if e.expr_type() == ExprType::Number {
+        return Truth::False;
+    }
+    let exactly = || rootof_field_is_zero(e).or_else(|| rational_function_is_zero(e));
+    let size = tree_size_capped(e, ELIMINATION_WORK as usize);
+    if size <= SOLVE_TEST_NODES {
+        let exact = exactly();
+        if exact.is_known() {
+            return exact;
+        }
+        return if work.charge(SOLVE_TEST_WEIGHT * size as u64) {
+            certified_truth(e)
+        } else {
+            Truth::Unknown
+        };
+    }
+    if e.free_symbols().is_empty() {
+        // Almost every constant is decided by its value.
+        return if has_certified_digits(e) {
+            Truth::False
+        } else {
+            exactly()
+        };
+    }
+    if size > SOLVE_EXACT_NODES || has_root_of(e) {
+        return Truth::Unknown;
+    }
+    exactly()
+}
+
+/// Does the constant `e` have certified nonzero digits (in its real or its
+/// imaginary part)?  `false` proves nothing.
+fn has_certified_digits(e: &Ex) -> bool {
+    let inner = e.inner.read();
+    crate::transforms::evalf::const_value(&inner.arena, e.raw_id(), 12)
+        .is_ok_and(|v| v.re_sign().is_nonzero().is_true() || v.im_sign().is_nonzero().is_true())
 }
 
 /// Work units of the certified zero tests of one matrix call (one
@@ -2062,10 +2272,7 @@ pub(super) fn radical_nonzero_by_value(e: &Ex) -> bool {
             .collect();
         let subs: Vec<(&Ex, &Ex)> = syms.iter().zip(vals.iter()).collect();
         // A part with certified digits (up to 0.57: the printout was not `"0"`).
-        let at = e.subs_map(&subs).eval();
-        let guard = at.inner.read();
-        crate::transforms::evalf::const_value(&guard.arena, at.raw_id(), 12)
-            .is_ok_and(|v| v.re_sign().is_nonzero().is_true() || v.im_sign().is_nonzero().is_true())
+        has_certified_digits(&e.subs_map(&subs).eval())
     })
 }
 
@@ -2080,7 +2287,8 @@ pub(super) fn radical_nonzero_by_value(e: &Ex) -> bool {
 /// zero test decides the last pivot `−λ − 2x(x + y)/(x² − λ)`, and
 /// before 0.38 `eigenvects` returned no eigenvector for it (SymPy:
 /// `[λ/(2x), 1]`).  `None` when fewer than `n − 1` pivots are proven.
-pub(super) fn simple_eigenvector(m: &Matrix) -> Option<Matrix> {
+/// The products are charged to `work`; `None` also when it is spent.
+pub(super) fn simple_eigenvector(m: &Matrix, work: &mut EliminationWork) -> Option<Matrix> {
     let n = m.ncols;
     let nr = m.nrows;
     if n == 0 || nr + 1 < n {
@@ -2101,6 +2309,9 @@ pub(super) fn simple_eigenvector(m: &Matrix) -> Option<Matrix> {
         };
         rows.swap(pr, best);
         let piv = rows[pr][col].clone();
+        if !work.charge(row_operation_units(&rows[pr], &piv, &[])) {
+            return None;
+        }
         for e in rows[pr].iter_mut() {
             *e = (&*e / &piv).eval();
         }
@@ -2110,6 +2321,9 @@ pub(super) fn simple_eigenvector(m: &Matrix) -> Option<Matrix> {
                 continue;
             }
             let factor = row[col].clone();
+            if !work.charge(row_operation_units(row, &factor, &pivot_row)) {
+                return None;
+            }
             for (e, p) in row.iter_mut().zip(&pivot_row) {
                 *e = (&*e - &(&factor * p)).eval();
             }
@@ -2155,6 +2369,140 @@ pub(super) fn eigenvectors_independent_everywhere(spaces: &[(Ex, usize, Vec<Matr
         })
 }
 
+/// Is `e` proved nonzero at every (finite) value of its symbols that their
+/// assumptions allow?  A product or an integer power is when its factors
+/// are; `eᶻ` is for a finite `z` ([`analytic_by_form`]; the query reads a
+/// symbol without assumptions as possibly infinite, where `eᶻ` can be 0);
+/// anything else when [`Ex::is_nonzero`] says so.  `false` proves nothing,
+/// and is the answer for an expression of more than
+/// [`EVERYWHERE_PROOF_NODES`] nodes.
+fn nonzero_everywhere(e: &Ex) -> bool {
+    use crate::base::node::{ExprId, ExprNode};
+    if e.is_zero_structural()
+        || tree_size_capped(e, EVERYWHERE_PROOF_NODES) > EVERYWHERE_PROOF_NODES
+    {
+        return false;
+    }
+    enum Shape {
+        Factors(Vec<ExprId>),
+        Exponential(ExprId),
+        Other,
+    }
+    let mut stack = vec![e.raw_id()];
+    while let Some(id) = stack.pop() {
+        let shape = {
+            let inner = e.inner.read();
+            let arena = &inner.arena;
+            match arena.node(id) {
+                ExprNode::Mul(ch) => Shape::Factors(ch.to_vec()),
+                ExprNode::Neg(c) => Shape::Factors(vec![*c]),
+                ExprNode::Pow(b, x) if arena.as_num(*x).is_some_and(|r| r.is_integer()) => {
+                    Shape::Factors(vec![*b])
+                }
+                ExprNode::Exp(z) => Shape::Exponential(*z),
+                _ => Shape::Other,
+            }
+        };
+        match shape {
+            Shape::Factors(parts) => stack.extend(parts),
+            Shape::Exponential(z) if analytic_by_form(&e.wrap(z), true) => {}
+            Shape::Exponential(_) | Shape::Other => {
+                if !Truth::from(e.wrap(id).is_nonzero()).is_true() {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Is at every value of the symbols one of the expressions `es` nonzero:
+/// one that vanishes nowhere ([`nonzero_everywhere`]), or several without a
+/// common zero ([`no_common_zero`])?  `false` proves nothing.
+fn never_all_zero<'a>(es: impl Iterator<Item = &'a Ex>) -> bool {
+    let es: Vec<Ex> = es.filter(|e| !e.is_zero_structural()).cloned().collect();
+    es.iter().any(nonzero_everywhere) || no_common_zero(&es)
+}
+
+/// Does the matrix with `shifted = A − λI` (`λ` finite) have, at every value
+/// of the symbols, a vector `v` with `(A − λI)v ≠ 0` and `(A − λI)²v = 0`?
+/// Then `λ` is defective there, whatever its multiplicity — also where
+/// another eigenvalue meets it, which the characteristic polynomial cannot
+/// tell (`[[y, 1, 0], [0, y, 0], [0, 0, x]]` at `x = y`).  The vectors are
+/// the null space of the square for generic values, each multiplied by its
+/// denominators; the identity `(A − λI)²v = 0` then holds at every value.
+/// `false` proves nothing.
+pub(super) fn jordan_chain_everywhere(shifted: &Matrix) -> bool {
+    let mut work = EliminationWork::new();
+    let small = |m: &Matrix| {
+        let nodes: usize = m
+            .iter()
+            .map(|e| tree_size_capped(e, EVERYWHERE_PROOF_NODES))
+            .sum();
+        nodes <= 8 * EVERYWHERE_PROOF_NODES
+    };
+    if !small(shifted) {
+        return false;
+    }
+    let Ok(square) = shifted.matmul(shifted) else {
+        return false;
+    };
+    let square = square.map(parametric_normal);
+    if !small(&square) {
+        return false;
+    }
+    let Ok(basis) = square.nullspace_within(&mut work) else {
+        return false;
+    };
+    let mut images: Vec<Ex> = Vec::new();
+    for v in basis {
+        let mut v = v.map(parametric_normal);
+        for i in 0..v.nrows {
+            let (_, denominator) = {
+                let mut inner = v.rows[i][0].inner.write();
+                crate::poly::polybridge::fraction_parts(&mut inner.arena, v.rows[i][0].raw_id())
+            };
+            let denominator = v.rows[i][0].wrap(denominator);
+            if denominator.expr_type() != ExprType::Number {
+                v = v.map(|e| parametric_normal(&(e * &denominator)));
+            }
+        }
+        if !v.iter().all(finite_everywhere) {
+            continue;
+        }
+        let Ok(image) = shifted.matmul(&v) else {
+            return false;
+        };
+        images.extend(image.iter().map(parametric_normal));
+    }
+    never_all_zero(images.iter())
+}
+
+/// Do the expressions `es` vanish together at no value of the symbols?
+/// Proved for those that are polynomials over ℚ in one and the same symbol:
+/// their greatest common divisor is a constant.  `false` proves nothing.
+fn no_common_zero(es: &[Ex]) -> bool {
+    let mut common: Vec<(Ex, crate::poly::dense::Poly)> = Vec::new();
+    for e in es {
+        let symbols = e.free_symbols();
+        let [x] = symbols.as_slice() else {
+            continue;
+        };
+        let poly = {
+            let inner = e.inner.read();
+            crate::poly::polybridge::expr_to_poly(&inner.arena, e.raw_id(), x.raw_id())
+        };
+        let Some(poly) = poly else {
+            continue;
+        };
+        match common.iter_mut().find(|(y, _)| y == x) {
+            Some((_, g)) => *g = crate::poly::dense::Poly::gcd(g, &poly),
+            None => common.push((x.clone(), poly)),
+        }
+    }
+    common.iter().any(|(_, g)| g.degree() == Some(0))
+}
+
 /// Most nodes of an expression of which a proof "for every value of the
 /// symbols" asks a query (finite, nonzero): `is_diagonalizable` answers
 /// `None` rather than spend seconds on an eigenvector in radicals.
@@ -2164,7 +2512,7 @@ pub(super) const EVERYWHERE_PROOF_NODES: usize = 300;
 /// ([`analytic_by_form`], entire), or — for a small expression — by the
 /// assumption system ([`Ex::is_finite`], which reads a symbol without
 /// assumptions as possibly infinite).  `false` proves nothing.
-fn finite_everywhere(e: &Ex) -> bool {
+pub(super) fn finite_everywhere(e: &Ex) -> bool {
     // The query is not asked of a large expression (an eigenvector in
     // radicals): it would cost more than the answer is worth here.
     analytic_by_form(e, true)
@@ -2224,10 +2572,392 @@ fn analytic_by_form(e: &Ex, entire: bool) -> bool {
     true
 }
 
+/// Polynomials (their coefficients, ascending) with their multiplicities.
+type Factors = Vec<(Vec<Ex>, usize)>;
+
+/// The eigenvectors of a matrix read off its characteristic polynomial:
+/// polynomials in the matrix instead of an elimination on `A − λI`.  Every
+/// entry stays a polynomial in `λ` whose coefficients are rational functions
+/// of the entries of `A` in normal form ([`parametric_normal`]), so nothing
+/// swells that need not, and no entry in `λ` has to be proved zero.
+///
+/// This is what `eigenvects` falls back on where the elimination is given up
+/// ([`Gap`]); its parts are formed once for all the eigenvalues.
+pub(super) struct CharPolyRoute<'a> {
+    a: &'a Matrix,
+    /// The symbols of its entries.
+    symbols: Vec<Ex>,
+    /// The coefficients of `det(tI − A)`, ascending, in normal form.
+    monic: Vec<Ex>,
+    /// The nodes the matrix products may still build ([`EliminationWork`]).
+    work: EliminationWork,
+    /// `Nⱼ` of `adj(tI − A) = Σⱼ Nⱼ·t^(n−1−j)`, once formed.
+    adjugate: Option<Option<Vec<Matrix>>>,
+    /// The irreducible factors of the characteristic polynomial, once found.
+    factors: Option<Option<Factors>>,
+}
+
+impl<'a> CharPolyRoute<'a> {
+    /// The route for `a` with the characteristic polynomial `charpoly`
+    /// ([`Matrix::char_poly_coeffs`]).
+    pub(super) fn new(a: &'a Matrix, charpoly: &[Ex]) -> Option<Self> {
+        let n = a.nrows;
+        if charpoly.len() != n + 1 {
+            return None;
+        }
+        // Monic det(tI − A) = (−1)ⁿ·det(A − tI), ascending.
+        let sign = a.ctx().int(if n.is_multiple_of(2) { 1 } else { -1 });
+        let monic = charpoly
+            .iter()
+            .map(|x| parametric_normal(&(x * &sign)))
+            .collect();
+        let mut symbols: Vec<Ex> = Vec::new();
+        for s in a.iter().flat_map(Ex::free_symbols) {
+            if !symbols.contains(&s) {
+                symbols.push(s);
+            }
+        }
+        Some(CharPolyRoute {
+            a,
+            symbols,
+            monic,
+            work: EliminationWork::new(),
+            adjugate: None,
+            factors: None,
+        })
+    }
+
+    /// A basis of the eigenspace of the eigenvalue `lam` of multiplicity
+    /// `m`.  `None` when it is not found (a proof is missing, or the products
+    /// grow beyond the budget).
+    pub(super) fn eigenspace(&mut self, lam: &Ex, m: usize) -> Option<Vec<Vec<Ex>>> {
+        if m == 1 {
+            self.simple(lam).map(|v| vec![v])
+        } else {
+            self.multiple(lam, m)
+        }
+    }
+
+    /// [`radical_nonzero_by_value`], also for an expression in a `RootOf` (an
+    /// eigenvalue of a rational factor of the characteristic polynomial of a
+    /// matrix with symbols): the symbols of the matrix are given values, and
+    /// not the variable that the `RootOf` binds.
+    fn nonzero_by_value(&self, e: &Ex) -> bool {
+        if !has_root_of(e) {
+            return radical_nonzero_by_value(e);
+        }
+        // An entry with a `RootOf` reports its bound variable as a symbol.
+        if self.a.iter().any(has_root_of) {
+            return false;
+        }
+        let ctx = e.context();
+        (0..3i64).any(|k| {
+            let values: Vec<Ex> = (0..self.symbols.len() as i64)
+                .map(|i| ctx.rational(31 + 17 * i + 7 * k, 11 + 4 * k + 3 * i))
+                .collect();
+            let subs: Vec<(&Ex, &Ex)> = self.symbols.iter().zip(&values).collect();
+            has_certified_digits(&e.subs_map(&subs).eval())
+        })
+    }
+
+    /// `x·y` with its entries in normal form, charged by their nodes.
+    fn product(&mut self, x: &Matrix, y: &Matrix) -> Option<Matrix> {
+        /// More nodes than any budget: the count saturates there.
+        const MOST: usize = ELIMINATION_WORK as usize;
+        let nodes =
+            |m: &Matrix| -> u64 { m.iter().map(|e| tree_size_capped(e, MOST) as u64).sum() };
+        // Each entry of `x` is written once for every column of `y`, each
+        // of `y` once for every row of `x`.
+        let units = nodes(x) * y.ncols as u64 + nodes(y) * x.nrows as u64;
+        self.work
+            .charge(units)
+            .then(|| x.matmul(y).ok())
+            .flatten()
+            .map(|p| p.map(parametric_normal))
+    }
+
+    /// The eigenvector of a simple eigenvalue `lam` as a column of
+    /// `adj(λI − A)`: `(λI − A)·adj(λI − A) = det(λI − A)·I = 0`, and at a
+    /// simple eigenvalue the adjugate has rank 1, so every nonzero column is
+    /// an eigenvector.  The adjugate is `Σⱼ Nⱼ·λ^(n−1−j)` with `N₀ = I`,
+    /// `Nⱼ = A·Nⱼ₋₁ + cₙ₋ⱼ·I` (Faddeev–LeVerrier, as
+    /// [`Matrix::sylvester_function`]), so each entry is a polynomial in `λ`
+    /// of degree below `n` with coefficients rational in the entries — no
+    /// zero test on an expression in `λ` is needed, only one that some entry
+    /// of the chosen column is not the zero function
+    /// ([`radical_nonzero_by_value`]: certified values at rational points).
+    ///
+    /// This is what an eigenvalue in Cardano/Ferrari radicals of a symbolic
+    /// matrix needs: the pivots of `A − λI` in such a `λ` are undecidable by
+    /// the elimination's zero tests.  `None` when no column is proven
+    /// nonzero.
+    fn simple(&mut self, lam: &Ex) -> Option<Vec<Ex>> {
+        let n = self.a.nrows;
+        let ctx = self.a.ctx();
+        if self.adjugate.is_none() {
+            let formed = self.adjugate_coefficients();
+            self.adjugate = Some(formed);
+        }
+        let ns = self.adjugate.as_ref()?.as_ref()?;
+        let lam_pows: Vec<Ex> = (0..n).map(|k| lam.powi(k as i64)).collect();
+        let mut best: Option<(usize, Vec<Ex>)> = None;
+        for s in 0..n {
+            // Entry r: Σⱼ Nⱼ[r][s]·λ^(n−1−j).
+            let col: Vec<Ex> = (0..n)
+                .map(|r| {
+                    let terms = ns.iter().enumerate().filter_map(|(j, nj)| {
+                        let coef = &nj.rows[r][s];
+                        (!coef.is_zero_structural()).then(|| {
+                            let k = n - 1 - j;
+                            if k == 0 {
+                                coef.clone()
+                            } else {
+                                coef * &lam_pows[k]
+                            }
+                        })
+                    });
+                    Ex::sum_of(&ctx, terms)
+                })
+                .collect();
+            let size: usize = col.iter().map(Ex::count_ops).sum();
+            if best.as_ref().is_some_and(|(b, _)| *b <= size) {
+                continue;
+            }
+            if col.iter().any(|e| self.nonzero_by_value(e)) {
+                best = Some((size, col));
+            }
+        }
+        best.map(|(_, v)| v)
+    }
+
+    /// The matrices `Nⱼ` of [`simple`](Self::simple).
+    fn adjugate_coefficients(&mut self) -> Option<Vec<Matrix>> {
+        let n = self.a.nrows;
+        let eye = Matrix::identity_unchecked(&self.a.ctx(), n);
+        let mut ns: Vec<Matrix> = vec![eye.clone()];
+        for j in 1..n {
+            let next = self
+                .product(self.a, &ns[j - 1])?
+                .add(&eye.scale(&self.monic[n - j]))
+                .ok()?;
+            budget_check(next.iter(), "eigenvects").ok()?;
+            ns.push(next.map(parametric_normal));
+        }
+        Some(ns)
+    }
+
+    /// A basis of the eigenspace of an eigenvalue `lam` of multiplicity
+    /// `m > 1`.  `λ` is a root of one irreducible factor `f` of the
+    /// characteristic polynomial, to the power `m`; let `P` be the product of
+    /// the other factors (to their powers), `Sⱼ = f(A)ʲ·P(A)` — matrices
+    /// without `λ` — and `g(t) = f(t)/(t − λ)`.  `A − λI` times `g(A)·Sⱼ` is
+    /// `Sⱼ₊₁`, and `Sₘ = 0`.
+    ///
+    /// * `S₁ = 0`: no root of `f` is defective, and the columns of `g(A)·S₀`
+    ///   span the eigenspace.  `m` of them are chosen by an `m × m` minor
+    ///   with certified nonzero digits at a point.
+    /// * A column of `g(A)·Sₘ₋₁` with certified nonzero digits: `(A −
+    ///   λI)^(m−1)` is not zero on the generalized eigenspace of dimension
+    ///   `m` (up to a factor invertible there it is `g(A)·Sₘ₋₁`), so `λ` has
+    ///   one Jordan block and that column is its eigenvector.
+    ///
+    /// Any other structure (blocks `2 + 1`, from `m = 3`) is not decided.
+    fn multiple(&mut self, lam: &Ex, m: usize) -> Option<Vec<Vec<Ex>>> {
+        /// Largest multiplicity: a cofactor expansion of that order for the
+        /// independence of the columns.
+        const MOST_VECTORS: usize = 4;
+        if m > MOST_VECTORS {
+            return None;
+        }
+        let ctx = self.a.ctx();
+        if self.factors.is_none() {
+            let found = self.irreducible_factors();
+            self.factors = Some(found);
+        }
+        let factors = self.factors.as_ref()?.as_ref()?.clone();
+        // The factor of `λ`: the product of the factors vanishes at `λ`, and
+        // every other one has certified nonzero digits there.
+        let at_lam = |c: &[Ex]| -> Ex {
+            let terms = c.iter().enumerate().map(|(k, x)| x * &lam.powi(k as i64));
+            Ex::sum_of(&ctx, terms)
+        };
+        let mut own = factors
+            .iter()
+            .filter(|(c, _)| !self.nonzero_by_value(&at_lam(c)));
+        let (f, _) = own.next().filter(|(_, k)| *k == m)?;
+        if own.next().is_some() {
+            return None;
+        }
+        let mut s = Matrix::identity_unchecked(&ctx, self.a.nrows);
+        for (c, k) in factors.iter().filter(|(c, _)| c != f) {
+            for _ in 0..*k {
+                s = self.polynomial_times(c, &s)?;
+            }
+        }
+        // f(t)/(t − λ) by synthetic division, ascending.
+        let mut g: Vec<Ex> = f[1..].to_vec();
+        for k in (0..g.len().saturating_sub(1)).rev() {
+            g[k] = (&f[k + 1] + &(lam * &g[k + 1])).expand();
+        }
+        let next = self.polynomial_times(f, &s)?;
+        let semisimple = {
+            let _work = PivotWork::enter();
+            next.iter().all(proved_zero)
+        };
+        if semisimple {
+            let columns = self.columns_of_product(&g, s)?;
+            return independent_columns(columns, m, &|e| self.nonzero_by_value(e));
+        }
+        s = next;
+        for _ in 2..m {
+            s = self.polynomial_times(f, &s)?;
+        }
+        self.columns_of_product(&g, s)?
+            .into_iter()
+            .find(|c| c.iter().any(|e| self.nonzero_by_value(e)))
+            .map(|v| vec![v])
+    }
+
+    /// `c(A)·w` for the polynomial with the ascending coefficients `c`
+    /// (without `λ`), by Horner's rule.
+    fn polynomial_times(&mut self, c: &[Ex], w: &Matrix) -> Option<Matrix> {
+        let (top, rest) = c.split_last()?;
+        let mut acc = w.scale(top);
+        for x in rest.iter().rev() {
+            acc = self
+                .product(self.a, &acc)?
+                .add(&w.scale(x))
+                .ok()?
+                .map(parametric_normal);
+        }
+        Some(acc)
+    }
+
+    /// The columns of `g(A)·w`, the smallest first, for the ascending
+    /// coefficients `g` (polynomials in `λ`).
+    fn columns_of_product(&mut self, g: &[Ex], w: Matrix) -> Option<Vec<Vec<Ex>>> {
+        let n = self.a.nrows;
+        let ctx = self.a.ctx();
+        let mut powers = vec![w];
+        for k in 1..g.len() {
+            let next = self.product(self.a, &powers[k - 1])?;
+            powers.push(next);
+        }
+        let entry = |i: usize, j: usize| -> Ex {
+            let terms = g.iter().zip(&powers).map(|(x, w)| x * &w.rows[i][j]);
+            Ex::sum_of(&ctx, terms)
+        };
+        let mut columns: Vec<Vec<Ex>> = (0..n)
+            .map(|j| (0..n).map(|i| entry(i, j)).collect())
+            .collect();
+        columns.sort_by_key(|c| c.iter().map(Ex::count_ops).sum::<usize>());
+        Some(columns)
+    }
+
+    /// Is the matrix diagonalizable at **no** value of the symbols?  Let `h`
+    /// be a polynomial that has every eigenvalue as a root, at every value of
+    /// the symbols: then `h(A) = 0` wherever `A` is diagonalizable.  So it is
+    /// proved by an entry of `h(A)` that vanishes nowhere
+    /// ([`nonzero_everywhere`]), or by entries without a common zero
+    /// ([`no_common_zero`]: `x` and `x + 1`).  `h` is the product of the
+    /// distinct irreducible factors of the characteristic polynomial, and
+    /// where these do not decide the product of the `t − λ` for the distinct
+    /// `eigenvalues` (all of them), which knows that `e^(2u)` is the square of
+    /// `e^u`.  `false` proves nothing (`h(A) = [[0, x], [0, 0]]` for `[[1,
+    /// x], [0, 1]]`, the identity at `x = 0`).
+    pub(super) fn defective_everywhere(&mut self, eigenvalues: &[&Ex]) -> bool {
+        let one = self.a.ctx().one();
+        let by_factors = self
+            .irreducible_factors()
+            .map(|fs| fs.into_iter().map(|(f, _)| f).collect());
+        let by_roots = eigenvalues
+            .iter()
+            .map(|l| vec![-*l, one.clone()])
+            .collect::<Vec<_>>();
+        by_factors.is_some_and(|fs| self.vanishes_nowhere(fs)) || self.vanishes_nowhere(by_roots)
+    }
+
+    /// Is the product of the polynomials `fs` (ascending coefficients) at the
+    /// matrix proved nonzero at every value of the symbols?
+    fn vanishes_nowhere(&mut self, fs: Vec<Vec<Ex>>) -> bool {
+        let mut h = Matrix::identity_unchecked(&self.a.ctx(), self.a.nrows);
+        for f in fs {
+            // The values at which a coefficient has a pole are not covered.
+            if !f.iter().all(finite_everywhere) {
+                return false;
+            }
+            match self.polynomial_times(&f, &h) {
+                Some(next) => h = next,
+                None => return false,
+            }
+        }
+        never_all_zero(h.iter())
+    }
+
+    /// The factors of [`multiple`](Self::multiple), found over ℚ in the
+    /// symbols and the constants of the coefficients; each has positive
+    /// degree, and their degrees sum to `n`.
+    fn irreducible_factors(&self) -> Option<Factors> {
+        let t = self.a.fresh_symbol("t");
+        let terms = self
+            .monic
+            .iter()
+            .enumerate()
+            .map(|(k, c)| c * &t.powi(k as i64));
+        let (_, found) = Ex::sum_of(&self.a.ctx(), terms).factor_list_all();
+        let mut degree = 0usize;
+        let mut factors = Vec::new();
+        for (f, k) in &found {
+            let c = f.expand().coeffs(&t)?;
+            if c.len() > 1 {
+                degree += (c.len() - 1) * *k as usize;
+                factors.push((c, *k as usize));
+            }
+        }
+        (degree == self.a.nrows).then_some(factors)
+    }
+}
+
+/// The first `m` of `columns` that are independent: a column is taken when a
+/// minor that borders the certified one of the columns taken before it is
+/// proved nonzero by `nonzero`.  `None` when fewer
+/// than `m` are found.
+fn independent_columns(
+    columns: Vec<Vec<Ex>>,
+    m: usize,
+    nonzero: &dyn Fn(&Ex) -> bool,
+) -> Option<Vec<Vec<Ex>>> {
+    let n = columns.first()?.len();
+    let mut chosen: Vec<Vec<Ex>> = Vec::new();
+    let mut on_rows: Vec<usize> = Vec::new();
+    for column in columns {
+        chosen.push(column);
+        let bordering = (0..n).filter(|r| !on_rows.contains(r)).find(|&r| {
+            let minor: Vec<Vec<Ex>> = on_rows
+                .iter()
+                .chain(std::iter::once(&r))
+                .map(|&i| chosen.iter().map(|c| c[i].clone()).collect())
+                .collect();
+            nonzero(&det_cofactor_inner(&minor))
+        });
+        match bordering {
+            Some(r) => on_rows.push(r),
+            None => {
+                chosen.pop();
+            }
+        }
+        if chosen.len() == m {
+            return Some(chosen);
+        }
+    }
+    None
+}
+
 /// Compute nullspace of `(a_minus_lambda)^power`.
 pub(super) fn jordan_null_power(
     a_minus_lambda: &Matrix,
     power: usize,
+    work: &mut EliminationWork,
 ) -> Result<Vec<Matrix>, SymplexError> {
     if power == 0 {
         return Ok(Vec::new());
@@ -2236,7 +2966,12 @@ pub(super) fn jordan_null_power(
     for _ in 1..power {
         m = m.matmul(a_minus_lambda)?;
     }
-    m.nullspace_decided("jordan_form")
+    match m.nullspace_within(work) {
+        // The entries multiplied out: the products of the powers are not.
+        Err(Gap::Undecided(_)) => m.map(parametric_normal).nullspace_within(work),
+        found => found,
+    }
+    .map_err(|gap| gap.refusal("jordan_form"))
 }
 
 /// Compute `(a_minus_lambda)^power * vec` where vec is a column vector.
@@ -2258,6 +2993,7 @@ pub(super) fn matrix_pow_vec(
 pub(super) fn pick_independent_vec(
     candidates: &[Matrix],
     exclude: &[&Matrix],
+    work: &mut EliminationWork,
 ) -> Result<Option<Matrix>, SymplexError> {
     if candidates.is_empty() {
         return Ok(None);
@@ -2265,12 +3001,12 @@ pub(super) fn pick_independent_vec(
     if exclude.is_empty() {
         return Ok(Some(candidates[0].clone()));
     }
-    let base_rank = Matrix::hstack(exclude)?.rank_decided("jordan_form")?;
+    let base_rank = Matrix::hstack(exclude)?.rank_within("jordan_form", work)?;
     for candidate in candidates {
         let mut cols: Vec<&Matrix> = exclude.to_vec();
         cols.push(candidate);
         let combined = Matrix::hstack(&cols)?;
-        if combined.rank_decided("jordan_form")? > base_rank {
+        if combined.rank_within("jordan_form", work)? > base_rank {
             return Ok(Some(candidate.clone()));
         }
     }

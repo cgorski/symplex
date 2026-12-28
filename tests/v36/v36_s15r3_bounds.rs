@@ -498,10 +498,8 @@ fn deeply_nested_tree_converts_without_recursion() {
     }
     let got = ctx.from_tree(&tree);
     assert_eq!(got, want);
-    // The tree is taken apart level by level (its own drop is recursive).
-    while let ExprTree::Sin { arg } = tree {
-        tree = *arg;
-    }
+    // (Its drop was recursive up to 0.60.1; the tree was taken apart here.)
+    drop(tree);
     // Children in boxes and in lists, one to four of them, are found by
     // the walk: each tree converts back to the expression it was made of.
     let x = ctx.symbol("x");

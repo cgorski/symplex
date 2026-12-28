@@ -55,7 +55,8 @@ use crate::base::numeric::{Q, gcd_big};
 use crate::base::truth::Truth;
 
 use super::data::binomial_q;
-use super::family::{Distribution, Family, Sampler, TailOrders, family_boilerplate};
+use super::family::{Distribution, Family, Level, Sampler, TailOrders, family_boilerplate};
+use super::numdist::beta;
 use super::sample::Rng;
 use super::support::{Kind, Support, is_neg_inf, is_pos_inf};
 
@@ -145,6 +146,40 @@ impl OrderStatistic {
             }
         }
         self.inner.sf_on_support(x)
+    }
+
+    /// The level of the parent law at which its quantile is this variable's
+    /// quantile at `level` (a continuous parent): `F_(k)(x) = I_{F(x)}(k,
+    /// n − k + 1)`, so `F(x)` is the quantile of `Beta(k, n − k + 1)` at the
+    /// level (`sf = S(x)ⁿ` for the minimum, `cdf = F(x)ⁿ` for the maximum).
+    /// Given on the smaller tail of the parent, each tail by its own beta
+    /// quantile (`1 − U_(k)` is `Beta(n − k + 1, k)`), never as a rounded
+    /// `1 − u`.  `None` where that tail is not a normal double (it has lost
+    /// bits).
+    ///
+    /// The parent's quantile there is the starting estimate of the search on
+    /// the variable's own certified tails, which had none up to 0.60.1: a far
+    /// quantile of the first of two draws from `χ²(61)` took about forty
+    /// probes at 1 to 225 ms each.
+    pub(super) fn parent_level(&self, level: Level) -> Option<Level> {
+        // Exact as doubles: a sample size is far below 2⁵³ (else declined).
+        let exact = |m: usize| u32::try_from(m).ok().map(f64::from);
+        let (a, b) = (exact(self.k)?, exact(self.n - self.k + 1)?);
+        // The median of the middle draw is the parent's median, exactly.
+        if self.k == self.n - self.k + 1 && matches!(level, Level::Lower(0.5) | Level::Upper(0.5)) {
+            return Some(level);
+        }
+        let (u, v) = match level {
+            Level::Lower(p) => (beta::ppf(p, a, b), beta::isf(p, b, a)),
+            Level::Upper(q) => (beta::isf(q, a, b), beta::ppf(q, b, a)),
+        };
+        let (u, v) = (u.ok()?, v.ok()?);
+        let (tail, at) = if u <= v {
+            (u, Level::Lower(u))
+        } else {
+            (v, Level::Upper(v))
+        };
+        (tail.is_normal() && tail < 1.0).then_some(at)
     }
 
     /// `I_u(k, n − k + 1)`: `P(X_(k) ≤ x)` as a function of `u = F(x)`.
@@ -430,7 +465,7 @@ fn finite_table(dist: &Distribution) -> Result<Option<Vec<(Ex, Ex)>>, SymplexErr
     let table = keyed
         .into_iter()
         .map(|(_, v)| {
-            let p = dist.density(&v).eval();
+            let p = dist.family().density(&v).eval();
             (v, p)
         })
         .collect();

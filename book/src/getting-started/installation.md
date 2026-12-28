@@ -10,7 +10,7 @@ Or add it directly to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-symplex = "0.60"
+symplex = "0.61"
 ```
 
 ## Minimum Supported Rust Version
@@ -31,9 +31,10 @@ rustup update stable
 
 symplex is pure Rust with no C dependencies and no `unsafe` code, so it is expected to build wherever Rust does. What is tested is narrower:
 
-- **Linux x86_64** — the only platform on which CI builds the crates and runs the tests.
+- **Linux x86_64** — CI builds the crates and runs the tests on it for every change.
+- **Windows x86_64 and macOS arm64** — the test suite runs there once a week and before a release.
 - **WebAssembly** (`wasm32-unknown-unknown`) — CI type-checks the `symplex-wasm` crate for this target; the test suite does not run there.
-- **macOS, Windows, Linux aarch64, 32-bit and big-endian targets** — not tested in CI.
+- **Linux aarch64, 32-bit and big-endian targets** — not tested in CI.
 
 The dependencies carry permissive licences only: MIT, Apache-2.0 (some with the LLVM exception), BSD-2-Clause and Unicode-3.0 — the list `deny.toml` allows and `cargo deny` checks in CI. There are no LGPL, GPL, or proprietary dependencies.
 
@@ -46,7 +47,7 @@ symplex has no optional feature flags, by design: every capability is always pre
 | Crate | Version | Purpose |
 |-------|---------|---------|
 | `symplex-macros` | 0.3.5 | The `expr!`, `matrix!`, `eq!`, `dim!`, `rule!` procedural macros (a dependency of `symplex`; you do not add it yourself) |
-| [`symplex-build`](https://github.com/cgorski/symplex/tree/main/symplex-build) | 0.60 (released with `symplex`) | Build-time code generation: run the CAS in `build.rs` and emit `no_std` Rust for firmware |
+| [`symplex-build`](https://github.com/cgorski/symplex/tree/main/symplex-build) | 0.61 (released with `symplex`) | Build-time code generation: run the CAS in `build.rs` and emit `no_std` Rust for firmware |
 | [`symplex-wasm`](https://github.com/cgorski/symplex/tree/main/symplex-wasm) | not published on crates.io | `wasm-bindgen` bindings with a persistent `Session` for browser notebooks and demos; build it from the repository |
 
 ## Dependencies

@@ -35,12 +35,10 @@ fn families(ctx: &Context, set: &SetEx) -> Vec<(Ex, Ex)> {
     let mut out = Vec::new();
     let mut stack = vec![set.as_ex().to_tree()];
     while let Some(t) = stack.pop() {
-        match t {
-            ExprTree::SetUnion { sets } => stack.extend(sets),
-            ExprTree::SetComplement { set, .. } => stack.push(*set),
-            ExprTree::ImageSet { var, body } => {
-                out.push((ctx.from_tree(&var), ctx.from_tree(&body)))
-            }
+        match &t {
+            ExprTree::SetUnion { sets } => stack.extend(sets.iter().cloned()),
+            ExprTree::SetComplement { set, .. } => stack.push((**set).clone()),
+            ExprTree::ImageSet { var, body } => out.push((ctx.from_tree(var), ctx.from_tree(body))),
             _ => {}
         }
     }

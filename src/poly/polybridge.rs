@@ -72,11 +72,62 @@ pub(crate) fn expr_to_poly(arena: &Arena, expr: ExprId, var: ExprId) -> Option<P
     let mut cache: FxHashMap<ExprId, Poly> = FxHashMap::default();
 
     for &id in &post_order {
+        // (Terms are added where they are used: kept as dense polynomials,
+        // those of a dense one of degree 10,000 took gigabytes.)
+        if id != expr && monomial(arena, id, var).is_some() {
+            continue;
+        }
         let poly = convert_node(arena, id, var, &cache)?;
         cache.insert(id, poly);
     }
 
     cache.remove(&expr)
+}
+
+/// `(c, k)` for a term written `c·varᵏ` with a number `c` (`c`, `var`,
+/// `varᵏ`, `c·varᵏ` and their negatives) of degree at most
+/// [`MAX_EXPR_POLY_DEGREE`]; `None` for any other node.
+fn monomial(arena: &Arena, id: ExprId, var: ExprId) -> Option<(Ratio<BigInt>, usize)> {
+    let power = |id: ExprId| -> Option<usize> {
+        if id == var {
+            return Some(1);
+        }
+        let ExprNode::Pow(base, exp) = *arena.node(id) else {
+            return None;
+        };
+        let n = arena
+            .as_num(exp)
+            .filter(|n| base == var && n.is_integer())?;
+        usize::try_from(n.to_integer())
+            .ok()
+            .filter(|&n| n <= MAX_EXPR_POLY_DEGREE)
+    };
+    let term = |id: ExprId| -> Option<(Ratio<BigInt>, usize)> {
+        if let Some(c) = arena.as_num(id) {
+            return Some((c.clone(), 0));
+        }
+        if let ExprNode::Mul(factors) = arena.node(id)
+            && let [a, b] = factors[..]
+        {
+            return match (arena.as_num(a), arena.as_num(b)) {
+                (Some(c), None) => Some((c.clone(), power(b)?)),
+                (None, Some(c)) => Some((c.clone(), power(a)?)),
+                _ => None,
+            };
+        }
+        Some((Ratio::one(), power(id)?))
+    };
+    match *arena.node(id) {
+        ExprNode::Neg(inner) => term(inner).map(|(c, k)| (-c, k)),
+        _ => term(id),
+    }
+}
+
+/// `c·xᵏ`.
+fn monomial_poly(c: Ratio<BigInt>, k: usize) -> Poly {
+    let mut coeffs = vec![Ratio::zero(); k + 1];
+    coeffs[k] = c;
+    Poly::from_coeffs(coeffs)
 }
 
 /// Convert a single node to a Poly, given its children's Poly values.
@@ -129,27 +180,52 @@ fn convert_node(
 
         // Add: sum of child polynomials.
         ExprNode::Add(children) => {
-            let mut result = Poly::zero();
+            let mut sum: Vec<Ratio<BigInt>> = Vec::new();
+            let mut add = |k: usize, c: &Ratio<BigInt>| {
+                if sum.len() <= k {
+                    sum.resize(k + 1, Ratio::zero());
+                }
+                sum[k] += c;
+            };
             for &child in children.iter() {
-                let child_poly = cache.get(&child)?;
-                result = &result + child_poly;
+                if let Some((c, k)) = monomial(arena, child, var) {
+                    add(k, &c);
+                    continue;
+                }
+                for (k, c) in cache.get(&child)?.coeffs().iter().enumerate() {
+                    if !c.is_zero() {
+                        add(k, c);
+                    }
+                }
             }
-            Some(result)
+            Some(Poly::from_coeffs(sum))
         }
 
         // Mul: product of child polynomials.
         ExprNode::Mul(children) => {
             let mut result = Poly::from_int(1);
             for &child in children.iter() {
-                let child_poly = cache.get(&child)?;
-                result = &result * child_poly;
+                result = match monomial(arena, child, var) {
+                    Some((c, k)) => &result * &monomial_poly(c, k),
+                    None => &result * cache.get(&child)?,
+                };
             }
             Some(result)
         }
 
         // Pow: base^exp where exp must be a non-negative integer.
         ExprNode::Pow(base, exp) => {
-            let base_poly = cache.get(base)?;
+            if let Some((c, k)) = monomial(arena, id, var) {
+                return Some(monomial_poly(c, k));
+            }
+            let term;
+            let base_poly = match monomial(arena, *base, var) {
+                Some((c, k)) => {
+                    term = monomial_poly(c, k);
+                    &term
+                }
+                None => cache.get(base)?,
+            };
 
             // The exponent must be a non-negative integer constant
             // (not depending on var).
@@ -180,10 +256,13 @@ fn convert_node(
         }
 
         // Neg: negate the child polynomial.
-        ExprNode::Neg(inner) => {
-            let inner_poly = cache.get(inner)?;
-            Some(-inner_poly)
-        }
+        ExprNode::Neg(inner) => match monomial(arena, *inner, var) {
+            Some((c, k)) => Some(monomial_poly(-c, k)),
+            None => {
+                let inner_poly = cache.get(inner)?;
+                Some(-inner_poly)
+            }
+        },
 
         // Functions containing var → not polynomial.
         ExprNode::Sin(_)

@@ -70,7 +70,11 @@ impl Expr<Numeric> {
     /// `Piecewise((closed form, upper ≥ h), (Sum, True))`:
     /// `Σ_{k=0}^{n} C(n, k) = 2ⁿ` holds for `n ≥ 0` only (at `n = −1` the
     /// sum is empty; SymPy returns `2**n`), and is returned as such for an
-    /// `n` declared non-negative.
+    /// `n` declared non-negative.  A symbolic lower limit adds its own
+    /// condition where the terms have a pole: `Σ_{k=m}^{n} k·k! = (n + 1)! −
+    /// m!` is returned with `m ≥ 0` (at `m = −3, n = −4` the sum is empty and
+    /// the form undefined), `Σ_{k=m}^{n} 1/(k(k + 1)) = 1/m − 1/(n + 1)` with
+    /// `m ≠ 0`, and both plain for an `m` declared positive.
     ///
     /// When no closed form is known the formal `Sum` node is returned.
     /// Sums that provably diverge to `±∞` evaluate to `oo` / `-oo`; for
@@ -238,6 +242,10 @@ impl Expr<Numeric> {
     /// the principal root).  `Π_{k=1}^{n} (2k − 1)` is `2ⁿ·Γ(n + 1/2)/√π`
     /// for every integer `n` (`−1` at `n = −1`), and `(2n)!/(2ⁿ·n!)` for an
     /// `n` declared non-negative.
+    /// A symbolic lower limit adds its own condition, as in
+    /// [`summation`](Self::summation): `Π_{k=m}^{n} k = n!/Γ(m)` is returned
+    /// with `m ≥ 1` (at `m = n = −6` the product is −6 and the form 0), and
+    /// plain for an `m` declared positive.
     ///
     /// Returns the formal `Product` node when no closed form is known.
     ///

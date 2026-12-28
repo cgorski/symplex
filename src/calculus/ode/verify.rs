@@ -74,6 +74,34 @@ pub(crate) fn ode_solution_verdict(
     }
 }
 
+/// Most terms a route of the check multiplies out at a time
+/// ([`expansion_terms_bound`](crate::transforms::expand::expansion_terms_bound),
+/// counted before the expansion is paid for).  The residual of a correct
+/// solution cancels early (81 to 256 terms in the Bernoulli equations looked
+/// at); that of a wrong candidate does not, and its numerator over a common
+/// denominator grows with the power of `y` in the equation: up to 0.60.1 the
+/// check of a wrong candidate of `y′ + y/(x + 1) = e⁻ˣ·y⁴` was bounded by
+/// `8·10⁷` terms and took 5 s (up to 0.52 it did not return within 8 s).  At
+/// this value the verdicts on 448 Bernoulli equations are what they were
+/// without a bound.  Beyond it a route proves nothing.
+const MAX_RESIDUAL_TERMS: usize = 20_000;
+
+/// Does `e` multiply out within [`MAX_RESIDUAL_TERMS`]?
+fn expands_within_budget(arena: &Arena, e: ExprId) -> bool {
+    crate::transforms::expand::expansion_terms_bound(arena, e, MAX_RESIDUAL_TERMS)
+        <= MAX_RESIDUAL_TERMS
+}
+
+/// `e` multiplied out, or `e` itself where that is beyond
+/// [`MAX_RESIDUAL_TERMS`].
+fn expand_within_budget(arena: &mut Arena, e: ExprId) -> ExprId {
+    if expands_within_budget(arena, e) {
+        crate::transforms::expand::expand(arena, e)
+    } else {
+        e
+    }
+}
+
 /// The ODE `ode_expr` with `solution` and its derivatives in the place of
 /// `func` and its derivatives, evaluated and expanded.
 fn solution_residual(
@@ -105,7 +133,7 @@ fn solution_residual(
 
     // Evaluate and simplify
     result = crate::transforms::eval::eval(arena, result);
-    result = crate::transforms::expand::expand(arena, result);
+    result = expand_within_budget(arena, result);
     crate::transforms::eval::eval(arena, result)
 }
 
@@ -118,7 +146,7 @@ fn residual_proved_zero(arena: &mut Arena, result: ExprId) -> bool {
     }
 
     // Try another round of expand + eval for stubborn expressions
-    result = crate::transforms::expand::expand(arena, result);
+    result = expand_within_budget(arena, result);
     result = crate::transforms::eval::eval(arena, result);
     if result == arena.zero {
         return true;
@@ -194,7 +222,8 @@ fn vanishes_on_its_domain(arena: &mut Arena, r: ExprId) -> bool {
     if n == r || !zero_test::nonzero_at_a_sample(arena, d) {
         return false;
     }
-    crate::simplify::ratsimp::numerator_expands_to_zero(arena, r)
+    (expands_within_budget(arena, n)
+        && crate::simplify::ratsimp::numerator_expands_to_zero(arena, r))
         || zero_test::vanishes_by_identity(arena, n)
         || radical_normal_form_is_zero(arena, n)
         || trig_normal_form_is_zero(arena, n)
@@ -379,6 +408,9 @@ pub(super) fn expand_combine(arena: &mut Arena, e: ExprId) -> ExprId {
 /// was rejected: the residual `−C1e^{2x}B^{−3/2} + B^{−1/2} − B^{−3/2}`
 /// is zero only through `B^{−1/2} = B·B^{−3/2}`.
 fn radical_normal_form_is_zero(arena: &mut Arena, r: ExprId) -> bool {
+    if !expands_within_budget(arena, r) {
+        return false;
+    }
     let r = expand_combine(arena, r);
     let terms: Vec<ExprId> = match arena.node(r) {
         ExprNode::Add(cs) => cs.to_vec(),
@@ -459,6 +491,9 @@ fn radical_normal_form_is_zero(arena: &mut Arena, r: ExprId) -> bool {
         new_terms.push(arena.mul(&fs));
     }
     let s = arena.add(&new_terms);
+    if !expands_within_budget(arena, s) {
+        return false;
+    }
     let s = expand_combine(arena, s);
     arena.is_zero_structural(s) || trig_normal_form_is_zero(arena, s)
 }
@@ -496,6 +531,9 @@ fn trig_normal_form_is_zero(arena: &mut Arena, r: ExprId) -> bool {
     let t = crate::transforms::eval::eval(arena, t);
     let t = crate::poly::polybridge::together(arena, t);
     let (num, _) = crate::poly::polybridge::as_numer_denom(arena, t);
+    if !expands_within_budget(arena, num) {
+        return false;
+    }
     let mut num = expand_combine(arena, num);
     for _ in 0..6 {
         if arena.is_zero_structural(num) {
@@ -536,6 +574,9 @@ fn trig_normal_form_is_zero(arena: &mut Arena, r: ExprId) -> bool {
             return false;
         }
         let n = cache.get(&num).copied().unwrap_or(num);
+        if !expands_within_budget(arena, n) {
+            return false;
+        }
         num = expand_combine(arena, n);
     }
     arena.is_zero_structural(num)

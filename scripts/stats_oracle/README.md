@@ -88,8 +88,8 @@ an OLS fit `coef.i` (exact), `se.i`, `t.i`, `p.i`, `rsquared`,
 `rsquared_adj`, `fvalue`, `f_pvalue`, `llf`, `aic`, `bic`.  Values:
 `D:<digits>` (certified; complex as `a+b*i`), `F:<f64>`, `C:<re>,<im>`,
 `Q:<n>/<d>`, `INF`, `-INF`, `NAN` (the exact answer is that symbol), `NONE`
-(no answer by design), `OFF` (a density asked off the support: `density` is
-the formula on the support, the density is 0 there by definition),
+(no answer by design), `OFF` (a density asked off the support: it is 0 there
+by definition, which `density` answers since 0.61.0; not compared),
 `ERR:<variant>:<message>`, and the row-level `*`
 outputs `PANIC:…`, `HANG` (over 60 s), `CRASH:rc=…` (the process died),
 `BADROW:…` (the dumper could not read the row).

@@ -4205,14 +4205,13 @@ fn atom_to_set(
     // An order relation holds only between real numbers.  A finite side
     // free of `var` that is certainly not real makes it hold nowhere,
     // whatever the difference of the sides is: up to 0.59 `x + i > i` was
-    // `(0, ∞)` and `|x| > i` was `(i, ∞) ∪ (−∞, −i)`.  (An equation is
-    // about the difference alone.)
+    // `(0, ∞)` and `|x| > i` was `(i, ∞) ∪ (−∞, −i)`; up to 0.60 `i ≤ i + 1`
+    // held for every `x`.  (An equation is about the difference alone.)
     if !is_eq {
         use crate::base::value_class::ValueClass;
         let mut cache = crate::base::assumptions::AssumptionCache::new();
-        for (side, other) in [(lhs, rhs), (rhs, lhs)] {
+        for side in [lhs, rhs] {
             if !crate::base::walk::contains(arena, side, var)
-                && crate::base::walk::contains(arena, other, var)
                 && ValueClass::of(arena, side).is_finite_proved()
                 && crate::transforms::logic::known_nonreal(arena, &mut cache, side)
             {
@@ -4220,6 +4219,36 @@ fn atom_to_set(
             }
         }
     }
+    // The order holds only where both sides are real, which `lhs − rhs` can
+    // forget: a side with non-real constants is real at the zeros of its
+    // imaginary part only (up to 0.59 `t + i > 2t + i` was `(−∞, 0)`, and
+    // `i·t > i·t − 1`, which holds at `t = 0` alone, every value; up to 0.60
+    // also `t + acos(2) < ∞`).
+    let mut real_at: Vec<ExprId> = Vec::new();
+    if !is_eq {
+        for side in [lhs, rhs] {
+            match crate::transforms::inequalities::real_points(arena, side, var) {
+                None => {}
+                Some(Ok(set)) if set == arena.empty_set => return Ok(set),
+                Some(Ok(set)) => real_at.push(set),
+                Some(Err(e)) => {
+                    return Err(SymplexError::ComputationFailed {
+                        operation: "reduce_inequalities",
+                        reason: format!("could not find where a side is real: {e}"),
+                    });
+                }
+            }
+        }
+    }
+    let where_real = |arena: &mut Arena, set: ExprId| {
+        if real_at.is_empty() {
+            return set;
+        }
+        let mut parts = vec![set];
+        parts.extend_from_slice(&real_at);
+        let meet = arena.set_intersection(&parts);
+        simplify_set(arena, meet)
+    };
     // A side ±∞ against a finite side in `var`: decided by the sign of
     // the infinity, wherever the finite side is defined (`−∞ < x` is ℝ;
     // up to 0.46 "does not involve the variable and cannot be decided").
@@ -4248,10 +4277,11 @@ fn atom_to_set(
             }
             let zero = arena.zero;
             return match crate::transforms::inequalities::lost_domain(arena, &[finite], zero, var) {
-                Ok(Some(domain)) => Ok(domain),
+                Ok(Some(domain)) => Ok(where_real(arena, domain)),
                 Ok(None) => {
                     let (ninf, pinf) = (arena.neg_infinity, arena.infinity);
-                    Ok(arena.interval(ninf, pinf, IntervalKind::Open))
+                    let line = arena.interval(ninf, pinf, IntervalKind::Open);
+                    Ok(where_real(arena, line))
                 }
                 Err(e) => Err(SymplexError::ComputationFailed {
                     operation: "reduce_inequalities",
@@ -4263,7 +4293,7 @@ fn atom_to_set(
     let set = atom_to_set_of_difference(arena, lhs, rhs, rel, is_eq, var, periodic)?;
     let d = arena.sub(lhs, rhs);
     let d = crate::transforms::eval::eval(arena, d);
-    let mut set = match crate::transforms::inequalities::lost_domain(arena, &[lhs, rhs], d, var) {
+    let set = match crate::transforms::inequalities::lost_domain(arena, &[lhs, rhs], d, var) {
         Ok(Some(domain)) => {
             let meet = arena.set_intersection(&[set, domain]);
             simplify_set(arena, meet)
@@ -4276,24 +4306,14 @@ fn atom_to_set(
             });
         }
     };
-    // The order holds only where both sides are real, which `lhs − rhs` can
-    // forget as well: a side with non-real coefficients is real at the
-    // zeros of its imaginary part only (up to 0.59 `t + i > 2t + i` was
-    // `(−∞, 0)`, and `i·t > i·t − 1`, which holds at `t = 0` alone, every
-    // value).
-    if !is_eq {
-        for side in [lhs, rhs] {
-            if let Some(real_at) = crate::transforms::inequalities::real_points(arena, side, var) {
-                let real_at = real_at.map_err(|e| SymplexError::ComputationFailed {
-                    operation: "reduce_inequalities",
-                    reason: format!("could not find where a side is real: {e}"),
-                })?;
-                let meet = arena.set_intersection(&[set, real_at]);
-                set = simplify_set(arena, meet);
-            }
-        }
-    }
-    Ok(set)
+    // One side real everywhere: `lhs − rhs` is real where the other one is, and
+    // its solution is restricted already (to the same points, perhaps
+    // written differently).
+    Ok(if real_at.len() == 1 {
+        set
+    } else {
+        where_real(arena, set)
+    })
 }
 
 /// What `d = 0` is as an equation between rational functions of the
@@ -4336,7 +4356,17 @@ fn atom_to_set_of_difference(
                     Relation::Le => !r.is_positive(),
                 }
             }),
-            None => Truth::Unknown,
+            // An infinite difference has the sign of its infinity (`t + ∞ > t`;
+            // up to 0.60 "cannot be decided"); no equation holds.
+            None => match crate::base::value_class::ValueClass::special_atom(arena, d) {
+                Some(crate::base::value_class::ValueClass::PosInf) => {
+                    Truth::from_bool(!is_eq && rel.accepts(std::cmp::Ordering::Greater))
+                }
+                Some(crate::base::value_class::ValueClass::NegInf) => {
+                    Truth::from_bool(!is_eq && rel.accepts(std::cmp::Ordering::Less))
+                }
+                _ => Truth::Unknown,
+            },
         };
         return match holds {
             Truth::True => Ok(arena.universal_set),

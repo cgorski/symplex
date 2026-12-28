@@ -47,10 +47,9 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use parking_lot::RwLock;
 use tracing::debug_span;
 
-use crate::api::context::ContextInner;
+use crate::api::context::ContextLock;
 use crate::base::errors::SymplexError;
 use crate::base::node::{CtxId, ExprId};
 
@@ -156,7 +155,7 @@ pub enum ExprType {
 #[derive(Clone)]
 pub struct Expr<S: Sort> {
     pub(crate) ctx_id: CtxId,
-    pub(crate) inner: Arc<RwLock<ContextInner>>,
+    pub(crate) inner: Arc<ContextLock>,
     id: ExprId,
     pub(crate) _sort: PhantomData<S>,
 }
@@ -216,11 +215,7 @@ impl<S: Sort> Expr<S> {
     /// arena behind `inner`.  This is the **only** constructor — all other
     /// modules must go through it because the `id` field is private.
     #[inline]
-    pub(crate) fn from_raw_parts(
-        ctx_id: CtxId,
-        inner: Arc<RwLock<ContextInner>>,
-        id: ExprId,
-    ) -> Self {
+    pub(crate) fn from_raw_parts(ctx_id: CtxId, inner: Arc<ContextLock>, id: ExprId) -> Self {
         Expr {
             ctx_id,
             inner,

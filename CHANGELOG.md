@@ -8,6 +8,345 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-29
+
+A release of corrections, with two additions to the interface.  The most
+serious first.  **A numeric integral could miss a part of its integrand and
+return the rest as the whole**, at everyday parameters: the density of two
+normal laws 64 apart integrated to 0.5.  `integrate_numeric`,
+`integrate_numeric_decimal`, `eval_f64` and `eval_decimal` now find where
+each term of the integrand keeps its mass before they place a sample point,
+check that they looked there, and refuse where they cannot.  A closed form of a sum or a product from a symbolic lower
+limit was returned without the condition under which it holds: `Σ_{k=m}^{n}
+1/k` was `nan` at `m = −5, n = −2`, where the sum is −77/60, and
+`Π_{k=m}^{n} k` was `0` at `m = n = −6`, where the product is −6.  A limit
+could be a value at a pole that a step function or an integer parameter
+hides: `limit(x*gamma(floor(y) - 3), x, 0)` was `0` for every `y`, and for
+`y < 4` the expression has no value at all.  An inequality with a constant
+that is not real and does not show it (`acos(2)`) had solutions where it has
+no meaning.  `is_diagonalizable` said no for `[[1, x], [0, 1]]`, which is the
+identity matrix at `x = 0`.  A density was not 0 outside the support of its
+law.  The definite integral of issue #10, refused although the declared signs
+of its parameters settle it, has its value.  `solve` at high degree,
+`eigenvects`, `diagonalize` and `is_routh_stable` return on inputs on which
+they ran without end.  New are a budget for any call (`Budget::run`,
+`CancelToken`, `Context::set_budget`), which in this release stops symbolic
+integration only, and the library's own number types, `symplex::num`, which
+nothing in the library uses yet.
+
+### Breaking
+
+One change can stop a program from compiling: the first.  The others change
+results on purpose; each old result was wrong for some values, claimed more
+than was proved, or did not arrive in reasonable time.  Each entry says what
+changed, and what a caller should do where there is something to do.
+
+- **`ExprTree` implements `Drop`.**  Before: a field could be moved out of an
+  owned tree by a pattern (`match tree { ExprTree::SetUnion { sets } =>
+  stack.extend(sets), … }`).  After: the compiler rejects that (E0509).  The
+  reason is that dropping a deep tree called itself once per level and
+  overflowed the stack (see *Fixed*).  What to do: match on a reference and
+  clone what you keep (`match &tree { ExprTree::SetUnion { sets } =>
+  stack.extend(sets.iter().cloned()), … }`), or take a child out of a mutable
+  tree with `std::mem::replace`.
+- **Sums and products from a symbolic lower limit carry their condition.**
+  Before: `Σ_{k=m}^{n} k·k!` was `(n + 1)! − m!`, and `Σ_{k=m}^{n} 1/k`,
+  `Σ_{k=m}^{n} 1/(k(k + 1))` and `Π_{k=m}^{n} k` were plain closed forms too,
+  undefined or wrong for some integers `m`.  After: `summation` and
+  `product_over` return `Piecewise((form, condition), (Sum, True))`, with `m
+  ≥ 0` for the first and `m ≠ 0` for `1/(k(k + 1))`; such a result contains a
+  `Sum`, so `has_unevaluated()` is `true` for it, and `try_summation` and
+  `try_product_over` return `Err(ComputationFailed)` naming the condition.
+  What to do: declare what you know about the lower limit.  With `m` declared
+  a positive integer all four are the plain forms they were.
+- **Limits through a possible pole have a condition or are refused.**
+  Before: `limit(gamma(floor(y) - 3 + x), x, 0)` was `Gamma(floor(y) - 3)`,
+  and `limit(gamma(k + x), x, 0)` for an integer `k` was `Gamma(k)`.  After:
+  `Piecewise(Gamma(floor(y) - 3) if floor(y) - 3 > 0)` and
+  `Piecewise(Gamma(k) if k > 0)`.  `limit(x*floor(y), x, oo)` was
+  `sign(floor(y))*oo` and is `Piecewise(sign(floor(y))*oo if floor(y) != 0)`.
+  Refused, because the answer differs from region to region: `limit(x*KroneckerDelta(5, y),
+  x, oo)` (it was `sign(KroneckerDelta(5, y))*oo`, and is 0 for every `y` but
+  5), an infinite limit whose finite part depends on an undeclared sign, and a
+  `series` at a possible pole.  What to do: declare the sign of the
+  parameter, or that the integer is positive.
+- **`is_diagonalizable` says `Some(false)` only when the matrix is
+  diagonalizable for no value of its symbols.**  Before: `[[1, x], [0, 1]]`
+  was `Some(false)`, the answer for most values of `x`.  After: `None` (`x :=
+  0` gives `Some(true)`, `x := 1` gives `Some(false)`).  0.60.1 made the same
+  change for `Some(true)`.  `None` can also mean that a right "no" was not
+  proved: on 900 symbolic matrices 196 wrong `Some(false)` became `None`, and
+  so did 29 for which no exceptional value was found.  `diagonalize` keeps the
+  answer for generic values (`Err(NotDiagonalizable)`) and documents it.
+  What to do: read `None` as "depends on the values, or not decided";
+  substitute the values and ask again.
+- **`support()` of a law that is a point mass is that point.**  Before: the
+  support of `Bernoulli(1)` was the integers of `[0, 1]`.  After: those of
+  `[1, 1]`.  The same for `Binomial`, `Geometric`, `NegativeBinomial` and
+  `Poisson` where the parameter is proved to be 0 or 1.
+- **A density or probability mass is 0 at a number outside the support.**
+  Before: the formula of the support was evaluated at every number;
+  `Exponential(2)` had the density `2·e²` at `−1`, and `DiscreteUniform(1, 6)`
+  the mass `1/6` at 7 and at `5/2`.  After: `0`, also at an end that an open
+  interval excludes.
+  With a symbol in the argument, or parameters that leave the support open,
+  the result is the formula that holds on the support, as before.
+- **`solve` factors polynomials up to degree 1,000 only.**  Beyond it the
+  power of the variable, factors in `x^m` and rational roots are split off,
+  and the rest stays in one piece: `RootOf(rest, k)` lists every root once,
+  but the polynomial in it can be reducible, and a quadratic factor of it is
+  not written in radicals.  A polynomial with more than two terms above degree
+  10,000 is refused, and the reason says so.  `nroots` and the numeric value
+  of a `RootOf` are errors beyond a work bound (degree 1,250 at 15 digits).
+  Before, these calls did not return within a minute.
+- **An inequality is refused where it is not decided whether a side is
+  real.**  Before: `exp(I*t) + t > exp(I*t)` had the solution set `(0, oo)`; at
+  `t = 1` its sides are not real.  After: an error (`satisfiable` is `None`).
+  What to do: declare the parameters real, or give their signs.
+- **A numeric integral that cannot be vouched for is an error, and an
+  estimate decides nothing.**  Before: a value, right or not.  After: an error
+  where the place of the integrand's mass cannot be reached or not be shown to
+  have been sampled.  Some right values are lost with it: 99 calls of 23,539 in
+  the benchmark, 12 calls of 5,500 random ordinary integrands (*Known issues*).
+  `is_zero`, `is_nonzero` and `equals` of an expression that holds an
+  unevaluated definite integral are `None`: the estimate was read as a proof.
+  The error that `integrate_numeric_with` states is larger than before (16
+  times the internal estimate, which was up to 80,000 times too small next to
+  a narrow peak).  What to do on an error: split the range near the mass of the
+  integrand (`integrate_numeric_decimal` takes the points), or use a closed
+  form.
+- **The incomplete beta function is refused when its shapes sum to more than
+  the largest double.**  Before: `Beta(4.37·10³⁰⁸, 14)` had, at its mean, a
+  distribution function of `1.0` and a survival function of `0.5355`; they
+  must sum to 1.  After: an error.  Of 6,912 calls with a shape between
+  `4.37` and `4.37·10¹⁰⁰⁰`, 74 were wrong and none is; 1,423 values became
+  refusals, all with a shape beyond `1.8·10³⁰⁸`, and many of them were right.
+
+### Added
+
+- **A budget for any call.**  `Budget::work(units)` allows a number of units
+  of work; one unit is one expression node asked for, so the count does not
+  depend on the machine or the time.  `Budget::with_cancel(&token)` ties a
+  call to a `CancelToken` that another thread can cancel.  `Budget::run(||
+  …)` puts a budget in force for a block and returns a `Budgeted<T>`: the
+  value, and which limit ran out (`hit()`, `into_result()`).
+  `Context::set_budget` sets a default for every call on a context, and each
+  call gets the whole allowance.  Blocks nest, and each thread counts for
+  itself.  `BudgetHit` gains `Work` and `Cancelled`, `BudgetKind` gains
+  `Work`.
+  **In this release only symbolic integration stops**, and with it what
+  integrates (the solver of differential equations): `integrate` returns the
+  unevaluated integral, and `try_integrate` returns `Err(BudgetExhausted {
+  kind: Work })`, or `ComputationFailed` for a deadline or a cancellation.
+  Every other operation is counted, runs to its end, and is complete;
+  `hit()` reports that it went over.  Loops that build no expression nodes
+  are not counted yet: numeric evaluation, quadrature, big integers, exact
+  matrices, linear programs, the statistics in `f64`.  A budget does not
+  yet protect a program from a slow call in general.  A result cut short by a
+  budget is never remembered: the same call without the budget gives the
+  whole answer.  Without a budget every result is what it was.
+- **`symplex::num`: the library's own number types.**  `Integer` (any size),
+  `Rational` (always in lowest terms), `Decimal` (an exact decimal number, for
+  reading, printing and comparing, without arithmetic) and `Complex64`.
+  Until now the library's integers and fractions were `num_bigint::BigInt` and
+  `num_rational::Ratio<BigInt>`, types of crates that are themselves before
+  1.0.  Nothing in the library takes or returns the new types yet; later
+  releases move the interface onto them.  `Integer` and `Rational` have their
+  operators with every primitive integer type on either side (`1 / &q`, `&n %
+  7_u8`), three kinds of division with remainder, and a `checked_` form of
+  every division that panics on a zero divisor.  `Rational::new(1, 0)` is an
+  error where `Ratio::new(1, 0)` panics.  `Decimal::from_rational` rounds a
+  fraction to a number of significant digits (ties to even).  The quotient of
+  two `Complex64` does not overflow on the way: `1/(1e200 + 1e200i)` is
+  `5e-201 - 5e-201i`, where `num_complex` gives `0`.  Until the interface has
+  moved, `symplex::num::Complex64` and the `Complex64` of the prelude
+  (`num_complex`) are different types.
+
+### Fixed
+
+The counts are "before → after" over generated cases, each compared with an
+independent computation (mpmath, exact arithmetic, SymPy).
+
+#### Definite integrals
+
+- **Linear denominators whose parameters have declared signs (issue #10).**
+  `∫₀¹ dx/(a·x + b·(1 − x))²` for `a`, `b` both declared positive, or both
+  negative, was left unevaluated and is `1/(a*b)`.  The zero of the
+  denominator, `−b/(a − b)`, could not be placed because the sign of `a − b`
+  is open; the signs of the denominator at the two ends are known and show
+  that there is no zero between them.  The value holds for `a = b` too.  Where
+  a formula needs `a ≠ b` (`ln(a/b)/(a − b)`) the result is a `Piecewise` with
+  both cases.  The same for products of such factors, on half-lines, and for
+  logarithms, powers and exponentials of such a line.  With undeclared,
+  complex or mixed signs the integral stays unevaluated: it diverges for some
+  of the values.  Of 335 integrals that the declared signs settle, 153 were
+  answered and all are.
+- `∫_c^∞ dx/((g·x + h)³·(b·x/3 + h/3)³)` for positive parameters was divided
+  by `(b − g)⁵` and `nan` at `b = g`; it has the case `b = g` now.  Some
+  answers for products of lines that were right are written differently (26 of
+  550 in one set): with a condition, or with one logarithm instead of several.
+
+#### Numeric integrals
+
+- **A numeric integral no longer loses a part of its integrand.**  Over the
+  real line the density of `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` was `0.5`
+  and is `1`; that of `Normal(−2805, ln 2)` was `0` and is `1`; `1/2·Gamma(5/2,
+  10⁻²⁰) + 1/2·Normal(0, 1)` was `0.5` and is `1`; over `[0, ∞)`
+  `LogNormal(−300, 1)` was `0` and is `1`; `10⁴·exp(−10⁴x) + 1` over `[0, 1]`
+  was `1` and is `2`; `exp(−10⁴(sin x + 1/3)²)` over `[−π, π]` was `0.0188` and
+  is `0.0376`.  The quadratures compared two rules that had both stepped over
+  the same part and therefore agreed.  Of 23,539 calls on 10,235 integrals with
+  known values, 3,241 were wrong and none is; 1,808 refusals became right
+  values.
+- `integrate_numeric` of `exp(sin(x + 10^17))` over `[0, 10]` was `9.0542` and
+  is `11.0857`: a wave so far out is not evaluated in `f64` any more.
+- `integrate_numeric_decimal` with `QuadRule::GaussLegendre` prints only digits
+  that the default rule confirms.  Of 3,343 integrals 760 were wrong by this
+  rule, none is.
+- **An estimate decides nothing.**  With `I` the integral of the density of
+  `Normal(−2805, ln 2)`, which is 1, `(I − 1).is_zero()` was `Some(false)`; it is
+  `None`.  A geometric series whose ratio is such an integral had a value where
+  it diverges.
+
+#### Sums and products
+
+- **Closed forms with a symbolic lower limit** (see *Breaking*).
+  `Σ_{k=m}^{n} C(k + 2, k)/2^k` was `nan` at `m = −1, n = 3` (21/4) and `−8`
+  at `m = −6, n = −1` (0); `Σ_{k=m}^{n} k·k!` was `zoo` for the empty sum `m =
+  −3, n = −4` (0); `Σ_{k=m}^{n} 1/k` was `nan` at `m = −5, n = −2` (−77/60);
+  `Π_{k=m}^{n} k` was `0` at `m = n = −6` (−6).  4,884 forms of sums at every
+  pair of limits from −6 to 6: 541 were wrong somewhere, none is; 981 products:
+  212 → 0.
+- **A numeric start below the first nonzero term.**
+  `Σ_{k=−100}^{5000} C(k + 2, k)·k^30/2^k`, both limits numbers, was
+  `−8.4·10^−1388` and is `2.5·10^40`; `Σ_{k=−6}^{n} C(k + 2, k)/2^k` was `−8` at
+  `n = −1` (0).
+- A term that contains the upper limit: `Σ_{k=1}^{n} 1/(n + k)` was `nan` at
+  `n = −3` (47/60).
+
+#### Limits and series
+
+- **A pole hidden by a step function or an integer parameter** (see
+  *Breaking*).  `limit(x*gamma(floor(y) - 3), x, 0)` was `0` and is
+  `Piecewise(0 if floor(y) - 3 > 0)`.  The same for `ceiling`, `sign`, `max`,
+  `min`, `Heaviside`, `Piecewise` and a symbol declared an integer, in every
+  function with tabulated poles, in `factorial`, `harmonic`, `tan` and
+  `atanh`, and in a divisor: `limit(1/(x + floor(y) - 3), x, 0)` was
+  `1/(floor(y) - 3)`, infinite for `3 ≤ y < 4`.  Many limits of this kind that
+  were refused have their value with its condition now.
+- `series` refuses a constant that is infinite as a coefficient
+  (`series(x^2*E1(0), x, 0, 4)` was `x^2*expint(1, 0)`) and an expansion that
+  has another form at a hidden pole (`series(gamma(k + x), x, 0, 2)` for an
+  integer `k` had no term in `1/x`).
+- The incomplete beta function at an end point where its integral diverges is
+  no limit value any more: `limit(betainc(-1, 1/2, x, 1/3), x, 0, '+')` was
+  `betainc(-1, 1/2, 0, 1/3)` and is refused.
+- **The finite part of an infinite limit.**  `limit((y - 1)*uppergamma(0, x) +
+  x, x, 0, '-')` was `sign(y - 1)*oo` and is `-(y - 1)*pi*I + sign(y - 1)*oo`;
+  `limit((y - 1)*x + I, x, oo)` was `sign(y - 1)*oo` and is `sign(y - 1)*oo +
+  I`.  `limit(x + uppergamma(0, r/x), x, oo)` for a real `r` was `oo - I*pi`,
+  right for `r < 0` only; it is refused until the sign of `r` is declared.
+- The zeros of the beta function, and of the reciprocals of `gamma`,
+  `factorial` and `digamma`, are seen in a divisor: `limit(ln(x +
+  2)/beta(floor(y) + 1/2 + 2*(x - 1), 1/2), x, 1)` had a value where the beta
+  function is 0.
+- `limit(polylog(1/2, x + 1), x, 0)` was `zeta(1/2)`, where the function is
+  infinite, and is refused; `series(polylog(-1, x + 1), x, 0, 4)` was a power
+  series beginning with `-1/12` and is `1/x + x^(-2)`.
+
+#### Inequalities and `solve`
+
+- **A constant that is not real and does not show an `i`.**  An inequality
+  holds only where both sides are real: `t + acos(2) > 2*t + acos(2)` was
+  `(-oo, 0)` and is `EmptySet`; `(t - 1)*acos(2) + t > 0` was `EmptySet` and is
+  `{1}`; `acos(2)*t > acos(2)*t - 1` was every value and is `{0}`.
+  `satisfiable` agrees.
+- **`±oo` has a sign in an inequality.**  `abs(t) - oo < 0` was `EmptySet` and
+  is `(-oo, oo)`; `t*oo > 0` was `EmptySet` and is `(0, oo)`; `t + oo > t` was
+  refused and holds.
+- `abs(t - 1) + log(t) > log(t)` was `(-oo, 1) ∪ (1, oo)` and is `(0, 1) ∪ (1,
+  oo)`: the domain of a term that cancels is kept next to an absolute value,
+  `sign`, `min` and `max` too.  Of 8,308 inequalities 1,769 had a wrong set;
+  6 of them are refused now, the others are right.
+- **`solve` returns at high degree.**  `solve(x^3000 + x + 1)` did not return
+  in 600 s and takes 0.03 s (see *Breaking* for what is not factored).
+
+#### Matrices and control
+
+- **`eigenvects` and `diagonalize` return** for matrices with constants such
+  as `π`, `e` or `ln 2` in their entries, and for matrices with a symbol, where
+  they ran without end; many that were refused are answered.  The eigenvectors
+  are read off the characteristic polynomial where the elimination cannot
+  decide a pivot or grows too large.  On 1,632 matrices: calls that do not
+  return 23 → 0, lists of eigenvectors 1,170 → 1,295, all right.
+- **`is_routh_stable` returns** for polynomials with constant coefficients: a
+  system with poles at a distance of `10⁻⁴⁰⁰` from the imaginary axis did not
+  return and is `Some(false)`.  Such coefficients are decided by certified
+  enclosures.
+- `is_diagonalizable` of `[[1, x], [0, 1]]` (see *Breaking*).
+- `eigenvals` of some 4×4 matrices no longer panics in a debug build (a
+  refused determinant inside `discriminant_symbolic`);
+  `resultant_symbolic` had the same assertion.
+
+#### Statistics
+
+- **Densities outside the support** (see *Breaking*).  `Uniform(0, 1)` under
+  `exp((x − 1/10)³)`, whose values are at least `e^(−1/1000)`, had the density
+  `0.851` at `1/2` and has `0`.  Of 4,828 densities 965 were wrong, none is.
+- **Point masses.**  The mean of `Geometric(1)` truncated to `[1, 2049]` was
+  `nan` and is 1; the entropy of `Bernoulli(1)` was `nan` and is 0.
+- **Quantiles of a reflected law.**  `−X` for `X` with the law `Poisson(49/100)`
+  had the quantile 0 at every level; at `10⁻⁵` it is −6.  The same for every law
+  on 0, 1, 2, … with a mean of at most 1/2.  4,536 calls: 180 wrong and 321
+  refused → none.
+- **Quantiles among the smallest positive doubles** meet their level: the
+  0.1-quantile of the cube of `Beta(1/100, 500)` was `1.925e-308` and is
+  `1.4555e-309`.
+- The F law at a huge parameter: `FDistribution(4.37·10⁴⁰⁰, 1).cdf(1/2)` was
+  `0.1319` (right: `erfc(1) = 0.1573`) and is refused (see *Breaking*).
+
+#### Core
+
+- **Dropping, cloning and comparing an `ExprTree` no longer recurses.**  A
+  tree of 3 million levels overflowed the stack when it was dropped or cloned.
+
+### Performance
+
+- `solve` at high degree, CPU seconds, 0.60.1 → now (limit 60 s):
+
+  | polynomial | degree 1,000 | 3,000 | 10,000 |
+  |---|---:|---:|---:|
+  | `x^n + x + 1` | 6.4 → 1.5 | over 60 → 0.03 | over 60 → 0.40 |
+  | dense, coefficients −9 to 9 | 35.0 → 4.2 | over 60 → 0.22 | over 60 → 1.9 |
+  | `x^n - 2` | 0.15 → 0.11 | 0.93 → 0.42 | 4.9 → 1.1 |
+
+  The 65,536 roots of `x^65536 - 2` take 7 s (60 s before).  Degree 1,000 is
+  slower than 3,000 because it is still factored.
+- Factorization over ℤ is faster at high degree: `x^600 + x + 1` took more
+  than a minute and takes 2 s.
+- `check_ode_solution` bounds the terms it multiplies out: a wrong candidate
+  for `y′ + y/(x + 1) = e^(−x)·y⁴` took 4.6 s; the longest check of 954 took
+  6.8 s and takes 1.0 s.
+- Far quantiles of order statistics: the upper quantile of the first of two
+  draws from `ChiSquared(61)` at the level `10⁻³⁰⁰` takes 0.03 s (0.4 s
+  before).
+- The integral of the density of the first of two draws from `ChiSquared(61)`
+  over `[0, ∞)`: 1.1 s → 0.02 s.  It was the slow input of both red nights since
+  0.60.1.
+- **Slower:** numeric integrals, which now look before they sample: the median
+  of `integrate_numeric` on the benchmark goes from 4 to 7 ms and of 12 digits
+  from 127 to 150 ms; 205 right values take more than a second longer.  Calls
+  over 10 s fall from 71 to 42.
+  Limits at 0, which check more functions for poles: the 200,000 of the golden
+  corpus take 140 s instead of 125 s (12 %), `series` 3 % and all 31
+  operations together 0.9 % more.  40 results of the 6.2 million are the same
+  as before and more than 1.2 times slower plus 20 ms, by at most 0.5 s; 58
+  others are slower because a wrong or unconditional answer became a right or
+  conditional one, by up to 4 s.
+  Inequalities: 8,308 calls take 26.3 s instead of 19.2 s, mostly for answers
+  that were refusals.  Quantiles near `10⁻³⁰⁸`: 22 of 768 calls, the worst 58
+  → 204 ms.
+
 ### Infrastructure
 
 - **Windows and macOS are tested.**  A new workflow, `platforms.yml`, runs
@@ -18,37 +357,95 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   functions and did not know how Windows prints a NaN, the other sampled a
   cancelling quotient in `f64` further than the platform's `exp` allows.
   No library code was involved.
-- **When a release may be tagged.**  CI, the statistics oracle and the 13
-  randomized targets have to be green on the commit, with one exception: an
-  input that is only slow does not hold up a release when a replay shows it
-  to be as slow on the previous release.  A failed check, a wrong answer, a
-  crash and a new slowdown always do.
+- **When a release may be tagged.**  CI, the tests on Windows and macOS, the
+  statistics oracle and the 13 randomized targets have to be green on the
+  commit, with one exception: an input that is only slow does not hold up a
+  release when a replay shows it to be as slow on the previous release.  A
+  failed check, a wrong answer, a crash and a new slowdown always do.
+- **A withdrawn dependency.**  Before a dependency that was withdrawn, or has
+  an advisory, is replaced, the reason is looked up and written here (the rule
+  is in `CONTRIBUTING.md`, "Dependency policy").
 - `actions/checkout` 5 → 7 in all workflows.
 - **Dependencies with security advisories updated in the lock file:**
   `serde_json` 1.0.149 → 1.0.157 (RUSTSEC-2026-0649, -0650 and -0659: two
   of them concern its `RawValue` type, whose feature this crate does not
   enable) and `rand` 0.8.5 → 0.8.8 and 0.9.2 → 0.9.5 (a soundness advisory
   of low severity; `rand` comes in through `astro-float` and `proptest`).
-  `pin-project-lite` 0.2.17 → 0.2.19 (0.2.17 was withdrawn).  The corpus of
-  6.2 million results is unchanged.
+  `pin-project-lite` 0.2.17 → 0.2.19 (its author withdrew the older versions
+  for a soundness bug in a combination of features that neither this crate
+  nor `tracing`, through which it comes in, uses).  The corpus of 6.2
+  million results is unchanged.
   A program that uses the crate resolves its own versions: run `cargo
   update`.
 
 ### Known issues
 
-- **A definite integral with parameters is refused although their declared
-  signs settle it** (issue #10).  `integrate_definite` of
-  `1/(a·x + b·(1 − x))²` over `[0, 1]` stays an unevaluated `Integral` when
-  `a` and `b` are both declared positive, or both negative; the value is
-  `1/(a·b)`.  The reason given is that the zero of the denominator,
-  `−b/(a − b)`, cannot be placed: the sign of `a − b` is open, although a
-  linear denominator whose two end values have one sign has no zero between
-  them.
+- **Numeric integrals are estimates.**  Two rules agree, and every place where a
+  term of the integrand is known to concentrate was sampled; that is a check,
+  not a proof.  An integrand with a narrow feature that its formula does not
+  show can still be misjudged.  Refused although the value exists, with
+  ordinary parameters: `1 − exp(−exp(−(x − c)²))` over the real line for `c =
+  50`, `ln(cosh(x/30)) − x/30 + ln 2` over `[0, ∞)`, some products with `1 −
+  tanh(a·x)` and `1/(1 + e^…)`.  Sums of 20 and more narrow terms can take more
+  than 10 s.  The error `integrate_numeric_with` states was smaller than the
+  true one in 15 of the test integrals (the values were right to `1.2·10⁻⁹`).
+- **Definite integrals with parameters that are still refused.**  A quadratic
+  denominator (`x² + a·x + b`, `a·x² + b·(1 − x²)` with positive `a`, `b`);
+  two different lines under functions that are not rational; an answer that
+  holds only under a condition on undeclared parameters.  An answer with a
+  quadratic factor can still be divided by an expression in the parameters
+  that can be 0; only linear denominators are checked.
+  `∫_c^d x^10000/(a·x + b)² dx` does not return in 12 s, as before.
+- **Sums.**  A free parameter in a pole is taken as generic: `Σ_{k=0}^{n}
+  1/(k + a) = H(n + a) − H(a − 1)` is `nan` at `a = −5, n = 3`, where the sum
+  is −77/60.  A closed form can have a value where the sum has none (`1/m −
+  1/(n + 1)` for a range that contains the pole 0); it is documented to hold
+  where no term is at a pole.  `Σ 0^(k − 1)` is 1 over `1..5` and `nan` over
+  `1..2049` and `1..∞` (right: 1).  `Σ_{k=m}^{∞} C(k + 2, k)/2^k` stays
+  unevaluated for a symbolic `m`.
+- **A limit that is still wrong**, as in 0.60.1: `limit(3*ln(x)^2 + I*x + I, x,
+  0)` is `oo` from both sides; from the left its imaginary part is infinite
+  too.
+- **Limits that are refused.**  A value with a condition is found by
+  substitution, or by taking constant terms and factors off the outside, only:
+  `gamma(floor(y) - 3 + x)*sin(z*x)/x` at 0 is refused.  About a dozen right
+  values of the test corpus became refusals (`limit(cosh(acosh(x/y)), x,
+  oo)`), because the library does not know the expression to be real.
+  `limit(x*beta(k, x), x, 0, '+')` for an integer `k` is refused with a reason
+  that is not true for `k > 0`.
+- **Inequalities.**  A side whose imaginary part is periodic, or holds a
+  parameter of undeclared sign, is refused; so is `t + log(2) > t`.  Nine of
+  the 8,308 test cases had a right set, found without a proof, and are refused.
+  An inequality with a dense polynomial that has real roots takes 2 s at
+  degree 100, 16 to 19 s at 200 and more than a minute at 1,000.
+- **Roots at high degree.**  `nroots`, and the value of a `RootOf`, take 14 to
+  52 s at degree 1,000.
+- **Matrices.**  `rank`, `rref` and `nullspace` have no way to refuse and can
+  still run without end (`(A − λI).rank()` for an eigenvalue `λ` of a matrix
+  with `π` or `e` in its entries).  Of the 1,632 test matrices `jordan_form`
+  refuses ten, on which it did not return before, and `eigenvects` refuses
+  seven because two eigenvalues in radicals are not proved different.  Nothing
+  above 8×8 was measured.
+- **Statistics.**  49 quantiles of order statistics of `Laplace(−2, 10⁻¹⁰⁰)`
+  are refused.  `Poisson(0)`, which only the unchecked constructor accepts, has
+  no quantiles.
+- **The budget of a context counts per step.**  An operation made of several
+  steps on the context (the determinant of a symbolic matrix, `diff_n`) gets
+  the allowance of `Context::set_budget` for each step; `Budget::run` bounds
+  the whole.  `try_integrate_definite` and `try_solve_ode` do not name the
+  budget when it stopped them.
+- **`ExprTree`**: its derived `Debug` and its `Serialize` and `Deserialize`
+  still call themselves once per level.
+- `numeric::best_rational_approx` with a bound of 0 panics (a division by
+  zero); `Rational::best_approximation` does not.
 - **The nightly randomized tests on the code of 0.60.1.**  In the 32 nights
   from 2026-11-26 to 2026-12-28, 30 were green.  The two red ones are one
-  input of `fuzz_stats` at the edge of the 30 s limit: four quantiles at the
-  level `10⁻³⁰⁰` of the first of two draws from `ChiSquared(61)`, slow and
-  not wrong.
+  input of `fuzz_stats` at the edge of the 30 s limit, slow and not wrong; the
+  integral in which its time went is fast now (*Performance*): @RED@.
+- **The campaign on this release** (the sanitizer build, 48 processes, half of
+  the nightly job's time limit, inside the envelope): no failed check, where
+  the same campaign without the repair of the numeric integral had ten.
+  @CAMP@
 - **The campaign that 0.60.1 announced as still to be run** (its *Known
   issues*, "The nightly run of `fuzz_stats`, honestly") was run on the
   library code of the release: the sanitizer build, 48 processes, half of
@@ -60,6 +457,61 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   was corrected before the release.  Most of the slow inputs are
   characteristic functions and moments left as integrals, and quantiles at
   far levels.
+
+### Measured
+
+Each group of changes was measured on its own, against the library code of
+0.60.1.
+
+- **Golden-output harness** (200,000 random expressions × 31 operations):
+  the changes to limits and series alter 1,440 results, all of `series` (774),
+  `limit` at 0 (477) and `limit` at infinity (189); the other groups alter
+  none.  The corpus has no sums, matrices, inequalities or statistics; those
+  rest on the benchmarks below.
+- **Limits and series**, 70,338 calls, mpmath at 50 digits near the point:
+  wrong 11,302 → 246 by the raw comparison.  Of the 246, looked at one by one,
+  12 were wrong, as they were before, and 5 of them have been repaired since;
+  the others are right at
+  a higher precision, exceptional values of a parameter that the generic
+  reading leaves out, or artefacts of the comparison.  96 values that were
+  right are refused.
+- **Sums and products**: 4,884 forms of sums at about 140,000 pairs of limits,
+  7,384 wrong values → 0; 981 forms of products, 8,409 → 0; 189 sums with large
+  degrees, far poles and long ranges, 1,081 → 0.  336 sums and 240 products
+  that were plain are conditional; no form that was right at every tested pair
+  became a refusal.
+- **Inequalities**: 8,308 cases, membership at about 35 points each: 1,769
+  wrong sets → 0, 2,393 refusals → right answers, 9 right answers → refusals.
+- **Numeric integrals**: 10,235 integrals (mixtures of eleven families of laws
+  at everyday and at extreme scales, integrands that are no densities, finite
+  ranges, narrow steps, sums of many terms), 23,539 calls at `f64`, 12 and 30
+  digits: 3,241 wrong → 0, 4,193 refused → 2,959, 1,808 refusals → right values,
+  102 right values → refused or not finished in 60 s.  Through the other four
+  entries (3,343 integrals each): 760, 689, 623 and 619 wrong → 0.  5,500 random
+  ordinary integrands: no value differs, 12 calls that were answered are
+  refused.
+- **Definite integrals with parameters** (issue #10): on four sets of 800 to
+  4,424 cases, right answers 153 → 336, 548 → 1,391, 27 → 608 and 850 → 1,020;
+  wrong 2 → 0.  No divergent integral was given a value, and no value became a
+  refusal.
+- **Matrices**: 1,632 matrices, calls that do not return 23 → 0, no answer
+  became a refusal; `is_stable` and `is_routh_stable` on 957 systems, 2 → 0;
+  `is_diagonalizable` on 900 symbolic matrices, wrong `Some(false)` 196 → 0;
+  Jordan forms, calls that do not return 10 → 0.
+- **Statistics**: quantiles of order statistics, 4,480 calls, 4 wrong → 0, 121
+  refusals → values, 175 s → 26 s; densities, 4,828, 965 wrong → 0; point
+  masses, 7,514, 36 wrong → 0 and 185 `nan` or refusals → values; 242 laws × 34
+  calls, 12 wrong → 0.  The statistics oracle: 8,156 cases, no unexplained
+  failure.
+- **The budget's meter** costs 0.3 to 0.5 % of the cycles of building an
+  expression whose nodes exist already, and nothing measurable for new nodes;
+  the golden corpus runs 0.07 to 0.68 % more instructions.
+- **`symplex::num`**: 1,260,000 random cases against the types it is to
+  replace, no difference.  `Rational` is faster than the operators of
+  `Ratio<BigInt>` in every row measured (adding two small fractions 16 ns
+  against 415 ns), and `Integer` is as fast as `BigInt` (0.98 to 1.07).
+- **Rubi harness** (run for the limits and for the definite integrals): no
+  wrong answer, and the counts of 0.60.1.
 
 ## [0.60.1] - 2026-11-26
 

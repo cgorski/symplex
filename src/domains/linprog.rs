@@ -215,6 +215,7 @@ impl LpMeter {
             deadline: self.budget.deadline,
             time_limit: None,
             max_pivots: self.budget.max_pivots.map(|m| m.saturating_sub(self.spent)),
+            ..self.budget.clone()
         }
     }
 

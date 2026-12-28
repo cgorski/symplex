@@ -19,6 +19,7 @@ pub(crate) mod graph;
 pub mod interval;
 pub mod libfn;
 pub(crate) mod node;
+pub(crate) mod number;
 pub mod numeric;
 /// The CPU-time assertions of the integration tests (`tests/perf_assert/`,
 /// one file for both) for the `#[cfg(test)]` modules of `src/`:

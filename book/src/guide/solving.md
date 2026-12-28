@@ -20,6 +20,8 @@ A symbol without assumptions is complex: `eˣ = −1` gives its principal root `
 
 `solve_or_empty` maps every error to an empty vector when you do not care why.
 
+Polynomials of high degree are solved too (`x^3000 + x + 1` in 0.03 s). Up to degree 1,000 the polynomial is factored first. Beyond it only the power of the unknown, factors in `x^m` and rational roots are split off, and `RootOf(rest, k)` lists each remaining root once, for a `rest` that can be reducible. Above degree 10,000 a polynomial with more than two terms is `Err(ComputationFailed)`.
+
 ```rust
 use symplex::prelude::*;
 
@@ -234,6 +236,8 @@ fn main() {
 ## Inequalities
 
 `solve_gt`/`ge`/`lt`/`le` return a `SetEx` (sign-chart method; absolute values supported). `reduce_inequalities` and `BoolEx::solve_for` handle conjunctions — see [Sets and Logic](./sets-and-logic.md).
+
+An order relation holds only between real numbers, so a point where a side is not real is no solution: `t + acos(2) > 2*t + acos(2)` has the solution set `EmptySet`, because `acos(2)` is not real, and `(t - 1)*acos(2) + t > 0` has `{1}`. Where it is not decided whether a side is real, the `try_` forms return an error. `±oo` has a sign but is no real number: `abs(t) - oo < 0` holds for every real `t`.
 
 ```rust
 use symplex::prelude::*;

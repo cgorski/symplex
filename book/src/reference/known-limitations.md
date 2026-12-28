@@ -1,6 +1,6 @@
 # Known Limitations
 
-What is not in the library yet, and what is in it and known to be imperfect, at 0.60. Every example on
+What is not in the library yet, and what is in it and known to be imperfect, at 0.61. Every example on
 this page was run against that code. The `CHANGELOG.md` entry of each release has a *Known issues*
 section with more detail; if you meet something that is not listed here or there, it is a bug worth
 reporting.
@@ -38,27 +38,17 @@ reporting.
 
 **Numerical evaluation**
 
-- **A numeric integral can miss a narrow part of its integrand and certify the rest.** The density of
-  `1/2·Gamma(5/2, 10⁻²⁰) + 1/2·Normal(0, 1)` over the real line integrates to `0.5`:
-  `integrate_numeric` returns `Ok(0.5)` with a claimed error of `1.2e-11`, and
-  `integrate_numeric_decimal` prints `0.5` with 12 and with 30 certified digits. The integral is 1.
-  The gamma half lies within `10⁻²⁰` of 0, behind the values of the normal half; no node of the
-  quadrature reaches it. With a scale of `10⁻⁶` only `integrate_numeric` is wrong. Expect this
-  wherever the parts of a sum live on scales that differ by many powers of ten: of 1,452 integrals
-  of such mixtures (scales `10³` to `10³⁰⁰` apart) 473 values of `integrate_numeric` and 378 at 12
-  certified digits are wrong in 0.60.1. The closed forms of the statistics module (`cdf`,
-  `characteristic_function` where the law has them) do not go through the quadrature.
-  It does not need extreme numbers: the density of `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` over the real line
-  integrates to `0.5`, and that of `Normal(−2805, ln 2)` to `0`, by `integrate_numeric` and with certified
-  digits alike (0.60.0 and 0.60.1). Until this is fixed, split the range of a numeric integral at points near
-  the mass of the integrand, or use the closed forms (`cdf`, `mean`, `mgf`, …).
-- `integrate_numeric` returns `0.0` for a density whose mass lies between two nodes of the
-  quadrature: `LogNormal(-300, 1)` over `[0, ∞)`, whose integral is 1.
-- Since 0.60.1 `integrate_numeric` refuses an estimate that is not larger than its own error
-  estimate (it returned `6.13e-66` for the density of `Normal(0, 10⁸⁰)`, which integrates to 1),
-  and an integral of which a piece next to a far singular point was seen by no node. Such a
-  refusal can take up to 4 s, and some refused integrals have a value: for `Normal(0, 10⁸⁰)`,
-  `integrate_numeric_decimal` at 12 digits answers `1`.
+- **The value of a numeric integral is an estimate with a checked error, not a proof.** Two
+  successive rules agree, and every place where a term of the integrand is known to concentrate was
+  sampled. An integrand with a narrow feature that its formula does not show can still be misjudged:
+  give such points explicitly (`integrate_numeric_decimal` takes them). Up to 0.60.1 the places were
+  not looked for, and the density of `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` integrated to `0.5`. Such an
+  estimate decides no question: `is_zero`, `equals` and the comparisons of an expression that holds an
+  unevaluated integral are undecided.
+- A numeric integral is refused where its mass cannot be reached or where it cannot be shown to have been
+  sampled, and some refused integrals have a value: `1 − exp(−exp(−(x − 50)²))` over the real line,
+  `ln(cosh(x/30)) − x/30 + ln 2` over `[0, ∞)`, some products with `1 − tanh(a·x)`. A refusal can take some
+  seconds; integrals of sums of 20 and more narrow terms can take more than 10 s.
 - `eval_decimal(n)` prints digits inside a tracked error bound or returns an error. The bound is
   proved for the elementary functions and most special-function kernels; for some kernels — among
   them Bessel functions of large order, the orthogonal polynomials and `ζ` left of 0 — its
@@ -67,10 +57,6 @@ reporting.
   orthogonal polynomial of a large degree) is an estimate with a margin, not a proof, and refusals are
   not monotone in the digits: `besselj(1000, 200273630423430773792713/10^20)` prints at 16 and 30
   digits and is `PrecisionExhausted` at 50.
-- The quadratures (`integrate_numeric`, `integrate_numeric_decimal`, `eval_decimal` of an
-  unevaluated integral) accept a value when two rules or two levels agree. A spike much narrower
-  than the node spacing, or a breakpoint at a huge offset that rounding moves, can be missed
-  without an error.
 - A part of a value that is not 0 but lies below the exponent range is refused in most cases and
   still dropped in some: `gamma(pi - I*exp(-3*10^9)) + sqrt(2)` prints a real number.
 - Refused although a value exists: `elliptic_pi(1/3, 10^600 + I)` and `ln(-2 + I*exp(-10^10))`
@@ -79,7 +65,8 @@ reporting.
   `3·10⁹` next to the mode (the distribution function of `Poisson(2.8·10¹⁰)` at its median);
   `uppergamma(1/10, 4/3)` and `expint(2, 4/3)` at 600 digits; `besselj(8171/4, 9805/4)` from 71
   digits on.
-- `eval_f64` of an expression that holds an unevaluated definite integral is certified to 8 digits
+- `eval_f64` of an expression that holds an unevaluated definite integral is estimated, with a checked
+  error of 8 digits
   (a relative error below `2⁻³⁰`), not rounded to the nearest `f64`: of 416 integrals tried, 149
   came out as the nearest `f64`. Parse `eval_decimal(20)` when you need the nearest one.
 - An integral whose mass lies in a thin layer at an end of its range is refused, not evaluated: the
@@ -101,9 +88,17 @@ reporting.
 - A set expression stays unevaluated where a member is real or not real but not proved so: `{p + I} \
   ℝ` for a positive `p` stays `{p + I} \ (-oo, oo)` (it is `{p + I}`), and `reals.contains(p + I)` is
   `None`.
-- An inequality with a side that is not real through a constant without a literal `I`, next to the
-  variable, still gets a set: `t + acos(2) > 2*t + acos(2)` for a real `t` is `(-oo, 0)` (it holds
-  nowhere; with a literal `I` the result is `EmptySet`).
+- An inequality is refused where it is not decided whether a side is real: `exp(I*t) + t > exp(I*t)`,
+  or `t + I*a - I*b > 0` for undeclared `a` and `b`. `t + log(2) > t` is refused too ("condition does
+  not involve the variable").
+- `solve` factors a polynomial up to degree 1,000. Beyond it only the power of the variable, factors in
+  `x^m` and rational roots are split off: every root is listed once, as `RootOf(rest, k)`, but `rest` can
+  be reducible. A polynomial with more than two terms above degree 10,000 is refused. `nroots` and the
+  value of a `RootOf` take 14 to 52 s at degree 1,000 and are errors beyond about 1,250.
+- The closed form of a sum with a free parameter in a pole is generic: `Σ_{k=0}^{n} 1/(k + a)` is
+  `harmonic(n + a) - harmonic(a - 1)`, which is `nan` at `a = -5`, `n = 3`, where the sum is `-77/60`.
+  A closed form is claimed only where no term is at a pole; elsewhere it can have a value although the
+  sum has none.
 - `eigenvals` is an error where a factor of the characteristic polynomial has no exact roots in the
   library: an irreducible factor of degree 5 or more with symbolic coefficients, or of degree 3 or
   more with `π`, `e` or `ln 2` in it. Only a matrix of rational numbers always has its eigenvalues (as
@@ -117,16 +112,22 @@ reporting.
   `x > 0`, `gamma(x + 1) - x*gamma(x)`, `asin(x) + acos(x) - pi/2`, `besselj(1/2, x) -
   sqrt(2/(pi*x))*sin(x)` — nor a sum of two different constant identities. Where every pivot is
   decided, the result still holds for most values of the symbols, not for every value.
-- Matrix verdicts with symbols: `is_diagonalizable` is `Some(true)` only when the matrix is
-  diagonalizable for every value of its symbols, but `Some(false)` is the answer for most values
-  (`[[1, x], [0, 1]]` is `Some(false)` and is the identity matrix at `x = 0`).
+- Matrix verdicts with symbols: `is_diagonalizable` is `Some(true)` or `Some(false)` only when that is
+  the answer for every value of the symbols; `None` means that it depends on the values (`[[1, x],
+  [0, 1]]` is the identity matrix at `x = 0`) or is not decided: of 220 right "no" for symbolic matrices
+  29 are not proved and are `None`. `diagonalize` still answers for most values (`NotDiagonalizable`
+  for that matrix).
   `StateSpace::is_controllable` and `is_observable` answer for most values too (`A = diag(1, x)`, `B
   = (1, 1)ᵀ` is `true` and is not controllable at `x = 1`), and their `false` also means "not
   proved".
 - `eigenvects`, `diagonalize` and `jordan_form` refuse a matrix whose eigenvalues they cannot prove
-  different, or whose zero tests exceed their work budget, although an answer exists.
-- `series` keeps a function at a pole as a coefficient (`x^2*expint(1, 0)` expands to itself) where
-  `limit` refuses; `limit(gamma(floor(y) - 3 + x), x, 0)` is `Gamma(floor(y) - 3)`, a pole for `y < 4`.
+  different, or whose zero tests exceed their work budget, although an answer exists. `rank`, `rref` and
+  `nullspace` cannot refuse, and can still run without end: for two matrices `A` with `π`, `e` or `ln 2`
+  in their entries and an eigenvalue `λ`, `(A − λI).rank()` gave no answer in 20 s.
+- A limit through a constant that a step function can put at a pole has its condition only where it is
+  found by substitution, or by taking constant terms and factors off the outside:
+  `limit(gamma(floor(y) - 3 + x), x, 0)` is `Piecewise(Gamma(floor(y) - 3) if floor(y) - 3 > 0)`,
+  `limit(gamma(floor(y) - 3 + x)*sin(z*x)/x, x, 0)` is refused.
 - `isprime` beyond `3.3·10²⁴` is the Baillie–PSW test: no counterexample is known, but it is not a
   proof. `is_prime_value()` reports that verdict; `is_prime()` answers only on a proof and is `None`
   for a probable prime beyond the bound (`2^89 - 1`).
@@ -172,11 +173,11 @@ interface work for 1.0.
 
 **Refusals that have an answer**
 
-- A definite integral whose denominator is linear in the variable and holds parameters is refused even when
-  their declared signs rule out a zero: `1/(a*x + b*(1 - x))^2` over `[0, 1]` with `a` and `b` both declared
-  positive stays an unevaluated `Integral`, and the value is `1/(a*b)`. Until this is fixed, check an
-  antiderivative yourself: `F = x/(b*(a*x + b*(1 - x)))` satisfies `F' = f`, and `F(1) - F(0)` simplifies to
-  the value.
+- A definite integral with parameters is refused where only a condition on them, and not their declared
+  signs, would rule out a pole, and for a quadratic denominator with parameters (`x^2 + a*x + b` with
+  `a` and `b` declared positive). Where the denominator is linear and the declared signs settle it, the
+  value is given (since 0.61: `1/(a*x + b*(1 - x))^2` over `[0, 1]` is `1/(a*b)` for `a` and `b` both
+  positive or both negative).
 - `try_` twins, and the Fourier and Mellin transforms, refuse a result that merely carries an
   unevaluated node over from the input (`Sum(sin(k^2), k, 1, m)*exp(-t)` has a `laplace`, no
   `try_laplace`).
@@ -190,8 +191,9 @@ interface work for 1.0.
   distribution parameters between `2⁻⁵³` and `2⁵³` in magnitude, and probabilities and levels down
   to `10⁻³⁰⁰`; beyond that a refusal is the intended result where an answer would be slow. Since
   0.60.1 the incomplete beta function with `a + b` above `2⁵⁴` has a budget of work and refuses
-  some values it computed in 0.35 to 2.3 s before (a first shape between `10¹⁶⁰` and `10³⁰⁰`, a
-  second between `10⁸` and `10¹⁴`, an argument within `10⁻¹⁴⁰` of 1).
+  refuses some values it computed in 0.35 to 2.3 s before (a first shape between `10¹⁶⁰` and `10³⁰⁰`, a
+  second between `10⁸` and `10¹⁴`, an argument within `10⁻¹⁴⁰` of 1). Since 0.61 it is refused when
+  `a + b` is larger than the largest double (`Beta(4.37·10³⁰⁸, 14)`).
 - `1/3·Geometric(1/3) + 2/3·Geometric(10⁻¹²)`: `quantile_f64` is refused ("precision exhausted")
   wherever the answer lies in the second component's range.
 
@@ -228,20 +230,25 @@ interface work for 1.0.
   the integrand of the moment generating function of `FDistribution(d₁, 1)` takes 0.55 s at `d₁ =
   801` and 9.7 s at 1999; `x^(n/2)·e^(-x/2)` times a polynomial for odd `n` from 13 to 61 takes 0.5
   to 2.1 s.
+- **A budget does not yet bound every call.** `Budget::run` and `Context::set_budget` (since 0.61)
+  count the work of every call, but only symbolic integration stops when the budget is spent. Every
+  other operation runs to its end, and numeric evaluation, big integers, exact matrices and the
+  statistics in `f64` are not counted at all, so a deadline is not looked at while one of them runs.
 - The library bounds its work on the common paths, not on every path. For input you do not control,
   see `SECURITY.md`, "Running symplex on untrusted input".
 
 ## How it is tested, and how stable it is
 
-- **Platform.** The test suite runs on Linux x86-64 only. `wasm32-unknown-unknown` is type-checked;
-  macOS, Windows, 32-bit and big-endian targets are untested.
+- **Platform.** The test suite runs on Linux x86-64 for every change, and on Windows (x86-64) and
+  macOS (arm64) once a week and before a release. `wasm32-unknown-unknown` is type-checked; 32-bit and
+  big-endian targets are untested.
 - **Oracles.** The symbolic engines are tested against SymPy, mpmath, scipy and statsmodels, not
   proved. Two comparisons run continuously: the Rubi suite (0 wrong answers) and the nightly
   statistics oracle. Since 0.60.1 the nightly statistics fuzzer draws distribution parameters
-  inside the envelope `2⁻⁵³ … 2⁵³` (wider draws are run before a release). It is not known to be
-  green yet: the last long run, made before the statistics fixes of 0.60.1 were merged, still
-  saved about 4 inputs a minute — slow calls of the kinds listed under "Size and time", and one
-  failed check, the missed narrow part of a numeric integral. It skips five slow cases
+  inside the envelope `2⁻⁵³ … 2⁵³` (wider draws are run before a release). Of the 32 nights after
+  0.60.1, 30 were green; the two red ones are one slow input. A long run on the project's machines
+  still saves slow calls of the kinds listed under "Size and time"; none of its checks fails. The
+  fuzzer skips five slow cases
   (`fuzz/README.md`): a lattice with unequal masses of more than 512 atoms is not transformed into a table, a lattice of
   more than 4,096 atoms whose tails must be summed mass by mass is not checked, without a finite
   variance the first moment is checked only while `|mean| ≤ 10⁸`, an integral whose integrand

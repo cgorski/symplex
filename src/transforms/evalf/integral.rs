@@ -151,12 +151,19 @@ pub(super) fn eval_definite_integral(
         Err(e) if !matches!(e, SymplexError::Divergent { .. }) => e,
         done => return done,
     };
-    let Some(closed) = quad::closed_form(key, seek) else {
-        return Err(refused);
-    };
-    match serve(&closed, w) {
+    let closed = quad::closed_form(key, seek);
+    match closed.as_ref().and_then(|closed| serve(closed, w)) {
         Some(Ok(ball)) => Ok(ball),
         Some(Err(e @ SymplexError::Divergent { .. })) => Err(e),
+        // A sum without a digit: a value without a bound, for which the
+        // digits asked are refused.
+        _ if matches!(
+            refused,
+            SymplexError::PrecisionExhausted { requested: 0, .. }
+        ) =>
+        {
+            Ok(CBall::new(c_zero(w.bits()), accuracy::Bound::UNKNOWN))
+        }
         _ => Err(refused),
     }
 }
@@ -288,6 +295,20 @@ fn eval_definite_integral_numeric(
     }
 }
 
+/// The expression `id` as an `f64` function of `var`, for the guide values
+/// of `mass`; `None` when the compiler does not support it.
+pub(super) fn compiled_function(
+    arena: &Arena,
+    id: ExprId,
+    var: ExprId,
+) -> Option<Box<dyn Fn(f64) -> f64>> {
+    let ExprNode::Symbol(s) = arena.node(var) else {
+        return None;
+    };
+    let func = crate::output::lambdify::compile_raw(arena, id, &[arena.symbol_name(*s)]).ok()?;
+    Some(Box::new(move |x| func(&[x])))
+}
+
 /// A bound of a definite integral for `quad`: `None` for `±∞` (with its
 /// sign), otherwise a finite end in the private arena `pa`.
 fn quadrature_end(
@@ -318,9 +339,52 @@ fn quadrature_end(
     Ok(Ok(quad::End::Value(v.0.clone(), b.re)))
 }
 
-/// The arbitrary-precision route of [`eval_definite_integral`].
+/// The arbitrary-precision route of [`eval_definite_integral`], by the rule
+/// of the thread.  A Gauss–Legendre value (the caller's rule) is compared
+/// with that of the default rule: its bound is their difference and the
+/// default's bound, and where the default refuses so does it.  No node of
+/// Gauss–Legendre crowds next to a cut, so its degrees agree on what lies
+/// there and none of them sees: up to 0.60.1, and in a draft of 0.61.0, the
+/// integral of `e^{−(x−7)²}/(1 + e^{−10⁶(x−7)})` over ℝ was `0.8862276186` to
+/// 12 digits (truly `0.886226925453`).
 #[allow(clippy::too_many_arguments)]
 fn eval_definite_integral_bigfloat(
+    arena: &Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: ExprId,
+    cache: Cache<'_>,
+    w: &mut Wp<'_>,
+    light: bool,
+) -> Result<CBall, quad::QuadError> {
+    let ball = eval_definite_integral_by_rule(arena, body, var, lo, hi, cache, w, light)?;
+    if !quad::gauss_legendre_rule() {
+        return Ok(ball);
+    }
+    let default = {
+        let _rule = quad::RuleGuard::set(false);
+        eval_definite_integral_by_rule(arena, body, var, lo, hi, cache, w, false)?
+    };
+    let prec = w.bits();
+    let part = |a: &BigFloat, b: &BigFloat, own: accuracy::ErrExp, err: accuracy::ErrExp| {
+        let apart = accuracy::part_lg(&a.sub(b, prec + 64, RM));
+        accuracy::lsum(own, accuracy::lsum(apart, err))
+    };
+    let bound = accuracy::Bound {
+        re: part(&ball.mid.0, &default.mid.0, ball.err.re, default.err.re),
+        im: part(&ball.mid.1, &default.mid.1, ball.err.im, default.err.im),
+    };
+    debug!(
+        ?bound,
+        "evalf: a Gauss–Legendre value against the default rule"
+    );
+    Ok(CBall::new(ball.mid, bound))
+}
+
+/// The arbitrary-precision quadrature by the rule of the thread.
+#[allow(clippy::too_many_arguments)]
+fn eval_definite_integral_by_rule(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
@@ -403,6 +467,29 @@ fn eval_definite_integral_bigfloat(
         breakpoints = points.len(),
         "evalf: quadrature pieces"
     );
+    // Where the integrand's terms keep their mass, read off the formula:
+    // further cuts, and the units of the infinite pieces (`mass`).
+    let guide = mass::guide(
+        &mut pa,
+        body_p,
+        var_p,
+        lo_e.as_ref(),
+        hi_e.as_ref(),
+        &points,
+        prec,
+        w.cc,
+    );
+    let (points, scales, size, layers, beyond_reach, sizes) = match guide {
+        Some(g) => (
+            g.points,
+            g.scales,
+            g.size,
+            g.layers,
+            g.beyond_reach,
+            g.sizes,
+        ),
+        None => (points, [0, 0], None, Vec::new(), false, None),
+    };
     // The body shifted to each bound and breakpoint `e` other than 0,
     // `body(e ± x)`: the nodes next to `e` are placed at their distance from
     // it, which an algebraic or logarithmic singularity at `e` then sees
@@ -455,12 +542,18 @@ fn eval_definite_integral_bigfloat(
             approaches.push(improper::Approach::Above(c));
         }
     }
-    let pieces = quad::pieces(lo_e, hi_e, points);
+    let pieces = quad::pieces(lo_e, hi_e, points, scales);
     let mut q = quad::Quad::new(&pa, body_p, var_p, variants, prec);
+    q.follow(size, layers, sizes);
     if light {
         q.lighten();
     }
-    let run = q.run(pieces, w.cc);
+    let run = if beyond_reach {
+        // No node is evaluated; the closed form is asked next.
+        Err(quad::beyond_reach())
+    } else {
+        q.run(pieces, w.cc)
+    };
     drop(q);
     let out = match run {
         Ok(out) => out,
@@ -625,14 +718,21 @@ fn eval_definite_integral_f64(
         return Ok(None);
     };
     let peak = std::cell::Cell::new(0.0f64);
+    // The largest `|x·f(x)|`: what the rounding of a node's place moves.
+    let drift = std::cell::Cell::new(0.0f64);
     // The pieces between the cuts: whether a node lay in each, and the
     // largest value its nodes gave (see below).
     let cuts: &[f64] = kinks.as_ref().map_or(&[], |k| k.cuts.as_slice());
     let sights = std::cell::RefCell::new(vec![(false, 0.0f64); cuts.len() + 1]);
+    let nodes = std::cell::RefCell::new(Vec::<f64>::new());
     let f = |t: f64| {
         let v = func(&[t]);
+        if let Ok(mut nodes) = nodes.try_borrow_mut() {
+            nodes.push(t);
+        }
         if v.is_finite() {
             peak.set(peak.get().max(v.abs()));
+            drift.set(drift.get().max((v * t).abs()));
         }
         let i = cuts.partition_point(|&c| c < t);
         if !cuts.is_empty()
@@ -730,7 +830,8 @@ fn eval_definite_integral_f64(
     let rounding = QUADRATURE_ROUNDING_FACTOR * f64::EPSILON * l1.max(value.abs());
     let endpoints = (a_err + b_err) * peak.get();
     let misplaced = kinks.as_ref().map_or(0.0, |k| k.misplaced) * peak.get();
-    let total = error + rounding + endpoints + misplaced + unseen_held;
+    let placed = 2.0 * f64::EPSILON * drift.get();
+    let total = error + rounding + endpoints + misplaced + placed + unseen_held;
     debug!(
         value,
         error, rounding, endpoints, "evalf: DefiniteIntegral evaluated in f64"
@@ -756,6 +857,24 @@ fn eval_definite_integral_f64(
         || (low == f64::NEG_INFINITY && !tail_seen(false, w.cc))
     {
         debug!("evalf: the f64 quadrature cannot have seen the far tail");
+        return Ok(None);
+    }
+    // Every place where a term of the integrand has mass was visited.  Up to
+    // 0.60.1 the run was served on its own error estimate: the density of
+    // `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` over ℝ was `0.5` with 12
+    // digits, no node lying near −64.
+    if !mass::f64_run_trusted(
+        arena,
+        body,
+        var,
+        mass::widened(low, if a <= b { a_err } else { b_err }, false),
+        mass::widened(high, if a <= b { b_err } else { a_err }, true),
+        cuts,
+        &nodes.into_inner(),
+        value,
+        total,
+        w.cc,
+    ) {
         return Ok(None);
     }
     Ok(Some(CBall::new(

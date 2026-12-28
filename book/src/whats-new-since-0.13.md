@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.60.1.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.61.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -12,7 +12,47 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.60.1 (this release)
+## 0.61 (this release)
+
+- **Fixed — numeric integrals.**  `integrate_numeric`, `integrate_numeric_decimal` and `eval_f64` of an
+  integral could miss a part of the integrand and return the rest: the density of two normal laws 64
+  apart gave `0.5`.  They now find where the integrand has its mass, look there, and refuse where they
+  cannot.
+- **Behaviour — an estimate decides nothing.**  `is_zero` and `equals` of an expression that holds an
+  unevaluated integral are `None`.  Some integrals that had a value are refused.
+- **Behaviour — `ExprTree` implements `Drop`.**  A field can no longer be moved out of an owned tree by a
+  pattern (compiler error E0509): match on a reference and clone what you keep.  In return, dropping,
+  cloning and comparing a tree of millions of levels no longer overflows the stack.
+- **Behaviour — answers with a condition.**  A sum or product from a symbolic lower limit carries the
+  condition under which its closed form holds: `Σ_{k=m}^{n} k·k!` was `(n + 1)! − m!`, undefined for the
+  empty sum at `m = −3, n = −4`, and is a `Piecewise` with `m ≥ 0`; `Π_{k=m}^{n} k` was `0` at `m = n =
+  −6` (it is −6).  `try_summation` returns an error that names the condition.  Declare `m` a positive
+  integer for the plain form.  A limit that is a value only where a function is off its poles has that
+  condition too: `limit(x*gamma(floor(y) - 3), x, 0)` was `0` and is `Piecewise(0 if floor(y) - 3 > 0)`.
+- **Behaviour — matrices.**  `is_diagonalizable` is `Some(false)` only when no value of the symbols makes
+  the matrix diagonalizable: `[[1, x], [0, 1]]`, the identity at `x = 0`, was `Some(false)` and is `None`.
+- **Behaviour — inequalities.**  A constant that is not real no longer passes unseen: `t + acos(2) > 2*t +
+  acos(2)` was `(-oo, 0)` and is `EmptySet`.  `±oo` has a sign: `abs(t) - oo < 0` was `EmptySet` and is
+  `(-oo, oo)`.  Where it is not decided whether a side is real, the inequality is refused.
+- **Behaviour — distributions.**  A density is 0 at a number outside the support (`Exponential(2)` had
+  `2·e²` at `−1`), and the support of a law that is a point mass is that point (`Bernoulli(1)`: 1).
+- **Behaviour — `solve` at high degree.**  `solve(x^3000 + x + 1)` did not return in ten minutes and
+  takes 0.03 s.  Above degree 1,000 a polynomial is no longer factored completely, and `nroots` is an
+  error beyond degree 1,250 or so.
+- **Fixed — issue #10.**  `1/(a*x + b*(1 - x))^2` over `[0, 1]`, with `a` and `b` both declared positive or
+  both negative, was left unevaluated and is `1/(a*b)`; the same for other linear denominators whose
+  declared signs rule out a pole.
+- **Fixed — calls that did not return.**  `eigenvects` and `diagonalize` of matrices with `π`, `e` or `ln 2`
+  in their entries, and `is_routh_stable` with poles very close to the imaginary axis.
+- **New — a budget for any call.**  `Budget::work(units).run(|| …)`, a `CancelToken` that another thread
+  can cancel, and `Context::set_budget`.  In this release only symbolic integration stops; every other
+  operation is counted and runs to its end.  See
+  [Key Concepts](./getting-started/key-concepts.md#a-budget-for-a-call).
+- **New — `symplex::num`.**  `Integer`, `Rational`, `Decimal` and `Complex64`, the library's own number
+  types.  Nothing in the library takes or returns them yet.  See
+  [Number Theory](./guide/number-theory.md#the-librarys-own-number-types).
+
+## 0.60.1
 
 A release of fixes; no public signature changed.
 
@@ -29,7 +69,8 @@ A release of fixes; no public signature changed.
 - **Faster.**  `eval_decimal` keeps π, e, ln 2 and ln 10 between calls: π to ten million digits takes 50 s
   instead of 115 s, a second request 10.5 s.  Many quantiles of discrete distributions take milliseconds
   instead of seconds.
-- **Still wrong.**  A numeric integral can miss a part of its integrand and certify the rest: see
+- **Still wrong.**  A numeric integral can miss a part of its integrand and return the rest, estimated, with
+  a checked error: see
   [Known limitations](./reference/known-limitations.md).
 
 ## 0.60

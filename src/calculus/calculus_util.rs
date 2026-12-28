@@ -11,6 +11,7 @@ use crate::base::arena::Arena;
 use crate::base::interval::Interval;
 use crate::base::interval::IntervalKind;
 use crate::base::node::{ExprId, ExprNode, SymbolId};
+use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::base::walk;
 use crate::transforms::eval;
@@ -19,6 +20,7 @@ use crate::transforms::inequalities::Relation;
 use crate::transforms::solve;
 use num_bigint::BigInt;
 use num_rational::Ratio;
+use num_traits::{One, Signed, Zero};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // continuous_domain
@@ -3615,91 +3617,538 @@ impl ZeroTest {
 }
 
 /// Most step-like parts [`vanishes_at_a_step_value`] fixes at once, and most
-/// values it tries for each.
-const MAX_STEP_PARTS: usize = 3;
+/// arguments of a `min` or `max` it tries for each.
+pub(crate) const MAX_STEP_PARTS: usize = 3;
+
+/// Most constants [`vanishes_at_a_step_value`] and the pole test of the
+/// limits look at (each part fixed at each of its values): three nested
+/// parts of three values are 39, and a constant with more is undecided.
+pub(crate) const MAX_STEP_CASES: usize = 64;
+
+/// The values a step-like part of a constant takes on whole regions of the
+/// parameters ([`step_part`]).
+pub(crate) enum StepValues {
+    /// One of these.
+    Of(Vec<ExprId>),
+    /// Integers, written as this integer symbol.
+    Integers(ExprId),
+}
+
+/// The first step-like part (in post order) of the constant `e` with
+/// parameters, and the values it takes on regions of them: `max(c, y)` and
+/// `min(c, y)` are one of their arguments, `H(y)` 0 or 1, `sign(y)` ±1 (for a
+/// real `y`), a `Piecewise` one of its pieces, `⌊y⌋` and `⌈y⌉` integers.
+/// `k` numbers the integer symbol.
+pub(crate) fn step_part(arena: &mut Arena, e: ExprId, k: usize) -> Option<(ExprId, StepValues)> {
+    let part = walk::post_order_ids(arena, e).into_iter().find(|&id| {
+        !arena.is_symbol_free(id)
+            && matches!(
+                arena.node(id),
+                ExprNode::Min(_)
+                    | ExprNode::Max(_)
+                    | ExprNode::Heaviside(_)
+                    | ExprNode::Sign(_)
+                    | ExprNode::Piecewise(_)
+                    | ExprNode::Floor(_)
+                    | ExprNode::Ceiling(_)
+            )
+    })?;
+    let values = match arena.node(part).clone() {
+        ExprNode::Heaviside(_) => vec![arena.zero(), arena.one()],
+        ExprNode::Sign(_) => vec![arena.one(), arena.neg_one()],
+        // (a piece at isolated points, or without a value, is no region)
+        ExprNode::Piecewise(pairs) => pairs
+            .iter()
+            .filter(|&&(v, c)| {
+                !matches!(arena.node(c), ExprNode::Eq_(..))
+                    && !crate::base::value_class::holds_special_atom(arena, v)
+            })
+            .map(|&(v, _)| v)
+            .collect(),
+        ExprNode::Floor(u) | ExprNode::Ceiling(u) => {
+            let up = matches!(arena.node(part), ExprNode::Ceiling(_));
+            return Some((part, StepValues::Integers(rounded_symbol(arena, u, up, k))));
+        }
+        ExprNode::Min(args) | ExprNode::Max(args) => {
+            // (a constant argument below another one is never the value of a
+            // `max`, nor one above another the value of a `min`: `max(0, y,
+            // √2)` is not 0 anywhere)
+            let is_max = matches!(arena.node(part), ExprNode::Max(_));
+            let values: Vec<ExprId> = args.iter().copied().take(MAX_STEP_PARTS).collect();
+            let constants: Vec<ExprId> = values
+                .iter()
+                .copied()
+                .filter(|&a| arena.is_symbol_free(a))
+                .collect();
+            values
+                .into_iter()
+                .filter(|&value| {
+                    !constants.iter().any(|&other| {
+                        if other == value || !arena.is_symbol_free(value) {
+                            return false;
+                        }
+                        let d = arena.sub(other, value);
+                        let d = eval::eval(arena, d);
+                        match crate::poly::algebraic::sign_checked(arena, d) {
+                            Some(s) => (is_max && s > 0) || (!is_max && s < 0),
+                            None => false,
+                        }
+                    })
+                })
+                .collect()
+        }
+        _ => return None,
+    };
+    Some((part, StepValues::Of(values)))
+}
+
+/// An integer symbol for `⌊u⌋` (`up`: `⌈u⌉`) with the sign the assumptions
+/// give it (`⌊p⌋ ≥ 0`, `⌈p⌉ > 0` for `p > 0`).  The name holds the sign: a
+/// symbol keeps its assumptions.
+fn rounded_symbol(arena: &mut Arena, u: ExprId, up: bool, k: usize) -> ExprId {
+    use crate::base::assumptions::{AssumptionCache, Assumptions, Props};
+    let mut cache = AssumptionCache::new();
+    let mut known = |p: Props| crate::base::truth::Truth::from(cache.query(arena, u, p)).is_true();
+    let (tag, sign) = if up && known(Props::POSITIVE) {
+        ("p", Some(Props::POSITIVE))
+    } else if !up && known(Props::NEGATIVE) {
+        ("n", Some(Props::NEGATIVE))
+    } else if known(Props::NONNEGATIVE) {
+        ("nn", Some(Props::NONNEGATIVE))
+    } else if known(Props::NONPOSITIVE) {
+        ("np", Some(Props::NONPOSITIVE))
+    } else {
+        ("z", None)
+    };
+    let n = arena.internal_symbol(&format!("__step_{tag}{k}"));
+    if let ExprNode::Symbol(sid) = *arena.node(n) {
+        let mut a = Assumptions::default();
+        a.assert_true(Props::INTEGER);
+        if let Some(p) = sign {
+            a.assert_true(p);
+        }
+        arena.set_symbol_assumptions(sid, a);
+    }
+    n
+}
+
+/// `e` as a combination `c₀ + Σ cᵢ·mᵢ` of integer-valued `mᵢ` (known by the
+/// assumptions) with rational `cᵢ ≠ 0`: `(c₀, [c₁, …])`, `c₀` `None` for a
+/// constant known irrational.  `None` for anything else.
+pub(crate) fn integer_combination(arena: &mut Arena, e: ExprId) -> Option<(Option<Q>, Vec<Q>)> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    use crate::base::truth::Truth;
+    let e = crate::transforms::expand::expand(arena, e);
+    let e = eval::eval(arena, e);
+    let terms: Vec<ExprId> = match arena.node(e) {
+        ExprNode::Add(ts) => ts.to_vec(),
+        _ => vec![e],
+    };
+    let mut cache = AssumptionCache::new();
+    let mut c0 = Q::zero();
+    let mut irrational: Vec<ExprId> = Vec::new();
+    let mut coefficients = Vec::new();
+    for t in terms {
+        if let Some(q) = arena.as_num(t) {
+            c0 += q;
+            continue;
+        }
+        if arena.is_symbol_free(t) {
+            irrational.push(t);
+            continue;
+        }
+        let (c, m) = match arena.node(t).clone() {
+            ExprNode::Neg(m) => (-Q::one(), m),
+            ExprNode::Mul(fs) => {
+                let c = fs
+                    .iter()
+                    .filter_map(|&f| arena.as_num(f))
+                    .fold(Q::one(), |a, b| a * b);
+                let rest: Vec<ExprId> = fs
+                    .iter()
+                    .copied()
+                    .filter(|&f| arena.as_num(f).is_none())
+                    .collect();
+                (c, arena.mul(&rest))
+            }
+            _ => (Q::one(), t),
+        };
+        if !Truth::from(cache.query(arena, m, Props::INTEGER)).is_true() {
+            return None;
+        }
+        coefficients.push(c);
+    }
+    if irrational.is_empty() {
+        return Some((Some(c0), coefficients));
+    }
+    // (one multiple of a constant known irrational: `−π`)
+    let [t] = irrational[..] else {
+        return None;
+    };
+    let factors: Vec<ExprId> = match arena.node(t) {
+        ExprNode::Mul(fs) => fs.to_vec(),
+        ExprNode::Neg(u) => vec![*u],
+        _ => vec![t],
+    };
+    let mut others = factors.into_iter().filter(|&f| arena.as_num(f).is_none());
+    let (Some(u), None) = (others.next(), others.next()) else {
+        return None;
+    };
+    Truth::from(cache.query(arena, u, Props::IRRATIONAL))
+        .is_true()
+        .then_some((None, coefficients))
+}
+
+/// The integers of least modulus at which [`vanishes_at_integers`] looks for
+/// a zero of a function that is no combination of integers: `−8 … 8`, 17
+/// evaluations.
+const SMALL_INTEGERS: std::ops::RangeInclusive<i64> = -8..=8;
+
+/// [`SMALL_INTEGERS`] for each of two symbols, 25 evaluations.
+const SMALL_PAIRS: std::ops::RangeInclusive<i64> = -2..=2;
+
+/// Is the function `f` of integer symbols alone 0 at one of the
+/// [`SMALL_INTEGERS`] ([`SMALL_PAIRS`] for two symbols; one of more counts
+/// as 0 somewhere)?  Only at the values the signs of the symbols allow:
+/// `ζ(⌊p⌋ + 2)` for `p > 0` is not `ζ(−2) = 0`.
+fn zero_at_a_small_integer(arena: &mut Arena, f: ExprId) -> bool {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let symbols = walk::free_symbols(arena, f);
+    let range = match symbols.len() {
+        0 | 1 => SMALL_INTEGERS,
+        2 => SMALL_PAIRS,
+        _ => return true,
+    };
+    let mut cases = vec![f];
+    for n in symbols {
+        let mut cache = AssumptionCache::new();
+        let mut known = |p: Props| Truth::from(cache.query(arena, n, p)).is_true();
+        let (positive, nonnegative) = (known(Props::POSITIVE), known(Props::NONNEGATIVE));
+        let (negative, nonpositive) = (known(Props::NEGATIVE), known(Props::NONPOSITIVE));
+        let values: Vec<i64> = range
+            .clone()
+            .filter(|&k| {
+                !(positive && k <= 0
+                    || nonnegative && k < 0
+                    || negative && k >= 0
+                    || nonpositive && k > 0)
+            })
+            .collect();
+        let mut next = Vec::with_capacity(cases.len() * values.len());
+        for g in cases {
+            for &k in &values {
+                let k = arena.int(k);
+                next.push(crate::transforms::subs::subs(arena, g, n, k));
+            }
+        }
+        cases = next;
+    }
+    cases.into_iter().any(|v| {
+        let v = eval::eval(arena, v);
+        arena.is_zero_structural(v)
+    })
+}
+
+/// Is every free symbol of `e` known to be an integer?
+pub(crate) fn integer_symbols_only(arena: &mut Arena, e: ExprId) -> bool {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let mut cache = AssumptionCache::new();
+    walk::free_symbols(arena, e)
+        .into_iter()
+        .all(|s| crate::base::truth::Truth::from(cache.query(arena, s, Props::INTEGER)).is_true())
+}
+
+/// The coefficients, in integer symbols alone, of the generic factors of the
+/// terms of `e` expanded (`N·z − 3z + 1`: `N − 3` of `z`), and the sum of the
+/// terms without a generic factor (`1`), if there are any.
+pub(crate) fn generic_groups(arena: &mut Arena, e: ExprId) -> (Vec<ExprId>, Option<ExprId>) {
+    let e = crate::transforms::expand::expand(arena, e);
+    let e = eval::eval(arena, e);
+    let terms: Vec<ExprId> = match arena.node(e) {
+        ExprNode::Add(ts) => ts.to_vec(),
+        _ => vec![e],
+    };
+    let mut groups: Vec<(ExprId, Vec<ExprId>)> = Vec::new();
+    for t in terms {
+        let (t, sign) = match *arena.node(t) {
+            ExprNode::Neg(u) => (u, arena.neg_one()),
+            _ => (t, arena.one()),
+        };
+        let factors: Vec<ExprId> = match arena.node(t) {
+            ExprNode::Mul(fs) => fs.to_vec(),
+            _ => vec![t],
+        };
+        let mut coefficient = vec![sign];
+        let mut generic = Vec::new();
+        for f in factors {
+            if integer_symbols_only(arena, f) {
+                coefficient.push(f);
+            } else {
+                generic.push(f);
+            }
+        }
+        let (c, g) = (arena.mul(&coefficient), arena.mul(&generic));
+        match groups.iter_mut().find(|(h, _)| *h == g) {
+            Some((_, cs)) => cs.push(c),
+            None => groups.push((g, vec![c])),
+        }
+    }
+    let one = arena.one();
+    let mut rest = None;
+    let mut out = Vec::with_capacity(groups.len());
+    for (g, cs) in groups {
+        let c = arena.add(&cs);
+        let c = eval::eval(arena, c);
+        if g == one {
+            rest = Some(c);
+        } else {
+            out.push(c);
+        }
+    }
+    (out, rest)
+}
+
+/// The arguments `u` for which the factor `f` is 0 where `u` is an integer `≤
+/// 0`, a pole of `Γ` in a denominator: `B(a, b) = Γ(a)Γ(b)/Γ(a + b)` at `a + b`
+/// (DLMF 5.12.1), and the reciprocal of a function with poles there (`1/Γ(u)`,
+/// `1/ψ(u)`, `1/n!` at `u = n + 1`; its value at the pole is read as 0).  None
+/// for a `B(a, b)` with `a` or `b` at a pole of its own (`B(−3, 1) = −1/3`).
+pub(crate) fn gamma_pole_arguments(arena: &mut Arena, f: ExprId) -> Vec<ExprId> {
+    use crate::base::func::{Func, Poles};
+    let at_pole = |arena: &Arena, c: ExprId| {
+        arena
+            .as_num(c)
+            .is_some_and(|q| q.is_integer() && !q.is_positive())
+    };
+    match *arena.node(f) {
+        ExprNode::Beta(a, b) if at_pole(arena, a) || at_pole(arena, b) => Vec::new(),
+        ExprNode::Beta(a, b) => {
+            let u = arena.add(&[a, b]);
+            vec![eval::eval(arena, u)]
+        }
+        ExprNode::Pow(b, n) if arena.as_num(n).is_some_and(Signed::is_negative) => {
+            let Some((g, args)) = arena.node(b).func(arena) else {
+                return Vec::new();
+            };
+            match g.spec().poles {
+                Poles::NonPositiveIntegers(which) => which
+                    .iter()
+                    .filter_map(|&i| args.get(usize::from(i)).copied())
+                    .collect(),
+                _ if matches!(g, Func::Factorial | Func::Harmonic) => {
+                    let one = arena.one();
+                    let u = arena.add(&[args[0], one]);
+                    vec![eval::eval(arena, u)]
+                }
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Is the constant `v` 0 because of a factor with a pole of `Γ` in its
+/// denominator ([`gamma_pole_arguments`])?  `True` for a number there
+/// (`B(−5/2, 1/2) = 0`), `Unknown` where the argument, of integer symbols
+/// alone, may be such an integer for a part of their values (`B(k + 1/2, 1/2)`,
+/// 0 for every integer `k < 0`), `False` otherwise.
+///
+/// Up to 0.60 these zeros were seen by no test, and `limit(1/(x + B(−5/2,
+/// 1/2)), x, 0)` was the quotient `1/B(−5/2, 1/2)` by 0.
+fn zero_at_a_gamma_pole(arena: &mut Arena, v: ExprId) -> Truth {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let factors: Vec<ExprId> = match arena.node(v) {
+        ExprNode::Mul(fs) => fs.to_vec(),
+        ExprNode::Neg(f) => vec![*f],
+        _ => vec![v],
+    };
+    let nonpositive_integer = |q: &Q| q.is_integer() && !q.is_positive();
+    let mut result = Truth::False;
+    for f in factors {
+        for u in gamma_pole_arguments(arena, f) {
+            if let Some(q) = arena.as_num(u) {
+                if nonpositive_integer(q) {
+                    return Truth::True;
+                }
+                continue;
+            }
+            if arena.is_symbol_free(u) || !integer_symbols_only(arena, u) {
+                continue;
+            }
+            let one = arena.one();
+            let next = arena.add(&[u, one]);
+            let next = eval::eval(arena, next);
+            let mut cache = AssumptionCache::new();
+            let mut known = |e: ExprId, p: Props| Truth::from(cache.query(arena, e, p)).is_true();
+            // (0 alone is one value of a declared integer; a rounded part has
+            // it on a region)
+            let positive = known(u, Props::POSITIVE);
+            let isolated = known(u, Props::INTEGER) && known(next, Props::POSITIVE);
+            if positive || (isolated && !holds_rounded_symbol(arena, u)) {
+                continue;
+            }
+            if let Some((Some(c0), cs)) = integer_combination(arena, u) {
+                let denom = cs.iter().fold(BigInt::one(), |l, c| {
+                    num_integer::Integer::lcm(&l, c.denom())
+                });
+                if (c0 * Q::from_integer(denom)).is_integer() {
+                    result = Truth::Unknown;
+                }
+            }
+        }
+    }
+    result
+}
+
+/// Does `e` hold the integer symbol of a rounded part ([`rounded_symbol`])?
+fn holds_rounded_symbol(arena: &Arena, e: ExprId) -> bool {
+    walk::free_symbols(arena, e).into_iter().any(|s| {
+        matches!(*arena.node(s), ExprNode::Symbol(sid)
+            if arena.symbol_name(sid).starts_with("__step_"))
+    })
+}
+
+/// May the constant `e`, whose rounded parts are written as integer symbols
+/// ([`StepValues::Integers`]), be 0 at an integer value of them?  `N − 3`
+/// is, `N − 1/2`, `N − π`, `N² + 1` and `N + y` (a generic `y`) are not.  A
+/// sum of integers that is not a multiple of the common divisor of the
+/// coefficients is not 0; a function of the integers alone that is not
+/// known nonzero may be if it is 0 at one of the first integers.  A
+/// sum with generic symbols vanishes for all of them
+/// where every coefficient does ([`generic_groups`]).
+pub(crate) fn vanishes_at_integers(arena: &mut Arena, e: ExprId) -> bool {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    use crate::base::truth::Truth;
+    let mut stack = vec![e];
+    while let Some(f) = stack.pop() {
+        if arena.is_zero_structural(f) {
+            return true;
+        }
+        match arena.node(f).clone() {
+            ExprNode::Mul(fs) => {
+                stack.extend(fs.iter().copied());
+                continue;
+            }
+            ExprNode::Neg(g) => {
+                stack.push(g);
+                continue;
+            }
+            // (a power is 0 only where its base is, and a reciprocal never)
+            ExprNode::Pow(b, n) if arena.as_num(n).is_some() => {
+                if arena.as_num(n).is_some_and(Signed::is_positive) {
+                    stack.push(b);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        if arena.is_symbol_free(f) {
+            continue;
+        }
+        let mut cache = AssumptionCache::new();
+        if Truth::from(cache.query(arena, f, Props::NONZERO)).is_true() {
+            continue;
+        }
+        if !integer_symbols_only(arena, f) {
+            // `z·N − 3z` is 0 for every `z` where the coefficient `N − 3` is.
+            let (groups, rest) = generic_groups(arena, f);
+            if groups
+                .into_iter()
+                .chain(rest)
+                .all(|c| vanishes_at_integers(arena, c))
+            {
+                return true;
+            }
+            continue;
+        }
+        let possible = match integer_combination(arena, f) {
+            Some((None, _)) => false,
+            Some((Some(c0), cs)) => {
+                let numer = cs.iter().fold(BigInt::zero(), |g, c| {
+                    num_integer::Integer::gcd(&g, c.numer())
+                });
+                let denom = cs.iter().fold(BigInt::one(), |l, c| {
+                    num_integer::Integer::lcm(&l, c.denom())
+                });
+                numer.is_zero() || (c0 * Q::new(denom, numer)).is_integer()
+            }
+            // (read generically but for the first integers: `E₁(N + 1/2)` is
+            // not 0, `sin N` is at 0, `ln(N − 3)` at 4, `2^N − 8` at 3)
+            None => zero_at_a_small_integer(arena, f),
+        };
+        if possible {
+            return true;
+        }
+    }
+    false
+}
 
 /// Does the constant `v` with parameters vanish, or is it not proved
 /// nonzero, where a step-like part of it has a value it takes on a whole
-/// region of the parameters: `max(c, y)` and `min(c, y)` are `c` on a
-/// half-line of `y` and `y` on the other, `H(y)` is 0 and 1 there?  A sum of such
+/// region of the parameters ([`step_part`]): `max(c, y)` and `min(c, y)` are
+/// `c` on a half-line of `y` and `y` on the other, `H(y)` is 0 and 1 there,
+/// `⌊y⌋` every integer?  A sum of such
 /// parts vanishes on the region although none of its factors does, which
 /// is what
 /// [`may_vanish_on_a_region`](crate::simplify::identically_zero::may_vanish_on_a_region)
 /// tests: `U₃(max(0, y)) = 8·max(0, y)³ − 4·max(0, y)` is 0 for every `y ≤
-/// 0`, `H(y) − 1` for every `y > 0`.  Up to 0.58 both were nonzero "for
-/// generic parameters", and `limit(B(U₃(max(x, −4/5, y)), Ai′(x − y)), x,
-/// 0)` was the value of `B` at its pole `B(0, ·)` for every `y ≤ 0`.
+/// 0`, `H(y) − 1` for every `y > 0`, `⌊y⌋ − 3` on `[3, 4)`.  Up to 0.58 the
+/// first two were nonzero "for generic parameters", and
+/// `limit(B(U₃(max(x, −4/5, y)), Ai′(x − y)), x,
+/// 0)` was the value of `B` at its pole `B(0, ·)` for every `y ≤ 0`; up to
+/// 0.60 `⌊·⌋`, `⌈·⌉`, `sign` and `Piecewise` were not searched, and
+/// `limit(1/(x + ⌊y⌋ − 3), x, 0)` was `1/(⌊y⌋ − 3)`.
 ///
-/// The parts are fixed one after the other (at most [`MAX_STEP_PARTS`], each
-/// at its first [`MAX_STEP_PARTS`] arguments); `⌊·⌋`, `⌈·⌉` and `Piecewise`
-/// inside a sum are not searched.
+/// The parts are fixed one after the other (at most [`MAX_STEP_PARTS`], a
+/// `min` or `max`
+/// at its first [`MAX_STEP_PARTS`] arguments).
 fn vanishes_at_a_step_value(arena: &mut Arena, v: ExprId) -> bool {
-    let step_part = |arena: &Arena, e: ExprId| -> Option<(ExprId, Vec<ExprId>)> {
-        walk::post_order_ids(arena, e).into_iter().find_map(|id| {
-            if arena.is_symbol_free(id) {
-                return None;
-            }
-            let values: Vec<ExprId> = match arena.node(id) {
-                ExprNode::Min(args) | ExprNode::Max(args) => {
-                    args.iter().copied().take(MAX_STEP_PARTS).collect()
-                }
-                ExprNode::Heaviside(_) => vec![arena.zero(), arena.one()],
-                _ => return None,
-            };
-            (!values.is_empty()).then_some((id, values))
-        })
-    };
-    let mut stack = vec![(v, 0usize)];
+    // (the constant, the parts fixed in it, whether one is an integer)
+    let mut stack = vec![(v, 0usize, false)];
     let mut first = true;
-    while let Some((e, fixed)) = stack.pop() {
+    let mut cases = 0usize;
+    while let Some((e, fixed, integers)) = stack.pop() {
+        cases += 1;
+        if cases > MAX_STEP_CASES {
+            return true;
+        }
         if !std::mem::take(&mut first) {
             if arena.is_zero_structural(e) {
                 return true;
             }
             if arena.is_symbol_free(e) {
-                if !zero_reading(hidden_zero(arena, e)).is_false() {
+                if zero_at_a_gamma_pole(arena, e).is_true()
+                    || !zero_reading(hidden_zero(arena, e)).is_false()
+                {
                     return true;
                 }
                 continue;
             }
-            if crate::simplify::identically_zero::may_vanish_on_a_region(arena, e) {
+            if !zero_at_a_gamma_pole(arena, e).is_false()
+                || crate::simplify::identically_zero::may_vanish_on_a_region(arena, e)
+            {
                 return true;
             }
         }
-        if fixed >= MAX_STEP_PARTS {
-            continue;
-        }
-        let Some((part, values)) = step_part(arena, e) else {
+        let part = if fixed < MAX_STEP_PARTS {
+            step_part(arena, e, fixed)
+        } else {
+            None
+        };
+        let Some((part, values)) = part else {
+            if integers && vanishes_at_integers(arena, e) {
+                return true;
+            }
             continue;
         };
-        // (a constant argument below another one is never the value of a
-        // `max`, nor one above another the value of a `min`: `max(0, y, √2)`
-        // is not 0 anywhere)
-        let is_max = matches!(arena.node(part), ExprNode::Max(_));
-        let is_min = matches!(arena.node(part), ExprNode::Min(_));
-        let constants: Vec<ExprId> = values
-            .iter()
-            .copied()
-            .filter(|&a| (is_max || is_min) && arena.is_symbol_free(a))
-            .collect();
+        let (values, integers) = match values {
+            StepValues::Of(values) => (values, integers),
+            StepValues::Integers(n) => (vec![n], true),
+        };
         for value in values {
-            let dominated = constants.iter().any(|&other| {
-                if other == value || !arena.is_symbol_free(value) {
-                    return false;
-                }
-                let d = arena.sub(other, value);
-                let d = eval::eval(arena, d);
-                match crate::poly::algebraic::sign_checked(arena, d) {
-                    Some(s) => (is_max && s > 0) || (is_min && s < 0),
-                    None => false,
-                }
-            });
-            if dominated {
-                continue;
-            }
             let w = crate::transforms::subs::subs(arena, e, part, value);
             let w = eval::eval(arena, w);
-            stack.push((w, fixed + 1));
+            stack.push((w, fixed + 1, integers));
         }
     }
     false
@@ -3716,8 +4165,13 @@ pub(crate) fn settle_constant(arena: &mut Arena, c: ExprId) -> ZeroTest {
     if arena.is_zero_structural(v) {
         return ZeroTest::Zero;
     }
+    let gamma_zero = zero_at_a_gamma_pole(arena, v);
+    if gamma_zero.is_true() {
+        return ZeroTest::Zero;
+    }
     if !walk::free_symbols(arena, v).is_empty() {
-        if crate::simplify::identically_zero::may_vanish_on_a_region(arena, v)
+        if !gamma_zero.is_false()
+            || crate::simplify::identically_zero::may_vanish_on_a_region(arena, v)
             || vanishes_at_a_step_value(arena, v)
         {
             return ZeroTest::Undecided(v);

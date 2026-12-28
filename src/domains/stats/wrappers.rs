@@ -361,6 +361,22 @@ impl Affine {
             .ok()
     }
 
+    /// Is the point `at` proved to lie below the support of the inner lattice
+    /// law, where a decreasing map asks for its tails at the upper end of the
+    /// image (`P(−X ≤ 0) = 1 − P(X ≤ −1)`)?  The closed forms hold on the
+    /// support only: up to 0.60.1 that of a Poisson law, `Γ(k + 1, λ)/k!`, was
+    /// read at `k = −1`, and `quantile_f64` of `−X` for `X ~ Poisson(λ)`, `λ ≤
+    /// 1/2`, was 0 at every level (−6 at `10⁻⁵` for `λ = 49/100`); that of a
+    /// negative binomial law is refused there.
+    fn below_inner_lattice(&self, at: &Ex) -> bool {
+        self.inner.support().pieces().iter().all(|p| match p {
+            Piece::Interval(iv) => {
+                !is_neg_inf(&iv.lower) && Truth::from((&iv.lower - at).is_positive()).is_true()
+            }
+            Piece::Point(v) => Truth::from((v - at).is_positive()).is_true(),
+        })
+    }
+
     /// The image of the inner support.
     fn image(&self) -> Support {
         let inner = self.inner.support();
@@ -477,6 +493,9 @@ impl Family for Affine {
             if family.cdf(&at).is_none() && family.sf(&at).is_none() {
                 return None;
             }
+            if self.below_inner_lattice(&at) {
+                return Some(ctx.one());
+            }
             Some(self.inner.sf_on_support(&at))
         }
     }
@@ -503,6 +522,9 @@ impl Family for Affine {
                 Kind::Discrete => x.ceiling() - ctx.one(),
             };
             family.cdf(&at)?;
+            if self.below_inner_lattice(&at) {
+                return Some(ctx.zero());
+            }
             Some(self.inner.cdf_on_support(&at))
         }
     }
@@ -1977,7 +1999,8 @@ impl Distribution {
             let injective: std::cell::OnceCell<bool> = std::cell::OnceCell::new();
             for v in &values {
                 let image = g.subs(x, v).eval();
-                let mass = self.density(v).eval();
+                // (`v` is in the support: the mass function itself)
+                let mass = self.family().density(v).eval();
                 let rational = image.as_rational();
                 let value = value_key(&image);
                 let bucket = value.and_then(|k| Some((k.scale, value_bucket(k.f)?)));
@@ -2185,7 +2208,7 @@ impl Distribution {
         };
         let table: Vec<(Ex, Ex)> = values
             .iter()
-            .map(|v| (g.subs(x, v).eval(), self.density(v).eval()))
+            .map(|v| (g.subs(x, v).eval(), self.family().density(v).eval()))
             .collect();
         // The images of the ends are real numbers in the proved order (a
         // check that can only decline: a map with a pole at an end has no

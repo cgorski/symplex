@@ -708,6 +708,144 @@ fn rational_resolvent_root_by_divisors(resolvent: &Poly, p_rat: &Q) -> Option<(Q
 // Exact factorisation over ℤ for higher-degree polynomials
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// The largest degree at which a polynomial is factored over ℤ for its
+/// roots.  The factorization modulo one prime takes about `n³` coefficient
+/// operations (`n/2` powers modulo a polynomial of degree `n`), for up to five
+/// primes, and the lift about as many: 10⁹ each here, up to ten seconds.  Up
+/// to 0.60 there was no bound, and `x³⁰⁰⁰ + x + 1` did not return in ten
+/// minutes.
+const MAX_FACTORED_DEGREE: usize = 1_000;
+
+/// The largest number of candidates tried as rational roots of a polynomial
+/// beyond [`MAX_FACTORED_DEGREE`] (each costs `n` operations modulo a prime).
+const MAX_RATIONAL_ROOT_CANDIDATES: usize = 2_000;
+
+/// Square-free factors of `poly`, pairwise coprime and with its roots, for a
+/// degree beyond [`MAX_FACTORED_DEGREE`]: what is found without factoring.
+/// A power of the variable, the factors in `y = x^m` of a polynomial in
+/// `x^m`, and the linear factors are split off; the rest is made square-free
+/// (a gcd: `n²` operations modulo a few primes) and stays whole, reducible or
+/// not.  The roots `RootOf(rest, k)`, `k < deg rest`, are then every root of
+/// it, each once, as those of an irreducible factor are.
+fn coprime_square_free_factors(poly: &Poly) -> Vec<Poly> {
+    let mut out: Vec<Poly> = Vec::new();
+    let primitive = |p: &Poly| {
+        let p = p.primitive_part();
+        if p.leading_coeff().is_some_and(Signed::is_negative) {
+            -&p
+        } else {
+            p
+        }
+    };
+    let low = poly.coeffs().iter().take_while(|c| c.is_zero()).count();
+    if low > 0 {
+        out.push(Poly::x());
+    }
+    let body = primitive(&Poly::from_coeffs(poly.coeffs()[low..].to_vec()));
+
+    // `body = h(x^m)`: a factor `q` of `h` has `q(0) ≠ 0`, so `q(x^m)` is
+    // square-free with `q`, and coprime factors stay coprime.
+    let m = body
+        .coeffs()
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !c.is_zero())
+        .fold(0usize, |g, (k, _)| num_integer::gcd(g, k))
+        .max(1);
+    let h = Poly::from_coeffs(body.coeffs().iter().step_by(m).cloned().collect());
+    let h_degree = h.degree().unwrap_or(0);
+    if h_degree == 0 {
+        return out;
+    }
+    if h_degree <= MAX_FACTORED_DEGREE {
+        for (q, _) in h.factor_over_z().1 {
+            let mut stretched = vec![Q::zero(); q.degree().unwrap_or(0) * m + 1];
+            for (k, c) in q.coeffs().iter().enumerate() {
+                stretched[k * m] = c.clone();
+            }
+            let stretched = Poly::from_coeffs(stretched);
+            // (`x^m = c` has its roots written down.)
+            let binomial = q.degree() == Some(1);
+            if m > 1 && !binomial && stretched.degree().is_some_and(|d| d <= MAX_FACTORED_DEGREE) {
+                out.extend(stretched.factor_over_z().1.into_iter().map(|(g, _)| g));
+            } else {
+                out.push(stretched);
+            }
+        }
+        return out;
+    }
+
+    let square_free = if crate::base::truth::Truth::from(body.is_squarefree()).is_true() {
+        body
+    } else {
+        primitive(&body.square_free_part())
+    };
+    let (rest, linear) = without_rational_roots(square_free);
+    out.extend(linear);
+    if rest.degree().unwrap_or(0) > 0 {
+        out.push(primitive(&rest));
+    }
+    out
+}
+
+/// `(p / ∏ linear, linear)`: the linear factors of the square-free primitive
+/// `p` over ℤ among [`MAX_RATIONAL_ROOT_CANDIDATES`] candidates `±a/b` (`a`
+/// divides the constant, `b` the leading coefficient).  A candidate is
+/// evaluated modulo a prime of 61 bits first, and exactly only when that is 0.
+fn without_rational_roots(p: Poly) -> (Poly, Vec<Poly>) {
+    const PRIME: u64 = (1 << 61) - 1;
+    let modulus = BigInt::from(PRIME);
+    let residue = |c: &BigInt| -> u128 {
+        use num_integer::Integer;
+        num_traits::ToPrimitive::to_u128(&c.mod_floor(&modulus)).unwrap_or(0)
+    };
+    let (Some(lead), Some(constant)) = (p.leading_coeff().cloned(), p.coeffs().first().cloned())
+    else {
+        return (p, Vec::new());
+    };
+    let coeffs: Vec<u128> = p.coeffs().iter().map(|c| residue(c.numer())).collect();
+    let mut linear: Vec<Poly> = Vec::new();
+    let mut tried = 0usize;
+    'search: for b in divisors(lead.numer()) {
+        for a in divisors(&constant.numer().abs()) {
+            if num_integer::gcd(a.clone(), b.clone()) != BigInt::one() {
+                continue;
+            }
+            for a in [a.clone(), -a] {
+                tried += 1;
+                if tried > MAX_RATIONAL_ROOT_CANDIDATES {
+                    break 'search;
+                }
+                // `b^n·p(a/b)` by Horner's rule on both powers.
+                let (ra, rb) = (residue(&a), residue(&b));
+                let modulo = u128::from(PRIME);
+                let mut power = 1u128;
+                let mut value = 0u128;
+                for c in coeffs.iter().rev() {
+                    value = (value * ra + c * power) % modulo;
+                    power = power * rb % modulo;
+                }
+                if value == 0 {
+                    linear.push(Poly::from_coeffs(vec![
+                        Ratio::from_integer(-a),
+                        Ratio::from_integer(b.clone()),
+                    ]));
+                }
+            }
+        }
+    }
+    let mut rest = p;
+    linear.retain(|factor| {
+        let (quotient, remainder) = rest.div_rem(factor);
+        let divides = remainder.is_zero();
+        if divides {
+            rest = quotient;
+        }
+        divides
+    });
+    (rest, linear)
+}
+
 /// The roots of a polynomial over ℚ through its exact factorisation over
 /// ℤ ([`Poly::factor_over_z`]: content, Yun's square-free decomposition,
 /// Berlekamp–Zassenhaus).
@@ -746,9 +884,15 @@ pub(super) fn solve_rational_roots(arena: &mut Arena, var: ExprId, poly: &Poly) 
         return roots;
     }
 
-    let (_content, factors) = poly.factor_over_z();
+    let factors: Vec<Poly> = if degree <= MAX_FACTORED_DEGREE {
+        let (_content, factors) = poly.factor_over_z();
+        factors.into_iter().map(|(factor, _)| factor).collect()
+    } else {
+        coprime_square_free_factors(poly)
+    };
     let mut roots: Vec<Solution> = Vec::new();
-    for (factor, _multiplicity) in &factors {
+    let mut seen: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
+    for factor in &factors {
         let found = match factor.degree() {
             None | Some(0) => Vec::new(),
             Some(1) => solve_linear(arena, factor),
@@ -775,7 +919,7 @@ pub(super) fn solve_rational_roots(arena: &mut Arena, var: ExprId, poly: &Poly) 
             }
         };
         for sol in found {
-            if !roots.iter().any(|s| s.value == sol.value) {
+            if seen.insert(sol.value) {
                 roots.push(sol);
             }
         }

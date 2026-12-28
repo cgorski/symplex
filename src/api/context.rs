@@ -8,7 +8,7 @@
 //! # Locking architecture
 //!
 //! ```text
-//! Arc<RwLock<ContextInner>>
+//! Arc<ContextLock>  (an RwLock<ContextInner>, and the default budget)
 //!   ├── arena: Arena                       (protected by outer RwLock)
 //!   └── assumptions: Mutex<AssumptionCache> (interior lock for cache)
 //! ```
@@ -24,13 +24,15 @@
 //! [`Context::with_arena_mut`] that uses an `Ex` or a `Context` of the
 //! same context deadlocks (see the warning there).
 
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::base::arena::Arena;
 use crate::base::assumptions::{Assumption, AssumptionCache, Props};
+use crate::base::budget::{Budget, CallScope, in_force};
 use crate::base::config::EvalConfig;
 use crate::base::node::{CtxId, ExprId};
 
@@ -51,6 +53,84 @@ pub(crate) struct ContextInner {
     pub(crate) assumptions: Mutex<AssumptionCache>,
 }
 
+/// The lock around the state of a context, and the budget of the calls on it.
+///
+/// Taking the lock starts a call: the default budget comes into force on the
+/// thread, unless one is in force already, and goes with the guard.
+pub(crate) struct ContextLock(RwLock<Budgeting>);
+
+/// What a [`ContextLock`] protects.
+pub(crate) struct Budgeting {
+    inner: ContextInner,
+    /// The default budget of a call; `None` for no limit.
+    budget: Option<Box<Budget>>,
+}
+
+/// A guard of a [`ContextLock`], and the budget it put in force.
+pub(crate) struct ContextGuard<G> {
+    state: G,
+    _call: Option<CallScope>,
+}
+
+impl ContextLock {
+    fn new(inner: ContextInner) -> Self {
+        ContextLock(RwLock::new(Budgeting {
+            inner,
+            budget: None,
+        }))
+    }
+
+    /// Acquire the shared lock.
+    #[inline]
+    pub(crate) fn read(&self) -> ContextGuard<RwLockReadGuard<'_, Budgeting>> {
+        let state = self.0.read();
+        let _call = CallScope::enter(state.budget.as_deref());
+        ContextGuard { state, _call }
+    }
+
+    /// Acquire the exclusive lock.
+    #[inline]
+    pub(crate) fn write(&self) -> ContextGuard<RwLockWriteGuard<'_, Budgeting>> {
+        let mut state = self.0.write();
+        let _call = if state.budget.is_some() || in_force() {
+            state.begin_metered()
+        } else {
+            None
+        };
+        ContextGuard { state, _call }
+    }
+
+    /// Starts a call that takes the lock more than once: until the scope is
+    /// dropped its steps draw from one allowance of the default budget.
+    pub(crate) fn enter(&self) -> Option<CallScope> {
+        CallScope::enter(self.0.read().budget.as_deref())
+    }
+}
+
+impl Budgeting {
+    /// A call that may build nodes begins under a budget.
+    #[cold]
+    fn begin_metered(&mut self) -> Option<CallScope> {
+        self.inner.arena.meter();
+        CallScope::enter(self.budget.as_deref())
+    }
+}
+
+impl<G: Deref<Target = Budgeting>> Deref for ContextGuard<G> {
+    type Target = ContextInner;
+    #[inline]
+    fn deref(&self) -> &ContextInner {
+        &self.state.inner
+    }
+}
+
+impl<G: DerefMut<Target = Budgeting>> DerefMut for ContextGuard<G> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut ContextInner {
+        &mut self.state.inner
+    }
+}
+
 /// The user-facing entry point for symplex.
 ///
 /// A `Context` owns an expression arena and an assumption cache.
@@ -69,7 +149,7 @@ pub(crate) struct ContextInner {
 #[derive(Clone)]
 pub struct Context {
     pub(crate) id: CtxId,
-    pub(crate) inner: Arc<RwLock<ContextInner>>,
+    pub(crate) inner: Arc<ContextLock>,
 }
 
 impl Context {
@@ -81,13 +161,72 @@ impl Context {
     /// Creates a new context with custom evaluation configuration.
     pub fn with_config(config: EvalConfig) -> Self {
         let id = CtxId(NEXT_CTX_ID.fetch_add(1, Ordering::Relaxed));
+        let mut arena = Arena::with_config(config);
+        arena.enter_context();
         Context {
             id,
-            inner: Arc::new(RwLock::new(ContextInner {
-                arena: Arena::with_config(config),
+            inner: Arc::new(ContextLock::new(ContextInner {
+                arena,
                 assumptions: Mutex::new(AssumptionCache::new()),
             })),
         }
+    }
+
+    /// Sets the budget of every later call on this context and its
+    /// expressions.  [`Budget::unlimited`] takes it away.
+    ///
+    /// Each call gets the whole allowance: a
+    /// [`time_limit`](Budget::time_limit) starts anew, the
+    /// [`work`](Budget::work) is counted from zero.  (A
+    /// [`deadline`](Budget::deadline) is one instant for all, and a
+    /// cancelled [`CancelToken`](crate::CancelToken) stops every call.)
+    /// Inside [`Budget::run`] the budget of the block holds instead.
+    ///
+    /// A call whose budget runs out gives the refusal it is documented to
+    /// give: a plain form such as [`integrate`](crate::prelude::Expr::integrate)
+    /// the unevaluated expression, its `try_` form an error.  Nothing of the
+    /// short attempt is remembered.
+    ///
+    /// Two limits of this release: only symbolic integration stops (see
+    /// [what the meter does not see yet](Budget#what-the-meter-does-not-see-yet));
+    /// and an operation made of several steps on the context — the
+    /// determinant of a symbolic matrix, for example — gets the allowance
+    /// for each step, not for the whole.  [`Budget::run`] bounds the whole.
+    ///
+    /// The budget belongs to the context: every clone of it has the same
+    /// one.  The call waits for a computation that is running on the context.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::{Budget, BudgetKind};
+    ///
+    /// let ctx = Context::new();
+    /// let x = ctx.symbol("x");
+    /// let f = x.powi(2) * x.sin();
+    ///
+    /// ctx.set_budget(Budget::work(10));
+    /// assert!(f.integrate(&x).has_unevaluated());
+    /// assert!(matches!(
+    ///     f.try_integrate(&x),
+    ///     Err(SymplexError::BudgetExhausted { kind: BudgetKind::Work, .. })
+    /// ));
+    ///
+    /// ctx.set_budget(Budget::unlimited());
+    /// assert!(f.try_integrate(&x).is_ok());
+    /// ```
+    pub fn set_budget(&self, budget: Budget) {
+        self.inner.0.write().budget = (!budget.is_unlimited()).then(|| Box::new(budget));
+    }
+
+    /// The budget of a call on this context ([`set_budget`](Self::set_budget)).
+    pub fn budget(&self) -> Budget {
+        self.inner
+            .0
+            .read()
+            .budget
+            .as_deref()
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Frees the numeric constants (`π`, `e`, `ln 2`, `ln 10`) that numeric
@@ -709,6 +848,8 @@ impl Context {
     /// ```
     pub fn with_arena_mut<R>(&self, f: impl FnOnce(&mut crate::base::arena::Arena) -> R) -> R {
         let mut guard = self.inner.write();
+        // The closure may open a `Budget::run` of its own under this lock.
+        guard.arena.meter();
         f(&mut guard.arena)
     }
 
@@ -888,7 +1029,8 @@ impl Context {
     ///
     /// Returns the new context and the corresponding root expressions
     /// (in the same order as `roots`).  The old context remains valid —
-    /// existing expression handles continue to work.
+    /// existing expression handles continue to work.  The new one has the
+    /// same [`budget`](Self::budget).
     ///
     /// # Panics
     ///
@@ -912,6 +1054,7 @@ impl Context {
     /// ```
     pub fn compact(&self, roots: &[crate::api::expr::Ex]) -> (Context, Vec<crate::api::expr::Ex>) {
         let new_ctx = Context::new();
+        new_ctx.set_budget(self.budget());
 
         if roots.is_empty() {
             tracing::debug!("compact: 0 roots — returning empty context");

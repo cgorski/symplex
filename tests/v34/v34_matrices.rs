@@ -130,13 +130,15 @@ fn is_diagonalizable_decides_symbolic_rational_matrices() {
     // Before: `None` for every symbolic defective matrix, although the zero
     // tests of A − λI are exact for rational functions of the symbols.
     // SymPy: Matrix([[x, 1], [0, x]]).is_diagonalizable() is False;
-    // Matrix([[x, -1, x], [0, 2*x, x], [0, 0, x]]) is False (λ = x twice,
-    // one eigenvector); Matrix([[x, y], [y, x]]) is True.
+    // Matrix([[x, y], [y, x]]) is True.  Matrix([[x, -1, x], [0, 2*x, x],
+    // [0, 0, x]]) is False for generic x (λ = x twice, one eigenvector) and
+    // was `Some(false)` up to 0.60.1; at x = -1 it is True, so it is `None`
+    // (the test of the values is in v36_s19g_matrices.rs).
     let ctx = Context::new();
     assert_eq!(sq(&ctx, 2, "x;1;0;x").is_diagonalizable(), Some(false));
     assert_eq!(
         sq(&ctx, 3, "x;-1;x;0;2*x;x;0;0;x").is_diagonalizable(),
-        Some(false)
+        None
     );
     assert_eq!(sq(&ctx, 2, "x;y;y;x").is_diagonalizable(), Some(true));
 }

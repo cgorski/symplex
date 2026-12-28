@@ -1121,6 +1121,17 @@ impl Expr<Numeric> {
         // ~3.33 bits per decimal digit, plus guard bits; never below 128.
         let prec_bits = ((digits.clamp(1, 200) as f64) * 3.33).ceil() as usize + 64;
         let prec_bits = prec_bits.max(128);
-        Ok(crate::poly::roots::nroots_f64(&f, prec_bits))
+        let roots = crate::poly::roots::nroots_f64(&f, prec_bits);
+        let degree = f.degree().unwrap_or(0);
+        if roots.len() < degree {
+            return Err(SymplexError::ComputationFailed {
+                operation: "nroots",
+                reason: format!(
+                    "the roots of a polynomial of degree {degree} at {prec_bits} bits are beyond \
+                     the work bound of the iteration"
+                ),
+            });
+        }
+        Ok(roots)
     }
 }

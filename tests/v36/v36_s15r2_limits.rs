@@ -251,20 +251,38 @@ fn lowergamma_at_a_pole_of_its_order_is_no_limit_value() {
 /// `Piecewise((B(8·max(0, y)³ − 4·max(0, y), Ai′(−y)), y ≠ 0))`, the value of
 /// `B` at its pole `B(0, ·)` for every `y < 0`.  Oracle: mpmath at `y =
 /// −13/10`, `beta(8x³ − 4x, airyai(1.3 + x, derivative=1))` = `−2.5e19` at
-/// `x = 1e-20` and `+2.5e19` at `x = −1e-20` (`B(a, b) ~ 1/a`).  Refused now.
+/// `x = 1e-20` and `+2.5e19` at `x = −1e-20` (`B(a, b) ~ 1/a`).  Refused in 0.59;
+/// since 0.61 the value has the condition that keeps it off the pole.
 #[test]
 fn a_sum_of_step_parts_vanishing_on_a_region_is_a_possible_pole() {
-    for src in [
-        "beta(chebyshev_u(3, Max(x, -4/5, y)), airyaiprime(x - y))",
-        "gamma(8*Max(x, y)^3 - 4*Max(x, y))",
-        "gamma(Heaviside(y) - 1 + x)",
-        "gamma(y - Max(x, y))",
-        "x/(Heaviside(y) - 1 + x)",
-        "x/(Max(1, y) - 1 + x)",
-        "1/(Max(0, y)^2 + Max(0, y) + x)",
+    for (src, want) in [
+        (
+            "beta(chebyshev_u(3, Max(x, -4/5, y)), airyaiprime(x - y))",
+            "Piecewise(B(8*max(0, y)^3 - 4*max(0, y), airyaiprime(-y)) \
+             if y != 0 & 8*max(0, y)^3 - 4*max(0, y) != 0)",
+        ),
+        (
+            "gamma(8*Max(x, y)^3 - 4*Max(x, y))",
+            "Piecewise(Gamma(8*max(0, y)^3 - 4*max(0, y)) if 8*max(0, y)^3 - 4*max(0, y) != 0)",
+        ),
+        (
+            "gamma(y - Max(x, y))",
+            "Piecewise(Gamma(y - max(0, y)) if y - max(0, y) != 0)",
+        ),
+        ("x/(Heaviside(y) - 1 + x)", "Piecewise(0 if H(y) - 1 != 0)"),
+        (
+            "x/(Max(1, y) - 1 + x)",
+            "Piecewise(0 if max(1, y) - 1 != 0)",
+        ),
+        (
+            "1/(Max(0, y)^2 + Max(0, y) + x)",
+            "Piecewise(1/(max(0, y)^2 + max(0, y)) if max(0, y)^2 + max(0, y) != 0)",
+        ),
     ] {
-        assert!(lim(src, Direction::Both).is_err(), "{src}");
+        assert_eq!(lim(src, Direction::Both).unwrap(), want, "{src}");
     }
+    // (0 for `y > 0`, −1 for `y < 0`: a pole on both)
+    assert!(lim("gamma(Heaviside(y) - 1 + x)", Direction::Both).is_err());
     // sums of step parts that vanish nowhere keep their limits
     assert_eq!(lim("x/(Max(1, y) + x)", Direction::Both).unwrap(), "0");
     assert_eq!(
@@ -488,7 +506,11 @@ fn a_dominated_constant_is_never_the_value_of_a_max() {
     );
     // a constant that can be the value still makes a possible pole:
     // max(0, y) = 0 for every y ≤ 0
-    assert!(lim("csc(Max(x, y))", Direction::Both).is_err());
+    // (refused up to 0.60, the value with its condition since 0.61)
+    assert_eq!(
+        lim("csc(Max(x, y))", Direction::Both).unwrap(),
+        "Piecewise(1/sin(max(0, y)) if sin(max(0, y)) != 0)"
+    );
 }
 
 // ── Wave 17 (A4), item 1: the zero tests of a composition ──────────────────

@@ -28,7 +28,7 @@ impl     <T> Send for symplex::Bounds<T> where Option<T>: Send
 impl     <T> Sync for symplex::Bounds<T> where Option<T>: Sync
 impl     <T> Unpin for symplex::Bounds<T> where Option<T>: Unpin
 impl     <T> UnwindSafe for symplex::Bounds<T> where Option<T>: UnwindSafe
-struct   symplex::Budget  #[non_exhaustive]
+struct   symplex::Budget  [private fields] #[non_exhaustive]
 field    symplex::Budget::deadline: Option<Instant>
 field    symplex::Budget::max_pivots: Option<usize>
 field    symplex::Budget::time_limit: Option<Duration>
@@ -38,18 +38,25 @@ method   symplex::Budget::deadline_passed(&self) -> bool
 method   symplex::Budget::exhausted(&self, spent: usize) -> Option<BudgetHit>
 method   symplex::Budget::is_unlimited(&self) -> bool  [const]
 method   symplex::Budget::max_pivots(n: usize) -> Self  [const]
+method   symplex::Budget::run<T>(&self, f: impl FnOnce() -> T) -> Budgeted<T>
 method   symplex::Budget::start(&self) -> Self  #[must_use]
 method   symplex::Budget::time_limit(duration: Duration) -> Self  [const]
 method   symplex::Budget::unlimited() -> Self  [const]
+method   symplex::Budget::with_cancel(self, token: &CancelToken) -> Self  #[must_use]
 method   symplex::Budget::with_deadline(self, at: Instant) -> Self  #[must_use]
 method   symplex::Budget::with_max_pivots(self, n: usize) -> Self  #[must_use]
 method   symplex::Budget::with_max_steps(self, n: usize) -> Self  #[must_use]
 method   symplex::Budget::with_time_limit(self, limit: Duration) -> Self  #[must_use]
+method   symplex::Budget::with_work(self, units: u64) -> Self  #[must_use]
 method   symplex::Budget::within(duration: Duration) -> Self
+method   symplex::Budget::work(units: u64) -> Self  [const]
+method   symplex::Budget::work_value(&self) -> Option<u64>  [const]
 impls    symplex::Budget: Clone + Debug + Default + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 enum     symplex::BudgetHit  #[non_exhaustive]
+variant  symplex::BudgetHit::Cancelled
 variant  symplex::BudgetHit::Deadline
 variant  symplex::BudgetHit::MaxPivots
+variant  symplex::BudgetHit::Work
 impls    symplex::BudgetHit: Clone + Copy + Debug + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 enum     symplex::BudgetKind  #[non_exhaustive]
 variant  symplex::BudgetKind::GroebnerBasis
@@ -59,7 +66,24 @@ variant  symplex::BudgetKind::LimitSteps
 variant  symplex::BudgetKind::ParametricRational
 variant  symplex::BudgetKind::QuadratureEvaluations
 variant  symplex::BudgetKind::SeriesExpansion
+variant  symplex::BudgetKind::Work
 impls    symplex::BudgetKind: Clone + Copy + Debug + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::Budgeted<T>  [private fields] #[must_use]
+method   <T> symplex::Budgeted<T>::hit(&self) -> Option<BudgetHit>  [const]
+method   <T> symplex::Budgeted<T>::into_result(self) -> Result<T, SymplexError>
+method   <T> symplex::Budgeted<T>::into_value(self) -> T
+impl     <T: Clone> Clone for symplex::Budgeted<T>
+impl     <T: Debug> Debug for symplex::Budgeted<T>
+impl     <T> RefUnwindSafe for symplex::Budgeted<T> where T: RefUnwindSafe
+impl     <T> Send for symplex::Budgeted<T> where T: Send
+impl     <T> Sync for symplex::Budgeted<T> where T: Sync
+impl     <T> Unpin for symplex::Budgeted<T> where T: Unpin
+impl     <T> UnwindSafe for symplex::Budgeted<T> where T: UnwindSafe
+struct   symplex::CancelToken  [private fields]
+method   symplex::CancelToken::cancel(&self)
+method   symplex::CancelToken::is_cancelled(&self) -> bool
+method   symplex::CancelToken::new() -> Self
+impls    symplex::CancelToken: Clone + Debug + Default + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 enum     symplex::Extended<T>
 variant  symplex::Extended::Finite(T)
 variant  symplex::Extended::NegInf
@@ -412,6 +436,8 @@ mod      symplex::base::budget
 use      symplex::base::budget::Budget = symplex::Budget
 use      symplex::base::budget::BudgetHit = symplex::BudgetHit
 use      symplex::base::budget::BudgetKind = symplex::BudgetKind
+use      symplex::base::budget::Budgeted = symplex::Budgeted
+use      symplex::base::budget::CancelToken = symplex::CancelToken
 fn       symplex::base::budget::deadline_from(deadline: Option<Instant>, time_limit: Option<Duration>) -> Option<Instant>
 fn       symplex::base::budget::deadline_passed(deadline: Option<Instant>) -> bool
 use      symplex::base::config = symplex::config
@@ -965,6 +991,7 @@ struct   symplex::context::Context  [private fields]
 method   symplex::context::Context::apply<T: AsRef<Ex>>(&self, name: &str, args: &[T]) -> Result<Ex, SymplexError>
 method   symplex::context::Context::bool_false(&self) -> BoolEx
 method   symplex::context::Context::bool_true(&self) -> BoolEx
+method   symplex::context::Context::budget(&self) -> Budget
 method   symplex::context::Context::catalan(&self) -> Ex
 method   symplex::context::Context::clear_numeric_cache()
 method   symplex::context::Context::compact(&self, roots: &[Ex]) -> (Context, Vec<Ex>)
@@ -1006,6 +1033,7 @@ method   symplex::context::Context::query(&self, ex: &Ex, prop: Props) -> Option
 method   symplex::context::Context::rational(&self, p: i64, q: i64) -> Ex
 method   symplex::context::Context::rational_str(&self, s: &str) -> Result<Ex, SymplexError>
 method   symplex::context::Context::reals(&self) -> SetEx
+method   symplex::context::Context::set_budget(&self, budget: Budget)
 method   symplex::context::Context::should_compact(&self, roots: &[Ex]) -> bool
 method   symplex::context::Context::solve_system<E: ZeroForm>(&self, equations: &[E], variables: &[Ex]) -> Result<LinearSolution, SymplexError>
 method   symplex::context::Context::sum<I>(&self, iter: I) -> Ex where I: IntoIterator, <I as IntoIterator>::Item: AsRef<Ex>
@@ -1502,7 +1530,7 @@ method   symplex::expr::Expr<Boolean>::eval(&self) -> BoolEx  #[must_use]
 method   symplex::expr::Expr<Numeric>::eval(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<SetValued>::eval(&self) -> SetEx  #[must_use]
 method   symplex::expr::Expr<Numeric>::eval_at(&self, pairs: &[(&Ex, &Ex)]) -> Ex  #[must_use]
-method   symplex::expr::Expr<Numeric>::eval_complex64(&self) -> Result<Complex64, SymplexError>
+method   symplex::expr::Expr<Numeric>::eval_complex64(&self) -> Result<num_complex::Complex64, SymplexError>
 method   symplex::expr::Expr<Numeric>::eval_decimal(&self, digits: u32) -> Result<String, SymplexError>  #[must_use]
 method   symplex::expr::Expr<Numeric>::eval_derivatives(&self) -> Ex
 method   symplex::expr::Expr<Numeric>::eval_f64(&self) -> Result<f64, SymplexError>
@@ -1675,7 +1703,7 @@ method   symplex::expr::Expr<Boolean>::nand(&self, other: &BoolEx) -> BoolEx  #[
 method   symplex::expr::Expr<Numeric>::ne_expr(&self, other: &Ex) -> BoolEx  #[must_use]
 method   symplex::expr::Expr<Boolean>::nor(&self, other: &BoolEx) -> BoolEx  #[must_use]
 method   symplex::expr::Expr<Boolean>::not(&self) -> BoolEx  #[must_use]
-method   symplex::expr::Expr<Numeric>::nroots(&self, var: &Ex, digits: u32) -> Result<Vec<Complex64>, SymplexError>
+method   symplex::expr::Expr<Numeric>::nroots(&self, var: &Ex, digits: u32) -> Result<Vec<num_complex::Complex64>, SymplexError>
 method   symplex::expr::Expr<Numeric>::nsimplify(&self, tolerance: f64) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::nsimplify_with_constants(&self, constants: &[&Ex], tolerance: f64) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::nthroot(&self, n: i64) -> Ex  #[must_use]
@@ -2171,7 +2199,7 @@ method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::con
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::degree(&self) -> Option<usize>
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::derivative(&self) -> Self  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::div(&self, b: &Self) -> Self  #[must_use]
-method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::div_rem(&self, b: &Self) -> DivRem<R>  #[must_use]
+method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::div_rem(&self, b: &Self) -> symplex::factor_zassenhaus::modpoly::DivRem<R>  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::eval(&self, x: <R as CoeffDomain>::El) -> <R as CoeffDomain>::El
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::extended_gcd(&self, other: &Self) -> symplex::factor_zassenhaus::modpoly::ExtendedGcd<R>  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::from_coeffs(ring: R, coeffs: Vec<<R as CoeffDomain>::El>) -> Self
@@ -2198,7 +2226,7 @@ method   symplex::factor_zassenhaus::modpoly::DensePoly<Fp64>::roots(&self) -> V
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::scale(&self, c: &<R as CoeffDomain>::El) -> Self  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::squarefree_factors(&self) -> Option<Vec<(Self, usize)>>
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::sub(&self, rhs: &Self) -> Self  #[must_use]
-method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::try_div_rem(&self, b: &Self) -> Option<DivRem<R>>
+method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::try_div_rem(&self, b: &Self) -> Option<symplex::factor_zassenhaus::modpoly::DivRem<R>>
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::try_extended_gcd(&self, other: &Self) -> Option<symplex::factor_zassenhaus::modpoly::ExtendedGcd<R>>
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::try_gcd(&self, other: &Self) -> Option<Self>
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::try_monic(&self) -> Option<Self>
@@ -3121,6 +3149,1431 @@ fn       symplex::ntheory::try_primorial(n: u64) -> Result<BigInt, SymplexError>
 fn       symplex::ntheory::try_primorial_up_to(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
 fn       symplex::ntheory::try_quadratic_residues(n: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
 fn       symplex::ntheory::try_sqrt_mod_all(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
+mod      symplex::num
+struct   symplex::num::Complex64
+field    symplex::num::Complex64::im: f64
+field    symplex::num::Complex64::re: f64
+const    symplex::num::Complex64::I: symplex::num::Complex64
+method   symplex::num::Complex64::arg(self) -> f64  #[must_use]
+method   symplex::num::Complex64::conj(self) -> symplex::num::Complex64  #[must_use]
+method   symplex::num::Complex64::is_finite(self) -> bool  #[must_use]
+method   symplex::num::Complex64::is_nan(self) -> bool  #[must_use]
+method   symplex::num::Complex64::new(re: f64, im: f64) -> symplex::num::Complex64  [const] #[must_use]
+method   symplex::num::Complex64::norm(self) -> f64  #[must_use]
+method   symplex::num::Complex64::norm_sqr(self) -> f64  #[must_use]
+impl     Add for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Add<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Add<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Add<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Add<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     AddAssign<&f64> for symplex::num::Complex64
+impl     AddAssign<&symplex::num::Complex64> for symplex::num::Complex64
+impl     AddAssign<f64> for symplex::num::Complex64
+impl     <'de> Deserialize<'de> for symplex::num::Complex64
+impl     Div for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Div<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Div<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Div<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Div<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     DivAssign<&f64> for symplex::num::Complex64
+impl     DivAssign<&symplex::num::Complex64> for symplex::num::Complex64
+impl     DivAssign<f64> for symplex::num::Complex64
+impl     From<(f64, f64)> for symplex::num::Complex64
+impl     From<f64> for symplex::num::Complex64
+impl     From<symplex::num::Complex64> for (f64, f64)
+impl     Mul for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Mul<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Mul<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Mul<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Mul<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     MulAssign<&f64> for symplex::num::Complex64
+impl     MulAssign<&symplex::num::Complex64> for symplex::num::Complex64
+impl     MulAssign<f64> for symplex::num::Complex64
+impl     Neg for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Neg for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     <'a> Product<&'a symplex::num::Complex64> for symplex::num::Complex64
+impl     Sub for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Sub<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Sub<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
+impl     Sub<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
+impl     Sub<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     SubAssign<&f64> for symplex::num::Complex64
+impl     SubAssign<&symplex::num::Complex64> for symplex::num::Complex64
+impl     SubAssign<f64> for symplex::num::Complex64
+impl     <'a> core::iter::traits::accum::Sum<&'a symplex::num::Complex64> for symplex::num::Complex64
+impls    symplex::num::Complex64: AddAssign + Clone + Copy + Debug + Default + Display + DivAssign + MulAssign + PartialEq + Product + RefUnwindSafe + Send + Serialize + SubAssign + Sync + Unpin + UnwindSafe + core::iter::traits::accum::Sum
+struct   symplex::num::Decimal  [private fields]
+method   symplex::num::Decimal::coefficient(&self) -> &Integer  #[must_use]
+method   symplex::num::Decimal::exponent(&self) -> i64  #[must_use]
+method   symplex::num::Decimal::from_rational(q: &Rational, digits: u32) -> Result<Decimal, SymplexError>
+method   symplex::num::Decimal::is_negative(&self) -> bool  #[must_use]
+method   symplex::num::Decimal::is_zero(&self) -> bool  #[must_use]
+method   symplex::num::Decimal::magnitude(&self) -> Option<i64>  #[must_use]
+method   symplex::num::Decimal::to_f64(&self) -> f64  #[must_use]
+method   symplex::num::Decimal::to_rational(&self) -> Result<Rational, SymplexError>
+impl     <'de> Deserialize<'de> for symplex::num::Decimal
+impl     From<Integer> for symplex::num::Decimal
+impl     From<i128> for symplex::num::Decimal
+impl     From<i16> for symplex::num::Decimal
+impl     From<i32> for symplex::num::Decimal
+impl     From<i64> for symplex::num::Decimal
+impl     From<i8> for symplex::num::Decimal
+impl     From<isize> for symplex::num::Decimal
+impl     From<u128> for symplex::num::Decimal
+impl     From<u16> for symplex::num::Decimal
+impl     From<u32> for symplex::num::Decimal
+impl     From<u64> for symplex::num::Decimal
+impl     From<u8> for symplex::num::Decimal
+impl     From<usize> for symplex::num::Decimal
+impl     FromStr for symplex::num::Decimal { type Err = SymplexError }
+impls    symplex::num::Decimal: Clone + Debug + Default + Display + Eq + Hash + Ord + PartialEq + PartialOrd + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
+struct   symplex::num::DivRem<T>
+field    symplex::num::DivRem::quotient: T
+field    symplex::num::DivRem::remainder: T
+impl     <T: Clone> Clone for symplex::num::DivRem<T>
+impl     <T: Debug> Debug for symplex::num::DivRem<T>
+impl     <T: Eq> Eq for symplex::num::DivRem<T>
+impl     <T: PartialEq> PartialEq for symplex::num::DivRem<T>
+impl     <T> RefUnwindSafe for symplex::num::DivRem<T> where T: RefUnwindSafe
+impl     <T> Send for symplex::num::DivRem<T> where T: Send
+impl     <T> Sync for symplex::num::DivRem<T> where T: Sync
+impl     <T> Unpin for symplex::num::DivRem<T> where T: Unpin
+impl     <T> UnwindSafe for symplex::num::DivRem<T> where T: UnwindSafe
+struct   symplex::num::ExtendedGcd<T>
+field    symplex::num::ExtendedGcd::gcd: T
+field    symplex::num::ExtendedGcd::x: T
+field    symplex::num::ExtendedGcd::y: T
+impl     <T: Clone> Clone for symplex::num::ExtendedGcd<T>
+impl     <T: Debug> Debug for symplex::num::ExtendedGcd<T>
+impl     <T: Eq> Eq for symplex::num::ExtendedGcd<T>
+impl     <T: PartialEq> PartialEq for symplex::num::ExtendedGcd<T>
+impl     <T> RefUnwindSafe for symplex::num::ExtendedGcd<T> where T: RefUnwindSafe
+impl     <T> Send for symplex::num::ExtendedGcd<T> where T: Send
+impl     <T> Sync for symplex::num::ExtendedGcd<T> where T: Sync
+impl     <T> Unpin for symplex::num::ExtendedGcd<T> where T: Unpin
+impl     <T> UnwindSafe for symplex::num::ExtendedGcd<T> where T: UnwindSafe
+struct   symplex::num::Integer(_)
+method   symplex::num::Integer::abs(&self) -> Integer  #[must_use]
+method   symplex::num::Integer::bits(&self) -> u64  #[must_use]
+method   symplex::num::Integer::checked_div(&self, divisor: &Integer) -> Option<Integer>  #[must_use]
+method   symplex::num::Integer::checked_div_mod_floor(&self, divisor: &Integer) -> Option<symplex::num::DivRem<Integer>>  #[must_use]
+method   symplex::num::Integer::checked_div_rem(&self, divisor: &Integer) -> Option<symplex::num::DivRem<Integer>>  #[must_use]
+method   symplex::num::Integer::checked_div_rem_euclid(&self, divisor: &Integer) -> Option<symplex::num::DivRem<Integer>>  #[must_use]
+method   symplex::num::Integer::checked_rem(&self, divisor: &Integer) -> Option<Integer>  #[must_use]
+method   symplex::num::Integer::div_euclid(&self, divisor: &Integer) -> Integer  #[must_use]
+method   symplex::num::Integer::div_floor(&self, divisor: &Integer) -> Integer  #[must_use]
+method   symplex::num::Integer::extended_gcd(&self, other: &Integer) -> symplex::num::ExtendedGcd<Integer>  #[must_use]
+method   symplex::num::Integer::from_signed_bytes_le(bytes: &[u8]) -> Integer  #[must_use]
+method   symplex::num::Integer::from_str_radix(s: &str, radix: u32) -> Result<Integer, SymplexError>
+method   symplex::num::Integer::gcd(&self, other: &Integer) -> Integer  #[must_use]
+method   symplex::num::Integer::is_even(&self) -> bool  #[must_use]
+method   symplex::num::Integer::is_multiple_of(&self, other: &Integer) -> bool  #[must_use]
+method   symplex::num::Integer::is_negative(&self) -> bool  #[must_use]
+method   symplex::num::Integer::is_odd(&self) -> bool  #[must_use]
+method   symplex::num::Integer::is_one(&self) -> bool  #[must_use]
+method   symplex::num::Integer::is_positive(&self) -> bool  #[must_use]
+method   symplex::num::Integer::is_zero(&self) -> bool  #[must_use]
+method   symplex::num::Integer::lcm(&self, other: &Integer) -> Integer  #[must_use]
+method   symplex::num::Integer::mod_floor(&self, divisor: &Integer) -> Integer  #[must_use]
+method   symplex::num::Integer::one() -> Integer  #[must_use]
+method   symplex::num::Integer::pow(&self, exp: u32) -> Integer  #[must_use]
+method   symplex::num::Integer::rem_euclid(&self, divisor: &Integer) -> Integer  #[must_use]
+method   symplex::num::Integer::signum(&self) -> Integer  #[must_use]
+method   symplex::num::Integer::to_f64(&self) -> f64  #[must_use]
+method   symplex::num::Integer::to_i128(&self) -> Option<i128>  #[must_use]
+method   symplex::num::Integer::to_i64(&self) -> Option<i64>  #[must_use]
+method   symplex::num::Integer::to_signed_bytes_le(&self) -> Vec<u8>  #[must_use]
+method   symplex::num::Integer::to_string_radix(&self, radix: u32) -> String  #[must_use]
+method   symplex::num::Integer::to_u64(&self) -> Option<u64>  #[must_use]
+method   symplex::num::Integer::to_usize(&self) -> Option<usize>  #[must_use]
+method   symplex::num::Integer::zero() -> Integer  #[must_use]
+impl     Add for symplex::num::Integer { type Output = Integer }
+impl     Add<&Integer> for &i128 { type Output = Integer }
+impl     Add<&Integer> for &i16 { type Output = Integer }
+impl     Add<&Integer> for &i32 { type Output = Integer }
+impl     Add<&Integer> for &i64 { type Output = Integer }
+impl     Add<&Integer> for &i8 { type Output = Integer }
+impl     Add<&Integer> for &isize { type Output = Integer }
+impl     Add<&Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&Integer> for &u128 { type Output = Integer }
+impl     Add<&Integer> for &u16 { type Output = Integer }
+impl     Add<&Integer> for &u32 { type Output = Integer }
+impl     Add<&Integer> for &u64 { type Output = Integer }
+impl     Add<&Integer> for &u8 { type Output = Integer }
+impl     Add<&Integer> for &usize { type Output = Integer }
+impl     Add<&Integer> for i128 { type Output = Integer }
+impl     Add<&Integer> for i16 { type Output = Integer }
+impl     Add<&Integer> for i32 { type Output = Integer }
+impl     Add<&Integer> for i64 { type Output = Integer }
+impl     Add<&Integer> for i8 { type Output = Integer }
+impl     Add<&Integer> for isize { type Output = Integer }
+impl     Add<&Integer> for symplex::num::Integer { type Output = Integer }
+impl     Add<&Integer> for u128 { type Output = Integer }
+impl     Add<&Integer> for u16 { type Output = Integer }
+impl     Add<&Integer> for u32 { type Output = Integer }
+impl     Add<&Integer> for u64 { type Output = Integer }
+impl     Add<&Integer> for u8 { type Output = Integer }
+impl     Add<&Integer> for usize { type Output = Integer }
+impl     Add<&Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Add<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Add<&i128> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&i128> for symplex::num::Integer { type Output = Integer }
+impl     Add<&i16> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&i16> for symplex::num::Integer { type Output = Integer }
+impl     Add<&i32> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&i32> for symplex::num::Integer { type Output = Integer }
+impl     Add<&i64> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&i64> for symplex::num::Integer { type Output = Integer }
+impl     Add<&i8> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&i8> for symplex::num::Integer { type Output = Integer }
+impl     Add<&isize> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&isize> for symplex::num::Integer { type Output = Integer }
+impl     Add<&u128> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&u128> for symplex::num::Integer { type Output = Integer }
+impl     Add<&u16> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&u16> for symplex::num::Integer { type Output = Integer }
+impl     Add<&u32> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&u32> for symplex::num::Integer { type Output = Integer }
+impl     Add<&u64> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&u64> for symplex::num::Integer { type Output = Integer }
+impl     Add<&u8> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&u8> for symplex::num::Integer { type Output = Integer }
+impl     Add<&usize> for &symplex::num::Integer { type Output = Integer }
+impl     Add<&usize> for symplex::num::Integer { type Output = Integer }
+impl     Add<Integer> for &i128 { type Output = Integer }
+impl     Add<Integer> for &i16 { type Output = Integer }
+impl     Add<Integer> for &i32 { type Output = Integer }
+impl     Add<Integer> for &i64 { type Output = Integer }
+impl     Add<Integer> for &i8 { type Output = Integer }
+impl     Add<Integer> for &isize { type Output = Integer }
+impl     Add<Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Add<Integer> for &u128 { type Output = Integer }
+impl     Add<Integer> for &u16 { type Output = Integer }
+impl     Add<Integer> for &u32 { type Output = Integer }
+impl     Add<Integer> for &u64 { type Output = Integer }
+impl     Add<Integer> for &u8 { type Output = Integer }
+impl     Add<Integer> for &usize { type Output = Integer }
+impl     Add<Integer> for i128 { type Output = Integer }
+impl     Add<Integer> for i16 { type Output = Integer }
+impl     Add<Integer> for i32 { type Output = Integer }
+impl     Add<Integer> for i64 { type Output = Integer }
+impl     Add<Integer> for i8 { type Output = Integer }
+impl     Add<Integer> for isize { type Output = Integer }
+impl     Add<Integer> for u128 { type Output = Integer }
+impl     Add<Integer> for u16 { type Output = Integer }
+impl     Add<Integer> for u32 { type Output = Integer }
+impl     Add<Integer> for u64 { type Output = Integer }
+impl     Add<Integer> for u8 { type Output = Integer }
+impl     Add<Integer> for usize { type Output = Integer }
+impl     Add<Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Add<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Add<i128> for &symplex::num::Integer { type Output = Integer }
+impl     Add<i128> for symplex::num::Integer { type Output = Integer }
+impl     Add<i16> for &symplex::num::Integer { type Output = Integer }
+impl     Add<i16> for symplex::num::Integer { type Output = Integer }
+impl     Add<i32> for &symplex::num::Integer { type Output = Integer }
+impl     Add<i32> for symplex::num::Integer { type Output = Integer }
+impl     Add<i64> for &symplex::num::Integer { type Output = Integer }
+impl     Add<i64> for symplex::num::Integer { type Output = Integer }
+impl     Add<i8> for &symplex::num::Integer { type Output = Integer }
+impl     Add<i8> for symplex::num::Integer { type Output = Integer }
+impl     Add<isize> for &symplex::num::Integer { type Output = Integer }
+impl     Add<isize> for symplex::num::Integer { type Output = Integer }
+impl     Add<u128> for &symplex::num::Integer { type Output = Integer }
+impl     Add<u128> for symplex::num::Integer { type Output = Integer }
+impl     Add<u16> for &symplex::num::Integer { type Output = Integer }
+impl     Add<u16> for symplex::num::Integer { type Output = Integer }
+impl     Add<u32> for &symplex::num::Integer { type Output = Integer }
+impl     Add<u32> for symplex::num::Integer { type Output = Integer }
+impl     Add<u64> for &symplex::num::Integer { type Output = Integer }
+impl     Add<u64> for symplex::num::Integer { type Output = Integer }
+impl     Add<u8> for &symplex::num::Integer { type Output = Integer }
+impl     Add<u8> for symplex::num::Integer { type Output = Integer }
+impl     Add<usize> for &symplex::num::Integer { type Output = Integer }
+impl     Add<usize> for symplex::num::Integer { type Output = Integer }
+impl     AddAssign<&Integer> for symplex::num::Integer
+impl     AddAssign<&i128> for symplex::num::Integer
+impl     AddAssign<&i16> for symplex::num::Integer
+impl     AddAssign<&i32> for symplex::num::Integer
+impl     AddAssign<&i64> for symplex::num::Integer
+impl     AddAssign<&i8> for symplex::num::Integer
+impl     AddAssign<&isize> for symplex::num::Integer
+impl     AddAssign<&u128> for symplex::num::Integer
+impl     AddAssign<&u16> for symplex::num::Integer
+impl     AddAssign<&u32> for symplex::num::Integer
+impl     AddAssign<&u64> for symplex::num::Integer
+impl     AddAssign<&u8> for symplex::num::Integer
+impl     AddAssign<&usize> for symplex::num::Integer
+impl     AddAssign<i128> for symplex::num::Integer
+impl     AddAssign<i16> for symplex::num::Integer
+impl     AddAssign<i32> for symplex::num::Integer
+impl     AddAssign<i64> for symplex::num::Integer
+impl     AddAssign<i8> for symplex::num::Integer
+impl     AddAssign<isize> for symplex::num::Integer
+impl     AddAssign<u128> for symplex::num::Integer
+impl     AddAssign<u16> for symplex::num::Integer
+impl     AddAssign<u32> for symplex::num::Integer
+impl     AddAssign<u64> for symplex::num::Integer
+impl     AddAssign<u8> for symplex::num::Integer
+impl     AddAssign<usize> for symplex::num::Integer
+impl     <'de> Deserialize<'de> for symplex::num::Integer
+impl     Div for symplex::num::Integer { type Output = Integer }
+impl     Div<&Integer> for &i128 { type Output = Integer }
+impl     Div<&Integer> for &i16 { type Output = Integer }
+impl     Div<&Integer> for &i32 { type Output = Integer }
+impl     Div<&Integer> for &i64 { type Output = Integer }
+impl     Div<&Integer> for &i8 { type Output = Integer }
+impl     Div<&Integer> for &isize { type Output = Integer }
+impl     Div<&Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&Integer> for &u128 { type Output = Integer }
+impl     Div<&Integer> for &u16 { type Output = Integer }
+impl     Div<&Integer> for &u32 { type Output = Integer }
+impl     Div<&Integer> for &u64 { type Output = Integer }
+impl     Div<&Integer> for &u8 { type Output = Integer }
+impl     Div<&Integer> for &usize { type Output = Integer }
+impl     Div<&Integer> for i128 { type Output = Integer }
+impl     Div<&Integer> for i16 { type Output = Integer }
+impl     Div<&Integer> for i32 { type Output = Integer }
+impl     Div<&Integer> for i64 { type Output = Integer }
+impl     Div<&Integer> for i8 { type Output = Integer }
+impl     Div<&Integer> for isize { type Output = Integer }
+impl     Div<&Integer> for symplex::num::Integer { type Output = Integer }
+impl     Div<&Integer> for u128 { type Output = Integer }
+impl     Div<&Integer> for u16 { type Output = Integer }
+impl     Div<&Integer> for u32 { type Output = Integer }
+impl     Div<&Integer> for u64 { type Output = Integer }
+impl     Div<&Integer> for u8 { type Output = Integer }
+impl     Div<&Integer> for usize { type Output = Integer }
+impl     Div<&Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Div<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Div<&i128> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&i128> for symplex::num::Integer { type Output = Integer }
+impl     Div<&i16> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&i16> for symplex::num::Integer { type Output = Integer }
+impl     Div<&i32> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&i32> for symplex::num::Integer { type Output = Integer }
+impl     Div<&i64> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&i64> for symplex::num::Integer { type Output = Integer }
+impl     Div<&i8> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&i8> for symplex::num::Integer { type Output = Integer }
+impl     Div<&isize> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&isize> for symplex::num::Integer { type Output = Integer }
+impl     Div<&u128> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&u128> for symplex::num::Integer { type Output = Integer }
+impl     Div<&u16> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&u16> for symplex::num::Integer { type Output = Integer }
+impl     Div<&u32> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&u32> for symplex::num::Integer { type Output = Integer }
+impl     Div<&u64> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&u64> for symplex::num::Integer { type Output = Integer }
+impl     Div<&u8> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&u8> for symplex::num::Integer { type Output = Integer }
+impl     Div<&usize> for &symplex::num::Integer { type Output = Integer }
+impl     Div<&usize> for symplex::num::Integer { type Output = Integer }
+impl     Div<Integer> for &i128 { type Output = Integer }
+impl     Div<Integer> for &i16 { type Output = Integer }
+impl     Div<Integer> for &i32 { type Output = Integer }
+impl     Div<Integer> for &i64 { type Output = Integer }
+impl     Div<Integer> for &i8 { type Output = Integer }
+impl     Div<Integer> for &isize { type Output = Integer }
+impl     Div<Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Div<Integer> for &u128 { type Output = Integer }
+impl     Div<Integer> for &u16 { type Output = Integer }
+impl     Div<Integer> for &u32 { type Output = Integer }
+impl     Div<Integer> for &u64 { type Output = Integer }
+impl     Div<Integer> for &u8 { type Output = Integer }
+impl     Div<Integer> for &usize { type Output = Integer }
+impl     Div<Integer> for i128 { type Output = Integer }
+impl     Div<Integer> for i16 { type Output = Integer }
+impl     Div<Integer> for i32 { type Output = Integer }
+impl     Div<Integer> for i64 { type Output = Integer }
+impl     Div<Integer> for i8 { type Output = Integer }
+impl     Div<Integer> for isize { type Output = Integer }
+impl     Div<Integer> for u128 { type Output = Integer }
+impl     Div<Integer> for u16 { type Output = Integer }
+impl     Div<Integer> for u32 { type Output = Integer }
+impl     Div<Integer> for u64 { type Output = Integer }
+impl     Div<Integer> for u8 { type Output = Integer }
+impl     Div<Integer> for usize { type Output = Integer }
+impl     Div<Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Div<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Div<i128> for &symplex::num::Integer { type Output = Integer }
+impl     Div<i128> for symplex::num::Integer { type Output = Integer }
+impl     Div<i16> for &symplex::num::Integer { type Output = Integer }
+impl     Div<i16> for symplex::num::Integer { type Output = Integer }
+impl     Div<i32> for &symplex::num::Integer { type Output = Integer }
+impl     Div<i32> for symplex::num::Integer { type Output = Integer }
+impl     Div<i64> for &symplex::num::Integer { type Output = Integer }
+impl     Div<i64> for symplex::num::Integer { type Output = Integer }
+impl     Div<i8> for &symplex::num::Integer { type Output = Integer }
+impl     Div<i8> for symplex::num::Integer { type Output = Integer }
+impl     Div<isize> for &symplex::num::Integer { type Output = Integer }
+impl     Div<isize> for symplex::num::Integer { type Output = Integer }
+impl     Div<u128> for &symplex::num::Integer { type Output = Integer }
+impl     Div<u128> for symplex::num::Integer { type Output = Integer }
+impl     Div<u16> for &symplex::num::Integer { type Output = Integer }
+impl     Div<u16> for symplex::num::Integer { type Output = Integer }
+impl     Div<u32> for &symplex::num::Integer { type Output = Integer }
+impl     Div<u32> for symplex::num::Integer { type Output = Integer }
+impl     Div<u64> for &symplex::num::Integer { type Output = Integer }
+impl     Div<u64> for symplex::num::Integer { type Output = Integer }
+impl     Div<u8> for &symplex::num::Integer { type Output = Integer }
+impl     Div<u8> for symplex::num::Integer { type Output = Integer }
+impl     Div<usize> for &symplex::num::Integer { type Output = Integer }
+impl     Div<usize> for symplex::num::Integer { type Output = Integer }
+impl     DivAssign<&Integer> for symplex::num::Integer
+impl     DivAssign<&i128> for symplex::num::Integer
+impl     DivAssign<&i16> for symplex::num::Integer
+impl     DivAssign<&i32> for symplex::num::Integer
+impl     DivAssign<&i64> for symplex::num::Integer
+impl     DivAssign<&i8> for symplex::num::Integer
+impl     DivAssign<&isize> for symplex::num::Integer
+impl     DivAssign<&u128> for symplex::num::Integer
+impl     DivAssign<&u16> for symplex::num::Integer
+impl     DivAssign<&u32> for symplex::num::Integer
+impl     DivAssign<&u64> for symplex::num::Integer
+impl     DivAssign<&u8> for symplex::num::Integer
+impl     DivAssign<&usize> for symplex::num::Integer
+impl     DivAssign<i128> for symplex::num::Integer
+impl     DivAssign<i16> for symplex::num::Integer
+impl     DivAssign<i32> for symplex::num::Integer
+impl     DivAssign<i64> for symplex::num::Integer
+impl     DivAssign<i8> for symplex::num::Integer
+impl     DivAssign<isize> for symplex::num::Integer
+impl     DivAssign<u128> for symplex::num::Integer
+impl     DivAssign<u16> for symplex::num::Integer
+impl     DivAssign<u32> for symplex::num::Integer
+impl     DivAssign<u64> for symplex::num::Integer
+impl     DivAssign<u8> for symplex::num::Integer
+impl     DivAssign<usize> for symplex::num::Integer
+impl     From<i128> for symplex::num::Integer
+impl     From<i16> for symplex::num::Integer
+impl     From<i32> for symplex::num::Integer
+impl     From<i64> for symplex::num::Integer
+impl     From<i8> for symplex::num::Integer
+impl     From<isize> for symplex::num::Integer
+impl     From<u128> for symplex::num::Integer
+impl     From<u16> for symplex::num::Integer
+impl     From<u32> for symplex::num::Integer
+impl     From<u64> for symplex::num::Integer
+impl     From<u8> for symplex::num::Integer
+impl     From<usize> for symplex::num::Integer
+impl     FromStr for symplex::num::Integer { type Err = SymplexError }
+impl     Mul for symplex::num::Integer { type Output = Integer }
+impl     Mul<&Integer> for &i128 { type Output = Integer }
+impl     Mul<&Integer> for &i16 { type Output = Integer }
+impl     Mul<&Integer> for &i32 { type Output = Integer }
+impl     Mul<&Integer> for &i64 { type Output = Integer }
+impl     Mul<&Integer> for &i8 { type Output = Integer }
+impl     Mul<&Integer> for &isize { type Output = Integer }
+impl     Mul<&Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&Integer> for &u128 { type Output = Integer }
+impl     Mul<&Integer> for &u16 { type Output = Integer }
+impl     Mul<&Integer> for &u32 { type Output = Integer }
+impl     Mul<&Integer> for &u64 { type Output = Integer }
+impl     Mul<&Integer> for &u8 { type Output = Integer }
+impl     Mul<&Integer> for &usize { type Output = Integer }
+impl     Mul<&Integer> for i128 { type Output = Integer }
+impl     Mul<&Integer> for i16 { type Output = Integer }
+impl     Mul<&Integer> for i32 { type Output = Integer }
+impl     Mul<&Integer> for i64 { type Output = Integer }
+impl     Mul<&Integer> for i8 { type Output = Integer }
+impl     Mul<&Integer> for isize { type Output = Integer }
+impl     Mul<&Integer> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&Integer> for u128 { type Output = Integer }
+impl     Mul<&Integer> for u16 { type Output = Integer }
+impl     Mul<&Integer> for u32 { type Output = Integer }
+impl     Mul<&Integer> for u64 { type Output = Integer }
+impl     Mul<&Integer> for u8 { type Output = Integer }
+impl     Mul<&Integer> for usize { type Output = Integer }
+impl     Mul<&Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Mul<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Mul<&i128> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&i128> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&i16> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&i16> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&i32> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&i32> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&i64> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&i64> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&i8> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&i8> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&isize> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&isize> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&u128> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&u128> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&u16> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&u16> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&u32> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&u32> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&u64> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&u64> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&u8> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&u8> for symplex::num::Integer { type Output = Integer }
+impl     Mul<&usize> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<&usize> for symplex::num::Integer { type Output = Integer }
+impl     Mul<Integer> for &i128 { type Output = Integer }
+impl     Mul<Integer> for &i16 { type Output = Integer }
+impl     Mul<Integer> for &i32 { type Output = Integer }
+impl     Mul<Integer> for &i64 { type Output = Integer }
+impl     Mul<Integer> for &i8 { type Output = Integer }
+impl     Mul<Integer> for &isize { type Output = Integer }
+impl     Mul<Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<Integer> for &u128 { type Output = Integer }
+impl     Mul<Integer> for &u16 { type Output = Integer }
+impl     Mul<Integer> for &u32 { type Output = Integer }
+impl     Mul<Integer> for &u64 { type Output = Integer }
+impl     Mul<Integer> for &u8 { type Output = Integer }
+impl     Mul<Integer> for &usize { type Output = Integer }
+impl     Mul<Integer> for i128 { type Output = Integer }
+impl     Mul<Integer> for i16 { type Output = Integer }
+impl     Mul<Integer> for i32 { type Output = Integer }
+impl     Mul<Integer> for i64 { type Output = Integer }
+impl     Mul<Integer> for i8 { type Output = Integer }
+impl     Mul<Integer> for isize { type Output = Integer }
+impl     Mul<Integer> for u128 { type Output = Integer }
+impl     Mul<Integer> for u16 { type Output = Integer }
+impl     Mul<Integer> for u32 { type Output = Integer }
+impl     Mul<Integer> for u64 { type Output = Integer }
+impl     Mul<Integer> for u8 { type Output = Integer }
+impl     Mul<Integer> for usize { type Output = Integer }
+impl     Mul<Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Mul<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Mul<i128> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<i128> for symplex::num::Integer { type Output = Integer }
+impl     Mul<i16> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<i16> for symplex::num::Integer { type Output = Integer }
+impl     Mul<i32> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<i32> for symplex::num::Integer { type Output = Integer }
+impl     Mul<i64> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<i64> for symplex::num::Integer { type Output = Integer }
+impl     Mul<i8> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<i8> for symplex::num::Integer { type Output = Integer }
+impl     Mul<isize> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<isize> for symplex::num::Integer { type Output = Integer }
+impl     Mul<u128> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<u128> for symplex::num::Integer { type Output = Integer }
+impl     Mul<u16> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<u16> for symplex::num::Integer { type Output = Integer }
+impl     Mul<u32> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<u32> for symplex::num::Integer { type Output = Integer }
+impl     Mul<u64> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<u64> for symplex::num::Integer { type Output = Integer }
+impl     Mul<u8> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<u8> for symplex::num::Integer { type Output = Integer }
+impl     Mul<usize> for &symplex::num::Integer { type Output = Integer }
+impl     Mul<usize> for symplex::num::Integer { type Output = Integer }
+impl     MulAssign<&Integer> for symplex::num::Integer
+impl     MulAssign<&i128> for symplex::num::Integer
+impl     MulAssign<&i16> for symplex::num::Integer
+impl     MulAssign<&i32> for symplex::num::Integer
+impl     MulAssign<&i64> for symplex::num::Integer
+impl     MulAssign<&i8> for symplex::num::Integer
+impl     MulAssign<&isize> for symplex::num::Integer
+impl     MulAssign<&u128> for symplex::num::Integer
+impl     MulAssign<&u16> for symplex::num::Integer
+impl     MulAssign<&u32> for symplex::num::Integer
+impl     MulAssign<&u64> for symplex::num::Integer
+impl     MulAssign<&u8> for symplex::num::Integer
+impl     MulAssign<&usize> for symplex::num::Integer
+impl     MulAssign<i128> for symplex::num::Integer
+impl     MulAssign<i16> for symplex::num::Integer
+impl     MulAssign<i32> for symplex::num::Integer
+impl     MulAssign<i64> for symplex::num::Integer
+impl     MulAssign<i8> for symplex::num::Integer
+impl     MulAssign<isize> for symplex::num::Integer
+impl     MulAssign<u128> for symplex::num::Integer
+impl     MulAssign<u16> for symplex::num::Integer
+impl     MulAssign<u32> for symplex::num::Integer
+impl     MulAssign<u64> for symplex::num::Integer
+impl     MulAssign<u8> for symplex::num::Integer
+impl     MulAssign<usize> for symplex::num::Integer
+impl     Neg for &symplex::num::Integer { type Output = Integer }
+impl     Neg for symplex::num::Integer { type Output = Integer }
+impl     <'a> Product<&'a Integer> for symplex::num::Integer
+impl     Rem for symplex::num::Integer { type Output = Integer }
+impl     Rem<&Integer> for &i128 { type Output = Integer }
+impl     Rem<&Integer> for &i16 { type Output = Integer }
+impl     Rem<&Integer> for &i32 { type Output = Integer }
+impl     Rem<&Integer> for &i64 { type Output = Integer }
+impl     Rem<&Integer> for &i8 { type Output = Integer }
+impl     Rem<&Integer> for &isize { type Output = Integer }
+impl     Rem<&Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&Integer> for &u128 { type Output = Integer }
+impl     Rem<&Integer> for &u16 { type Output = Integer }
+impl     Rem<&Integer> for &u32 { type Output = Integer }
+impl     Rem<&Integer> for &u64 { type Output = Integer }
+impl     Rem<&Integer> for &u8 { type Output = Integer }
+impl     Rem<&Integer> for &usize { type Output = Integer }
+impl     Rem<&Integer> for i128 { type Output = Integer }
+impl     Rem<&Integer> for i16 { type Output = Integer }
+impl     Rem<&Integer> for i32 { type Output = Integer }
+impl     Rem<&Integer> for i64 { type Output = Integer }
+impl     Rem<&Integer> for i8 { type Output = Integer }
+impl     Rem<&Integer> for isize { type Output = Integer }
+impl     Rem<&Integer> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&Integer> for u128 { type Output = Integer }
+impl     Rem<&Integer> for u16 { type Output = Integer }
+impl     Rem<&Integer> for u32 { type Output = Integer }
+impl     Rem<&Integer> for u64 { type Output = Integer }
+impl     Rem<&Integer> for u8 { type Output = Integer }
+impl     Rem<&Integer> for usize { type Output = Integer }
+impl     Rem<&i128> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&i128> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&i16> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&i16> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&i32> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&i32> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&i64> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&i64> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&i8> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&i8> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&isize> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&isize> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&u128> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&u128> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&u16> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&u16> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&u32> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&u32> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&u64> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&u64> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&u8> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&u8> for symplex::num::Integer { type Output = Integer }
+impl     Rem<&usize> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<&usize> for symplex::num::Integer { type Output = Integer }
+impl     Rem<Integer> for &i128 { type Output = Integer }
+impl     Rem<Integer> for &i16 { type Output = Integer }
+impl     Rem<Integer> for &i32 { type Output = Integer }
+impl     Rem<Integer> for &i64 { type Output = Integer }
+impl     Rem<Integer> for &i8 { type Output = Integer }
+impl     Rem<Integer> for &isize { type Output = Integer }
+impl     Rem<Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<Integer> for &u128 { type Output = Integer }
+impl     Rem<Integer> for &u16 { type Output = Integer }
+impl     Rem<Integer> for &u32 { type Output = Integer }
+impl     Rem<Integer> for &u64 { type Output = Integer }
+impl     Rem<Integer> for &u8 { type Output = Integer }
+impl     Rem<Integer> for &usize { type Output = Integer }
+impl     Rem<Integer> for i128 { type Output = Integer }
+impl     Rem<Integer> for i16 { type Output = Integer }
+impl     Rem<Integer> for i32 { type Output = Integer }
+impl     Rem<Integer> for i64 { type Output = Integer }
+impl     Rem<Integer> for i8 { type Output = Integer }
+impl     Rem<Integer> for isize { type Output = Integer }
+impl     Rem<Integer> for u128 { type Output = Integer }
+impl     Rem<Integer> for u16 { type Output = Integer }
+impl     Rem<Integer> for u32 { type Output = Integer }
+impl     Rem<Integer> for u64 { type Output = Integer }
+impl     Rem<Integer> for u8 { type Output = Integer }
+impl     Rem<Integer> for usize { type Output = Integer }
+impl     Rem<i128> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<i128> for symplex::num::Integer { type Output = Integer }
+impl     Rem<i16> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<i16> for symplex::num::Integer { type Output = Integer }
+impl     Rem<i32> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<i32> for symplex::num::Integer { type Output = Integer }
+impl     Rem<i64> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<i64> for symplex::num::Integer { type Output = Integer }
+impl     Rem<i8> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<i8> for symplex::num::Integer { type Output = Integer }
+impl     Rem<isize> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<isize> for symplex::num::Integer { type Output = Integer }
+impl     Rem<u128> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<u128> for symplex::num::Integer { type Output = Integer }
+impl     Rem<u16> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<u16> for symplex::num::Integer { type Output = Integer }
+impl     Rem<u32> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<u32> for symplex::num::Integer { type Output = Integer }
+impl     Rem<u64> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<u64> for symplex::num::Integer { type Output = Integer }
+impl     Rem<u8> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<u8> for symplex::num::Integer { type Output = Integer }
+impl     Rem<usize> for &symplex::num::Integer { type Output = Integer }
+impl     Rem<usize> for symplex::num::Integer { type Output = Integer }
+impl     RemAssign<&Integer> for symplex::num::Integer
+impl     RemAssign<&i128> for symplex::num::Integer
+impl     RemAssign<&i16> for symplex::num::Integer
+impl     RemAssign<&i32> for symplex::num::Integer
+impl     RemAssign<&i64> for symplex::num::Integer
+impl     RemAssign<&i8> for symplex::num::Integer
+impl     RemAssign<&isize> for symplex::num::Integer
+impl     RemAssign<&u128> for symplex::num::Integer
+impl     RemAssign<&u16> for symplex::num::Integer
+impl     RemAssign<&u32> for symplex::num::Integer
+impl     RemAssign<&u64> for symplex::num::Integer
+impl     RemAssign<&u8> for symplex::num::Integer
+impl     RemAssign<&usize> for symplex::num::Integer
+impl     RemAssign<i128> for symplex::num::Integer
+impl     RemAssign<i16> for symplex::num::Integer
+impl     RemAssign<i32> for symplex::num::Integer
+impl     RemAssign<i64> for symplex::num::Integer
+impl     RemAssign<i8> for symplex::num::Integer
+impl     RemAssign<isize> for symplex::num::Integer
+impl     RemAssign<u128> for symplex::num::Integer
+impl     RemAssign<u16> for symplex::num::Integer
+impl     RemAssign<u32> for symplex::num::Integer
+impl     RemAssign<u64> for symplex::num::Integer
+impl     RemAssign<u8> for symplex::num::Integer
+impl     RemAssign<usize> for symplex::num::Integer
+impl     Sub for symplex::num::Integer { type Output = Integer }
+impl     Sub<&Integer> for &i128 { type Output = Integer }
+impl     Sub<&Integer> for &i16 { type Output = Integer }
+impl     Sub<&Integer> for &i32 { type Output = Integer }
+impl     Sub<&Integer> for &i64 { type Output = Integer }
+impl     Sub<&Integer> for &i8 { type Output = Integer }
+impl     Sub<&Integer> for &isize { type Output = Integer }
+impl     Sub<&Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&Integer> for &u128 { type Output = Integer }
+impl     Sub<&Integer> for &u16 { type Output = Integer }
+impl     Sub<&Integer> for &u32 { type Output = Integer }
+impl     Sub<&Integer> for &u64 { type Output = Integer }
+impl     Sub<&Integer> for &u8 { type Output = Integer }
+impl     Sub<&Integer> for &usize { type Output = Integer }
+impl     Sub<&Integer> for i128 { type Output = Integer }
+impl     Sub<&Integer> for i16 { type Output = Integer }
+impl     Sub<&Integer> for i32 { type Output = Integer }
+impl     Sub<&Integer> for i64 { type Output = Integer }
+impl     Sub<&Integer> for i8 { type Output = Integer }
+impl     Sub<&Integer> for isize { type Output = Integer }
+impl     Sub<&Integer> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&Integer> for u128 { type Output = Integer }
+impl     Sub<&Integer> for u16 { type Output = Integer }
+impl     Sub<&Integer> for u32 { type Output = Integer }
+impl     Sub<&Integer> for u64 { type Output = Integer }
+impl     Sub<&Integer> for u8 { type Output = Integer }
+impl     Sub<&Integer> for usize { type Output = Integer }
+impl     Sub<&Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Sub<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Sub<&i128> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&i128> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&i16> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&i16> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&i32> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&i32> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&i64> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&i64> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&i8> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&i8> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&isize> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&isize> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&u128> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&u128> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&u16> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&u16> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&u32> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&u32> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&u64> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&u64> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&u8> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&u8> for symplex::num::Integer { type Output = Integer }
+impl     Sub<&usize> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<&usize> for symplex::num::Integer { type Output = Integer }
+impl     Sub<Integer> for &i128 { type Output = Integer }
+impl     Sub<Integer> for &i16 { type Output = Integer }
+impl     Sub<Integer> for &i32 { type Output = Integer }
+impl     Sub<Integer> for &i64 { type Output = Integer }
+impl     Sub<Integer> for &i8 { type Output = Integer }
+impl     Sub<Integer> for &isize { type Output = Integer }
+impl     Sub<Integer> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<Integer> for &u128 { type Output = Integer }
+impl     Sub<Integer> for &u16 { type Output = Integer }
+impl     Sub<Integer> for &u32 { type Output = Integer }
+impl     Sub<Integer> for &u64 { type Output = Integer }
+impl     Sub<Integer> for &u8 { type Output = Integer }
+impl     Sub<Integer> for &usize { type Output = Integer }
+impl     Sub<Integer> for i128 { type Output = Integer }
+impl     Sub<Integer> for i16 { type Output = Integer }
+impl     Sub<Integer> for i32 { type Output = Integer }
+impl     Sub<Integer> for i64 { type Output = Integer }
+impl     Sub<Integer> for i8 { type Output = Integer }
+impl     Sub<Integer> for isize { type Output = Integer }
+impl     Sub<Integer> for u128 { type Output = Integer }
+impl     Sub<Integer> for u16 { type Output = Integer }
+impl     Sub<Integer> for u32 { type Output = Integer }
+impl     Sub<Integer> for u64 { type Output = Integer }
+impl     Sub<Integer> for u8 { type Output = Integer }
+impl     Sub<Integer> for usize { type Output = Integer }
+impl     Sub<Rational> for &symplex::num::Integer { type Output = Rational }
+impl     Sub<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Sub<i128> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<i128> for symplex::num::Integer { type Output = Integer }
+impl     Sub<i16> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<i16> for symplex::num::Integer { type Output = Integer }
+impl     Sub<i32> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<i32> for symplex::num::Integer { type Output = Integer }
+impl     Sub<i64> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<i64> for symplex::num::Integer { type Output = Integer }
+impl     Sub<i8> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<i8> for symplex::num::Integer { type Output = Integer }
+impl     Sub<isize> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<isize> for symplex::num::Integer { type Output = Integer }
+impl     Sub<u128> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<u128> for symplex::num::Integer { type Output = Integer }
+impl     Sub<u16> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<u16> for symplex::num::Integer { type Output = Integer }
+impl     Sub<u32> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<u32> for symplex::num::Integer { type Output = Integer }
+impl     Sub<u64> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<u64> for symplex::num::Integer { type Output = Integer }
+impl     Sub<u8> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<u8> for symplex::num::Integer { type Output = Integer }
+impl     Sub<usize> for &symplex::num::Integer { type Output = Integer }
+impl     Sub<usize> for symplex::num::Integer { type Output = Integer }
+impl     SubAssign<&Integer> for symplex::num::Integer
+impl     SubAssign<&i128> for symplex::num::Integer
+impl     SubAssign<&i16> for symplex::num::Integer
+impl     SubAssign<&i32> for symplex::num::Integer
+impl     SubAssign<&i64> for symplex::num::Integer
+impl     SubAssign<&i8> for symplex::num::Integer
+impl     SubAssign<&isize> for symplex::num::Integer
+impl     SubAssign<&u128> for symplex::num::Integer
+impl     SubAssign<&u16> for symplex::num::Integer
+impl     SubAssign<&u32> for symplex::num::Integer
+impl     SubAssign<&u64> for symplex::num::Integer
+impl     SubAssign<&u8> for symplex::num::Integer
+impl     SubAssign<&usize> for symplex::num::Integer
+impl     SubAssign<i128> for symplex::num::Integer
+impl     SubAssign<i16> for symplex::num::Integer
+impl     SubAssign<i32> for symplex::num::Integer
+impl     SubAssign<i64> for symplex::num::Integer
+impl     SubAssign<i8> for symplex::num::Integer
+impl     SubAssign<isize> for symplex::num::Integer
+impl     SubAssign<u128> for symplex::num::Integer
+impl     SubAssign<u16> for symplex::num::Integer
+impl     SubAssign<u32> for symplex::num::Integer
+impl     SubAssign<u64> for symplex::num::Integer
+impl     SubAssign<u8> for symplex::num::Integer
+impl     SubAssign<usize> for symplex::num::Integer
+impl     TryFrom<&Integer> for i128 { type Error = SymplexError }
+impl     TryFrom<&Integer> for i16 { type Error = SymplexError }
+impl     TryFrom<&Integer> for i32 { type Error = SymplexError }
+impl     TryFrom<&Integer> for i64 { type Error = SymplexError }
+impl     TryFrom<&Integer> for i8 { type Error = SymplexError }
+impl     TryFrom<&Integer> for isize { type Error = SymplexError }
+impl     TryFrom<&Integer> for u128 { type Error = SymplexError }
+impl     TryFrom<&Integer> for u16 { type Error = SymplexError }
+impl     TryFrom<&Integer> for u32 { type Error = SymplexError }
+impl     TryFrom<&Integer> for u64 { type Error = SymplexError }
+impl     TryFrom<&Integer> for u8 { type Error = SymplexError }
+impl     TryFrom<&Integer> for usize { type Error = SymplexError }
+impl     TryFrom<Integer> for i128 { type Error = SymplexError }
+impl     TryFrom<Integer> for i16 { type Error = SymplexError }
+impl     TryFrom<Integer> for i32 { type Error = SymplexError }
+impl     TryFrom<Integer> for i64 { type Error = SymplexError }
+impl     TryFrom<Integer> for i8 { type Error = SymplexError }
+impl     TryFrom<Integer> for isize { type Error = SymplexError }
+impl     TryFrom<Integer> for u128 { type Error = SymplexError }
+impl     TryFrom<Integer> for u16 { type Error = SymplexError }
+impl     TryFrom<Integer> for u32 { type Error = SymplexError }
+impl     TryFrom<Integer> for u64 { type Error = SymplexError }
+impl     TryFrom<Integer> for u8 { type Error = SymplexError }
+impl     TryFrom<Integer> for usize { type Error = SymplexError }
+impl     <'a> core::iter::traits::accum::Sum<&'a Integer> for symplex::num::Integer
+impls    symplex::num::Integer: AddAssign + Binary + Clone + Debug + Default + Display + DivAssign + Eq + Hash + LowerHex + MulAssign + Octal + Ord + PartialEq + PartialOrd + Product + RefUnwindSafe + RemAssign + Send + Serialize + SubAssign + Sync + Unpin + UnwindSafe + UpperHex + core::iter::traits::accum::Sum
+struct   symplex::num::Rational  [private fields]
+method   symplex::num::Rational::abs(&self) -> Rational  #[must_use]
+method   symplex::num::Rational::best_approximation(&self, max_denominator: &Integer) -> Rational  #[must_use]
+method   symplex::num::Rational::ceil(&self) -> Integer  #[must_use]
+method   symplex::num::Rational::checked_div(&self, divisor: &Rational) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::denom(&self) -> &Integer  #[must_use]
+method   symplex::num::Rational::floor(&self) -> Integer  #[must_use]
+method   symplex::num::Rational::fract(&self) -> Rational  #[must_use]
+method   symplex::num::Rational::from_f64_approx(x: f64, max_denominator: u64) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::from_f64_exact(x: f64) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::into_parts(self) -> RationalParts  #[must_use]
+method   symplex::num::Rational::is_integer(&self) -> bool  #[must_use]
+method   symplex::num::Rational::is_negative(&self) -> bool  #[must_use]
+method   symplex::num::Rational::is_one(&self) -> bool  #[must_use]
+method   symplex::num::Rational::is_positive(&self) -> bool  #[must_use]
+method   symplex::num::Rational::is_zero(&self) -> bool  #[must_use]
+method   symplex::num::Rational::new(numer: impl Into<Integer>, denom: impl Into<Integer>) -> Result<Rational, SymplexError>
+method   symplex::num::Rational::numer(&self) -> &Integer  #[must_use]
+method   symplex::num::Rational::one() -> Rational  #[must_use]
+method   symplex::num::Rational::pow(&self, exp: i32) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::recip(&self) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::round(&self) -> Integer  #[must_use]
+method   symplex::num::Rational::signum(&self) -> Rational  #[must_use]
+method   symplex::num::Rational::to_f64(&self) -> f64  #[must_use]
+method   symplex::num::Rational::to_integer(&self) -> Option<Integer>  #[must_use]
+method   symplex::num::Rational::trunc(&self) -> Integer  #[must_use]
+method   symplex::num::Rational::zero() -> Rational  #[must_use]
+impl     Add for symplex::num::Rational { type Output = Rational }
+impl     Add<&Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&Integer> for symplex::num::Rational { type Output = Rational }
+impl     Add<&Rational> for &i128 { type Output = Rational }
+impl     Add<&Rational> for &i16 { type Output = Rational }
+impl     Add<&Rational> for &i32 { type Output = Rational }
+impl     Add<&Rational> for &i64 { type Output = Rational }
+impl     Add<&Rational> for &i8 { type Output = Rational }
+impl     Add<&Rational> for &isize { type Output = Rational }
+impl     Add<&Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&Rational> for &u128 { type Output = Rational }
+impl     Add<&Rational> for &u16 { type Output = Rational }
+impl     Add<&Rational> for &u32 { type Output = Rational }
+impl     Add<&Rational> for &u64 { type Output = Rational }
+impl     Add<&Rational> for &u8 { type Output = Rational }
+impl     Add<&Rational> for &usize { type Output = Rational }
+impl     Add<&Rational> for i128 { type Output = Rational }
+impl     Add<&Rational> for i16 { type Output = Rational }
+impl     Add<&Rational> for i32 { type Output = Rational }
+impl     Add<&Rational> for i64 { type Output = Rational }
+impl     Add<&Rational> for i8 { type Output = Rational }
+impl     Add<&Rational> for isize { type Output = Rational }
+impl     Add<&Rational> for symplex::num::Rational { type Output = Rational }
+impl     Add<&Rational> for u128 { type Output = Rational }
+impl     Add<&Rational> for u16 { type Output = Rational }
+impl     Add<&Rational> for u32 { type Output = Rational }
+impl     Add<&Rational> for u64 { type Output = Rational }
+impl     Add<&Rational> for u8 { type Output = Rational }
+impl     Add<&Rational> for usize { type Output = Rational }
+impl     Add<&i128> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&i128> for symplex::num::Rational { type Output = Rational }
+impl     Add<&i16> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&i16> for symplex::num::Rational { type Output = Rational }
+impl     Add<&i32> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&i32> for symplex::num::Rational { type Output = Rational }
+impl     Add<&i64> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&i64> for symplex::num::Rational { type Output = Rational }
+impl     Add<&i8> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&i8> for symplex::num::Rational { type Output = Rational }
+impl     Add<&isize> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&isize> for symplex::num::Rational { type Output = Rational }
+impl     Add<&u128> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&u128> for symplex::num::Rational { type Output = Rational }
+impl     Add<&u16> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&u16> for symplex::num::Rational { type Output = Rational }
+impl     Add<&u32> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&u32> for symplex::num::Rational { type Output = Rational }
+impl     Add<&u64> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&u64> for symplex::num::Rational { type Output = Rational }
+impl     Add<&u8> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&u8> for symplex::num::Rational { type Output = Rational }
+impl     Add<&usize> for &symplex::num::Rational { type Output = Rational }
+impl     Add<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Add<Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Add<Integer> for symplex::num::Rational { type Output = Rational }
+impl     Add<Rational> for &i128 { type Output = Rational }
+impl     Add<Rational> for &i16 { type Output = Rational }
+impl     Add<Rational> for &i32 { type Output = Rational }
+impl     Add<Rational> for &i64 { type Output = Rational }
+impl     Add<Rational> for &i8 { type Output = Rational }
+impl     Add<Rational> for &isize { type Output = Rational }
+impl     Add<Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Add<Rational> for &u128 { type Output = Rational }
+impl     Add<Rational> for &u16 { type Output = Rational }
+impl     Add<Rational> for &u32 { type Output = Rational }
+impl     Add<Rational> for &u64 { type Output = Rational }
+impl     Add<Rational> for &u8 { type Output = Rational }
+impl     Add<Rational> for &usize { type Output = Rational }
+impl     Add<Rational> for i128 { type Output = Rational }
+impl     Add<Rational> for i16 { type Output = Rational }
+impl     Add<Rational> for i32 { type Output = Rational }
+impl     Add<Rational> for i64 { type Output = Rational }
+impl     Add<Rational> for i8 { type Output = Rational }
+impl     Add<Rational> for isize { type Output = Rational }
+impl     Add<Rational> for u128 { type Output = Rational }
+impl     Add<Rational> for u16 { type Output = Rational }
+impl     Add<Rational> for u32 { type Output = Rational }
+impl     Add<Rational> for u64 { type Output = Rational }
+impl     Add<Rational> for u8 { type Output = Rational }
+impl     Add<Rational> for usize { type Output = Rational }
+impl     Add<i128> for &symplex::num::Rational { type Output = Rational }
+impl     Add<i128> for symplex::num::Rational { type Output = Rational }
+impl     Add<i16> for &symplex::num::Rational { type Output = Rational }
+impl     Add<i16> for symplex::num::Rational { type Output = Rational }
+impl     Add<i32> for &symplex::num::Rational { type Output = Rational }
+impl     Add<i32> for symplex::num::Rational { type Output = Rational }
+impl     Add<i64> for &symplex::num::Rational { type Output = Rational }
+impl     Add<i64> for symplex::num::Rational { type Output = Rational }
+impl     Add<i8> for &symplex::num::Rational { type Output = Rational }
+impl     Add<i8> for symplex::num::Rational { type Output = Rational }
+impl     Add<isize> for &symplex::num::Rational { type Output = Rational }
+impl     Add<isize> for symplex::num::Rational { type Output = Rational }
+impl     Add<u128> for &symplex::num::Rational { type Output = Rational }
+impl     Add<u128> for symplex::num::Rational { type Output = Rational }
+impl     Add<u16> for &symplex::num::Rational { type Output = Rational }
+impl     Add<u16> for symplex::num::Rational { type Output = Rational }
+impl     Add<u32> for &symplex::num::Rational { type Output = Rational }
+impl     Add<u32> for symplex::num::Rational { type Output = Rational }
+impl     Add<u64> for &symplex::num::Rational { type Output = Rational }
+impl     Add<u64> for symplex::num::Rational { type Output = Rational }
+impl     Add<u8> for &symplex::num::Rational { type Output = Rational }
+impl     Add<u8> for symplex::num::Rational { type Output = Rational }
+impl     Add<usize> for &symplex::num::Rational { type Output = Rational }
+impl     Add<usize> for symplex::num::Rational { type Output = Rational }
+impl     AddAssign<&Integer> for symplex::num::Rational
+impl     AddAssign<&Rational> for symplex::num::Rational
+impl     AddAssign<&i128> for symplex::num::Rational
+impl     AddAssign<&i16> for symplex::num::Rational
+impl     AddAssign<&i32> for symplex::num::Rational
+impl     AddAssign<&i64> for symplex::num::Rational
+impl     AddAssign<&i8> for symplex::num::Rational
+impl     AddAssign<&isize> for symplex::num::Rational
+impl     AddAssign<&u128> for symplex::num::Rational
+impl     AddAssign<&u16> for symplex::num::Rational
+impl     AddAssign<&u32> for symplex::num::Rational
+impl     AddAssign<&u64> for symplex::num::Rational
+impl     AddAssign<&u8> for symplex::num::Rational
+impl     AddAssign<&usize> for symplex::num::Rational
+impl     AddAssign<Integer> for symplex::num::Rational
+impl     AddAssign<i128> for symplex::num::Rational
+impl     AddAssign<i16> for symplex::num::Rational
+impl     AddAssign<i32> for symplex::num::Rational
+impl     AddAssign<i64> for symplex::num::Rational
+impl     AddAssign<i8> for symplex::num::Rational
+impl     AddAssign<isize> for symplex::num::Rational
+impl     AddAssign<u128> for symplex::num::Rational
+impl     AddAssign<u16> for symplex::num::Rational
+impl     AddAssign<u32> for symplex::num::Rational
+impl     AddAssign<u64> for symplex::num::Rational
+impl     AddAssign<u8> for symplex::num::Rational
+impl     AddAssign<usize> for symplex::num::Rational
+impl     <'de> Deserialize<'de> for symplex::num::Rational
+impl     Div for symplex::num::Rational { type Output = Rational }
+impl     Div<&Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&Integer> for symplex::num::Rational { type Output = Rational }
+impl     Div<&Rational> for &i128 { type Output = Rational }
+impl     Div<&Rational> for &i16 { type Output = Rational }
+impl     Div<&Rational> for &i32 { type Output = Rational }
+impl     Div<&Rational> for &i64 { type Output = Rational }
+impl     Div<&Rational> for &i8 { type Output = Rational }
+impl     Div<&Rational> for &isize { type Output = Rational }
+impl     Div<&Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&Rational> for &u128 { type Output = Rational }
+impl     Div<&Rational> for &u16 { type Output = Rational }
+impl     Div<&Rational> for &u32 { type Output = Rational }
+impl     Div<&Rational> for &u64 { type Output = Rational }
+impl     Div<&Rational> for &u8 { type Output = Rational }
+impl     Div<&Rational> for &usize { type Output = Rational }
+impl     Div<&Rational> for i128 { type Output = Rational }
+impl     Div<&Rational> for i16 { type Output = Rational }
+impl     Div<&Rational> for i32 { type Output = Rational }
+impl     Div<&Rational> for i64 { type Output = Rational }
+impl     Div<&Rational> for i8 { type Output = Rational }
+impl     Div<&Rational> for isize { type Output = Rational }
+impl     Div<&Rational> for symplex::num::Rational { type Output = Rational }
+impl     Div<&Rational> for u128 { type Output = Rational }
+impl     Div<&Rational> for u16 { type Output = Rational }
+impl     Div<&Rational> for u32 { type Output = Rational }
+impl     Div<&Rational> for u64 { type Output = Rational }
+impl     Div<&Rational> for u8 { type Output = Rational }
+impl     Div<&Rational> for usize { type Output = Rational }
+impl     Div<&i128> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&i128> for symplex::num::Rational { type Output = Rational }
+impl     Div<&i16> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&i16> for symplex::num::Rational { type Output = Rational }
+impl     Div<&i32> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&i32> for symplex::num::Rational { type Output = Rational }
+impl     Div<&i64> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&i64> for symplex::num::Rational { type Output = Rational }
+impl     Div<&i8> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&i8> for symplex::num::Rational { type Output = Rational }
+impl     Div<&isize> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&isize> for symplex::num::Rational { type Output = Rational }
+impl     Div<&u128> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&u128> for symplex::num::Rational { type Output = Rational }
+impl     Div<&u16> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&u16> for symplex::num::Rational { type Output = Rational }
+impl     Div<&u32> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&u32> for symplex::num::Rational { type Output = Rational }
+impl     Div<&u64> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&u64> for symplex::num::Rational { type Output = Rational }
+impl     Div<&u8> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&u8> for symplex::num::Rational { type Output = Rational }
+impl     Div<&usize> for &symplex::num::Rational { type Output = Rational }
+impl     Div<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Div<Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Div<Integer> for symplex::num::Rational { type Output = Rational }
+impl     Div<Rational> for &i128 { type Output = Rational }
+impl     Div<Rational> for &i16 { type Output = Rational }
+impl     Div<Rational> for &i32 { type Output = Rational }
+impl     Div<Rational> for &i64 { type Output = Rational }
+impl     Div<Rational> for &i8 { type Output = Rational }
+impl     Div<Rational> for &isize { type Output = Rational }
+impl     Div<Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Div<Rational> for &u128 { type Output = Rational }
+impl     Div<Rational> for &u16 { type Output = Rational }
+impl     Div<Rational> for &u32 { type Output = Rational }
+impl     Div<Rational> for &u64 { type Output = Rational }
+impl     Div<Rational> for &u8 { type Output = Rational }
+impl     Div<Rational> for &usize { type Output = Rational }
+impl     Div<Rational> for i128 { type Output = Rational }
+impl     Div<Rational> for i16 { type Output = Rational }
+impl     Div<Rational> for i32 { type Output = Rational }
+impl     Div<Rational> for i64 { type Output = Rational }
+impl     Div<Rational> for i8 { type Output = Rational }
+impl     Div<Rational> for isize { type Output = Rational }
+impl     Div<Rational> for u128 { type Output = Rational }
+impl     Div<Rational> for u16 { type Output = Rational }
+impl     Div<Rational> for u32 { type Output = Rational }
+impl     Div<Rational> for u64 { type Output = Rational }
+impl     Div<Rational> for u8 { type Output = Rational }
+impl     Div<Rational> for usize { type Output = Rational }
+impl     Div<i128> for &symplex::num::Rational { type Output = Rational }
+impl     Div<i128> for symplex::num::Rational { type Output = Rational }
+impl     Div<i16> for &symplex::num::Rational { type Output = Rational }
+impl     Div<i16> for symplex::num::Rational { type Output = Rational }
+impl     Div<i32> for &symplex::num::Rational { type Output = Rational }
+impl     Div<i32> for symplex::num::Rational { type Output = Rational }
+impl     Div<i64> for &symplex::num::Rational { type Output = Rational }
+impl     Div<i64> for symplex::num::Rational { type Output = Rational }
+impl     Div<i8> for &symplex::num::Rational { type Output = Rational }
+impl     Div<i8> for symplex::num::Rational { type Output = Rational }
+impl     Div<isize> for &symplex::num::Rational { type Output = Rational }
+impl     Div<isize> for symplex::num::Rational { type Output = Rational }
+impl     Div<u128> for &symplex::num::Rational { type Output = Rational }
+impl     Div<u128> for symplex::num::Rational { type Output = Rational }
+impl     Div<u16> for &symplex::num::Rational { type Output = Rational }
+impl     Div<u16> for symplex::num::Rational { type Output = Rational }
+impl     Div<u32> for &symplex::num::Rational { type Output = Rational }
+impl     Div<u32> for symplex::num::Rational { type Output = Rational }
+impl     Div<u64> for &symplex::num::Rational { type Output = Rational }
+impl     Div<u64> for symplex::num::Rational { type Output = Rational }
+impl     Div<u8> for &symplex::num::Rational { type Output = Rational }
+impl     Div<u8> for symplex::num::Rational { type Output = Rational }
+impl     Div<usize> for &symplex::num::Rational { type Output = Rational }
+impl     Div<usize> for symplex::num::Rational { type Output = Rational }
+impl     DivAssign<&Integer> for symplex::num::Rational
+impl     DivAssign<&Rational> for symplex::num::Rational
+impl     DivAssign<&i128> for symplex::num::Rational
+impl     DivAssign<&i16> for symplex::num::Rational
+impl     DivAssign<&i32> for symplex::num::Rational
+impl     DivAssign<&i64> for symplex::num::Rational
+impl     DivAssign<&i8> for symplex::num::Rational
+impl     DivAssign<&isize> for symplex::num::Rational
+impl     DivAssign<&u128> for symplex::num::Rational
+impl     DivAssign<&u16> for symplex::num::Rational
+impl     DivAssign<&u32> for symplex::num::Rational
+impl     DivAssign<&u64> for symplex::num::Rational
+impl     DivAssign<&u8> for symplex::num::Rational
+impl     DivAssign<&usize> for symplex::num::Rational
+impl     DivAssign<Integer> for symplex::num::Rational
+impl     DivAssign<i128> for symplex::num::Rational
+impl     DivAssign<i16> for symplex::num::Rational
+impl     DivAssign<i32> for symplex::num::Rational
+impl     DivAssign<i64> for symplex::num::Rational
+impl     DivAssign<i8> for symplex::num::Rational
+impl     DivAssign<isize> for symplex::num::Rational
+impl     DivAssign<u128> for symplex::num::Rational
+impl     DivAssign<u16> for symplex::num::Rational
+impl     DivAssign<u32> for symplex::num::Rational
+impl     DivAssign<u64> for symplex::num::Rational
+impl     DivAssign<u8> for symplex::num::Rational
+impl     DivAssign<usize> for symplex::num::Rational
+impl     From<Integer> for symplex::num::Rational
+impl     From<i128> for symplex::num::Rational
+impl     From<i16> for symplex::num::Rational
+impl     From<i32> for symplex::num::Rational
+impl     From<i64> for symplex::num::Rational
+impl     From<i8> for symplex::num::Rational
+impl     From<isize> for symplex::num::Rational
+impl     From<u128> for symplex::num::Rational
+impl     From<u16> for symplex::num::Rational
+impl     From<u32> for symplex::num::Rational
+impl     From<u64> for symplex::num::Rational
+impl     From<u8> for symplex::num::Rational
+impl     From<usize> for symplex::num::Rational
+impl     FromStr for symplex::num::Rational { type Err = SymplexError }
+impl     Mul for symplex::num::Rational { type Output = Rational }
+impl     Mul<&Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&Integer> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&Rational> for &i128 { type Output = Rational }
+impl     Mul<&Rational> for &i16 { type Output = Rational }
+impl     Mul<&Rational> for &i32 { type Output = Rational }
+impl     Mul<&Rational> for &i64 { type Output = Rational }
+impl     Mul<&Rational> for &i8 { type Output = Rational }
+impl     Mul<&Rational> for &isize { type Output = Rational }
+impl     Mul<&Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&Rational> for &u128 { type Output = Rational }
+impl     Mul<&Rational> for &u16 { type Output = Rational }
+impl     Mul<&Rational> for &u32 { type Output = Rational }
+impl     Mul<&Rational> for &u64 { type Output = Rational }
+impl     Mul<&Rational> for &u8 { type Output = Rational }
+impl     Mul<&Rational> for &usize { type Output = Rational }
+impl     Mul<&Rational> for i128 { type Output = Rational }
+impl     Mul<&Rational> for i16 { type Output = Rational }
+impl     Mul<&Rational> for i32 { type Output = Rational }
+impl     Mul<&Rational> for i64 { type Output = Rational }
+impl     Mul<&Rational> for i8 { type Output = Rational }
+impl     Mul<&Rational> for isize { type Output = Rational }
+impl     Mul<&Rational> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&Rational> for u128 { type Output = Rational }
+impl     Mul<&Rational> for u16 { type Output = Rational }
+impl     Mul<&Rational> for u32 { type Output = Rational }
+impl     Mul<&Rational> for u64 { type Output = Rational }
+impl     Mul<&Rational> for u8 { type Output = Rational }
+impl     Mul<&Rational> for usize { type Output = Rational }
+impl     Mul<&i128> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&i128> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&i16> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&i16> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&i32> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&i32> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&i64> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&i64> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&i8> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&i8> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&isize> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&isize> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&u128> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&u128> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&u16> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&u16> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&u32> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&u32> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&u64> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&u64> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&u8> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&u8> for symplex::num::Rational { type Output = Rational }
+impl     Mul<&usize> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Mul<Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<Integer> for symplex::num::Rational { type Output = Rational }
+impl     Mul<Rational> for &i128 { type Output = Rational }
+impl     Mul<Rational> for &i16 { type Output = Rational }
+impl     Mul<Rational> for &i32 { type Output = Rational }
+impl     Mul<Rational> for &i64 { type Output = Rational }
+impl     Mul<Rational> for &i8 { type Output = Rational }
+impl     Mul<Rational> for &isize { type Output = Rational }
+impl     Mul<Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<Rational> for &u128 { type Output = Rational }
+impl     Mul<Rational> for &u16 { type Output = Rational }
+impl     Mul<Rational> for &u32 { type Output = Rational }
+impl     Mul<Rational> for &u64 { type Output = Rational }
+impl     Mul<Rational> for &u8 { type Output = Rational }
+impl     Mul<Rational> for &usize { type Output = Rational }
+impl     Mul<Rational> for i128 { type Output = Rational }
+impl     Mul<Rational> for i16 { type Output = Rational }
+impl     Mul<Rational> for i32 { type Output = Rational }
+impl     Mul<Rational> for i64 { type Output = Rational }
+impl     Mul<Rational> for i8 { type Output = Rational }
+impl     Mul<Rational> for isize { type Output = Rational }
+impl     Mul<Rational> for u128 { type Output = Rational }
+impl     Mul<Rational> for u16 { type Output = Rational }
+impl     Mul<Rational> for u32 { type Output = Rational }
+impl     Mul<Rational> for u64 { type Output = Rational }
+impl     Mul<Rational> for u8 { type Output = Rational }
+impl     Mul<Rational> for usize { type Output = Rational }
+impl     Mul<i128> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<i128> for symplex::num::Rational { type Output = Rational }
+impl     Mul<i16> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<i16> for symplex::num::Rational { type Output = Rational }
+impl     Mul<i32> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<i32> for symplex::num::Rational { type Output = Rational }
+impl     Mul<i64> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<i64> for symplex::num::Rational { type Output = Rational }
+impl     Mul<i8> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<i8> for symplex::num::Rational { type Output = Rational }
+impl     Mul<isize> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<isize> for symplex::num::Rational { type Output = Rational }
+impl     Mul<u128> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<u128> for symplex::num::Rational { type Output = Rational }
+impl     Mul<u16> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<u16> for symplex::num::Rational { type Output = Rational }
+impl     Mul<u32> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<u32> for symplex::num::Rational { type Output = Rational }
+impl     Mul<u64> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<u64> for symplex::num::Rational { type Output = Rational }
+impl     Mul<u8> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<u8> for symplex::num::Rational { type Output = Rational }
+impl     Mul<usize> for &symplex::num::Rational { type Output = Rational }
+impl     Mul<usize> for symplex::num::Rational { type Output = Rational }
+impl     MulAssign<&Integer> for symplex::num::Rational
+impl     MulAssign<&Rational> for symplex::num::Rational
+impl     MulAssign<&i128> for symplex::num::Rational
+impl     MulAssign<&i16> for symplex::num::Rational
+impl     MulAssign<&i32> for symplex::num::Rational
+impl     MulAssign<&i64> for symplex::num::Rational
+impl     MulAssign<&i8> for symplex::num::Rational
+impl     MulAssign<&isize> for symplex::num::Rational
+impl     MulAssign<&u128> for symplex::num::Rational
+impl     MulAssign<&u16> for symplex::num::Rational
+impl     MulAssign<&u32> for symplex::num::Rational
+impl     MulAssign<&u64> for symplex::num::Rational
+impl     MulAssign<&u8> for symplex::num::Rational
+impl     MulAssign<&usize> for symplex::num::Rational
+impl     MulAssign<Integer> for symplex::num::Rational
+impl     MulAssign<i128> for symplex::num::Rational
+impl     MulAssign<i16> for symplex::num::Rational
+impl     MulAssign<i32> for symplex::num::Rational
+impl     MulAssign<i64> for symplex::num::Rational
+impl     MulAssign<i8> for symplex::num::Rational
+impl     MulAssign<isize> for symplex::num::Rational
+impl     MulAssign<u128> for symplex::num::Rational
+impl     MulAssign<u16> for symplex::num::Rational
+impl     MulAssign<u32> for symplex::num::Rational
+impl     MulAssign<u64> for symplex::num::Rational
+impl     MulAssign<u8> for symplex::num::Rational
+impl     MulAssign<usize> for symplex::num::Rational
+impl     Neg for &symplex::num::Rational { type Output = Rational }
+impl     Neg for symplex::num::Rational { type Output = Rational }
+impl     <'a> Product<&'a Rational> for symplex::num::Rational
+impl     Sub for symplex::num::Rational { type Output = Rational }
+impl     Sub<&Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&Integer> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&Rational> for &i128 { type Output = Rational }
+impl     Sub<&Rational> for &i16 { type Output = Rational }
+impl     Sub<&Rational> for &i32 { type Output = Rational }
+impl     Sub<&Rational> for &i64 { type Output = Rational }
+impl     Sub<&Rational> for &i8 { type Output = Rational }
+impl     Sub<&Rational> for &isize { type Output = Rational }
+impl     Sub<&Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&Rational> for &u128 { type Output = Rational }
+impl     Sub<&Rational> for &u16 { type Output = Rational }
+impl     Sub<&Rational> for &u32 { type Output = Rational }
+impl     Sub<&Rational> for &u64 { type Output = Rational }
+impl     Sub<&Rational> for &u8 { type Output = Rational }
+impl     Sub<&Rational> for &usize { type Output = Rational }
+impl     Sub<&Rational> for i128 { type Output = Rational }
+impl     Sub<&Rational> for i16 { type Output = Rational }
+impl     Sub<&Rational> for i32 { type Output = Rational }
+impl     Sub<&Rational> for i64 { type Output = Rational }
+impl     Sub<&Rational> for i8 { type Output = Rational }
+impl     Sub<&Rational> for isize { type Output = Rational }
+impl     Sub<&Rational> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&Rational> for u128 { type Output = Rational }
+impl     Sub<&Rational> for u16 { type Output = Rational }
+impl     Sub<&Rational> for u32 { type Output = Rational }
+impl     Sub<&Rational> for u64 { type Output = Rational }
+impl     Sub<&Rational> for u8 { type Output = Rational }
+impl     Sub<&Rational> for usize { type Output = Rational }
+impl     Sub<&i128> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&i128> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&i16> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&i16> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&i32> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&i32> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&i64> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&i64> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&i8> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&i8> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&isize> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&isize> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&u128> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&u128> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&u16> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&u16> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&u32> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&u32> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&u64> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&u64> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&u8> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&u8> for symplex::num::Rational { type Output = Rational }
+impl     Sub<&usize> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Sub<Integer> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<Integer> for symplex::num::Rational { type Output = Rational }
+impl     Sub<Rational> for &i128 { type Output = Rational }
+impl     Sub<Rational> for &i16 { type Output = Rational }
+impl     Sub<Rational> for &i32 { type Output = Rational }
+impl     Sub<Rational> for &i64 { type Output = Rational }
+impl     Sub<Rational> for &i8 { type Output = Rational }
+impl     Sub<Rational> for &isize { type Output = Rational }
+impl     Sub<Rational> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<Rational> for &u128 { type Output = Rational }
+impl     Sub<Rational> for &u16 { type Output = Rational }
+impl     Sub<Rational> for &u32 { type Output = Rational }
+impl     Sub<Rational> for &u64 { type Output = Rational }
+impl     Sub<Rational> for &u8 { type Output = Rational }
+impl     Sub<Rational> for &usize { type Output = Rational }
+impl     Sub<Rational> for i128 { type Output = Rational }
+impl     Sub<Rational> for i16 { type Output = Rational }
+impl     Sub<Rational> for i32 { type Output = Rational }
+impl     Sub<Rational> for i64 { type Output = Rational }
+impl     Sub<Rational> for i8 { type Output = Rational }
+impl     Sub<Rational> for isize { type Output = Rational }
+impl     Sub<Rational> for u128 { type Output = Rational }
+impl     Sub<Rational> for u16 { type Output = Rational }
+impl     Sub<Rational> for u32 { type Output = Rational }
+impl     Sub<Rational> for u64 { type Output = Rational }
+impl     Sub<Rational> for u8 { type Output = Rational }
+impl     Sub<Rational> for usize { type Output = Rational }
+impl     Sub<i128> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<i128> for symplex::num::Rational { type Output = Rational }
+impl     Sub<i16> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<i16> for symplex::num::Rational { type Output = Rational }
+impl     Sub<i32> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<i32> for symplex::num::Rational { type Output = Rational }
+impl     Sub<i64> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<i64> for symplex::num::Rational { type Output = Rational }
+impl     Sub<i8> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<i8> for symplex::num::Rational { type Output = Rational }
+impl     Sub<isize> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<isize> for symplex::num::Rational { type Output = Rational }
+impl     Sub<u128> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<u128> for symplex::num::Rational { type Output = Rational }
+impl     Sub<u16> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<u16> for symplex::num::Rational { type Output = Rational }
+impl     Sub<u32> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<u32> for symplex::num::Rational { type Output = Rational }
+impl     Sub<u64> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<u64> for symplex::num::Rational { type Output = Rational }
+impl     Sub<u8> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<u8> for symplex::num::Rational { type Output = Rational }
+impl     Sub<usize> for &symplex::num::Rational { type Output = Rational }
+impl     Sub<usize> for symplex::num::Rational { type Output = Rational }
+impl     SubAssign<&Integer> for symplex::num::Rational
+impl     SubAssign<&Rational> for symplex::num::Rational
+impl     SubAssign<&i128> for symplex::num::Rational
+impl     SubAssign<&i16> for symplex::num::Rational
+impl     SubAssign<&i32> for symplex::num::Rational
+impl     SubAssign<&i64> for symplex::num::Rational
+impl     SubAssign<&i8> for symplex::num::Rational
+impl     SubAssign<&isize> for symplex::num::Rational
+impl     SubAssign<&u128> for symplex::num::Rational
+impl     SubAssign<&u16> for symplex::num::Rational
+impl     SubAssign<&u32> for symplex::num::Rational
+impl     SubAssign<&u64> for symplex::num::Rational
+impl     SubAssign<&u8> for symplex::num::Rational
+impl     SubAssign<&usize> for symplex::num::Rational
+impl     SubAssign<Integer> for symplex::num::Rational
+impl     SubAssign<i128> for symplex::num::Rational
+impl     SubAssign<i16> for symplex::num::Rational
+impl     SubAssign<i32> for symplex::num::Rational
+impl     SubAssign<i64> for symplex::num::Rational
+impl     SubAssign<i8> for symplex::num::Rational
+impl     SubAssign<isize> for symplex::num::Rational
+impl     SubAssign<u128> for symplex::num::Rational
+impl     SubAssign<u16> for symplex::num::Rational
+impl     SubAssign<u32> for symplex::num::Rational
+impl     SubAssign<u64> for symplex::num::Rational
+impl     SubAssign<u8> for symplex::num::Rational
+impl     SubAssign<usize> for symplex::num::Rational
+impl     <'a> core::iter::traits::accum::Sum<&'a Rational> for symplex::num::Rational
+impls    symplex::num::Rational: AddAssign + Clone + Debug + Default + Display + DivAssign + Eq + Hash + MulAssign + Ord + PartialEq + PartialOrd + Product + RefUnwindSafe + Send + Serialize + SubAssign + Sync + Unpin + UnwindSafe + core::iter::traits::accum::Sum
+struct   symplex::num::RationalParts
+field    symplex::num::RationalParts::denom: Integer
+field    symplex::num::RationalParts::numer: Integer
+impls    symplex::num::RationalParts: Clone + Debug + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 use      symplex::num_bigint = ::num_bigint  [extern module]
 use      symplex::num_complex = ::num_complex  [extern module]
 use      symplex::num_integer = ::num_integer  [extern module]
@@ -3266,7 +4719,7 @@ method   symplex::poly_ex::Poly::monoms(&self) -> Vec<Vec<u32>>  #[must_use]
 method   symplex::poly_ex::Poly::mul(&self, other: &symplex::poly_ex::Poly) -> Result<symplex::poly_ex::Poly, SymplexError>
 method   symplex::poly_ex::Poly::neg(&self) -> symplex::poly_ex::Poly  #[must_use]
 method   symplex::poly_ex::Poly::new(expr: &Ex, gens: &[&Ex]) -> Option<symplex::poly_ex::Poly>  #[must_use]
-method   symplex::poly_ex::Poly::nroots(&self, digits: u32) -> Result<Vec<Complex64>, SymplexError>
+method   symplex::poly_ex::Poly::nroots(&self, digits: u32) -> Result<Vec<num_complex::Complex64>, SymplexError>
 method   symplex::poly_ex::Poly::num_gens(&self) -> usize  #[must_use]
 method   symplex::poly_ex::Poly::num_terms(&self) -> usize  #[must_use]
 method   symplex::poly_ex::Poly::one(ctx: &Context, gens: &[&Ex]) -> Result<symplex::poly_ex::Poly, SymplexError>
@@ -5233,7 +6686,7 @@ variant  symplex::tree::ExprTree::Zeta { arg: Box<ExprTree> }
 method   symplex::tree::ExprTree::to_dot(&self) -> String  #[must_use]
 method   symplex::tree::ExprTree::to_srepr(&self) -> String  #[must_use]
 impl     <'de> Deserialize<'de> for symplex::tree::ExprTree
-impls    symplex::tree::ExprTree: Clone + Debug + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
+impls    symplex::tree::ExprTree: Clone + Debug + Drop + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
 mod      symplex::units
 struct   symplex::units::Acceleration(_)
 method   symplex::units::Acceleration::as_qty(self) -> Qty<AccelerationDim>

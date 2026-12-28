@@ -223,3 +223,23 @@ fn main() {
     println!("{:?}", mobius_transform_superset(&q(&[1, 2, 3, 4])));          // [10, 6, 7, 4]   superset sums
 }
 ```
+
+## The library's own number types
+
+`symplex::num` (since 0.61) has `Integer`, `Rational`, `Decimal` and `Complex64`. The functions on this page still take and return `BigInt` and `Ratio<BigInt>`: nothing in the library uses the new types yet, and later releases move the interface onto them. `/` and `%` by zero panic, as for Rust's integers, and each has a `checked_` form; a fraction with a zero denominator is an error.
+
+```rust
+use symplex::num::{Decimal, Integer, Rational};
+
+fn main() {
+    assert_eq!(Integer::from(-240).lcm(&Integer::from(46)), Integer::from(5520));
+    assert_eq!(Integer::from(5).checked_div(&Integer::zero()), None);
+    assert!(Rational::new(1, 0).is_err());
+
+    let pi = Rational::from_f64_approx(std::f64::consts::PI, 1000).unwrap();
+    assert_eq!(pi, "355/113".parse::<Rational>().unwrap());
+
+    let third = "1/3".parse::<Rational>().unwrap();
+    assert_eq!(Decimal::from_rational(&third, 5).unwrap(), "0.33333".parse::<Decimal>().unwrap());
+}
+```

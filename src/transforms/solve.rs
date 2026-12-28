@@ -1071,7 +1071,12 @@ fn drop_certain_non_roots(
     solutions: Vec<ExprId>,
     cx: &SolveCx,
 ) -> Result<(Vec<ExprId>, Vec<ExprId>), String> {
-    if solutions.is_empty() || polybridge::expr_to_poly(arena, expr, var).is_some() {
+    // (The roots of a polynomial over ℚ are exact; `expr_to_poly` does not
+    // expand `x^65536 − 2`, whose 65,536 roots took half a minute to check.)
+    if solutions.is_empty()
+        || polybridge::expr_to_poly(arena, expr, var).is_some()
+        || is_binomial_over_q(arena, expr, var)
+    {
         return Ok((solutions, Vec::new()));
     }
     let mut out = Vec::with_capacity(solutions.len());
@@ -1616,6 +1621,19 @@ fn solve_raw(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solu
             return Solutions::none(Reason::said(format!("equation reduces to {c} = 0")));
         }
         return Solutions::found(values(solve_rational_poly(arena, var, &poly)));
+    }
+
+    // Step 1b: a polynomial over ℚ of a degree that step 1 does not expand.
+    // Its coefficients would be taken for algebraic numbers below, by
+    // methods for small degrees: up to 0.60 a dense one of degree 65,536 did
+    // not return within a minute.
+    if let Some(degree) = degree_beyond_expansion(arena, expr, var) {
+        return Solutions::refused(Reason::said(format!(
+            "polynomial of degree {degree} in {}: the roots of a polynomial with more than two \
+             terms are listed up to degree {}",
+            arena.display(var),
+            polybridge::MAX_EXPR_POLY_DEGREE
+        )));
     }
 
     // Step 2: Not polynomial over ℚ.  Try symbolic linear solver first:
@@ -2263,9 +2281,17 @@ fn finalize_solutions(
 ) -> Solutions {
     let had_candidates = !solutions.is_empty();
     let mut out: Vec<ExprId> = Vec::with_capacity(solutions.len());
+    let mut kept: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
     // The 16-digit values of the constant solutions kept, for the test of
-    // equal values written differently.
-    let mut values: Vec<Option<num_complex::Complex64>> = Vec::with_capacity(solutions.len());
+    // equal values written differently: `(value, index in out)` by real part.
+    // (A polynomial of degree 65,536 has as many; up to 0.60 every pair was
+    // compared.)
+    let mut values: std::collections::BTreeMap<RealKey, Vec<(num_complex::Complex64, usize)>> =
+        std::collections::BTreeMap::new();
+    // The polynomial of the last `RootOf` that passed, evaluated: its other
+    // roots hold the same atoms and are distinct by construction.  (Each
+    // test walks the polynomial: `n²` steps for the roots of a dense one.)
+    let mut passed: Option<ExprId> = None;
     // A candidate with an infinity inside a function and not known finite is
     // not claimed, nor is it dropped as infinite: up to 0.54 `x +
     // chebyshev_t(2, y·∞) = 0` gave `[−chebyshev_t(2, y·∞)]` (0.53's "no
@@ -2278,6 +2304,14 @@ fn finalize_solutions(
     // another reason (`erfinv(9/4)`) is no evidence of an infinity.
     let mut infinite: Option<ExprId> = None;
     for s in solutions {
+        if let ExprNode::RootOf(poly, ..) = *arena.node(s)
+            && passed == Some(poly)
+        {
+            if kept.insert(s) {
+                out.push(s);
+            }
+            continue;
+        }
         let v = crate::transforms::eval::eval(arena, s);
         if has_infinite_term(arena, v) {
             continue;
@@ -2286,7 +2320,7 @@ fn finalize_solutions(
             not_finite.get_or_insert(v);
             continue;
         }
-        if out.contains(&v) {
+        if kept.contains(&v) {
             continue;
         }
         let evaluation = constant_evaluation(arena, v);
@@ -2303,15 +2337,29 @@ fn finalize_solutions(
         let z = evaluation
             .and_then(Result::ok)
             .filter(|z| z.re.is_finite() && z.im.is_finite());
-        if let Some(z) = z
-            && out
-                .iter()
-                .zip(&values)
-                .any(|(&o, w)| w.is_some_and(|w| near_values(w, z)) && same_constant(arena, o, v))
-        {
-            continue;
+        if let Some(z) = z {
+            // (`near_values` bounds the distance of the real parts; doubled
+            // for the rounding of this bound.)
+            let reach = 2e-9 * (1.0 + z.norm());
+            let mut near: Vec<usize> = values
+                .range(RealKey(z.re - reach)..=RealKey(z.re + reach))
+                .flat_map(|(_, same_re)| same_re)
+                .filter(|(w, _)| near_values(*w, z))
+                .map(|&(_, i)| i)
+                .collect();
+            near.sort_unstable();
+            if near.into_iter().any(|i| same_constant(arena, out[i], v)) {
+                continue;
+            }
+            values
+                .entry(RealKey(z.re))
+                .or_default()
+                .push((z, out.len()));
         }
-        values.push(z);
+        if let ExprNode::RootOf(poly, ..) = *arena.node(v) {
+            passed = Some(poly);
+        }
+        kept.insert(v);
         out.push(v);
     }
     let missing = match not_finite {
@@ -2340,6 +2388,31 @@ fn finalize_solutions(
         ));
     }
     Solutions::with_missing(out, missing)
+}
+
+/// A finite real part, ordered ([`f64::total_cmp`]), as a key of the values
+/// of [`finalize_solutions`].
+#[derive(Clone, Copy, Debug)]
+struct RealKey(f64);
+
+impl PartialEq for RealKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for RealKey {}
+
+impl PartialOrd for RealKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RealKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
 }
 
 /// Is `v` infinite or undefined: `∞`, `−∞`, `zoo`, `nan`, or a sum or
@@ -2558,6 +2631,65 @@ fn expr_contains_var(arena: &Arena, expr: ExprId, var: ExprId) -> bool {
 // ═══════════════════════════════════════════════════════════════════════════
 // Symbolic-coefficient polynomial solving
 // ═══════════════════════════════════════════════════════════════════════════
+
+/// Is `expr` written `a·varⁿ + b` with numbers `a`, `b` and an integer `n ≥ 1`?
+fn is_binomial_over_q(arena: &Arena, expr: ExprId, var: ExprId) -> bool {
+    let is_power = |id: ExprId| match *arena.node(id) {
+        ExprNode::Pow(base, exp) => {
+            base == var
+                && arena
+                    .as_num(exp)
+                    .is_some_and(|n| n.is_integer() && n.is_positive())
+        }
+        _ => false,
+    };
+    let is_term = |id: ExprId| match arena.node(id) {
+        ExprNode::Mul(factors) => {
+            matches!(factors[..], [a, b] if arena.as_num(a).is_some() && is_power(b))
+        }
+        _ => is_power(id),
+    };
+    match arena.node(expr) {
+        ExprNode::Add(terms) => match terms[..] {
+            [a, b] => {
+                (arena.as_num(a).is_some() && is_term(b))
+                    || (arena.as_num(b).is_some() && is_term(a))
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The degree in `var` of a polynomial over ℚ with more than two terms that
+/// [`polybridge::expr_to_poly`] does not expand because its degree is beyond
+/// [`polybridge::MAX_EXPR_POLY_DEGREE`].  `None` for anything else (the
+/// roots of a binomial are written down at any degree).
+fn degree_beyond_expansion(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<usize> {
+    let cap = Q::from_integer(BigInt::from(polybridge::MAX_EXPR_POLY_DEGREE));
+    let high = crate::base::walk::post_order_ids(arena, expr)
+        .into_iter()
+        .any(|id| match *arena.node(id) {
+            ExprNode::Pow(b, e) => {
+                arena.as_num(e).is_some_and(|k| k.is_integer() && *k > cap)
+                    && expr_contains_var(arena, b, var)
+            }
+            _ => false,
+        });
+    if !high {
+        return None;
+    }
+    let coeffs = symbolic_poly_coeffs(arena, expr, var)?;
+    let nonzero = coeffs
+        .iter()
+        .filter(|&&c| !arena.is_zero_structural(c))
+        .count();
+    let degree = coeffs.len().saturating_sub(1);
+    (nonzero > 2
+        && degree > polybridge::MAX_EXPR_POLY_DEGREE
+        && coeffs.iter().all(|&c| arena.as_num(c).is_some()))
+    .then_some(degree)
+}
 
 /// The highest degree [`symbolic_poly_coeffs`] lists coefficients up to
 /// (`2¹⁶`): up to 0.56 the breakpoint scan of the density of `F(1.5·10¹⁰,
@@ -2802,6 +2934,7 @@ fn binomial_roots(arena: &mut Arena, c: ExprId, n: usize) -> Vec<Solution> {
     let pi = arena.pi;
     let i_unit = arena.i_unit;
     let mut roots: Vec<Solution> = Vec::with_capacity(n);
+    let mut seen: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
     for k in 0..n {
         // angle = π·(2k + offset)/n
         let numer = 2 * k as i64 + angle_offset;
@@ -2819,7 +2952,7 @@ fn binomial_roots(arena: &mut Arena, c: ExprId, n: usize) -> Vec<Solution> {
             let prod = crate::transforms::expand::expand(arena, prod);
             crate::transforms::eval::eval(arena, prod)
         };
-        if !roots.iter().any(|r| r.value == root) {
+        if seen.insert(root) {
             roots.push(Solution { value: root });
         }
     }

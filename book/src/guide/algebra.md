@@ -147,7 +147,8 @@ is not a canonical form.  `nroots` returns exactly `0.0` for a real part
 that is below the iteration's convergence tolerance (`10⁻³⁰` relative to
 `max(1, |z|)`), so `x² + 1` gives `±i` rather than `-7.7e-93 ± i`, while
 genuinely tiny roots (`x² − 10⁻⁴⁰` → `±10⁻²⁰`) are kept; whether a root
-is *real* is still decided exactly.
+is *real* is still decided exactly.  `nroots` computes all roots at once and
+is an error beyond a work bound (degree 1,250 at 15 digits).
 
 ## Simplification
 

@@ -412,10 +412,11 @@ fn an_integral_whose_mass_lies_in_an_end_layer_is_refused_at_once() {
 /// the `eval_f64` it asks next (`QuadError::Unresolvable` is now remembered).  The refusal is
 /// the same; it takes 0.27 s.
 ///
-/// Oracle: the refusal is the documented one (`ComputationFailed`).  The integrals have
-/// values, which the library does not compute at this scale: the real and imaginary part of
+/// Oracle: the integrals are the real and imaginary part of
 /// the law's characteristic function at `s`, `0.9897225671495418 − 0.0726357514890965i` (the
-/// closed form `(1 − isθ)^(−√2/4)` as the harness evaluates and prints it for that input).
+/// closed form `(1 − isθ)^(−√2/4)` as the harness evaluates and prints it for that input).  Since
+/// 0.61.0 the place of the density's mass is read off its formula and both are values; a refusal
+/// (`ComputationFailed`) stays allowed.
 #[test]
 fn the_refusal_of_a_density_far_narrower_than_the_half_line_is_prompt() {
     let ctx = Context::new();
@@ -439,11 +440,12 @@ fn the_refusal_of_a_density_far_narrower_than_the_half_line_is_prompt() {
         Duration::from_secs(30),
         "the refusals of cos(sx) f and sin(sx) f for a gamma law of scale 4e-156",
     );
-    for r in [re, im] {
-        assert!(
-            matches!(r, Err(SymplexError::ComputationFailed { .. })),
-            "{r:?}"
-        );
+    let want = [0.989_722_567_149_541_8, -0.072_635_751_489_096_5];
+    for (r, want) in [re, im].into_iter().zip(want) {
+        match r {
+            Ok(v) => assert!((v - want).abs() < 1e-9, "{v:e}, right {want:e}"),
+            Err(e) => assert!(matches!(e, SymplexError::ComputationFailed { .. }), "{e:?}"),
+        }
     }
 }
 

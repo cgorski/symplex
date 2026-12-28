@@ -136,6 +136,9 @@ const ALLOWLIST: &[(&str, [usize; 2])] = &[
     ("transforms/evalf/integral.rs", [2, 6]),
     ("transforms/evalf/lambertw.rs", [1, 2]),
     ("transforms/evalf/loggamma.rs", [0, 1]),
+    // The mass map (0.61.0): every number is a guide value that places a cut of a quadrature
+    // (sound wherever it is) or refuses an estimate; none enters a result or decides a claim.
+    ("transforms/evalf/mass.rs", [7, 7]),
     ("transforms/evalf/polylog.rs", [4, 3]),
     ("transforms/evalf/quad.rs", [1, 0]),
     ("transforms/evalf/sensitivity.rs", [0, 2]),

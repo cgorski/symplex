@@ -66,8 +66,9 @@ fn mixture(ctx: &Context, w: (i64, i64), a: Distribution, b: Distribution) -> Di
 /// Oracle: mpmath, `(exp(-s*s/2) + (1 - 1j*theta*s)**(-mpf(5)/2))/2` with `mp.dps = 40` and `80`
 /// = `0.992248218502704204357193640772 − 1.1450515932685846598e-77·i`; the same by `mp.quad`
 /// of the two components (the gamma one in `u = x/θ`) = `0.992248218502704204357193640772`.
+///
+/// Since 0.61.0 the place of every term's mass is read off its formula (`evalf/mass.rs`).
 #[test]
-#[ignore = "known bug: the numeric integral of cos(s x)·f for a mixture with a Gamma component of scale 5e-77 is certified as 0.4922…, the value is 0.9922…"]
 fn failure_a_the_cf_integral_of_a_mixture_with_a_narrow_gamma_component() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
@@ -105,8 +106,9 @@ fn failure_a_the_cf_integral_of_a_mixture_with_a_narrow_gamma_component() {
 /// mpmath, `gammainc(mpf(5)/2, a/theta, b/theta, regularized=True)/2 + (ncdf(b) - ncdf(a))/2`
 /// = `0.284902603577839294091089692946` (`mp.dps = 40`, `80`), of which the normal part is
 /// `1.99470940733e-71`.
+///
+/// Since 0.61.0 both are 1, and the two certified answers agree.
 #[test]
-#[ignore = "known bug: the density of 1/2·Gamma(5/2, 1e-20) + 1/2·Normal(0, 1) integrates to 0.5, by integrate_numeric and certified"]
 fn a_narrow_component_of_a_mixture_is_not_lost_by_the_numeric_integrals() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
@@ -300,12 +302,11 @@ fn failure_c_a_gamma_and_an_exponential_law_of_the_scale_two_ln_two_add() {
 
 /// Found by the campaign on the release candidate (fuzz input `crash-1d0b84957167`, check `mgf`).
 /// A geometric law with `p = 1` is the constant 1; truncated to `[1, 2049]`, which removes
-/// nothing, its `mgf(-1/8)` and its `mean()` are the literal `nan` — in 0.60.0 and in 0.60.1
-/// (the untruncated law answers `exp(-1/8)`).
+/// nothing, its `mgf(-1/8)` and its `mean()` were the literal `nan` — in 0.60.0 and in 0.60.1
+/// (the untruncated law answers `exp(-1/8)`).  Fixed in 0.61.0: its support is the point 1.
 ///
 /// Oracle: exact — the law is the point mass at 1, so `E[e^(tX)] = e^t` and the mean is 1.
 #[test]
-#[ignore = "known bug: the mgf and the mean of Geometric(1) truncated to [1, 2049] are nan"]
 fn a_truncated_point_mass_has_its_moments() {
     use symplex::stats::Support;
     let ctx = Context::new();

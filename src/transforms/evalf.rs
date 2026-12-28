@@ -105,6 +105,7 @@ mod hypsum;
 mod improper;
 mod lambertw;
 mod loggamma;
+mod mass;
 mod polylog;
 mod quad;
 mod rszeta;
@@ -292,6 +293,35 @@ pub(crate) fn f64_piece_ends_bound(
     })
 }
 
+/// Can an `f64` quadrature of `body` (in `var`) over `range`, whose ends
+/// have the rounding errors `rounding`, split at
+/// `cuts`, whose nodes were `nodes` and whose estimate is `value`, have
+/// seen every place where a term of the integrand has mass, to within
+/// `allowed` (see `mass::f64_run_trusted`)?
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn f64_quadrature_visited(
+    arena: &Arena,
+    body: ExprId,
+    var: ExprId,
+    range: crate::base::interval::Interval<f64>,
+    rounding: crate::base::interval::Interval<f64>,
+    cuts: &[f64],
+    nodes: &[f64],
+    value: f64,
+    allowed: f64,
+) -> bool {
+    let (lo, hi) = (
+        mass::widened(range.lower, rounding.lower, false),
+        mass::widened(range.upper, rounding.upper, true),
+    );
+    with_eval_consts(F64_DIGITS, |cc| {
+        Ok(mass::f64_run_trusted(
+            arena, body, var, lo, hi, cuts, nodes, value, allowed, cc,
+        ))
+    })
+    .is_ok_and(|trusted| trusted)
+}
+
 /// Can an `f64` quadrature of `body` (in `var`) from `a` to `b` (`±∞`
 /// allowed), which evaluates the integrand by `compiled`, have seen its
 /// integral beyond `|x| = 2¹⁶` to within `allowed`?  Always for a finite
@@ -320,6 +350,24 @@ pub(crate) fn f64_quadrature_tail_trusted(
                 || improper::f64_tail_trusted(arena, body, var, false, compiled, allowed, cc)))
     })
     .unwrap_or(false)
+}
+
+/// The cuts for a second `f64` quadrature of `body` (in `var`) from `lo` to
+/// `hi` after one split at `cuts` missed a place where a term has mass, and
+/// `log₂` of the units of its half-infinite pieces (see `mass::f64_cuts`).
+pub(crate) fn f64_quadrature_cuts(
+    arena: &Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: f64,
+    hi: f64,
+    cuts: &[f64],
+) -> Option<(Vec<f64>, [i32; 2])> {
+    with_eval_consts(F64_DIGITS, |cc| {
+        Ok(mass::f64_cuts(arena, body, var, lo, hi, cuts, cc))
+    })
+    .ok()
+    .flatten()
 }
 
 /// The bits behind `digits` decimal digits: `3.4` bits per digit
@@ -3056,6 +3104,13 @@ pub(crate) fn evalf_settled(
     digits: u32,
     search: ZeroSearch,
 ) -> Result<(Complex, Settled), SymplexError> {
+    // The value of a numeric integral is an estimate with a checked error,
+    // no proof: it settles no sign, no zero test and no comparison.  Up to
+    // 0.60.1 it did: `I − 1` was "not 0" for `I` the integral of the density
+    // of `Normal(−2805, ln 2)` over ℝ, which is 1 and was estimated as 0.
+    if contains_definite_integral(arena, expr) {
+        return Err(estimate_error());
+    }
     let prec = working_precision(digits);
     match evalf_adaptive_value(arena, expr, digits, search)? {
         Adaptive::Settled(z, settled) => Ok((z, settled)),
@@ -3079,6 +3134,15 @@ pub(crate) fn evalf_settled(
         Adaptive::Undecided => Err(undecided_error()),
         Adaptive::Hidden { below_range: true } => Err(hidden_error()),
         Adaptive::Hidden { below_range: false } => Err(hidden_deep_error(digits)),
+    }
+}
+
+/// Why an expression with a definite integral settles nothing.
+fn estimate_error() -> SymplexError {
+    SymplexError::Unevaluable {
+        reason: "the value of a numeric integral is an estimate, which decides no sign and no \
+                 zero test"
+            .into(),
     }
 }
 

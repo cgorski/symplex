@@ -73,6 +73,25 @@ fn main() {
 }
 ```
 
+The declared signs also decide whether a denominator can vanish inside the range. For `a` and `b` both positive (or both negative), `a·x + b·(1 − x)` has the same sign at both ends of `[0, 1]`, so it has no zero between them:
+
+```rust
+use symplex::prelude::*;
+
+fn main() {
+    let ctx = Context::new();
+    let a = ctx.symbol_with("a", &[Assumption::Positive]).unwrap();
+    let b = ctx.symbol_with("b", &[Assumption::Positive]).unwrap();
+    let x = ctx.symbol_with("x", &[Assumption::Real]).unwrap();
+
+    let f = (&a * &x + &b * (ctx.int(1) - &x)).powi(-2);
+    let value = f.integrate_definite(&x, &ctx.int(0), &ctx.int(1));
+    assert_eq!(value, (&a * &b).powi(-1));      // 1/(a*b), for a = b too
+}
+```
+
+Without the declarations the integral stays unevaluated: for `a = 1`, `b = −1` it diverges. Where a formula needs `a ≠ b`, as `ln(a/b)/(a − b)` does for the first power, the result is a `Piecewise` with a case for `a = b`.
+
 ## Divergence is an error, not a number
 
 ```rust
@@ -98,7 +117,7 @@ fn main() {
 }
 ```
 
-An undecided definite integral keeps its bounds: the `DefiniteIntegral` node prints as `Integral(f, x, a, b)` (LaTeX `\int_a^b f\,dx`), round-trips through `parse`, binds `x` for `free_symbols`/`subs`, differentiates by the Leibniz rule, and `eval_f64()` evaluates it by quadrature (certified to 8 digits; for the nearest `f64`, parse `eval_decimal(20)`). `Ex::eval_integrals()` re-attempts every formal definite integral inside an expression. Use `try_integrate_definite` when you need to know *why* it was undecided.
+An undecided definite integral keeps its bounds: the `DefiniteIntegral` node prints as `Integral(f, x, a, b)` (LaTeX `\int_a^b f\,dx`), round-trips through `parse`, binds `x` for `free_symbols`/`subs`, differentiates by the Leibniz rule, and `eval_f64()` evaluates it by quadrature (estimated, with a checked error of 8 digits; for the nearest `f64`, parse `eval_decimal(20)`). `Ex::eval_integrals()` re-attempts every formal definite integral inside an expression. Use `try_integrate_definite` when you need to know *why* it was undecided.
 
 ## Numeric quadrature
 

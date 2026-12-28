@@ -56,6 +56,25 @@ fn not_an_integer(e: &Ex) -> bool {
             .is_true()
 }
 
+/// `e = 0`, `e = 1` proved: a success probability (or a rate) at which the
+/// law is a point mass.  Its support is then that point: up to 0.60.1 it kept
+/// the lattice of the other parameters, and a sum over it met the powers
+/// `0^(k−1)` of `1 − p` in closed form (the mean of `Geometric(1)` truncated
+/// to `[1, 2049]` was `nan`, the entropy of `Bernoulli(1)` too).
+fn proved_zero(e: &Ex) -> bool {
+    match numeric(e) {
+        Some(q) => q.is_zero(),
+        None => constant(e) && Truth::from(e.is_zero()).is_true(),
+    }
+}
+
+fn proved_one(e: &Ex) -> bool {
+    match numeric(e) {
+        Some(q) => q.is_one(),
+        None => constant(e) && Truth::from((e - 1).is_zero()).is_true(),
+    }
+}
+
 /// `e < 0`, `e > 0`, `e > 1` proved.
 fn proved_negative(e: &Ex) -> bool {
     Truth::from(e.is_negative()).is_true()
@@ -776,7 +795,14 @@ impl Family for Bernoulli {
 
     fn support(&self) -> Support {
         let ctx = self.context();
-        Support::integers(&ctx, Some(ctx.zero()), Some(ctx.one()))
+        let (lo, hi) = if proved_one(&self.p) {
+            (ctx.one(), ctx.one())
+        } else if proved_zero(&self.p) {
+            (ctx.zero(), ctx.zero())
+        } else {
+            (ctx.zero(), ctx.one())
+        };
+        Support::integers(&ctx, Some(lo), Some(hi))
     }
 
     // pᵏ (1−p)^{1−k} is p at k = 1 and 1 − p at k = 0.
@@ -831,7 +857,14 @@ impl Family for Binomial {
 
     fn support(&self) -> Support {
         let ctx = self.context();
-        Support::integers(&ctx, Some(ctx.zero()), Some(self.n.clone()))
+        let (lo, hi) = if proved_one(&self.p) {
+            (self.n.clone(), self.n.clone())
+        } else if proved_zero(&self.p) {
+            (ctx.zero(), ctx.zero())
+        } else {
+            (ctx.zero(), self.n.clone())
+        };
+        Support::integers(&ctx, Some(lo), Some(hi))
     }
 
     fn density(&self, k: &Ex) -> Ex {
@@ -1052,7 +1085,10 @@ impl Family for Poisson {
 
     fn support(&self) -> Support {
         let ctx = self.context();
-        Support::integers(&ctx, Some(ctx.zero()), None)
+        // Rate 0 (which only the unchecked constructor accepts) is the
+        // point mass at 0.
+        let hi = proved_zero(&self.rate).then(|| ctx.zero());
+        Support::integers(&ctx, Some(ctx.zero()), hi)
     }
 
     // λᵏ e^{−λ}/k!, for numeric k and λ whose λᵏ approaches the exponent
@@ -1127,7 +1163,8 @@ impl Family for Geometric {
 
     fn support(&self) -> Support {
         let ctx = self.context();
-        Support::integers(&ctx, Some(ctx.one()), None)
+        let hi = proved_one(&self.p).then(|| ctx.one());
+        Support::integers(&ctx, Some(ctx.one()), hi)
     }
 
     fn density(&self, k: &Ex) -> Ex {
@@ -1160,6 +1197,11 @@ impl Family for Geometric {
     // the classic 1 − (1−p)^⌊k⌋ is a difference of two numbers next to 1,
     // exact only for a rational p (Geometric(π·10⁻¹⁰⁰).cdf(5) was 0).
     fn cdf_lower(&self, k: &Ex) -> Option<Ex> {
+        // For p = 1 the logarithm is infinite (`∞·0` at k = 0); the classic
+        // form `1 − 0^⌊k⌋` is exact.
+        if proved_one(&self.p) {
+            return self.cdf(k);
+        }
         let ctx = self.context();
         let z = &self.p / (ctx.int(2) - &self.p);
         Some(one_minus_exp_neg(&(ctx.int(2) * k.floor() * z.atanh())))
@@ -1225,7 +1267,8 @@ impl Family for NegativeBinomial {
 
     fn support(&self) -> Support {
         let ctx = self.context();
-        Support::integers(&ctx, Some(ctx.zero()), None)
+        let hi = proved_one(&self.p).then(|| ctx.zero());
+        Support::integers(&ctx, Some(ctx.zero()), hi)
     }
 
     fn density(&self, k: &Ex) -> Ex {

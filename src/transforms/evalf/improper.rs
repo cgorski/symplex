@@ -163,7 +163,14 @@ pub(super) fn f64_tail_trusted(
     match samples_trusted(arena, body, var, upper, compiled, allowed, cc) {
         Sampled::Refused => false,
         Sampled::Measured => tail_decay(arena, body, var, upper) != TailDecay::Persists,
-        Sampled::Negligible => tail_decay(arena, body, var, upper) == TailDecay::Vanishes,
+        // (A limit that is not found: the formula may show that every term
+        // falls, as for the density of the first of two draws from
+        // `ChiSquared(61)`, a sum of 31 terms with `erfc`.)
+        Sampled::Negligible => match tail_decay(arena, body, var, upper) {
+            TailDecay::Vanishes => true,
+            TailDecay::Persists => false,
+            TailDecay::Unknown => super::mass::tail_falls(arena, body, var, upper, cc),
+        },
     }
 }
 

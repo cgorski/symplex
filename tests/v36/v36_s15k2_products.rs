@@ -185,9 +185,11 @@ fn negative_binomial_series_from_a_negative_lower_limit() {
 /// …)`) though it holds wherever the sum is defined: the form for the lower
 /// limit 0 holds (the term is undefined at every negative `k` and finite
 /// from 0 on), and Karr's additivity `Σ_m^n = Σ_0^n − Σ_0^{m−1}` carries it
-/// to every `m`.  A form with a pole at an integer `m` where the sum is
-/// defined keeps its condition (`C(k + 2, k)/2ᵏ`).  Oracle: exact Karr
-/// partial sums (`m = 3, n = 1`: `−Σ_{k=2}^{2} k·k! = −4 = 2! − 3!`).
+/// to every `m ≥ 0` (0.61: at a negative `m` the form is `zoo`, the empty
+/// sum `n = m − 1` is 0, so the form comes with `m ≥ 0`).  A form with a pole
+/// at an integer `m` where the sum is defined keeps a condition on both
+/// limits (`C(k + 2, k)/2ᵏ`).  Oracle: exact Karr partial sums (`m = 3, n =
+/// 1`: `−Σ_{k=2}^{2} k·k! = −4 = 2! − 3!`).
 #[test]
 fn symbolic_lower_limit_gosper_forms_hold_everywhere() {
     let ctx = Context::new();
@@ -195,7 +197,10 @@ fn symbolic_lower_limit_gosper_forms_hold_everywhere() {
     let n = ctx.symbol("n");
     let m = ctx.symbol("m");
     let s = (&k * &k.factorial()).summation(&k, &m, &n);
-    assert_eq!(s.to_string(), "-m! + (n + 1)!");
+    assert_eq!(
+        s.to_string(),
+        "Piecewise(-m! + (n + 1)! if m >= 0, Sum(k*k!, k=m..n) if True)"
+    );
     assert_eq!(s.subs_i64(&m, 3).subs_i64(&n, 1).eval().to_string(), "-4");
     assert_eq!(s.subs_i64(&m, 2).subs_i64(&n, 5).eval().to_string(), "718");
     let central = ctx
@@ -211,7 +216,11 @@ fn symbolic_lower_limit_gosper_forms_hold_everywhere() {
         .parse("binomial(k + 2, k)/2^k")
         .unwrap()
         .summation(&k, &m, &n);
-    assert!(shifted.to_string().contains("if n >= m - 1"), "{shifted}");
+    assert!(shifted.to_string().starts_with("Piecewise("), "{shifted}");
+    assert_eq!(
+        shifted.subs_i64(&m, -1).subs_i64(&n, 3).eval().to_string(),
+        "21/4"
+    );
 }
 
 /// Since 0.55 `Σ_{k≥2} k·xᵏ/3ᵏ` printed

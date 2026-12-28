@@ -33,6 +33,29 @@ fn main() {
 }
 ```
 
+A closed form is a difference of two values, one for each limit, and holds only where both exist. With a symbolic *lower* limit for which the form is not always defined, the result carries that condition, `Piecewise((form, condition), (Sum, True))`, unless the assumptions settle it; `try_summation` returns an error that names the condition. A range with `upper = lower − 1` is empty and its sum is 0; for limits further reversed, `Σ_{a}^{b} = −Σ_{b+1}^{a−1}` (Karr's convention).
+
+```rust
+use symplex::prelude::*;
+
+fn main() {
+    let ctx = Context::new();
+    let k = ctx.symbol("k");
+    let (m, n) = (ctx.symbol("m"), ctx.symbol("n"));
+    let body = &k * &k.factorial();
+
+    // (n + 1)! - m! holds for m >= 0
+    let s = body.summation(&k, &m, &n);
+    assert!(s.to_string().contains("if m >= 0"));
+    assert_eq!(s.subs_i64(&m, 2).subs_i64(&n, 5).eval().to_string(), "718");
+    assert_eq!(s.subs_i64(&m, -3).subs_i64(&n, -4).eval().to_string(), "0");   // an empty sum
+
+    // Declare the lower limit for the plain form.
+    let p = ctx.symbol_with("p", &[Assumption::Integer, Assumption::NonNegative]).unwrap();
+    assert_eq!(body.summation(&k, &p, &n).to_string(), "-p! + (n + 1)!");
+}
+```
+
 ## Infinite series
 
 Infinite upper bounds go through p-series (`ζ(2m)` exact; odd `p` gives a symbolic `zeta(p)`; alternating variants give `ln 2`, Catalan's constant), power-series recognition (`Σ xᵏ/k! = eˣ`, geometric series), telescoping limits, and Gosper tails. Divergent series evaluate to `oo` where the divergence is provable.
@@ -81,7 +104,7 @@ fn main() {
 
 ## Products
 
-`product_over` handles constant, polynomial-factorable, telescoping and factorial-type products, plus classical infinite products.
+`product_over` handles constant, polynomial-factorable, telescoping and factorial-type products, plus classical infinite products. A symbolic lower limit adds a condition as it does for sums: `Π_{k=m}^{n} k` is `n!/Γ(m)` for `m ≥ 1`.
 
 ```rust
 use symplex::prelude::*;

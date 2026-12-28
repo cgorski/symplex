@@ -144,9 +144,10 @@ pub(crate) enum SumOutcome {
     /// assumptions do not decide: `value` is the sum wherever the condition
     /// `region` holds (the exact convergence region of `Σ P(k)·yᵏ`, `Σ
     /// yᵏ/kᵐ`, `Σ yᵏ/k` and the table series; a sufficient one for `Σ C(k +
-    /// c, k)·yᵏ`) — or a finite sum whose closed form holds only for the
-    /// upper limits `hi ≥ h₀` the assumptions do not decide (`region` is
-    /// `hi ≥ h₀`; D12).  `Ex::summation` returns `Piecewise((value, region),
+    /// c, k)·yᵏ`) — or a finite sum whose closed form holds only for limits
+    /// the assumptions do not decide (`region` is `hi ≥ h₀`, D12, and for a
+    /// symbolic lower limit `lo ≥ h₁` or `lo ≠ h₁`: `Σ_{k=m}^{n} k·k! = (n +
+    /// 1)! − m!` for `m ≥ 0`).  `Ex::summation` returns `Piecewise((value, region),
     /// (Sum, True))`; `eval` of a formal `Sum` keeps the node (evaluating
     /// that `Piecewise` would reach its own `Sum` again).
     Conditional {
@@ -453,6 +454,11 @@ fn abs_less_than_one(arena: &mut Arena, e: ExprId) -> Truth {
     }
     if !walk::free_symbols(arena, e).is_empty() {
         return real_abs_less_than_one(arena, e);
+    }
+    // The value of an unevaluated integral, sum or limit is an estimate: it
+    // decides no convergence.
+    if walk::has_unevaluated(arena, e) {
+        return Truth::Unknown;
     }
     // A non-real constant (`i/2`): its modulus (`Σ (i/2)^k` was refused).
     let f = match crate::transforms::evalf::eval_const_f64(arena, e) {
@@ -955,19 +961,225 @@ fn merge_threshold(arena: &mut Arena, list: &mut Vec<ExprId>, h: ExprId) {
     list.push(h);
 }
 
-/// A closed form of a finite sum (or product) and the upper limits where
-/// it holds.
+/// The lower limits for which `T(hi) − T(lo − 1)` is the sum, `T` the
+/// antidifference of a rule: the condition a *symbolic* lower limit adds to
+/// [`Holds`].
+///
+/// `T(hi) − T(lo − 1)` telescopes to the sum wherever both values of `T` are
+/// finite; where both are at a pole the form is `nan` or `zoo` although the
+/// sum may be a number: the empty sum `lo = hi + 1` (`(n + 1)! − m!` at `m =
+/// −3`, `n = −4`), or a range below every pole of the terms (`H(n) − H(m −
+/// 1)` at `m = −5`, `n = −2`).  Where only one of the two is at a pole, a
+/// term of the range is at a pole too, and the sum is undefined as the form
+/// is.  Up to 0.60.1 only the upper limit was examined.
+#[derive(Clone, Debug, Default)]
+struct Lower {
+    /// Finite, and right, from an integer on.
+    from: Option<LowerFrom>,
+    /// `T(lo − 1)` is at a pole for some `lo` in `a ..= b` and finite at
+    /// every other integer (telescoped rational terms: `1/m − 1/(n + 1)`,
+    /// `a = b = 0`).
+    outside: Option<(i64, i64)>,
+    /// Right for `lo ≤ at_most` (terms that vanish below, [`zero_range`]).
+    at_most: Option<i64>,
+    /// `(x, y)`: right where `x ≥ 1`, and nothing is lost where `y ≥ 0`
+    /// ([`symbolic_pole_sum`]: `x` the first, `y` the last value of the
+    /// linear term over the range).
+    shifted: Vec<(ExprId, ExprId)>,
+}
+
+/// `T(k)` is right at every integer `k ≥ from − 1`.
+#[derive(Clone, Copy, Debug)]
+struct LowerFrom {
+    from: i64,
+    /// The term is undefined at `from − 1`: a range that reaches below
+    /// `from` from above has no sum, so `hi ≥ from − 1` is no condition of
+    /// its own.
+    pole: bool,
+    /// The term is undefined at every integer below `from`: a range that
+    /// starts there has no sum unless it is empty.
+    dead_below: bool,
+    /// `lo ≥ from` is a condition whatever `hi` is: a product of several `Γ`
+    /// ratios, whose normal form is `0·zoo` at `lo < from` where the product
+    /// is 0 (`Π_{k=m}^{n} k(k + 1) = n!²·(n + 1)/(Γ(m)²·m)` at `m = 0`).
+    keep: bool,
+}
+
+impl Lower {
+    fn from(from: i64, pole: bool) -> Lower {
+        Lower {
+            from: Some(LowerFrom {
+                from,
+                pole,
+                dead_below: false,
+                keep: false,
+            }),
+            ..Lower::default()
+        }
+    }
+
+    /// Where two closed forms hold together (their terms add up, so a pole
+    /// of one term is a pole of the sum).
+    fn and(mut self, other: Lower) -> Lower {
+        self.from = match (self.from, other.from) {
+            (Some(a), Some(b)) => Some(LowerFrom {
+                from: a.from.max(b.from),
+                pole: (a.pole && a.from >= b.from) || (b.pole && b.from >= a.from),
+                dead_below: (a.dead_below && a.from >= b.from)
+                    || (b.dead_below && b.from >= a.from),
+                keep: a.keep || b.keep,
+            }),
+            (a, b) => a.or(b),
+        };
+        self.outside = match (self.outside, other.outside) {
+            (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
+            (a, b) => a.or(b),
+        };
+        // Beside an antidifference finite only from an integer on, "above
+        // the last pole" is the one condition (a term is at a pole at `b`).
+        if let (Some(f), Some((_, b))) = (self.from, self.outside) {
+            if b >= f.from {
+                self.from = Some(LowerFrom {
+                    from: b + 1,
+                    pole: true,
+                    dead_below: false,
+                    keep: f.keep,
+                });
+            }
+            self.outside = None;
+        }
+        self.at_most = match (self.at_most, other.at_most) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.shifted.extend(other.shifted);
+        self
+    }
+
+    /// The conditions on `lo` and `hi` (`None`: `∞`) that the assumptions
+    /// leave open; `None` when one is refuted.
+    fn open_conditions(
+        &self,
+        arena: &mut Arena,
+        lo: ExprId,
+        hi: Option<ExprId>,
+    ) -> Option<Vec<ExprId>> {
+        let mut open = Vec::new();
+        let at_least = |arena: &mut Arena, e: Option<ExprId>, h: i64| match e {
+            Some(e) => {
+                let h = arena.int(h);
+                upper_at_least(arena, e, h)
+            }
+            None => Truth::True,
+        };
+        let nonempty = hi.is_some_and(|hi| upper_at_least(arena, hi, lo).is_true());
+        if let Some(LowerFrom {
+            from,
+            pole,
+            dead_below,
+            keep,
+        }) = self.from
+        {
+            let top = at_least(arena, hi, from - 1);
+            if keep || !(pole && top.is_true() || dead_below && nonempty) {
+                match at_least(arena, Some(lo), from) {
+                    Truth::True => {}
+                    Truth::False => return None,
+                    Truth::Unknown => {
+                        let h = arena.int(from);
+                        open.push(arena.ge(lo, h));
+                    }
+                }
+                match (top, hi) {
+                    (Truth::False, _) if !pole => return None,
+                    // (`hi ≥ lo − 1` for every value gives `hi ≥ from − 1`.)
+                    (Truth::Unknown, Some(hi)) if !pole => {
+                        let one = arena.one;
+                        let lo_m1 = arena.sub(lo, one);
+                        if !upper_at_least(arena, hi, lo_m1).is_true() {
+                            let h = arena.int(from - 1);
+                            open.push(arena.ge(hi, h));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // (One pole of `T` is both `hi` and `lo − 1` for the empty sum only.)
+        if let Some((a, b)) = self.outside
+            && !(a == b && nonempty)
+            && !hi.is_none_or(|hi| integer_outside(arena, hi, a - 1, b - 1))
+            && !integer_outside(arena, lo, a, b)
+        {
+            let (below, above) = (arena.int(a - 1), arena.int(b + 1));
+            open.push(if a == b {
+                let at = arena.int(a);
+                arena.ne_(lo, at)
+            } else {
+                let (l, r) = (arena.ge(below, lo), arena.ge(lo, above));
+                arena.or(&[l, r])
+            });
+        }
+        if let Some(top) = self.at_most {
+            let top = arena.int(top);
+            match upper_at_least(arena, top, lo) {
+                Truth::True => {}
+                Truth::False => return None,
+                Truth::Unknown => open.push(arena.ge(top, lo)),
+            }
+        }
+        for &(x, y) in &self.shifted {
+            if hi.is_none() || at_least(arena, Some(y), 0).is_true() {
+                continue;
+            }
+            match at_least(arena, Some(x), 1) {
+                Truth::True => {}
+                Truth::False => return None,
+                Truth::Unknown => {
+                    let one = arena.one;
+                    open.push(arena.ge(x, one));
+                }
+            }
+        }
+        Some(open)
+    }
+}
+
+/// Is the integer `e` outside `a ..= b` for every value the assumptions
+/// allow?
+fn integer_outside(arena: &mut Arena, e: ExprId, a: i64, b: i64) -> bool {
+    let above = arena.int(b + 1);
+    if upper_at_least(arena, e, above).is_true() {
+        return true;
+    }
+    let below = arena.int(a - 1);
+    if upper_at_least(arena, below, e).is_true() {
+        return true;
+    }
+    let at = arena.int(a);
+    a == b && equality_unreachable(arena, e, at)
+}
+
+/// A closed form of a finite sum (or product) and the limits where it
+/// holds.
 #[derive(Clone, Debug)]
 struct FiniteClosed {
     value: ExprId,
     holds: Holds,
+    lower: Lower,
 }
 
 impl FiniteClosed {
     fn everywhere(value: ExprId) -> FiniteClosed {
+        FiniteClosed::upper(value, Holds::Everywhere)
+    }
+
+    /// Without a condition on the lower limit.
+    fn upper(value: ExprId, holds: Holds) -> FiniteClosed {
         FiniteClosed {
             value,
-            holds: Holds::Everywhere,
+            holds,
+            lower: Lower::default(),
         }
     }
 }
@@ -1006,34 +1218,36 @@ fn finite_sum(arena: &mut Arena, body: ExprId, var: ExprId, lo: ExprId, hi: Expr
     let Some(found) = finite_closed(arena, body, var, lo, hi) else {
         return SumOutcome::Unevaluated;
     };
-    let value = eval::eval(arena, found.value);
-    closed_where_holds(arena, value, found.holds, lo, hi)
+    closed_where_holds(arena, found, lo, hi)
 }
 
-/// The outcome of the closed form `value` (evaluated) of a finite sum or
-/// product that holds for the upper limits `holds`: the value where every
-/// threshold holds for every `hi` the assumptions allow, `Unevaluated`
-/// where one is refuted, and otherwise `Conditional` on the open
-/// thresholds `hi ≥ h`.  A closed form undefined as a whole (a pole of a
+/// The outcome of the closed form `found` (its value is evaluated here) of
+/// a finite sum or product: the value where every threshold `hi ≥ h` of
+/// [`Holds`] and every condition of [`Lower`] holds for all the limits the
+/// assumptions allow, `Unevaluated` where one is refuted, and otherwise
+/// `Conditional` on the open ones.  A closed form undefined as a whole (a pole of a
 /// term the rational test of `pole_in_range` does not see:
 /// `k!/((k + 2)!·(k − 3))` gave `zoo` for every `n`, the sum is defined for
 /// `n < 3`) is no closed form for symbolic limits.
 fn closed_where_holds(
     arena: &mut Arena,
-    value: ExprId,
-    holds: Holds,
+    found: FiniteClosed,
     lo: ExprId,
     hi: ExprId,
 ) -> SumOutcome {
+    let value = eval::eval(arena, found.value);
     if !is_finite_value(arena, value)
         && (as_i64(arena, lo).is_none() || as_i64(arena, hi).is_none())
     {
         return SumOutcome::Unevaluated;
     }
-    let Holds::From(thresholds) = holds else {
-        return SumOutcome::Closed(value);
+    let Some(mut open) = found.lower.open_conditions(arena, lo, Some(hi)) else {
+        return SumOutcome::Unevaluated;
     };
-    let mut open = Vec::new();
+    let thresholds = match found.holds {
+        Holds::Everywhere => Vec::new(),
+        Holds::From(list) => list,
+    };
     for h in thresholds {
         match upper_at_least(arena, hi, h) {
             Truth::True => {}
@@ -1140,10 +1354,10 @@ fn finite_closed(
     if let ExprNode::Add(ref terms) = node {
         let terms: Vec<ExprId> = terms.to_vec();
         if let Some(r) = rational_sum_finite(arena, body, var, lo, hi) {
-            return Some(FiniteClosed::everywhere(r));
+            return Some(r);
         }
         if let Some(r) = telescoping_finite(arena, &terms, var, lo, hi) {
-            return Some(FiniteClosed::everywhere(r));
+            return Some(r);
         }
         if let Some(p) = sym_poly_in(arena, body, var) {
             return Some(FiniteClosed::everywhere(faulhaber_sym(arena, &p, lo, hi)));
@@ -1151,11 +1365,13 @@ fn finite_closed(
         let mut done = Vec::new();
         let mut failed = Vec::new();
         let mut holds = Holds::Everywhere;
+        let mut lower = Lower::default();
         for &t in &terms {
             match finite_closed(arena, t, var, lo, hi) {
                 Some(found) => {
                     done.push(found.value);
                     holds = holds.and(found.holds, arena);
+                    lower = lower.and(found.lower);
                 }
                 None => failed.push(t),
             }
@@ -1170,6 +1386,7 @@ fn finite_closed(
         return Some(FiniteClosed {
             value: add_all(arena, &done),
             holds,
+            lower,
         });
     }
 
@@ -1188,9 +1405,15 @@ fn finite_closed(
             return Some(FiniteClosed {
                 value: arena.mul(&all),
                 holds: found.holds,
+                lower: found.lower,
             });
         }
     }
+
+    // 2b. `1/C(P(k), m)` with a literal `m` is a rational function: Gosper's
+    // form kept the binomial, `0·zoo` at `n = −3` for `Σ_{k=−6}^{n}
+    // 1/C(k + 2, 2)`, which is 8/5 there.
+    let body = reciprocal_binomials_as_rational(arena, body, var);
 
     // 3. Polynomial in k (symbolic coefficients allowed).
     if let Some(p) = sym_poly_in(arena, body, var) {
@@ -1199,10 +1422,10 @@ fn finite_closed(
 
     // 4. Rational function of k.
     if let Some(r) = rational_sum_finite(arena, body, var, lo, hi) {
-        return Some(FiniteClosed::everywhere(r));
+        return Some(r);
     }
     if let Some(r) = symbolic_pole_sum(arena, body, var, lo, hi) {
-        return Some(FiniteClosed::everywhere(r));
+        return Some(r);
     }
 
     // 5. Binomial identities.
@@ -1215,13 +1438,75 @@ fn finite_closed(
         return Some(r);
     }
 
-    // 7. Gosper.
-    if let Some(r) = gosper_closed(arena, body, var, lo, hi) {
+    // 7. Gosper; terms that vanish over the whole range where its form is
+    // refuted by the limits.
+    if let Some(r) = gosper_closed(arena, body, var, lo, hi)
+        && r.lower.open_conditions(arena, lo, Some(hi)).is_some()
+    {
         tracing::debug!("summation: Gosper succeeded");
         return Some(r);
     }
+    zero_range(arena, body, var, lo, hi)
+}
 
-    None
+/// `0` for a symbolic lower limit and an upper limit `hi ≤ z` where the term
+/// vanishes at every integer `k ≤ z` ([`zero_below`]): the sum is 0 for `lo
+/// ≤ z + 1`, reversed limits included.  (Gosper's form of `Σ_{k=m}^{−6}
+/// C(k + 2, k)/2ᵏ` is right only from `m = 0`, `n = −1` on.)
+fn zero_range(
+    arena: &mut Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: ExprId,
+) -> Option<FiniteClosed> {
+    if as_i64(arena, lo).is_some() {
+        return None;
+    }
+    let z = zero_below(arena, body, var).filter(|&z| is_limit_point(z))?;
+    let ze = arena.int(z);
+    if !upper_at_least(arena, ze, hi).is_true() {
+        return None;
+    }
+    Some(FiniteClosed {
+        value: arena.zero,
+        holds: Holds::Everywhere,
+        lower: Lower {
+            at_most: Some(z + 1),
+            ..Lower::default()
+        },
+    })
+}
+
+/// The product `body` with every negative integer power of `C(P(k), m)`, `P`
+/// a polynomial over ℚ and `m ≥ 0` a small literal, written with the
+/// polynomial `P(P − 1)⋯(P − m + 1)/m!` that `C(P(k), m)` is at every
+/// integer `k`.
+fn reciprocal_binomials_as_rational(arena: &mut Arena, body: ExprId, var: ExprId) -> ExprId {
+    let mut changed = false;
+    let mut factors = Vec::new();
+    for f in mul_factors(arena, body) {
+        let (base, exp) = arena.as_base_exp(f);
+        if let ExprNode::Binomial(_, low) = *arena.node(base)
+            && depends_on(arena, base, var)
+            && !depends_on(arena, low, var)
+            && as_i64(arena, exp).is_some_and(|e| e < 0)
+        {
+            let (poly, rest) = gosper::split_polynomial_factor(arena, base, var);
+            if rest == arena.one && !poly.is_zero() {
+                let p = poly_expr(arena, &poly, var);
+                factors.push(arena.pow(p, exp));
+                changed = true;
+                continue;
+            }
+        }
+        factors.push(f);
+    }
+    if !changed {
+        return body;
+    }
+    let out = mul_all(arena, &factors);
+    eval::eval(arena, out)
 }
 
 // ── Gosper's closed form below the lower limit ────────────────────────────────────────
@@ -1258,6 +1543,7 @@ fn gosper_closed(
     Some(FiniteClosed {
         value: eval::eval(arena, value),
         holds: found.holds,
+        lower: found.lower,
     })
 }
 
@@ -1283,8 +1569,7 @@ pub(crate) fn gosper_sum_checked(
             let Some(found) = gosper_closed(arena, body, var, lo, hi) else {
                 return SumOutcome::Unevaluated;
             };
-            let value = eval::eval(arena, found.value);
-            closed_where_holds(arena, value, found.holds, lo, hi)
+            closed_where_holds(arena, found, lo, hi)
         }
         (Extended::Finite(lo), Extended::PosInf) => match gosper_infinite(arena, body, var, lo) {
             Some(SumOutcome::Closed(v)) if !is_finite_value(arena, v) => {
@@ -1302,8 +1587,13 @@ pub(crate) fn gosper_sum_checked(
 }
 
 /// [`gosper_closed`] for the upper limit `bound`, a symbol free of `body`;
-/// without `below`, checked at the lower limit only (`holds` is then
+/// without `below`, checked from the lower limit up only (`holds` is then
 /// `bound ≥ lo − 1`).
+///
+/// A form wrong at one of the first upper limits gets the lower-limit terms
+/// summed apart: up to the point from which the certificate is proved
+/// ([`certificate_from`]) when that is known and at most
+/// [`MAX_ENUMERATION_TERMS`] away, else one term at a time.
 fn gosper_to_bound(
     arena: &mut Arena,
     body: ExprId,
@@ -1316,27 +1606,134 @@ fn gosper_to_bound(
     let mut peeled = Vec::new();
     for _ in 0..=MAX_GOSPER_PEEL {
         let s = gosper::gosper_sum(arena, body, var, start, bound)?;
-        if let Some(holds) = gosper_holds(arena, body, var, start, bound, s, below) {
+        // (An exponential polynomial needs no such point: [`gosper_holds`].)
+        let exp_poly = is_exp_poly(arena, s, bound) && is_exp_poly(arena, body, var);
+        let proved = if exp_poly {
+            None
+        } else {
+            certificate_from(arena, body, var, bound, s)
+        };
+        let Some(first) = as_i64(arena, start) else {
+            let (holds, lower) = if exp_poly {
+                (Holds::Everywhere, Lower::default())
+            } else {
+                symbolic_lower_holds(arena, body, var, start, bound, s, proved)?
+            };
+            return Some(FiniteClosed {
+                value: s,
+                holds,
+                lower,
+            });
+        };
+        if let Some(holds) = gosper_holds(arena, body, var, start, bound, s, below, proved) {
             peeled.push(s);
             let value = add_all(arena, &peeled);
-            return Some(FiniteClosed { value, holds });
+            return Some(FiniteClosed::upper(value, holds));
         }
-        let first = as_i64(arena, start)?;
-        let at = arena.int(first);
-        let t = subs::subs(arena, body, var, at);
-        let t = eval::eval(arena, t);
-        if !is_finite_value(arena, t) {
-            return None;
+        let next = match proved {
+            Some(from) if from > first && from.checked_sub(first)? <= MAX_ENUMERATION_TERMS => from,
+            _ => first.checked_add(1)?,
+        };
+        for k in first..next {
+            let at = arena.int(k);
+            let t = subs::subs(arena, body, var, at);
+            let t = eval::eval(arena, t);
+            if !is_finite_value(arena, t) {
+                return None;
+            }
+            peeled.push(t);
         }
-        peeled.push(t);
-        start = arena.int(first.checked_add(1)?);
+        start = arena.int(next);
     }
     None
 }
 
-/// Where Gosper's closed form `s` of `Σ_{k=lo}^{N} body` holds, `N` a
-/// fresh symbol; `None` when it is wrong at `N = lo − 1` (the empty sum)
-/// or `N = lo`.
+/// Largest absolute value of an integer from which a closed form is said to
+/// hold; a pole or a root beyond is a refusal (the arithmetic on these
+/// integers stays far inside `i64`).
+const MAX_LIMIT_POINT: i64 = 1 << 62;
+
+/// Is `k` within [`MAX_LIMIT_POINT`]?
+fn is_limit_point(k: i64) -> bool {
+    k.unsigned_abs() <= MAX_LIMIT_POINT.unsigned_abs()
+}
+
+/// The least `F` for which the certificate of Gosper's form `s` (upper limit
+/// `bound`) is *proved* at every integer `k ≥ F`: with `body = P·H`, `P` the
+/// polynomial part, and `T = U·H` the antidifference, `U` rational, `T(k +
+/// 1) − T(k) = P(k)·H(k)` follows from `A(k)·H(k + 1) = B(k)·H(k)` where
+/// `A(k) ≠ 0` and both values of `T` are finite.  That recurrence holds for
+/// the values the crate gives factorials, `Γ` and powers at every integer
+/// where they are finite, and for `C(n, k)` where the lower index is not
+/// negative (below, `C` is 0 by convention and the recurrence of the
+/// polynomial it is above does not see it).  So `F` is past the integer
+/// roots of `A`, the negative lower indices, the poles of `H` and those of
+/// the part of `s` in `bound`.  `None` when the shape shows no such `F`.
+fn certificate_from(
+    arena: &mut Arena,
+    body: ExprId,
+    var: ExprId,
+    bound: ExprId,
+    s: ExprId,
+) -> Option<i64> {
+    let (_, rest) = gosper::split_polynomial_factor(arena, body, var);
+    let mut from = finite_from(arena, rest, var)?;
+    for f in mul_factors(arena, rest) {
+        let (base, _) = arena.as_base_exp(f);
+        if let ExprNode::Binomial(_, low) = *arena.node(base)
+            && depends_on(arena, base, var)
+        {
+            let (g, d) = integer_linear(arena, low, var)?;
+            from = match g {
+                0 if d >= 0 => from,
+                1.. => from.max(ceil_div(d.checked_neg()?, g)?),
+                _ => return None,
+            };
+        }
+    }
+    let (_, a) = gosper::hypergeometric_ratio(arena, rest, var)?;
+    let a = eval::eval(arena, a);
+    let a = polybridge::expr_to_poly(arena, a, var)?;
+    if let Some(root) = greatest_integer_root(&a)? {
+        from = from.max(root.checked_add(1)?);
+    }
+    for t in add_terms(arena, s) {
+        if depends_on(arena, t, bound) {
+            // `T(k + 1)` is the part at `bound = k`.
+            from = from.max(finite_from(arena, t, bound)?);
+        }
+    }
+    (from == i64::MIN || is_limit_point(from)).then_some(from)
+}
+
+/// The greatest integer root of a polynomial over ℚ (`Some(None)`: none;
+/// `None`: the zero polynomial, or a root outside `i64`).
+fn greatest_integer_root(p: &Poly) -> Option<Option<i64>> {
+    if p.is_zero() {
+        return None;
+    }
+    let (_, factors) = p.factor_over_z();
+    let mut greatest = None;
+    for (fac, _) in factors {
+        if fac.degree() != Some(1) {
+            continue;
+        }
+        let root = -fac.coeff(0) / fac.coeff(1);
+        if root.is_integer() {
+            let r = root.to_integer().to_i64()?;
+            greatest = Some(greatest.map_or(r, |g: i64| g.max(r)));
+        }
+    }
+    Some(greatest)
+}
+
+/// Where Gosper's closed form `s` of `Σ_{k=lo}^{N} body` holds, `lo` an
+/// integer and `N` a fresh symbol; `None` when it is wrong at `N = lo − 1`
+/// (the empty sum), at `N = lo`, or at a later `N` up to the point `proved`
+/// from which its certificate is proved ([`certificate_from`]; at most
+/// [`MAX_KARR_SCAN`] steps, more is `None`): `Σ_{k=−6}^{n} C(k + 2, k)/2ᵏ`
+/// agreed at `n = −7` and `−6`, and was 8 too small from `n = −1` on, where
+/// `C(1, −1) = 0` is followed by `C(2, 0) = 1`.
 ///
 /// Below the lower limit Karr's convention gives `Σ(N) = Σ(N + 1) −
 /// f(N + 1)`; the closed form is compared with it at `N = lo − 2, lo − 3,
@@ -1347,8 +1744,8 @@ fn gosper_to_bound(
 /// depends on `N` ([`zero_below`]: `1/(N + 2)!`, `C(2N, N)`).  An
 /// exponential polynomial `s` (`Σ P(N)·bᵢᴺ`) of an exponential polynomial
 /// term holds everywhere: the difference of two such that vanishes for
-/// every `N ≥ lo − 1` vanishes identically.  Without a lower limit that
-/// is an integer, or without `below`, `N ≥ lo − 1`.
+/// every `N ≥ lo − 1` vanishes identically.  Without `below`, `N ≥ lo − 1`.
+#[allow(clippy::too_many_arguments)]
 fn gosper_holds(
     arena: &mut Arena,
     body: ExprId,
@@ -1357,34 +1754,37 @@ fn gosper_holds(
     bound: ExprId,
     s: ExprId,
     below: bool,
+    proved: Option<i64>,
 ) -> Option<Holds> {
-    let (zero, one) = (arena.zero, arena.one);
-    let lo_m1 = arena.sub(lo, one);
-    let lo_m1 = eval::eval(arena, lo_m1);
-    let at = subs::subs(arena, s, bound, lo_m1);
-    if !same_value(arena, at, zero) {
+    let lo_i = as_i64(arena, lo)?;
+    let mut sum = arena.zero;
+    if !form_is(arena, s, bound, lo_i.checked_sub(1)?, sum) {
         return None;
     }
-    let lo_i = as_i64(arena, lo);
-    if lo_i.is_some() {
-        let first = subs::subs(arena, body, var, lo);
-        let first = eval::eval(arena, first);
-        if is_finite_value(arena, first) {
-            let at = subs::subs(arena, s, bound, lo);
-            if !same_value(arena, at, first) {
-                return None;
-            }
+    let last = proved.map_or(lo_i, |p| p.max(lo_i));
+    if last.checked_sub(lo_i)? > MAX_KARR_SCAN {
+        return None;
+    }
+    for k in lo_i..=last {
+        let ke = arena.int(k);
+        let t = subs::subs(arena, body, var, ke);
+        let t = eval::eval(arena, t);
+        if !is_finite_value(arena, t) {
+            break;
+        }
+        let next = arena.add(&[sum, t]);
+        sum = eval::eval(arena, next);
+        if !form_is(arena, s, bound, k, sum) {
+            return None;
         }
     }
+    let lo_m1 = arena.int(lo_i - 1);
     if !below {
         return Some(Holds::at_least(lo_m1));
     }
     if is_exp_poly(arena, s, bound) && is_exp_poly(arena, body, var) {
         return Some(Holds::Everywhere);
     }
-    let Some(lo_i) = lo_i else {
-        return Some(symbolic_lower_holds(arena, body, var, lo, bound, s));
-    };
     let term_zero = zero_below(arena, body, var);
     let terms = add_terms(arena, s);
     let varying: Vec<ExprId> = terms
@@ -1410,9 +1810,7 @@ fn gosper_holds(
         }
         let next = arena.sub(karr, t);
         karr = eval::eval(arena, next);
-        let ne = arena.int(n);
-        let at = subs::subs(arena, s, bound, ne);
-        if !same_value(arena, at, karr) {
+        if !form_is(arena, s, bound, n, karr) {
             let h = arena.int(n + 1);
             return Some(Holds::at_least(h));
         }
@@ -1423,18 +1821,39 @@ fn gosper_holds(
     Some(Holds::at_least(lo_m1))
 }
 
-/// Where Gosper's closed form `s` of `Σ_{k=m}^{N} body` holds for a lower
-/// limit `m` that is a symbol: everywhere the sum is defined when an
-/// integer anchor `c` proves it, else `N ≥ m − 1`.  The term must be
-/// finite at every integer `k ≥ F` and undefined below ([`finite_from`],
-/// [`undefined_below`]; `c = F`), or finite everywhere (`c = 0`); the form
-/// `G` for the lower limit `c` must hold ([`gosper_holds`]: everywhere
-/// for a term finite everywhere), and `s(N) = G(N) − G(m − 1)`
-/// identically, with the parts of `s` in `N` finite for `N ≥ F − 1` and
-/// those in `m` for `m ≥ F`.  Then Karr's additivity `Σ_{m}^{n} =
-/// Σ_{c}^{n} − Σ_{c}^{m−1}` gives `s` wherever no term of the range is
-/// undefined (`Σ_{k=m}^{n} k·k! = (n + 1)! − m!` came with `n ≥ m − 1`
-/// up to 0.55).
+/// Is the closed form `s` equal to `value` at `bound = n`?
+fn form_is(arena: &mut Arena, s: ExprId, bound: ExprId, n: i64, value: ExprId) -> bool {
+    let ne = arena.int(n);
+    let at = subs::subs(arena, s, bound, ne);
+    same_value(arena, at, value)
+}
+
+/// One step `T(k) − T(k − 1) = f(k)` of an antidifference at an integer.
+enum Step {
+    Right,
+    Wrong,
+    /// `f(k)` is undefined.
+    NoTerm,
+}
+
+/// Where Gosper's closed form `s = T(N) − T(m − 1)` of `Σ_{k=m}^{N} body`
+/// holds for a lower limit `m` that is not an integer; `None` where nothing
+/// is proved.
+///
+/// * Everywhere, when both the term and the form are finite at every integer
+///   and an anchor proves it: the form `G` for the lower limit 0 holds
+///   everywhere ([`gosper_holds`]) and `s(N) = G(N) − G(m − 1)` identically
+///   (Karr's additivity `Σ_m^n = Σ_0^n − Σ_0^{m−1}`).
+/// * Else for `m ≥ F`, `N ≥ F − 1`, `F` the point from which the certificate
+///   is proved ([`certificate_from`]) and the part of `s` in `m` is finite,
+///   moved down while the single step `s(m = N = F − 1) = f(F − 1)` checks
+///   exactly (at most [`MAX_KARR_SCAN`] steps).
+///
+/// Up to 0.60.1 the second case was `N ≥ m − 1` for every `m` (`Σ_{k=m}^{n}
+/// C(k + 2, k)/2ᵏ` was `nan` at `m = −1, n = 3`, where it is 21/4, and
+/// `−8` at `m = −6, n = −1`, where it is 0), or everywhere for a term
+/// undefined below `F` (`Σ_{k=m}^{n} k·k! = (n + 1)! − m!` was `zoo` for the
+/// empty sum at `m = −3, n = −4`).
 fn symbolic_lower_holds(
     arena: &mut Arena,
     body: ExprId,
@@ -1442,53 +1861,89 @@ fn symbolic_lower_holds(
     lo: ExprId,
     bound: ExprId,
     s: ExprId,
-) -> Holds {
-    let one = arena.one;
-    let lo_m1 = arena.sub(lo, one);
-    let lo_m1 = eval::eval(arena, lo_m1);
-    let fallback = Holds::at_least(lo_m1);
-    if !matches!(arena.node(lo), ExprNode::Symbol(_)) {
-        return fallback;
-    }
-    let Some(from) = finite_from(arena, body, var) else {
-        return fallback;
-    };
-    let everywhere = from == i64::MIN;
-    if !everywhere && !undefined_below(arena, body, var).is_some_and(|u| u >= from - 1) {
-        return fallback;
-    }
-    let c = arena.int(if everywhere { 0 } else { from });
-    let Some(g) = gosper::gosper_sum(arena, body, var, c, bound) else {
-        return fallback;
-    };
-    match gosper_holds(arena, body, var, c, bound, g, true) {
-        Some(Holds::Everywhere) => {}
-        Some(_) if !everywhere => {}
-        _ => return fallback,
-    }
-    let g_lo = subs::subs(arena, g, bound, lo_m1);
-    let rhs = arena.sub(g, g_lo);
-    if !same_value(arena, s, rhs) {
-        return fallback;
-    }
-    let (n_from, m_from) = if everywhere {
-        (i64::MIN, i64::MIN)
-    } else {
-        (from - 1, from)
-    };
-    for t in add_terms(arena, s) {
-        let (in_n, in_m) = (depends_on(arena, t, bound), depends_on(arena, t, lo));
-        let ok = match (in_n, in_m) {
-            (true, true) => false,
-            (true, false) => finite_from(arena, t, bound).is_some_and(|f| f <= n_from),
-            (false, true) => finite_from(arena, t, lo).is_some_and(|f| f <= m_from),
-            (false, false) => is_finite_value(arena, t),
+    proved: Option<i64>,
+) -> Option<(Holds, Lower)> {
+    let everywhere = (Holds::Everywhere, Lower::default());
+    // The form for a lower limit that is a symbol of its own (`lo` may be an
+    // expression, and may share symbols with `body`).
+    let (m, sm) =
+        if matches!(arena.node(lo), ExprNode::Symbol(_)) && !walk::contains(arena, body, lo) {
+            (lo, s)
+        } else {
+            let m = subs::fresh_symbol(arena, "__sum_lower", &[body, var, lo, bound]);
+            (m, gosper::gosper_sum(arena, body, var, m, bound)?)
         };
-        if !ok {
-            return fallback;
+    let mut m_from = i64::MIN;
+    let mut n_from = i64::MIN;
+    for t in add_terms(arena, sm) {
+        match (depends_on(arena, t, bound), depends_on(arena, t, m)) {
+            (true, true) => return None,
+            (true, false) => n_from = n_from.max(finite_from(arena, t, bound)?),
+            (false, true) => m_from = m_from.max(finite_from(arena, t, m)?),
+            (false, false) if is_finite_value(arena, t) => {}
+            (false, false) => return None,
         }
     }
-    Holds::Everywhere
+    let one = arena.one;
+    if m_from == i64::MIN
+        && n_from == i64::MIN
+        && finite_from(arena, body, var) == Some(i64::MIN)
+        && let zero = arena.zero
+        && let Some(g) = gosper::gosper_sum(arena, body, var, zero, bound)
+        && let Some(Holds::Everywhere) =
+            gosper_holds(arena, body, var, zero, bound, g, true, proved)
+    {
+        let m_m1 = arena.sub(m, one);
+        let g_lo = subs::subs(arena, g, bound, m_m1);
+        let rhs = arena.sub(g, g_lo);
+        if same_value(arena, sm, rhs) {
+            return Some(everywhere);
+        }
+    }
+    let mut from = proved?.max(m_from);
+    if from == i64::MIN {
+        // The certificate is proved, and `T` finite, at every integer.
+        return Some(everywhere);
+    }
+    if !is_limit_point(from) {
+        return None;
+    }
+    // `s(m = N = k)` against the term: is one step of the certificate right?
+    let step = |arena: &mut Arena, k: i64| -> Step {
+        let ke = arena.int(k);
+        let t = subs::subs(arena, body, var, ke);
+        let t = eval::eval(arena, t);
+        if !is_finite_value(arena, t) {
+            return Step::NoTerm;
+        }
+        let at = subs::subs(arena, sm, m, ke);
+        if form_is(arena, at, bound, k, t) {
+            Step::Right
+        } else {
+            Step::Wrong
+        }
+    };
+    for k in [from, from + 1] {
+        if matches!(step(arena, k), Step::Wrong) {
+            return None;
+        }
+    }
+    let mut pole = false;
+    for _ in 0..MAX_KARR_SCAN {
+        match step(arena, from - 1) {
+            Step::Right => from -= 1,
+            Step::Wrong => break,
+            Step::NoTerm => {
+                pole = true;
+                break;
+            }
+        }
+    }
+    let mut lower = Lower::from(from, pole);
+    if let Some(f) = &mut lower.from {
+        f.dead_below = undefined_below(arena, body, var).is_some_and(|u| u >= from - 1);
+    }
+    Some((Holds::Everywhere, lower))
 }
 
 /// Is `a` equal to `b` (both evaluated): a zero difference, or one that
@@ -1670,7 +2125,10 @@ fn ceil_div(a: i64, b: i64) -> Option<i64> {
 /// power of `C(αv + β, γv + δ)` (integer coefficients), `(αv + β)!` or
 /// `Γ(αv + β)` with integers `α ≥ 1`, `β` (or to a negative power: entire),
 /// a polynomial with rational coefficients to a negative power (above
-/// its greatest integer root).  `None` when the shape shows nothing.
+/// its greatest integer root), `C(αv + β, γv + δ)` to a negative power (from
+/// where `0 ≤ γv + δ ≤ αv + β` stays), the logarithm of a polynomial over ℚ
+/// (above its greatest integer root), and `sin`, `cos`, `sinh`, `cosh`,
+/// `tanh`, `atan` of one.  `None` when the shape shows nothing.
 fn finite_from(arena: &mut Arena, e: ExprId, v: ExprId) -> Option<i64> {
     let mut bound = i64::MIN;
     for t in add_terms(arena, e) {
@@ -1698,7 +2156,21 @@ fn factor_finite_from(arena: &mut Arena, f: ExprId, v: ExprId) -> Option<i64> {
     if let ExprNode::Exp(x) = *arena.node(f) {
         return linear_in_any(arena, x, v).map(|_| i64::MIN);
     }
-    let e = as_i64(arena, exp)?;
+    let past_roots = |arena: &mut Arena, u: ExprId| -> Option<i64> {
+        let p = polybridge::expr_to_poly(arena, u, v)?;
+        match greatest_integer_root(&p)? {
+            Some(r) => r.checked_add(1),
+            None => Some(i64::MIN),
+        }
+    };
+    let Some(e) = as_i64(arena, exp) else {
+        // `P(v)^(p/q)`: finite but at a root under a negative exponent.
+        return if as_rat(arena, exp)?.is_positive() {
+            polybridge::expr_to_poly(arena, base, v).map(|_| i64::MIN)
+        } else {
+            past_roots(arena, base)
+        };
+    };
     match *arena.node(base) {
         ExprNode::Binomial(top, low) if e > 0 => {
             integer_linear(arena, low, v)?;
@@ -1706,6 +2178,29 @@ fn factor_finite_from(arena: &mut Arena, f: ExprId, v: ExprId) -> Option<i64> {
                 integer_linear(arena, top, v)?;
             }
             Some(i64::MIN)
+        }
+        ExprNode::Binomial(top, low) => {
+            let (a, b) = integer_linear(arena, top, v)?;
+            let (g, d) = integer_linear(arena, low, v)?;
+            // `p·v + q ≥ 0` from some point on.
+            let nonneg_from = |p: i64, q: i64| match p {
+                0 if q >= 0 => Some(i64::MIN),
+                1.. => ceil_div(q.checked_neg()?, p),
+                _ => None,
+            };
+            let low_from = nonneg_from(g, d)?;
+            Some(low_from.max(nonneg_from(a.checked_sub(g)?, b.checked_sub(d)?)?))
+        }
+        ExprNode::Ln(u) if e > 0 => past_roots(arena, u),
+        ExprNode::Sin(u)
+        | ExprNode::Cos(u)
+        | ExprNode::Sinh(u)
+        | ExprNode::Cosh(u)
+        | ExprNode::Tanh(u)
+        | ExprNode::Atan(u)
+            if e > 0 =>
+        {
+            polybridge::expr_to_poly(arena, u, v).map(|_| i64::MIN)
         }
         ExprNode::Factorial(u) | ExprNode::Gamma(u) => {
             let (a, b) = integer_linear(arena, u, v)?;
@@ -1723,21 +2218,7 @@ fn factor_finite_from(arena: &mut Arena, f: ExprId, v: ExprId) -> Option<i64> {
             };
             ceil_div(least - b, a)
         }
-        _ if e < 0 => {
-            let p = polybridge::expr_to_poly(arena, base, v)?;
-            let (_, factors) = p.factor_over_z();
-            let mut greatest = i64::MIN;
-            for (fac, _) in factors {
-                if fac.degree() != Some(1) {
-                    continue;
-                }
-                let root = -fac.coeff(0) / fac.coeff(1);
-                if root.is_integer() {
-                    greatest = greatest.max(root.to_integer().to_i64()?.checked_add(1)?);
-                }
-            }
-            Some(greatest)
-        }
+        _ if e < 0 => past_roots(arena, base),
         _ => None,
     }
 }
@@ -2122,7 +2603,7 @@ fn symbolic_pole_sum(
     var: ExprId,
     lo: ExprId,
     hi: ExprId,
-) -> Option<ExprId> {
+) -> Option<FiniteClosed> {
     let ExprNode::Pow(base, exp) = *arena.node(body) else {
         return None;
     };
@@ -2149,6 +2630,12 @@ fn symbolic_pole_sum(
         }
     };
     let scale = rat_expr(arena, rat_pow_i(&alpha, -m));
+    // `G_m(lo − 1 + β/α)` is at a pole for an integer `lo + β/α ≤ 0`.  The
+    // condition is written where `β` is made of the limits' own symbols
+    // (integers: `Σ_{k=1}^{n} 1/(n + k) = H(2n) − H(n)` for `n ≥ 0`); a free
+    // parameter `β` of the term is taken as generic (not an integer below
+    // the range), as in `Σ 1/(k + a) = H(n + a) − H(a)`.
+    let lower = shifted_lower(arena, lo, hi, shift);
     // Every `k + β/α` of the range negative (`hi + β/α` a negative integer:
     // the range ends before the pole): with `j = −(k + β/α)` the sum is
     // `(−1)^m·Σ_{j=J₁}^{J₂} j^(−m)`, `J₁ = −(hi + β/α)`, `J₂ = −(lo + β/α)`.
@@ -2166,12 +2653,64 @@ fn symbolic_pole_sum(
         let bottom = partial(arena, j1_m1);
         let diff = arena.sub(top, bottom);
         let sign = arena.int(if m % 2 == 0 { 1 } else { -1 });
-        return Some(arena.mul(&[scale, sign, diff]));
+        return Some(FiniteClosed::everywhere(arena.mul(&[scale, sign, diff])));
     }
     let top = partial(arena, hi_x);
     let bottom = partial(arena, lo_x);
     let diff = arena.sub(top, bottom);
-    Some(arena.mul(&[scale, diff]))
+    Some(FiniteClosed {
+        value: arena.mul(&[scale, diff]),
+        holds: Holds::Everywhere,
+        lower,
+    })
+}
+
+/// The condition `lo + shift ≥ 1` (nothing where `hi + shift ≥ 0`) of a form
+/// in `H`, `ψ` or `Γ` of `lo + shift` and `hi + shift`, where `shift` is made
+/// of the limits' own symbols, which are integers; a free parameter in it is
+/// taken as generic.
+fn shifted_lower(arena: &mut Arena, lo: ExprId, hi: ExprId, shift: ExprId) -> Lower {
+    let limit_symbols: Vec<ExprId> = [lo, hi]
+        .iter()
+        .flat_map(|&e| walk::free_symbols(arena, e))
+        .collect();
+    let mut lower = Lower::default();
+    if walk::free_symbols(arena, shift)
+        .iter()
+        .all(|s| limit_symbols.contains(s))
+    {
+        let first = arena.add(&[lo, shift]);
+        let first = eval::eval(arena, first);
+        let last = arena.add(&[hi, shift]);
+        let last = eval::eval(arena, last);
+        lower.shifted.push((first, last));
+    }
+    lower
+}
+
+/// Where the antidifference `T` of a group of poles `c_i/(k + β_i)^m`
+/// ([`pole_group_partial`]) is finite at `lo − 1`: nothing to exclude for
+/// offsets that are not integers; `T` rational (the coefficients add up to
+/// 0) with its poles at `lo = 1 − β_max … −β_min`; or with a harmonic or
+/// polygamma function, at a pole for every `lo ≤ −β_min`.  The term is at a
+/// pole at `k = −β_min`.
+fn pole_group_lower(group: &[PoleTerm]) -> Option<Lower> {
+    let (Some(first), Some(last)) = (group.first(), group.last()) else {
+        return Some(Lower::default());
+    };
+    if !first.beta.is_integer() {
+        return Some(Lower::default());
+    }
+    let small = |q: &Q| q.to_integer().to_i64().filter(|&v| is_limit_point(v));
+    let (least, most) = (small(&first.beta)?, small(&last.beta)?);
+    let total: Q = group.iter().map(|p| p.c.clone()).sum();
+    if total.is_zero() && most - least <= MAX_TELESCOPE_SHIFT {
+        return Some(Lower {
+            outside: Some((1 - most, -least)),
+            ..Lower::default()
+        });
+    }
+    Some(Lower::from(1 - least, true))
 }
 
 fn rational_sum_finite(
@@ -2180,8 +2719,9 @@ fn rational_sum_finite(
     var: ExprId,
     lo: ExprId,
     hi: ExprId,
-) -> Option<ExprId> {
+) -> Option<FiniteClosed> {
     let (poly_part, poles) = rational_decompose(arena, body, var)?;
+    let mut lower = Lower::default();
     let mut parts = Vec::new();
     if !poly_part.is_zero() {
         parts.push(faulhaber_poly(arena, &poly_part, lo, hi));
@@ -2193,9 +2733,14 @@ fn rational_sum_finite(
         let t_hi = pole_group_partial(arena, &group, hi)?;
         let t_lo = pole_group_partial(arena, &group, lo_m1)?;
         parts.push(arena.sub(t_hi, t_lo));
+        lower = lower.and(pole_group_lower(&group)?);
     }
     let total = add_all(arena, &parts);
-    Some(eval::eval(arena, total))
+    Some(FiniteClosed {
+        value: eval::eval(arena, total),
+        holds: Holds::Everywhere,
+        lower,
+    })
 }
 
 /// Infinite rational sums `Σ_{k=lo}^{∞} N(k)/D(k)`.
@@ -2517,7 +3062,7 @@ fn telescoping_finite(
     var: ExprId,
     lo: ExprId,
     hi: ExprId,
-) -> Option<ExprId> {
+) -> Option<FiniteClosed> {
     let (g, d) = telescoping_form(arena, terms, var)?;
     // Σ_{k=lo}^{hi} [g(k) − g(k+d)] = Σ_{j=0}^{d−1} [g(lo+j) − g(hi+1+j)]
     let mut parts = Vec::new();
@@ -2531,7 +3076,30 @@ fn telescoping_finite(
         parts.push(arena.sub(g_lo, g_hi));
     }
     let total = add_all(arena, &parts);
-    Some(eval::eval(arena, total))
+    let value = eval::eval(arena, total);
+    // `g` finite from `F` on: right for `lo ≥ F`, `hi ≥ F − 1`.  A `g` whose
+    // shape shows no `F`: right where every `g(lo + j)` is part of a term.
+    let (holds, lower) = match finite_from(arena, g, var) {
+        Some(i64::MIN) => (Holds::Everywhere, Lower::default()),
+        Some(from) if is_limit_point(from) => {
+            let below = arena.int(from - 1);
+            let t = add_all(arena, terms);
+            let t = subs::subs(arena, t, var, below);
+            let t = eval::eval(arena, t);
+            let pole = !is_finite_value(arena, t);
+            (Holds::Everywhere, Lower::from(from, pole))
+        }
+        _ if as_i64(arena, lo).is_some() => (Holds::Everywhere, Lower::default()),
+        _ => {
+            let h = add_rat(arena, lo, &rat_i(d - 1));
+            (Holds::at_least(h), Lower::default())
+        }
+    };
+    Some(FiniteClosed {
+        value,
+        holds,
+        lower,
+    })
 }
 
 /// Infinite telescoping: needs `lim_{N→∞} g(N)`.  Only rational-function
@@ -3194,10 +3762,8 @@ fn binomial_poly_sum(
     consts.push(total);
     let result = mul_all(arena, &consts);
     let zero = arena.zero;
-    Some(FiniteClosed {
-        value: eval::eval(arena, result),
-        holds: Holds::at_least(zero),
-    })
+    let value = eval::eval(arena, result);
+    Some(FiniteClosed::upper(value, Holds::at_least(zero)))
 }
 
 /// `Σ_{k=0}^{n} P(k)·C(n,k)·(−1)^k` for `P(k) = Σ_j s_j·k^(j)` (falling
@@ -3315,10 +3881,8 @@ fn binomial_sum(
         parts.push(arena.mul(&[s, t]));
     }
     let total = add_all(arena, &parts);
-    Some(FiniteClosed {
-        value: eval::eval(arena, total),
-        holds: full.holds,
-    })
+    let value = eval::eval(arena, total);
+    Some(FiniteClosed::upper(value, full.holds))
 }
 
 /// Is `e` free of `zoo`, `nan` and infinities (a usable term value)?
@@ -3478,10 +4042,7 @@ fn binomial_sum_from_zero(
         FiniteClosed::everywhere(value)
     } else {
         let zero = arena.zero;
-        FiniteClosed {
-            value,
-            holds: Holds::at_least(zero),
-        }
+        FiniteClosed::upper(value, Holds::at_least(zero))
     })
 }
 
@@ -4592,10 +5153,17 @@ fn eventual_sign(arena: &mut Arena, body: ExprId, var: ExprId) -> SignSet {
 fn gosper_infinite(arena: &mut Arena, body: ExprId, var: ExprId, lo: ExprId) -> Option<SumOutcome> {
     let n = arena.symbol("_N");
     // (Checked at the lower limit: `Σ_{k≥−1} C(k + 2, k)/2ᵏ` was `nan`.)
-    let g = gosper_to_bound(arena, body, var, lo, n, false)?.value;
-    let g = eval::eval(arena, g);
+    let found = gosper_to_bound(arena, body, var, lo, n, false)?;
+    let g = eval::eval(arena, found.value);
     let limit = limit_at_infinity(arena, g, n)?;
-    Some(SumOutcome::Closed(limit))
+    if !is_finite_value(arena, limit) {
+        // Divergence does not depend on the lower limit.
+        return Some(SumOutcome::Closed(limit));
+    }
+    // The condition on a symbolic `lo`, as for a finite sum.
+    let open = found.lower.open_conditions(arena, lo, None)?;
+    let region = (!open.is_empty()).then(|| arena.and(&open));
+    Some(closed_or_conditional(limit, region))
 }
 
 // ── p-series ────────────────────────────────────────────────────────────────
@@ -5536,7 +6104,12 @@ fn finite_product(
     let n = flatten_nested_pows(arena, n);
     let value = eval::eval(arena, n);
     let holds = defined_above(arena, body, var, lo, found.holds);
-    closed_where_holds(arena, value, holds, lo, hi)
+    let found = FiniteClosed {
+        value,
+        holds,
+        lower: found.lower,
+    };
+    closed_where_holds(arena, found, lo, hi)
 }
 
 /// `holds` without the thresholds `hi ≥ h` that only exclude upper limits
@@ -5663,6 +6236,31 @@ fn unit_fraction_base(arena: &mut Arena, base: ExprId, exp: ExprId) -> (ExprId, 
     }
 }
 
+/// The closed form of `Σ_{k=lo}^{hi} f(k)` in the exponent of `Π b^{f(k)}`,
+/// with the limits where it holds; `None` for a sum without one (or an
+/// infinite sum with a condition).
+fn exponent_sum(
+    arena: &mut Arena,
+    f: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: ExprId,
+) -> Option<FiniteClosed> {
+    let found = match summation(arena, f, var, lo, hi) {
+        SumOutcome::Closed(s) => FiniteClosed::everywhere(s),
+        // (The conditions are kept apart: they join those of other factors.)
+        SumOutcome::Conditional { value, .. }
+            if matches!(classify_bound(arena, hi), Extended::Finite(_)) =>
+        {
+            let f = with_integer_index(arena, f, var);
+            let found = finite_closed(arena, f, var, lo, hi)?;
+            FiniteClosed { value, ..found }
+        }
+        _ => return None,
+    };
+    (!walk::has_unevaluated(arena, found.value)).then_some(found)
+}
+
 /// `finite`: the product is the finite one up to a symbolic `hi` (not the
 /// partial product of an infinite one, whose limit needs the Gamma form);
 /// a linear factor that vanishes at an integer `k₀ ≥ lo` is then the
@@ -5691,14 +6289,28 @@ fn product_closed(
             let factors: Vec<ExprId> = factors.to_vec();
             let mut parts = Vec::new();
             let mut holds = Holds::Everywhere;
+            let mut lower = Lower::default();
+            let mut several = false;
             for f in factors {
                 let found = product_closed(arena, f, var, lo, hi, finite)?;
                 parts.push(found.value);
                 holds = holds.and(found.holds, arena);
+                several |= lower.from.is_some() && found.lower.from.is_some();
+                lower = lower.and(found.lower);
+            }
+            // The factors of a rational function are looked at together: in
+            // `(k + 1)/k` the `Γ` cancel.
+            if several {
+                if let Some(whole) = rational_product(arena, body, var, lo, hi, finite) {
+                    lower = whole.lower;
+                } else if let Some(f) = &mut lower.from {
+                    f.keep = true;
+                }
             }
             Some(FiniteClosed {
                 value: arena.mul(&parts),
                 holds,
+                lower,
             })
         }
         ExprNode::Neg(inner) => {
@@ -5709,6 +6321,7 @@ fn product_closed(
             Some(FiniteClosed {
                 value: arena.mul(&[s, p.value]),
                 holds: p.holds,
+                lower: p.lower,
             })
         }
         ExprNode::Pow(base, exp) if !depends_on(arena, exp, var) => {
@@ -5741,6 +6354,7 @@ fn product_closed(
                     return Some(FiniteClosed {
                         value: arena.mul(&[phase, pe]),
                         holds: p.holds.and(below, arena),
+                        lower: p.lower,
                     });
                 }
                 let p = product_closed(arena, base, var, lo, hi, finite)?;
@@ -5749,6 +6363,7 @@ fn product_closed(
                 return Some(FiniteClosed {
                     value: arena.pow(value, exp),
                     holds: p.holds.and(below, arena),
+                    lower: p.lower,
                 });
             }
             let p = product_closed(arena, base, var, lo, hi, finite)?;
@@ -5758,6 +6373,7 @@ fn product_closed(
             Some(FiniteClosed {
                 value: arena.pow(value, exp),
                 holds: p.holds,
+                lower: p.lower,
             })
         }
         // `Π b^{f(k)} = b^{Σ f(k)}` and `Π e^{f(k)} = e^{Σ f(k)}` for every
@@ -5765,22 +6381,17 @@ fn product_closed(
         // for principal powers of a fixed base), and the sum's closed form
         // holds for every `hi` the assumptions allow.
         ExprNode::Pow(base, exp) if !depends_on(arena, base, var) => {
-            let s = match summation(arena, exp, var, lo, hi) {
-                SumOutcome::Closed(s) if !walk::has_unevaluated(arena, s) => s,
-                _ => return None,
-            };
-            Some(FiniteClosed::everywhere(arena.pow(base, s)))
+            let mut found = exponent_sum(arena, exp, var, lo, hi)?;
+            found.value = arena.pow(base, found.value);
+            Some(found)
         }
         ExprNode::Exp(arg) => {
-            let s = match summation(arena, arg, var, lo, hi) {
-                SumOutcome::Closed(s) if !walk::has_unevaluated(arena, s) => s,
-                _ => return None,
-            };
-            Some(FiniteClosed::everywhere(arena.exp(s)))
+            let mut found = exponent_sum(arena, arg, var, lo, hi)?;
+            found.value = arena.exp(found.value);
+            Some(found)
         }
         _ => rational_product(arena, body, var, lo, hi, finite)
-            .or_else(|| linear_symbolic_product(arena, body, var, lo, hi, finite))
-            .map(FiniteClosed::everywhere),
+            .or_else(|| linear_symbolic_product(arena, body, var, lo, hi, finite)),
     }
 }
 
@@ -6017,7 +6628,7 @@ fn linear_symbolic_product(
     lo: ExprId,
     hi: ExprId,
     finite: bool,
-) -> Option<ExprId> {
+) -> Option<FiniteClosed> {
     let terms = sym_poly_in(arena, body, var)?;
     let alpha_e = terms.iter().find(|(p, _)| *p == 1).map(|(_, c)| *c)?;
     if terms.iter().any(|(p, _)| *p > 1) {
@@ -6047,7 +6658,15 @@ fn linear_symbolic_product(
         &Q::one(),
         finite,
     ));
-    Some(arena.mul(&factors))
+    Some(FiniteClosed {
+        value: arena.mul(&factors),
+        holds: Holds::Everywhere,
+        lower: if as_rat(arena, lo).is_some() && as_rat(arena, shift).is_some() {
+            Lower::default()
+        } else {
+            shifted_lower(arena, lo, hi, shift)
+        },
+    })
 }
 
 /// `Π_{k=lo}^{hi} N(k)/D(k)` for rational functions whose numerator and
@@ -6059,7 +6678,7 @@ fn rational_product(
     lo: ExprId,
     hi: ExprId,
     finite: bool,
-) -> Option<ExprId> {
+) -> Option<FiniteClosed> {
     let body = combine_fractions(arena, body);
     let (n, d) = polybridge::as_numer_denom(arena, body);
     let np = polybridge::expr_to_poly(arena, n, var)?;
@@ -6072,6 +6691,7 @@ fn rational_product(
     // The contents and leading coefficients make one rational base, so that
     // `Π (k − 1/2)` (content 1/2, factor `2k − 1`) has no `(1/2)ⁿ·2ⁿ`.
     let mut scale = Q::one();
+    let mut shifts: Vec<(i64, i64)> = Vec::new();
     for (poly, sign) in [(np, 1i64), (dp, -1i64)] {
         let (content, irreducibles) = poly.factor_over_z();
         if content.is_zero() {
@@ -6088,7 +6708,15 @@ fn rational_product(
             let e = rat_i(m);
             // Π (αk+β) = α^count · Γ(hi + 1 + β/α) / Γ(lo + β/α)
             scale *= rat_pow_i(&alpha, m);
-            let shift = rat_expr(arena, &beta / &alpha);
+            let offset = &beta / &alpha;
+            if offset.is_integer() {
+                let b = offset.to_integer().to_i64()?;
+                if !is_limit_point(b) {
+                    return None;
+                }
+                shifts.push((b, m));
+            }
+            let shift = rat_expr(arena, offset);
             factors.extend(shifted_factorial_ratio(arena, lo, hi, shift, &e, finite));
         }
     }
@@ -6096,7 +6724,48 @@ fn rational_product(
         let se = rat_expr(arena, scale);
         factors.push(arena.pow(se, count));
     }
-    Some(arena.mul(&factors))
+    Some(FiniteClosed {
+        value: arena.mul(&factors),
+        holds: Holds::Everywhere,
+        // (A numeric `lo` at or below a root gives a rising factorial, right
+        // for every `hi`: [`shifted_factorial_ratio`].)
+        lower: if as_rat(arena, lo).is_some() {
+            Lower::default()
+        } else {
+            product_lower(&shifts)?
+        },
+    })
+}
+
+/// Where `Π (k + β_i)^{e_i} = Π (Γ(hi + 1 + β_i)/Γ(lo + β_i))^{e_i}` (integers
+/// `β_i`, as `(β_i, e_i)`) holds for a symbolic lower limit.  At `lo ≤ −β_i`
+/// and `hi < −β_i` both `Γ` are at a pole although the product is a number
+/// (`Π_{k=m}^{n} k = n!/Γ(m)` was 0 at `m = n = −6`, where it is −6, and
+/// `zoo` or `nan` elsewhere); a range that reaches from below `−β_i` to `−β_i`
+/// or above has the factor 0 (or `1/0`), as the form has.  With `Σ e_i = 0`
+/// the `Γ` cancel to a rational function of `lo`, with zeros and poles in `1 −
+/// β_max ..= −β_min` only.
+fn product_lower(shifts: &[(i64, i64)]) -> Option<Lower> {
+    let least = shifts.iter().map(|&(b, _)| b).min();
+    let most = shifts.iter().map(|&(b, _)| b).max();
+    let (Some(least), Some(most)) = (least, most) else {
+        return Some(Lower::default());
+    };
+    let mut total = 0i64;
+    for &(_, e) in shifts {
+        total = total.checked_add(e)?;
+    }
+    if total == 0 && most - least <= MAX_GAMMA_SHIFT {
+        return Some(Lower {
+            outside: (most > least).then_some((1 - most, -least)),
+            ..Lower::default()
+        });
+    }
+    let mut lower = Lower::from(1 - least, true);
+    if let Some(f) = &mut lower.from {
+        f.keep = most > least;
+    }
+    Some(lower)
 }
 
 /// Cancel integer-shifted Gamma functions in a product:

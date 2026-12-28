@@ -420,17 +420,16 @@ fn sylvester_discriminant(
     // Drop row 0 and column 0.
     let minor: Vec<Vec<Ex>> = rows[1..].iter().map(|row| row[1..].to_vec()).collect();
     // Invariant: `minor` is a square `(2n − 2) × (2n − 2)` matrix with
-    // `n ≥ 2`, so construction and `det` cannot fail; an `Err` would be
-    // an internal error, folded into `None` because the return type
-    // cannot carry it (see `sylvester_resultant`).
+    // `n ≥ 2`, so its construction cannot fail.  Its determinant can be
+    // refused (`ExpressionSwell`: large coefficients): `None`, the
+    // documented refusal.  Up to 0.60.1 that was asserted not to happen,
+    // and a debug build panicked in `eigenvals` of a 4×4 matrix.
     let matrix = crate::domains::matrix::Matrix::new(minor);
     debug_assert!(
         matrix.is_ok(),
         "discriminant minor is square by construction"
     );
-    let det = matrix.ok()?.det();
-    debug_assert!(det.is_ok(), "determinant of a square matrix over Ex");
-    let det = det.ok()?.expand();
+    let det = matrix.ok()?.det().ok()?.expand();
     Some(if (n * (n - 1) / 2) % 2 == 1 {
         -det
     } else {
@@ -576,15 +575,11 @@ fn sylvester_determinant(ctx: &crate::api::context::Context, f: &[Ex], g: &[Ex])
         rows.push(row);
     }
     // Invariant: `rows` is a non-empty square `size × size` matrix, so
-    // `Matrix::new` and `det` cannot fail.  Their `Err` is an internal
-    // error, not "not a polynomial"; the `Option` return of the public
-    // callers cannot express that in a patch release, so it is folded into
-    // `None` here (and asserted in debug builds).
+    // `Matrix::new` cannot fail.  Its determinant can be refused
+    // (`ExpressionSwell`), as in `sylvester_discriminant`: `None`.
     let matrix = crate::domains::matrix::Matrix::new(rows);
     debug_assert!(matrix.is_ok(), "Sylvester matrix is square by construction");
-    let det = matrix.ok()?.det();
-    debug_assert!(det.is_ok(), "determinant of a square matrix over Ex");
-    Some(det.ok()?.expand())
+    Some(matrix.ok()?.det().ok()?.expand())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1175,7 +1170,9 @@ impl Expr<Numeric> {
     /// (`√2`, `sin a`) the Sylvester matrix of `f` and `f′`, with the
     /// leading coefficient eliminated by one row operation before the
     /// determinant (division-free).  Returns `None` for non-polynomial or
-    /// constant input; a linear polynomial has discriminant `1`.
+    /// constant input, and when that determinant is refused because its
+    /// expression grows beyond the size budget (large coefficients); a
+    /// linear polynomial has discriminant `1`.
     ///
     /// # Examples
     ///

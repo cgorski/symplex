@@ -730,18 +730,30 @@ pub(crate) fn limit_dir(
     }
     let (value, steps) = match generic {
         Ok(v) => (v, Vec::new()),
-        Err(e) => generic_step_value(arena, expr, var, point).ok_or(e)?,
+        Err(e) => generic_step_value(arena, expr, var, point, dir).ok_or(e)?,
     };
     let guarded = guard_degenerate_parameters(arena, expr, var, point, dir, value);
     Ok(with_step_conditions(arena, guarded, value, &steps))
 }
 
-/// The value of `expr` at the finite `point` when it is continuous there
-/// for generic values of its parameters, with `H` and `sign` read at an
-/// argument nonzero for generic parameters ([`StepArguments::Generic`]),
-/// and those arguments' values at the point: `H(x + y)` at `0` is `H(y)`
-/// where `y ≠ 0` ([`with_step_conditions`]; the case `y = 0` is
-/// [`guard_degenerate_parameters`]'s).  The generic engines read `H(y)` as
+/// The limit of `expr` where it is known for a part of the parameters only,
+/// with the conditions:
+///
+/// * the value at the finite `point` when `expr` is continuous there
+///   for generic values of its parameters, with `H` and `sign` read at an
+///   argument nonzero for generic parameters ([`StepArguments::Generic`]),
+///   and those arguments' values at the point: `H(x + y)` at `0` is `H(y)`
+///   where `y ≠ 0` ([`with_step_conditions`]; the case `y = 0` is
+///   [`guard_degenerate_parameters`]'s);
+/// * the same with a function off its poles on a part of the parameters
+///   only ([`TabulatedPole::Region`]): `Γ(⌊y⌋ − 3 + x)` at `0` is `Γ(⌊y⌋ − 3)`
+///   where `⌊y⌋ − 3 > 0`;
+/// * `c·g + d` for constants `c`, `d` that have a value there only
+///   (`Γ(⌊y⌋)·sin(x)/x`), or a `c` that is 0 on a region and an infinite
+///   limit of `g` (`x·⌊y⌋` at `∞` is `sign(⌊y⌋)·∞` where `⌊y⌋ ≠ 0`), from the
+///   limit of `g`.
+///
+/// The generic engines read `H(y)` as
 /// a coefficient that may vanish on a region (it is no leading term), so
 /// up to 0.57 they refused such limits (0.55: `Piecewise((H(y), y ≠ 0))`);
 /// a step is never read so for an internal limit (`limit_dir_generic`:
@@ -752,48 +764,124 @@ fn generic_step_value(
     expr: ExprId,
     var: ExprId,
     point: ExprId,
-) -> Option<(ExprId, Vec<ExprId>)> {
-    // A point or an expression holding an infinity is the generic engines'
+    dir: Direction,
+) -> Option<(ExprId, Vec<PoleCondition>)> {
+    // An expression holding an infinity is the generic engines'
     // (`infinite_constant_limit`).
-    if crate::base::value_class::holds_special_atom(arena, point)
-        || crate::base::value_class::holds_special_atom(arena, expr)
-        || !has_directional_nodes(arena, expr, var)
-    {
+    if crate::base::value_class::holds_special_atom(arena, expr) {
         return None;
     }
     let mut steps = Vec::new();
-    let v = substitute_continuous(arena, expr, var, point, StepArguments::Generic, &mut steps)?;
-    // `min`/`max` have no value at an argument that is not real
-    // (`min(x + ln i, H(x − y), 1)` is undefined for every `x`).
-    let unordered = crate::base::walk::post_order_ids(arena, v)
-        .into_iter()
-        .any(|id| match arena.node(id) {
-            ExprNode::Min(args) | ExprNode::Max(args) => {
-                args.iter().any(|&a| !inner_known_real(arena, a))
+    if !valueless_parts(arena, expr, var, &mut steps) {
+        return None;
+    }
+    let constants_conditional = !steps.is_empty();
+    if !crate::base::value_class::holds_special_atom(arena, point) {
+        let directional = has_directional_nodes(arena, expr, var);
+        let value =
+            substitute_continuous(arena, expr, var, point, StepArguments::Generic, &mut steps)
+                .filter(|&v| {
+                    // `min`/`max` have no value at an argument that is not
+                    // real (`min(x + ln i, H(x − y), 1)` is undefined for
+                    // every `x`).
+                    !crate::base::walk::post_order_ids(arena, v)
+                        .into_iter()
+                        .any(|id| match arena.node(id) {
+                            ExprNode::Min(args) | ExprNode::Max(args) => {
+                                args.iter().any(|&a| !inner_known_real(arena, a))
+                            }
+                            _ => false,
+                        })
+                })
+                .filter(|&v| is_finite_limit_value(arena, v, var));
+        // (without a condition the value is one the generic engines refused)
+        if let Some(v) = value
+            && (directional || !steps.is_empty())
+        {
+            return Some((v, steps));
+        }
+    }
+    // `c·g`, `g + d`: the constants taken off the outside.
+    let mut g = expr;
+    let mut outer: Vec<(bool, ExprId)> = Vec::new();
+    while let ExprNode::Add(children) | ExprNode::Mul(children) = arena.node(g).clone() {
+        let (consts, deps) = split_by_var(arena, &children, var);
+        if consts.is_empty() || deps.is_empty() {
+            break;
+        }
+        if matches!(arena.node(g), ExprNode::Add(_)) {
+            outer.push((true, arena.add(&consts)));
+            g = arena.add(&deps);
+        } else {
+            outer.push((false, arena.mul(&consts)));
+            g = arena.mul(&deps);
+        }
+    }
+    let mut stepped = false;
+    for &(sum, c) in &outer {
+        stepped |= !sum && place_may_be_zero(arena, c);
+    }
+    if outer.is_empty() || !(constants_conditional || stepped) {
+        return None;
+    }
+    steps.clear();
+    valueless_parts(arena, expr, var, &mut steps);
+    let mut v = limit_val(arena, g, var, point, dir, 0).ok()?;
+    for (sum, c) in outer.into_iter().rev() {
+        v = match (sum, kind_of(arena, v)) {
+            (true, Some(Kind::Finite(l))) => LimVal::exact(arena.add(&[c, l])),
+            // (`c` is finite under the conditions; the canonical `0/⌊y⌋` is a
+            // `Piecewise` of its own)
+            (false, Some(Kind::Finite(l))) if arena.is_zero_structural(l) => LimVal::exact(l),
+            (false, Some(Kind::Finite(l))) => LimVal::exact(arena.mul(&[c, l])),
+            (true, Some(Kind::Infinite(inf))) => {
+                let offset = inf.offset.map(|o| arena.add(&[o, c]));
+                infinite_value(arena, Infinite { offset, ..inf }, var)?
             }
-            _ => false,
-        });
-    (!unordered && is_finite_limit_value(arena, v, var)).then_some((v, steps))
+            (true, None) => parametric_plus(arena, v, c, var)?,
+            // A factor 0 on a region of its parameters: `sign(c)·∞` off it
+            // (`x·⌊y⌋` at `∞` where `⌊y⌋ ≠ 0`), and `c` times the
+            // perpendicular part, whatever the axis of `c`.
+            (false, Some(Kind::Infinite(inf))) => {
+                if place_may_be_zero(arena, c) {
+                    steps.extend(nonzero_conditions(arena, c)?);
+                }
+                let (unit, perp) = unit_and_perpendicular(arena, inf)?;
+                LimVal::exact(scaled_direction(arena, unit, perp, c))
+            }
+            (false, None) => return None,
+        };
+    }
+    let v = crate::transforms::eval::eval(arena, v.value);
+    is_valid_limit_value(arena, v, var).then_some((v, steps))
 }
 
 /// `guarded` (the limit `value` after [`guard_degenerate_parameters`]) with
-/// `value` claimed only where each of the `steps` (the arguments of `H`
-/// and `sign` read by [`generic_step_value`], at the point) is nonzero: the
-/// exact condition of continuity, also where the guard does not look (two
+/// `value` claimed only where each of the `steps` holds (the arguments of `H`
+/// and `sign` read by [`generic_step_value`], at the point, are nonzero, a
+/// function is off its poles): the
+/// condition of continuity, also where the guard does not look (two
 /// parameters, `H(x + y)` at `1`, whose jump is at `y = −1`).  The guard's
 /// own cases come first.
 fn with_step_conditions(
     arena: &mut Arena,
     guarded: ExprId,
     value: ExprId,
-    steps: &[ExprId],
+    steps: &[PoleCondition],
 ) -> ExprId {
     if steps.is_empty() {
         return guarded;
     }
     let zero = arena.zero;
     let mut conds: Vec<ExprId> = Vec::with_capacity(steps.len() + 1);
-    for &a in steps {
+    for &step in steps {
+        let a = match step {
+            PoleCondition::Nonzero(a) => a,
+            PoleCondition::Positive(a) => {
+                conds.push(arena.gt(a, zero));
+                continue;
+            }
+        };
         // `a ≠ 0` as one condition per factor that can vanish: numbers, the
         // named constants, exponentials and negative powers (nonzero where
         // defined) dropped, so `−y/π ≠ 0` is `y ≠ 0`.
@@ -827,6 +915,15 @@ fn with_step_conditions(
             _ => conds.push(cond),
         }
     }
+    // (`a > 0` says `a ≠ 0`)
+    let positive: Vec<ExprId> = steps
+        .iter()
+        .filter_map(|s| match *s {
+            PoleCondition::Positive(a) => Some(arena.ne_(a, zero)),
+            PoleCondition::Nonzero(_) => None,
+        })
+        .collect();
+    conds.retain(|c| !positive.contains(c));
     conds.sort_unstable_by(|&a, &b| arena.canonical_cmp(a, b));
     conds.dedup();
     let cond = arena.and(&conds);
@@ -1012,7 +1109,31 @@ fn limit_val(
 /// returned weak, without the search for its perpendicular component
 /// ([`with_imaginary_part`]), for a caller that uses only its direction
 /// (the factors of [`product_of_limits`]).
+///
+/// The value is checked here, whichever rule found it: one with a function
+/// at a pole on a region of the parameters (`Γ(k)` for an integer `k`,
+/// `1/(⌊y⌋ − 3)`) is not the limit there ([`holds_valueless_part`]), and is
+/// refused.
 fn limit_val_parts(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    point: ExprId,
+    dir: Direction,
+    depth: usize,
+    perpendicular: bool,
+) -> Result<LimVal, SymplexError> {
+    let v = limit_val_unchecked(arena, expr, var, point, dir, depth, perpendicular)?;
+    if crate::base::walk::contains(arena, expr, var) && holds_valueless_part(arena, v.value, var) {
+        return Err(fail(
+            "the value found has a function at a pole for some values of the parameters",
+        ));
+    }
+    Ok(v)
+}
+
+/// [`limit_val_parts`] before the check of its value.
+fn limit_val_unchecked(
     arena: &mut Arena,
     expr: ExprId,
     var: ExprId,
@@ -1514,7 +1635,9 @@ pub(crate) fn is_finite_limit_value(arena: &Arena, id: ExprId, var: ExprId) -> b
 ///   [`contains_hidden_singularity`]);
 /// * a constant (a part free of `var`) that is a function of the `funcs!`
 ///   table at a pole place of its [`Poles`](crate::base::func::Poles) facet
-///   ([`constant_at_pole`]): `E₁(0)`, `Γ(0, 0)`, `γ(−1/2, 0)`, `K_y(0)`.
+///   ([`constant_off_pole`]): `E₁(0)`, `Γ(0, 0)`, `γ(−1/2, 0)`, `K_y(0)`, also
+///   on a region of the parameters only (`Γ(⌊y⌋ − 3)`; the public limit
+///   then looks for a value with that condition: [`generic_step_value`]).
 ///
 /// Such an expression has no value near any point, so it has no limit.  The
 /// rules below multiply and add limits: up to 0.59 a factor tending to 0
@@ -1523,31 +1646,74 @@ pub(crate) fn is_finite_limit_value(arena: &Arena, id: ExprId, var: ExprId) -> b
 /// right of `x²·E₁(KroneckerDelta(x + 1, −1))`, whose delta the assumption
 /// `x > 0` folds to 0 (`E₁(0) = +∞`: mpmath `e1(0)`).
 pub(crate) fn holds_valueless_part(arena: &mut Arena, e: ExprId, var: ExprId) -> bool {
-    use crate::base::func::Poles;
+    let mut conditions = Vec::new();
+    !valueless_parts(arena, e, var, &mut conditions) || !conditions.is_empty()
+}
+
+/// Does `e` hold a part without a value at any value of `var`
+/// ([`holds_valueless_part`]) whatever its parameters: `E₁(0)`, `K_y(0)`, not
+/// `Γ(⌊y⌋)`, which has a value for `y ≥ 1`?  What the series engine refuses:
+/// it carries a constant of the second kind of the input along unchanged
+/// (`x·Γ(⌊y⌋)` is its own expansion).
+pub(crate) fn never_has_a_value(arena: &mut Arena, e: ExprId, var: ExprId) -> bool {
+    !valueless_parts(arena, e, var, &mut Vec::new())
+}
+
+/// The conditions on the parameters under which every constant part of `e`
+/// has a value, pushed onto `conditions`; `false` when one has none (or it
+/// is not known where it has).
+fn valueless_parts(
+    arena: &mut Arena,
+    e: ExprId,
+    var: ExprId,
+    conditions: &mut Vec<PoleCondition>,
+) -> bool {
+    use crate::base::func::{Func, Poles};
     for id in crate::base::walk::post_order_ids(arena, e) {
         let node = arena.node(id);
+        let constant = !crate::base::walk::contains(arena, id, var);
+        if let ExprNode::Pow(b, n) = *node {
+            // The reciprocal of a constant that is 0: always, by a pole of `Γ`
+            // in its denominator (`1/B(−5/2, 1/2)`), or on a region of its
+            // parameters because of a step (`1/(⌊y⌋ − 3)`).
+            if constant
+                && arena.as_num(n).is_some_and(Signed::is_negative)
+                && zero_at_every_gamma_pole(arena, b)
+            {
+                return false;
+            }
+            if constant
+                && !arena.is_symbol_free(b)
+                && arena.as_num(n).is_some_and(Signed::is_negative)
+                && let Some(region) = nonzero_conditions(arena, b)
+            {
+                conditions.extend(region);
+            }
+            continue;
+        }
         let Some((f, _)) = node.func(arena) else {
             continue;
         };
-        if matches!(f.spec().poles, Poles::None | Poles::Other) {
+        if matches!(f.spec().poles, Poles::None) {
             continue;
         }
-        if matches!(f, crate::base::func::Func::LowerGamma)
-            && at_nonpositive_integer_pole(arena, node)
-        {
-            return true;
+        if matches!(f, Func::LowerGamma) && at_nonpositive_integer_pole(arena, node) {
+            return false;
         }
-        if !crate::base::walk::contains(arena, id, var) && constant_at_pole(arena, id, var) {
-            return true;
+        if constant && !constant_off_pole(arena, id, var, conditions) {
+            return false;
         }
     }
-    false
+    true
 }
 
-/// Is the constant `id` (free of `var`) a function of the `funcs!` table
+/// Is the constant `id` (free of `var`) off the poles of its function: not a
+/// function of the `funcs!` table
 /// with an argument where its [`Poles`](crate::base::func::Poles) facet puts
 /// a pole ([`tabulated_pole`]: an integer `≤ 0`, or a `0`/`1` place that the
-/// other argument does not make regular), and not a value proved finite?
+/// other argument does not make regular), or a value proved finite?  Where
+/// it is so for a part of the parameters only, the conditions are pushed
+/// onto `conditions`.
 /// The constructors fold the finite values (`J₁(0) = 0`, `E₂(0) = 1`,
 /// `Γ(1/2, 0) = √π`) and the signed infinities (`Ei(0) = −∞`); what is left
 /// unevaluated at such a place (`E₁(0)`, `Γ(0, 0)`, `γ(−1/2, 0)`) or holds
@@ -1558,20 +1724,29 @@ pub(crate) fn holds_valueless_part(arena: &mut Arena, e: ExprId, var: ExprId) ->
 /// value its `Γ` ratio has where that pole cancels, as the constructors
 /// leave it (`B(−1, 1) = −1`): `a + b` an integer `≤ 0` too (`B(−3, 1) =
 /// Γ(−3)·Γ(1)/Γ(−2) = −1/3`, mpmath `beta(-3, 1)`).
-fn constant_at_pole(arena: &mut Arena, id: ExprId, var: ExprId) -> bool {
+fn constant_off_pole(
+    arena: &mut Arena,
+    id: ExprId,
+    var: ExprId,
+    conditions: &mut Vec<PoleCondition>,
+) -> bool {
     let node = arena.node(id).clone();
     if let ExprNode::Beta(a, b) = node
         && let (Some(a), Some(b)) = (arena.as_num(a), arena.as_num(b))
     {
         let at_pole = |q: &Q| q.is_integer() && !q.is_positive();
         if at_pole(a) != at_pole(b) && at_pole(&(a + b)) {
-            return false;
+            return true;
         }
     }
     match tabulated_pole(arena, &node, var, |_, c| c) {
-        TabulatedPole::Off => false,
+        TabulatedPole::Off => true,
+        TabulatedPole::Region(region) => {
+            conditions.extend(region);
+            true
+        }
         TabulatedPole::Pole | TabulatedPole::Possible(_) => {
-            !(arena.is_symbol_free(id) && ValueClass::of(arena, id).is_finite_proved())
+            arena.is_symbol_free(id) && ValueClass::of(arena, id).is_finite_proved()
         }
     }
 }
@@ -1815,7 +1990,7 @@ fn substitute_continuous(
     var: ExprId,
     point: ExprId,
     steps: StepArguments,
-    generic: &mut Vec<ExprId>,
+    generic: &mut Vec<PoleCondition>,
 ) -> Option<ExprId> {
     let post = crate::base::walk::post_order_ids(arena, expr);
     let mut values: FxHashMap<ExprId, ExprId> = FxHashMap::default();
@@ -1862,16 +2037,42 @@ fn substitute_continuous(
         // A function of the `funcs!` table with an argument where its
         // `Poles` facet puts a pole ([`tabulated_pole`]).
         let pole = tabulated_pole(arena, &node, var, |arena, c| val_of(arena, &values, c));
-        if pole == TabulatedPole::Pole {
-            return None;
+        match &pole {
+            TabulatedPole::Pole => return None,
+            TabulatedPole::Region(_) if steps == StepArguments::Numbers => return None,
+            TabulatedPole::Region(region) => {
+                // (on a cut or not, for the values of the parameters: along
+                // the real line the principal values are continuous)
+                if branch_cut_of(arena, id).is_some_and(|(a, _)| {
+                    crate::base::walk::contains(arena, a, var) && !real_through_steps(arena, a)
+                }) {
+                    return None;
+                }
+                generic.extend(region.iter().copied());
+            }
+            TabulatedPole::Off | TabulatedPole::Possible(_) => {}
         }
+        // Off the pole under the conditions recorded: the checks below that
+        // ask for a pole have their answer.
+        let off_pole = matches!(pole, TabulatedPole::Region(_));
 
         // Node-specific continuity checks on the *argument* values.
         match node {
             ExprNode::Piecewise(_) => return None,
+            ExprNode::Ln(_)
+            | ExprNode::LogGamma(_)
+            | ExprNode::Atanh(_)
+            | ExprNode::Tan(_)
+            | ExprNode::Lib(crate::base::libfn::LibFn::ExpInt, _)
+                if off_pole => {}
             ExprNode::Ln(a) | ExprNode::LogGamma(a) => {
                 let av = val_of(arena, &values, a);
-                if !is_zero_value(arena, av).is_false() || !is_definite_constant(arena, av) {
+                // (a step known off 0, `⌊p⌋ + 1`, along the real line: its
+                // logarithm is continuous whatever its sign)
+                let definite = is_definite_constant(arena, av)
+                    || (crate::calculus::calculus_util::step_part(arena, av, 0).is_some()
+                        && real_through_steps(arena, a));
+                if !is_zero_value(arena, av).is_false() || !definite {
                     return None;
                 }
                 if on_branch_cut(arena, BranchCut::NegativeReals, av) && !inner_known_real(arena, a)
@@ -1954,8 +2155,11 @@ fn substitute_continuous(
                 if !is_zero_value(arena, bv).is_false() {
                     // 0^e is continuous only for a definite positive exponent
                     // (and so is b^e at a base not proved nonzero).
-                    match arena.as_num(ev) {
-                        Some(r) if r.is_positive() => {}
+                    match arena.as_num(ev).map(Signed::is_positive) {
+                        Some(true) => {}
+                        Some(false) if steps == StepArguments::Generic => {
+                            generic.extend(nonzero_conditions(arena, bv)?);
+                        }
                         _ => return None,
                     }
                 }
@@ -1984,7 +2188,7 @@ fn substitute_continuous(
                         && !arena.is_symbol_free(av)
                         && is_zero_value(arena, av).is_false() =>
                     {
-                        generic.push(av);
+                        generic.push(PoleCondition::Nonzero(av));
                     }
                     _ => return None,
                 }
@@ -2018,7 +2222,7 @@ fn substitute_continuous(
                         && !arena.is_symbol_free(d)
                         && is_zero_value(arena, d).is_false() =>
                     {
-                        generic.push(d);
+                        generic.push(PoleCondition::Nonzero(d));
                     }
                     _ => return None,
                 }
@@ -2124,7 +2328,7 @@ fn at_nonpositive_integer_pole(arena: &Arena, node: &ExprNode) -> bool {
 /// Where a function of the `funcs!` table stands, at the values of its
 /// arguments at the point, relative to the poles its
 /// [`Poles`](crate::base::func::Poles) facet lists ([`tabulated_pole`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum TabulatedPole {
     /// No argument is where the facet puts a pole (or the node is no
     /// function of the table).
@@ -2138,13 +2342,316 @@ enum TabulatedPole {
     /// `Zero`/`One` puts a pole for some values of the others (`J_ν(0)`,
     /// `Γ(s, 0)`, `γ(s, 0)`, `Li_s(1)`, `Eₙ(0)`, `ln 0`), or may be.
     Possible(usize),
+    /// An argument is at a pole on a region of the parameters and off the
+    /// poles where every one of these conditions holds (`Γ(⌊y⌋ − 3)`: a pole
+    /// for every `y < 4`; `E₁(⌊y⌋ − 3)`: for `3 ≤ y < 4`).
+    Region(Vec<PoleCondition>),
+}
+
+/// A condition on the parameters under which a function is off its poles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PoleCondition {
+    /// The quantity is not 0.
+    Nonzero(ExprId),
+    /// The quantity is positive.
+    Positive(ExprId),
+}
+
+/// Where a value stands to the integers `≤ 0`
+/// ([`nonpositive_integer_place`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum IntegerPlace {
+    /// At none of them, for generic parameters.
+    Off,
+    /// At one of them wherever it has a value.
+    Pole,
+    /// At one of them on a region of the parameters, off all of them where
+    /// these conditions hold.
+    Region(Vec<PoleCondition>),
+}
+
+/// Is the value `v` of an argument an integer `≤ 0`: a number is or is not; a
+/// symbol is a generic point (`Γ(y)` is off its poles), one declared an
+/// integer is not (`Γ(k)`: half of the integers are poles); a value with
+/// step-like parts ([`step_part`](crate::calculus::calculus_util::step_part))
+/// is looked at with every part at each value it takes on a region (`⌊y⌋ −
+/// 3` with `⌊y⌋` an integer of unknown sign, `max(y, −2)` at `−2` and `y`,
+/// `⌊p⌋ + 1 > 0` for `p > 0`).  An integer-valued one that is not proved
+/// positive is a region; so is a combination of integers with rational
+/// coefficients that can be an integer (`N/2`, not `N + 1/2`).  The condition
+/// is `v ≠ n` for each such number `n` (`H(y) ≠ 0`, `max(y, −2) ≠ −2`), and `v >
+/// 0` where a combination of integers is one.
+///
+/// Up to 0.60 only a number and a value not proved nonzero counted, and
+/// `limit(Γ(⌊y⌋ − 3 + x), x, 0)` was `Γ(⌊y⌋ − 3)`, a pole for every `y < 4`.
+fn nonpositive_integer_place(arena: &mut Arena, v: ExprId) -> IntegerPlace {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    use crate::calculus::calculus_util::{
+        MAX_STEP_CASES, MAX_STEP_PARTS, StepValues, generic_groups, integer_combination,
+        integer_symbols_only, step_part, vanishes_at_integers,
+    };
+    if arena.is_symbol_free(v) {
+        return if is_nonpositive_integer(arena, v) || place_may_be_zero(arena, v) {
+            IntegerPlace::Pole
+        } else {
+            IntegerPlace::Off
+        };
+    }
+    let (mut on, mut off) = (false, false);
+    // The numbers `≤ 0` met, `None` once a combination of integers is.
+    let mut numbers: Option<Vec<ExprId>> = Some(Vec::new());
+    let mut stack = vec![(v, 0usize)];
+    let mut cases = 0usize;
+    while let Some((e, fixed)) = stack.pop() {
+        cases += 1;
+        if cases > MAX_STEP_CASES {
+            return IntegerPlace::Region(vec![PoleCondition::Positive(v)]);
+        }
+        if arena.is_symbol_free(e) {
+            if is_nonpositive_integer(arena, e) || place_may_be_zero(arena, e) {
+                on = true;
+                if let Some(ns) = &mut numbers
+                    && !ns.contains(&e)
+                {
+                    ns.push(e);
+                }
+            } else {
+                off = true;
+            }
+            continue;
+        }
+        let part = if fixed < MAX_STEP_PARTS {
+            step_part(arena, e, fixed)
+        } else {
+            None
+        };
+        if let Some((part, values)) = part {
+            let values = match values {
+                StepValues::Of(values) => values,
+                StepValues::Integers(n) => vec![n],
+            };
+            for value in values {
+                let w = crate::transforms::subs::subs(arena, e, part, value);
+                let w = crate::transforms::eval::eval(arena, w);
+                stack.push((w, fixed + 1));
+            }
+            continue;
+        }
+        off = true;
+        if !integer_symbols_only(arena, e) {
+            // (`z·N − 1` is −1 for every `z` where `N = 0`)
+            if fixed > 0 {
+                let (groups, _) = generic_groups(arena, e);
+                if groups.into_iter().all(|c| vanishes_at_integers(arena, c)) {
+                    (on, numbers) = (true, None);
+                }
+            }
+            continue;
+        }
+        let mut cache = AssumptionCache::new();
+        if Truth::from(cache.query(arena, e, Props::POSITIVE)).is_true() {
+            continue;
+        }
+        // (a declared integer that is not negative, `m − 1` for `m ≥ 1`: 0 is
+        // one of its values, no region)
+        if fixed == 0 && Truth::from(cache.query(arena, e, Props::INTEGER)).is_true() {
+            let one = arena.one();
+            let next = arena.add(&[e, one]);
+            let next = crate::transforms::eval::eval(arena, next);
+            if Truth::from(cache.query(arena, next, Props::POSITIVE)).is_true() {
+                continue;
+            }
+        }
+        let integer = match integer_combination(arena, e) {
+            // (`c₀ + g·ℤ` meets the integers exactly when the denominator of
+            // the common divisor `g` of the coefficients clears `c₀`)
+            Some((Some(c0), cs)) => {
+                let denom = cs.iter().fold(BigInt::from(1), |l, c| {
+                    num_integer::Integer::lcm(&l, c.denom())
+                });
+                (c0 * Q::from_integer(denom)).is_integer()
+            }
+            Some((None, _)) => false,
+            None => true,
+        };
+        if integer {
+            (on, numbers) = (true, None);
+        }
+    }
+    match (on, off) {
+        (true, true) => IntegerPlace::Region(match numbers {
+            Some(mut ns) => {
+                ns.sort_unstable_by(|&a, &b| arena.canonical_cmp(a, b));
+                ns.into_iter()
+                    .map(|n| {
+                        let d = arena.sub(v, n);
+                        PoleCondition::Nonzero(crate::transforms::eval::eval(arena, d))
+                    })
+                    .collect()
+            }
+            None => vec![PoleCondition::Positive(v)],
+        }),
+        (true, false) => IntegerPlace::Pole,
+        // (a value 0 on a region that is no step above: `0^y`, `δ(1/2, y)`)
+        _ if place_may_be_zero(arena, v) => IntegerPlace::Pole,
+        _ => IntegerPlace::Off,
+    }
+}
+
+/// [`inner_known_real`], a `Piecewise` of real pieces read as real (the
+/// assumptions claim nothing about one).
+fn real_through_steps(arena: &mut Arena, g: ExprId) -> bool {
+    let pieces: Vec<(ExprId, Vec<ExprId>)> = crate::base::walk::post_order_ids(arena, g)
+        .into_iter()
+        .filter_map(|id| match arena.node(id) {
+            ExprNode::Piecewise(pairs) => Some((id, pairs.iter().map(|&(v, _)| v).collect())),
+            _ => None,
+        })
+        .collect();
+    let mut g = g;
+    for (id, values) in pieces {
+        if !values.iter().all(|&v| inner_known_real(arena, v)) {
+            return false;
+        }
+        let r = arena.internal_symbol("__lim_piece");
+        g = crate::transforms::subs::subs(arena, g, id, r);
+    }
+    inner_known_real(arena, g)
+}
+
+/// Is a function of `expr` at a pole on a region of the parameters
+/// ([`TabulatedPole::Region`]) at `var = point`?  Its expansion there has
+/// one form off the pole and another at it.
+pub(crate) fn meets_pole_region(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    point: ExprId,
+) -> bool {
+    for id in crate::base::walk::post_order_ids(arena, expr) {
+        if !crate::base::walk::contains(arena, id, var) {
+            continue;
+        }
+        let node = arena.node(id).clone();
+        let at_point = |arena: &mut Arena, c: ExprId| {
+            let v = crate::transforms::subs::subs(arena, c, var, point);
+            crate::transforms::eval::eval(arena, v)
+        };
+        if matches!(
+            tabulated_pole(arena, &node, var, at_point),
+            TabulatedPole::Region(_)
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Does `expr` hold an incomplete beta function with a limit at a divergent
+/// end point at `var = point` ([`other_pole`])?  No expansion of it there is
+/// known, and a power of `var` does not change that.
+pub(crate) fn meets_divergent_betainc(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    point: ExprId,
+) -> bool {
+    use crate::base::libfn::LibFn;
+    for id in crate::base::walk::post_order_ids(arena, expr) {
+        let node = arena.node(id).clone();
+        if !matches!(
+            node,
+            ExprNode::Lib(LibFn::BetaInc | LibFn::BetaIncRegularized, _)
+        ) || !crate::base::walk::contains(arena, id, var)
+        {
+            continue;
+        }
+        let at_point = |arena: &mut Arena, c: ExprId| {
+            let v = crate::transforms::subs::subs(arena, c, var, point);
+            crate::transforms::eval::eval(arena, v)
+        };
+        if tabulated_pole(arena, &node, var, at_point) == TabulatedPole::Pole {
+            return true;
+        }
+    }
+    false
+}
+
+/// Is the value `d` of an argument, measured from a pole place, 0 on a
+/// region of the parameters only because of a step-like part of it (`⌊y⌋ −
+/// 3`), so that `d ≠ 0` is a condition on the parameters?
+fn zero_on_a_step(arena: &mut Arena, d: ExprId) -> bool {
+    !arena.is_symbol_free(d)
+        && !is_zero_value(arena, d).is_true()
+        && crate::calculus::calculus_util::step_part(arena, d, 0).is_some()
+}
+
+/// Is the constant `d` 0 whatever its parameters, because an argument of a `Γ`
+/// in its denominator is an integer `≤ 0` for all of them (`B(−5/2, 1/2)`,
+/// `B(H(y) − 3/2, 1/2)`)?
+fn zero_at_every_gamma_pole(arena: &mut Arena, d: ExprId) -> bool {
+    let factors: Vec<ExprId> = match arena.node(d) {
+        ExprNode::Mul(fs) => fs.to_vec(),
+        _ => vec![d],
+    };
+    for f in factors {
+        for u in crate::calculus::calculus_util::gamma_pole_arguments(arena, f) {
+            if nonpositive_integer_place(arena, u) == IntegerPlace::Pole {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The conditions on the parameters under which the constant `d`, 0 on a
+/// region of them, is not 0: `f ≠ 0` for each factor `f` that a step makes 0
+/// ([`zero_on_a_step`]), and for one that is 0 at the poles of a `Γ` in its
+/// denominator the conditions that keep it off them (`B(⌊y⌋ + 1/2, 1/2)`:
+/// `⌊y⌋ + 1 > 0`).  `None` when they are not known.
+fn nonzero_conditions(arena: &mut Arena, d: ExprId) -> Option<Vec<PoleCondition>> {
+    let mut conditions = Vec::new();
+    let mut stack = vec![d];
+    while let Some(f) = stack.pop() {
+        if !place_may_be_zero(arena, f) {
+            continue;
+        }
+        match arena.node(f).clone() {
+            ExprNode::Mul(fs) => {
+                stack.extend(fs.iter().rev().copied());
+                continue;
+            }
+            ExprNode::Neg(g) => {
+                stack.push(g);
+                continue;
+            }
+            ExprNode::Pow(b, n) if arena.as_num(n).is_some_and(Signed::is_positive) => {
+                stack.push(b);
+                continue;
+            }
+            _ => {}
+        }
+        let arguments = crate::calculus::calculus_util::gamma_pole_arguments(arena, f);
+        if arguments.is_empty() {
+            if !zero_on_a_step(arena, f) {
+                return None;
+            }
+            conditions.push(PoleCondition::Nonzero(f));
+        }
+        for u in arguments {
+            match nonpositive_integer_place(arena, u) {
+                IntegerPlace::Off => {}
+                IntegerPlace::Pole => return None,
+                IntegerPlace::Region(region) => conditions.extend(region),
+            }
+        }
+    }
+    (!conditions.is_empty()).then_some(conditions)
 }
 
 /// [`TabulatedPole`] of `node` whose children have the values `value_of`
-/// gives at the point.  A `NonPositiveIntegers` place is a pole at an exact
-/// integer `≤ 0` and wherever the value is not proved nonzero
-/// ([`is_zero_value`]: a symbol is a generic point, `Γ(y)` is off its
-/// poles, but `max(0, y)` is 0 for every `y ≤ 0`); `Zero`/`One` places are
+/// gives at the point.  A `NonPositiveIntegers` place is read by
+/// [`nonpositive_integer_place`]; `Zero`/`One` places are
 /// possible wherever the argument is not proved to differ from `0`/`1`,
 /// unless the other argument, free of the limit variable `var`, makes the
 /// function finite and continuous there ([`regular_at_pole_place`]:
@@ -2175,8 +2682,10 @@ fn tabulated_pole(
     // The slots with poles at the integers `≤ 0`, and the slot with a place
     // at 0 or 1.
     let spec: &'static crate::base::func::FuncSpec = f.spec();
+    let mut region: Vec<PoleCondition> = Vec::new();
     let (integers, place): (&[u8], Option<u8>) = match &spec.poles {
-        Poles::None | Poles::Other => return TabulatedPole::Off,
+        Poles::None => return TabulatedPole::Off,
+        Poles::Other => return other_pole(arena, f, &args, var, &mut value_of),
         Poles::NonPositiveIntegers(which) => (*which, None),
         Poles::Zero(i) | Poles::One(i) => (&[][..], Some(*i)),
         Poles::NonPositiveIntegerOrZero { integer, zero } => {
@@ -2184,14 +2693,17 @@ fn tabulated_pole(
         }
     };
     for &i in integers {
-        if let Some((_, v)) = at(arena, &mut value_of, i)
-            && (is_nonpositive_integer(arena, v) || place_may_be_zero(arena, v))
-        {
-            return TabulatedPole::Pole;
+        if let Some((_, v)) = at(arena, &mut value_of, i) {
+            match nonpositive_integer_place(arena, v) {
+                IntegerPlace::Off => {}
+                IntegerPlace::Pole => return TabulatedPole::Pole,
+                IntegerPlace::Region(conditions) => region.extend(conditions),
+            }
         }
     }
     match place {
-        None => TabulatedPole::Off,
+        None if region.is_empty() => TabulatedPole::Off,
+        None => TabulatedPole::Region(region),
         Some(i) => {
             let Some((slot, v)) = at(arena, &mut value_of, i) else {
                 return TabulatedPole::Off;
@@ -2204,7 +2716,11 @@ fn tabulated_pole(
                 v
             };
             if !place_may_be_zero(arena, d) {
-                return TabulatedPole::Off;
+                return if region.is_empty() {
+                    TabulatedPole::Off
+                } else {
+                    TabulatedPole::Region(region)
+                };
             }
             // (the parameter fixed: `J_x(0)` at `x = 0` is no `J₀(0) = 1`; the
             // incomplete gammas are continuous in both arguments at `(s₀, 0)`,
@@ -2221,10 +2737,137 @@ fn tabulated_pole(
             };
             if parameter.is_some_and(|p| regular_at_pole_place(arena, f, p)) {
                 TabulatedPole::Off
+            } else if let Some(conditions) = nonzero_conditions(arena, d) {
+                region.extend(conditions);
+                TabulatedPole::Region(region)
+            } else if matches!(f, crate::base::func::Func::PolyLog)
+                && parameter.is_some_and(|p| arena.as_num(p).is_some())
+            {
+                // `Li_s(z)` is infinite as `z → 1` for `s ≤ 1`, although the
+                // constructors give `Li_s(1) = ζ(s)` its continued value (up
+                // to 0.60 `limit(Li_{1/2}(x + 1), x, 0)` was `ζ(1/2)`; `Γ(1/2)·
+                // (−ln z)^{−1/2}` is its leading term, DLMF 25.12.12).
+                TabulatedPole::Pole
             } else {
                 TabulatedPole::Possible(slot)
             }
         }
+    }
+}
+
+/// Is the function `node` at a pole on a region of the parameters
+/// ([`TabulatedPole::Region`]) where its argument `args[i]` (one with `var`)
+/// has the limit `limits[i]`?  `Γ(k + 1/x)` as `x → ∞` for an integer `k`
+/// expands as `Γ(k) + …` for `k > 0` only, with a term in `x` below.
+pub(crate) fn at_pole_region(
+    arena: &mut Arena,
+    node: &ExprNode,
+    var: ExprId,
+    args: &[ExprId],
+    limits: &[ExprId],
+) -> bool {
+    let value_of = |_: &mut Arena, c: ExprId| {
+        args.iter()
+            .position(|&a| a == c)
+            .and_then(|i| limits.get(i).copied())
+            .unwrap_or(c)
+    };
+    matches!(
+        tabulated_pole(arena, node, var, value_of),
+        TabulatedPole::Region(_)
+    )
+}
+
+/// [`tabulated_pole`] for the functions whose poles the facet does not
+/// describe (`Poles::Other`), as far as they are known here:
+///
+/// * `n!` and `Hₙ` at the negative integers (`Γ(n + 1)`, `ψ(n + 1) + γ`);
+/// * `tan u` at `cos u = 0`, `atanh u` at `u = ±1`;
+/// * the incomplete beta function of two limits, `∫ t^{a−1}(1 − t)^{b−1} dt`
+///   from `x₁` to `x₂` (DLMF 8.17.1): the integral diverges with a limit at
+///   0 unless `re a > 0`, and with one at 1 unless `re b > 0`.
+///
+/// Up to 0.60 none of them had a place here: `limit(betainc(−1, −1/2, y,
+/// KroneckerDelta(3/2, x)), x, ∞)` was `betainc(−1, −1/2, y, 0)`, a divergent
+/// integral, and `limit(x·betainc(−1, 1/2, 0, 1/3), x, 0)` was 0.
+fn other_pole(
+    arena: &mut Arena,
+    f: crate::base::func::Func,
+    args: &[ExprId],
+    var: ExprId,
+    value_of: &mut dyn FnMut(&mut Arena, ExprId) -> ExprId,
+) -> TabulatedPole {
+    use crate::base::func::Func;
+    let one = arena.one();
+    // The place `d = 0`: a pole, or off it under a condition.
+    let zero_place = |arena: &mut Arena, d: ExprId| {
+        let d = crate::transforms::eval::eval(arena, d);
+        if !place_may_be_zero(arena, d) {
+            TabulatedPole::Off
+        } else if let Some(conditions) = nonzero_conditions(arena, d) {
+            TabulatedPole::Region(conditions)
+        } else {
+            TabulatedPole::Pole
+        }
+    };
+    match (f, args) {
+        (Func::Factorial | Func::Harmonic, &[n]) => {
+            let v = value_of(arena, n);
+            let v = arena.add(&[v, one]);
+            let v = crate::transforms::eval::eval(arena, v);
+            match nonpositive_integer_place(arena, v) {
+                IntegerPlace::Off => TabulatedPole::Off,
+                IntegerPlace::Pole => TabulatedPole::Pole,
+                IntegerPlace::Region(conditions) => TabulatedPole::Region(conditions),
+            }
+        }
+        (Func::Tan, &[u]) => {
+            let v = value_of(arena, u);
+            let c = arena.cos(v);
+            zero_place(arena, c)
+        }
+        (Func::Atanh, &[u]) => {
+            let v = value_of(arena, u);
+            let (down, up) = (arena.sub(v, one), arena.add(&[v, one]));
+            let d = arena.mul(&[down, up]);
+            zero_place(arena, d)
+        }
+        // (between equal limits it is 0, also at an end point)
+        (Func::BetaInc | Func::BetaIncRegularized, &[_, _, x1, x2]) if x1 == x2 => {
+            TabulatedPole::Off
+        }
+        (Func::BetaInc | Func::BetaIncRegularized, &[a, b, x1, x2]) => {
+            let mut region: Vec<PoleCondition> = Vec::new();
+            for x in [x1, x2] {
+                let v = value_of(arena, x);
+                let from_one = arena.sub(v, one);
+                for (d, exponent) in [(v, a), (from_one, b)] {
+                    let d = crate::transforms::eval::eval(arena, d);
+                    if !place_may_be_zero(arena, d) {
+                        continue;
+                    }
+                    let e = value_of(arena, exponent);
+                    if const_sign(arena, e) == Some(1) {
+                        continue;
+                    }
+                    if let Some(conditions) = nonzero_conditions(arena, d) {
+                        region.extend(conditions);
+                    } else if arena.is_symbol_free(e)
+                        || crate::base::walk::contains(arena, exponent, var)
+                    {
+                        return TabulatedPole::Pole;
+                    } else {
+                        region.push(PoleCondition::Positive(e));
+                    }
+                }
+            }
+            if region.is_empty() {
+                TabulatedPole::Off
+            } else {
+                TabulatedPole::Region(region)
+            }
+        }
+        _ => TabulatedPole::Off,
     }
 }
 
@@ -2808,10 +3451,25 @@ fn scale_inf(arena: &mut Arena, inf: Infinite, c: ExprId) -> Option<Infinite> {
 /// `p`: `limit((y − 1)·Γ(0, x), x, 0, '−')` was `sign(y − 1)·∞` (`Γ(0, x) → ∞
 /// − iπ` there), equal to the limit from the right, so that the two-sided
 /// limit was claimed.
+///
+/// A `c` that is 0 on a region of its parameters has no direction there
+/// (`⌊y⌋·E₁(x)` is 0 for `0 ≤ y < 1`): declined too.
 fn parametric_scale(arena: &mut Arena, inf: Infinite, c: ExprId, var: ExprId) -> Option<LimVal> {
     if crate::base::walk::free_symbols(arena, c).is_empty() || contains_singular_atom(arena, c) {
         return None;
     }
+    ZeroDecision::decide(arena, c).nonzero()?;
+    let (unit, perp) = unit_and_perpendicular(arena, inf)?;
+    if arena.is_zero_structural(perp) {
+        return None;
+    }
+    let v = scaled_direction(arena, unit, perp, c);
+    is_valid_limit_value(arena, v, var).then_some(LimVal::exact(v))
+}
+
+/// The unit of the axis of `inf` and its perpendicular part; `None` off the
+/// axes and for a part that diverges or is not known.
+fn unit_and_perpendicular(arena: &mut Arena, inf: Infinite) -> Option<(ExprId, ExprId)> {
     let o = inf.offset?;
     let i = arena.i_unit();
     let (unit, perp) = match inf.axis {
@@ -2835,10 +3493,12 @@ fn parametric_scale(arena: &mut Arena, inf: Infinite, c: ExprId, var: ExprId) ->
         }
         Axis::Other => return None,
     };
-    let perp = crate::transforms::eval::eval(arena, perp);
-    if arena.is_zero_structural(perp) {
-        return None;
-    }
+    Some((unit, crate::transforms::eval::eval(arena, perp)))
+}
+
+/// `sign(c·unit)·∞ + c·perp`: `c` times an infinity on the axis of `unit` with
+/// the perpendicular part `perp`, for a constant `c ≠ 0`.
+fn scaled_direction(arena: &mut Arena, unit: ExprId, perp: ExprId, c: ExprId) -> ExprId {
     let d = arena.mul(&[c, unit]);
     let d = crate::transforms::eval::eval(arena, d);
     let s = arena.sign(d);
@@ -2846,8 +3506,176 @@ fn parametric_scale(arena: &mut Arena, inf: Infinite, c: ExprId, var: ExprId) ->
     let base = arena.mul(&[s, oo]);
     let shift = arena.mul(&[c, perp]);
     let v = arena.add(&[base, shift]);
-    let v = crate::transforms::eval::eval(arena, v);
-    is_valid_limit_value(arena, v, var).then_some(LimVal::exact(v))
+    crate::transforms::eval::eval(arena, v)
+}
+
+/// The parameters of a limit read as real: a real symbol for each symbol
+/// without declared assumptions.
+struct RealParameters {
+    /// The real symbols.
+    real: Vec<ExprId>,
+    /// The symbols they stand for.
+    symbols: Vec<ExprId>,
+}
+
+impl RealParameters {
+    /// Those of the `exprs`, but for the variable `t`.
+    fn of(arena: &mut Arena, exprs: &[ExprId], t: ExprId) -> Self {
+        use crate::base::assumptions::{Assumptions, Props};
+        let mut symbols: Vec<ExprId> = Vec::new();
+        for &e in exprs {
+            for s in crate::base::walk::free_symbols(arena, e) {
+                if s != t
+                    && !symbols.contains(&s)
+                    && matches!(*arena.node(s), ExprNode::Symbol(sid)
+                        if arena.symbol_assumptions(sid) == Assumptions::default())
+                {
+                    symbols.push(s);
+                }
+            }
+        }
+        let real = (0..symbols.len())
+            .map(|i| {
+                let r = arena.internal_symbol(&format!("__real_parameter{i}"));
+                if let ExprNode::Symbol(sid) = *arena.node(r) {
+                    let mut a = Assumptions::default();
+                    a.assert_true(Props::REAL);
+                    arena.set_symbol_assumptions(sid, a);
+                }
+                r
+            })
+            .collect();
+        RealParameters { real, symbols }
+    }
+
+    fn replace(arena: &mut Arena, e: ExprId, from: &[ExprId], to: &[ExprId]) -> ExprId {
+        let mut e = e;
+        for (&f, &t) in from.iter().zip(to) {
+            e = crate::transforms::subs::subs(arena, e, f, t);
+        }
+        crate::transforms::eval::eval(arena, e)
+    }
+
+    /// `e` with the real symbols.
+    fn read(&self, arena: &mut Arena, e: ExprId) -> ExprId {
+        Self::replace(arena, e, &self.symbols, &self.real)
+    }
+
+    /// `e` with the symbols it was given in.
+    fn restore(&self, arena: &mut Arena, e: ExprId) -> ExprId {
+        Self::replace(arena, e, &self.real, &self.symbols)
+    }
+}
+
+/// The axis of the direction of a constant `k` with parameters read as
+/// real.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParametricAxis {
+    /// `k` is real.
+    Real,
+    /// `k` is `i` times this real quantity.
+    Imaginary(ExprId),
+    /// Both parts of `k` are proved nonzero.
+    Off,
+    /// The parts of `k` are not known, or not whether they are 0
+    /// (`J_{−1/2}(k − 2)`, real or imaginary by the sign of `k − 2`).
+    Unknown,
+}
+
+impl ParametricAxis {
+    fn of(arena: &mut Arena, k: ExprId) -> Self {
+        let Some((re, im)) = const_parts(arena, k) else {
+            return ParametricAxis::Unknown;
+        };
+        let (re_zero, im_zero) = (is_zero_value(arena, re), is_zero_value(arena, im));
+        if im_zero.is_true() {
+            ParametricAxis::Real
+        } else if re_zero.is_true() {
+            ParametricAxis::Imaginary(im)
+        } else if re_zero.is_false() && im_zero.is_false() {
+            ParametricAxis::Off
+        } else {
+            ParametricAxis::Unknown
+        }
+    }
+
+    /// Adds a constant `c` (its parameters read as real) to the finite part
+    /// of an infinity in this direction: its perpendicular part, or `c` itself
+    /// where that is not known (`x·y + Bi(i)` at `∞` is `sign(y)·∞ + Bi(i)`; the
+    /// parallel part it may hold is absorbed).  `k` is the direction.
+    fn add_constant(self, arena: &mut Arena, part: &mut FinitePart, c: ExprId, k: ExprId) {
+        if self == ParametricAxis::Unknown
+            && let Some(d) = ZeroDecision::decide(arena, k).nonzero()
+        {
+            // `Ci(k)` next to `sign(Ci(k))·∞` lies along it.
+            let q = div_by(arena, c, d);
+            let q = small_ratsimp(arena, q);
+            if const_parts(arena, q).is_some_and(|(_, im)| arena.is_zero_structural(im)) {
+                return;
+            }
+        }
+        match (self, const_parts(arena, c)) {
+            (ParametricAxis::Off, _) => {}
+            (ParametricAxis::Real, Some((_, im))) => part.perpendicular.push(im),
+            (ParametricAxis::Imaginary(_), Some((re, _))) => part.perpendicular.push(re),
+            _ => part.whole.push(c),
+        }
+    }
+
+    /// The finite part as one constant.
+    fn finish(self, arena: &mut Arena, part: FinitePart) -> ExprId {
+        let p = arena.add(&part.perpendicular);
+        let p = crate::transforms::eval::eval(arena, p);
+        let p = if let ParametricAxis::Imaginary(_) = self {
+            p
+        } else {
+            let i = arena.i_unit();
+            arena.mul(&[i, p])
+        };
+        let mut terms = part.whole;
+        terms.push(p);
+        let sum = arena.add(&terms);
+        crate::transforms::eval::eval(arena, sum)
+    }
+}
+
+/// The finite part next to an infinity in a direction with parameters.
+#[derive(Default)]
+struct FinitePart {
+    /// Real quantities along the axis perpendicular to the direction.
+    perpendicular: Vec<ExprId>,
+    /// Constants as they are.
+    whole: Vec<ExprId>,
+}
+
+/// `v + c` for the limit `v`, an infinity in a direction with parameters
+/// ([`parametric_direction`]) next to its finite part, and a finite `c`;
+/// `None` when `v` is no such value.
+fn parametric_plus(arena: &mut Arena, v: LimVal, c: ExprId, var: ExprId) -> Option<LimVal> {
+    let (d, _) = split_infinite(arena, v.value)?;
+    let oo = arena.infinity();
+    let bare = arena.mul(&[d, oo]);
+    let k = parametric_direction(arena, bare)?;
+    if v.weak || arena.is_zero_structural(c) {
+        return Some(v);
+    }
+    let parameters = RealParameters::of(arena, &[k, c], var);
+    let k_real = parameters.read(arena, k);
+    let axis = ParametricAxis::of(arena, k_real);
+    let c_real = parameters.read(arena, c);
+    let terms: Vec<ExprId> = match arena.node(c_real) {
+        ExprNode::Add(ts) => ts.to_vec(),
+        _ => vec![c_real],
+    };
+    let mut part = FinitePart::default();
+    for t in terms {
+        axis.add_constant(arena, &mut part, t, k_real);
+    }
+    let shift = axis.finish(arena, part);
+    let shift = parameters.restore(arena, shift);
+    let value = arena.add(&[v.value, shift]);
+    let value = crate::transforms::eval::eval(arena, value);
+    is_valid_limit_value(arena, value, var).then_some(LimVal::exact(value))
 }
 
 /// The constant `k` of a limit value `±sign(k)·∞` whose direction holds
@@ -3477,7 +4305,10 @@ fn try_compose(
             }
             let c = arena.add(&consts);
             let l = inner_limit(arena, deps[0])?;
-            match kind_of(arena, l)? {
+            let Some(kind) = kind_of(arena, l) else {
+                return parametric_plus(arena, l, c, var).map(Ok);
+            };
+            match kind {
                 Kind::Finite(l) => {
                     let s = arena.add(&[c, l]);
                     finite_result(arena, s, var)
@@ -3698,6 +4529,14 @@ fn try_compose(
                     }
                     match const_sign(arena, l) {
                         Some(s) if s > 0 => {
+                            let v = arena.ln(l);
+                            finite_result(arena, v, var)
+                        }
+                        // (a step known off 0, along the real line)
+                        None if crate::calculus::calculus_util::step_part(arena, l, 0)
+                            .is_some()
+                            && real_through_steps(arena, a) =>
+                        {
                             let v = arena.ln(l);
                             finite_result(arena, v, var)
                         }
@@ -4186,18 +5025,32 @@ fn sum_of_limits(
     let mut finite: Vec<ExprId> = consts.to_vec();
     let mut infinite: Vec<Infinite> = Vec::new();
     let mut infinite_terms: Vec<ExprId> = Vec::new();
+    // The term infinite in a direction with parameters.
+    let mut parametric: Option<LimVal> = None;
     for &d in deps {
         let l = inner_limit(arena, d)?;
-        match kind_of(arena, l)? {
-            Kind::Finite(v) => finite.push(v),
-            Kind::Infinite(inf) => {
+        match kind_of(arena, l) {
+            Some(Kind::Finite(v)) => finite.push(v),
+            Some(Kind::Infinite(inf)) => {
                 infinite.push(inf);
                 infinite_terms.push(d);
             }
+            None if parametric.is_none() => parametric = Some(l),
+            None => return None,
+        }
+        // Two infinities, one in a direction with parameters: the leading
+        // term decides (the Gruntz algorithm).
+        if parametric.is_some() && !infinite.is_empty() {
+            return None;
         }
     }
     let c = arena.add(&finite);
     let c = crate::transforms::eval::eval(arena, c);
+    if let Some(v) = parametric {
+        // The only infinite term: its direction and finite part, and the
+        // finite limits of the others.
+        return parametric_plus(arena, v, c, ap.var).map(Ok);
+    }
     tracing::debug!(
         finite = %arena.display(c).to_string(),
         infinite = infinite.len(),
@@ -4869,7 +5722,9 @@ fn one_sided_gruntz(
 
     let r = crate::calculus::gruntz::limit_pos_inf(arena, e, w)?;
     if is_valid_limit_value(arena, r, var) && !crate::base::walk::contains(arena, r, w) {
-        if !perpendicular && is_axis_infinity(arena, r) {
+        if !perpendicular
+            && (is_axis_infinity(arena, r) || parametric_direction(arena, r).is_some())
+        {
             return Ok(LimVal {
                 value: r,
                 weak: true,
@@ -4915,6 +5770,11 @@ fn analytic_fallback(
     if has_varying_binder(arena, expr, var) {
         return Err(fail(
             "an unevaluated sum, product or integral of the limit variable",
+        ));
+    }
+    if meets_pole_region(arena, expr, var, point) {
+        return Err(fail(
+            "a function is at a pole for some values of the parameters",
         ));
     }
     if meets_branch_cut_off_axis(arena, expr, var, point) {
@@ -5129,8 +5989,10 @@ fn limit_at_infinity_dir(
     tracing::debug!("limit: at infinity, trying Gruntz algorithm");
     let t = arena.positive_symbol("__lim_t");
     let along = if positive { t } else { arena.neg(t) };
-    let weak = |arena: &Arena, value: ExprId| {
-        (!perpendicular && is_axis_infinity(arena, value)).then_some(LimVal { value, weak: true })
+    let weak = |arena: &mut Arena, value: ExprId| {
+        (!perpendicular
+            && (is_axis_infinity(arena, value) || parametric_direction(arena, value).is_some()))
+        .then_some(LimVal { value, weak: true })
     };
     let gruntz_err = match crate::calculus::gruntz::gruntz(arena, expr, var, point) {
         Ok(result) if is_valid_limit_value(arena, result, var) => {
@@ -5205,6 +6067,9 @@ fn with_imaginary_part(
             return scale_inf(arena, inf, back)
                 .and_then(|inf| infinite_value(arena, inf, t))
                 .ok_or_else(undetermined);
+        }
+        if let Some(k) = parametric_direction(arena, value) {
+            return with_parametric_part(arena, e, t, value, k, depth);
         }
         // A directed infinity `d·∞`: its direction tidied.
         if is_infinite_form(arena, value)
@@ -5310,10 +6175,346 @@ fn with_imaginary_part(
             Some(Kind::Infinite(i)) if matches!(i.axis, Axis::RealPos | Axis::RealNeg) => {
                 return Ok(LimVal { value, weak: true });
             }
+            None if parametric_direction(arena, b).is_some() => {
+                return Ok(LimVal { value, weak: true });
+            }
             _ => {}
         }
     }
     Err(undetermined())
+}
+
+/// What the search for a finite part by the limit of `e/k` adds to the depth:
+/// a third of [`MAX_COMPOSE_DEPTH`], so that it is nested twice at most.  An
+/// `e/k` whose limit is again infinite in a direction with parameters (`k/k`
+/// not seen to be 1) gives no finite part here, and the search in it was
+/// repeated down to the last level: `series(acsc(asec(y^x)), x, 0, 4)` did
+/// not end in 20 s.
+const PARAMETRIC_DEPTH_STEP: usize = MAX_COMPOSE_DEPTH / 3 + 1;
+
+/// Largest `e` whose finite part is searched where the parts of the direction
+/// are not known ([`ParametricAxis::Unknown`]), the size up to which
+/// [`with_imaginary_part`] always takes a candidate: the derivatives in a
+/// series (hundreds of nodes) are refused at once.
+const MAX_UNKNOWN_SIZE: usize = 64;
+
+/// [`with_imaginary_part`] for the value `sign(k)·∞` of `e`, `k` with
+/// parameters: `e/k → +∞`, and its imaginary part `b` gives `sign(k)·∞ +
+/// i·b·k`, the form [`parametric_scale`] gives for a plain product.  The
+/// parameters without declared assumptions are read as real, as the
+/// direction reads them.  A direction proved off the axes claims nothing
+/// about a finite part ([`LimVal`]) and passes unchanged; one whose parts are
+/// not known has it all the same, or is refused
+/// ([`ParametricAxis::Unknown`]).
+///
+/// Up to 0.60 only a plain product `k·g` had its finite part:
+/// `limit((y − 1)·Γ(0, x) + x, x, 0, '−')` was `sign(y − 1)·∞`, without the
+/// `−iπ·(y − 1)`.
+fn with_parametric_part(
+    arena: &mut Arena,
+    e: ExprId,
+    t: ExprId,
+    value: ExprId,
+    k: ExprId,
+    depth: usize,
+) -> Result<LimVal, SymplexError> {
+    let undetermined = || {
+        fail("the finite part next to an infinity in a direction with parameters is not determined")
+    };
+    // A coefficient that is 0 on a region has no direction there: up to 0.60
+    // `limit(x·KroneckerDelta(5, y), x, ∞)` was `sign(KroneckerDelta(5, y))·∞`
+    // (it is 0 for every `y ≠ 5`).
+    let given = ZeroDecision::decide(arena, k)
+        .nonzero()
+        .ok_or_else(undetermined)?;
+    let mut parameters = RealParameters::of(arena, &[e, k], t);
+    let mut e_real = parameters.read(arena, e);
+    let mut k_real = parameters.read(arena, k);
+    let divisor = match ZeroDecision::decide(arena, k_real).nonzero() {
+        Some(d) => d,
+        // (`im(y)` is 0 for a real `y`: the direction is one of a complex `y`)
+        None => {
+            parameters.real.clear();
+            parameters.symbols.clear();
+            (e_real, k_real) = (e, k);
+            given
+        }
+    };
+    if crate::calculus::gruntz::real_for_generic_parameters_at_inf(arena, e_real, t) {
+        return Ok(LimVal::exact(value));
+    }
+    let axis = ParametricAxis::of(arena, k_real);
+    if axis == ParametricAxis::Off {
+        return Ok(LimVal::exact(value));
+    }
+    if depth >= MAX_COMPOSE_DEPTH {
+        return Err(undetermined());
+    }
+    let i = arena.i_unit();
+    let oo = arena.infinity();
+    if axis == ParametricAxis::Unknown && stays_on_an_axis(arena, e_real, t) {
+        return Ok(LimVal::exact(value));
+    }
+    // The constant terms of `e` keep their own part.
+    let e_real = expand_small(arena, e_real);
+    let (consts, rest) = match arena.node(e_real).clone() {
+        ExprNode::Add(ts) => split_by_var(arena, &ts, t),
+        _ => (Vec::new(), vec![e_real]),
+    };
+    let rest = arena.add(&rest);
+    let mut part = FinitePart::default();
+    for c in consts {
+        axis.add_constant(arena, &mut part, c, k_real);
+    }
+    // `Im` of the limit `∞ + i·b` of a quantity tending to `+∞`: `None` where
+    // it is not determined, `Some(None)` where it diverges.
+    let imaginary_part =
+        |arena: &mut Arena, r: Result<LimVal, SymplexError>| match kind_of(arena, r.ok()?)? {
+            Kind::Infinite(Infinite {
+                axis: Axis::RealPos,
+                offset,
+                ..
+            }) => match offset {
+                Some(o) => const_parts(arena, o).map(|(_, b)| Some(b)),
+                None => Some(None),
+            },
+            _ => None,
+        };
+    // The part of `e` itself: `Im e`, or `Re e = −Im(−i·e)`.
+    let direct = match axis {
+        ParametricAxis::Real => Some(rest),
+        ParametricAxis::Imaginary(_) => {
+            let ni = arena.neg(i);
+            let turned = arena.mul(&[ni, rest]);
+            Some(crate::transforms::eval::eval(arena, turned))
+        }
+        ParametricAxis::Off | ParametricAxis::Unknown => None,
+    }
+    .and_then(|turned| {
+        let r = with_imaginary_part(arena, turned, t, oo, depth + 1);
+        imaginary_part(arena, r)
+    });
+    // The perpendicular part of `rest`, along the real `k_axis`: `−π·y + π`
+    // is written `−π·(y − 1)`, as for a plain product.
+    let k_axis = match axis {
+        ParametricAxis::Imaginary(im) => im,
+        _ => k_real,
+    };
+    match direct {
+        Some(Some(b)) => {
+            let imaginary = axis != ParametricAxis::Real;
+            let c = if imaginary { arena.mul(&[i, b]) } else { b };
+            let c = div_by(arena, c, divisor);
+            let c = small_ratsimp(arena, c);
+            let b = if arena.is_symbol_free(c) {
+                arena.mul(&[c, k_axis])
+            } else {
+                b
+            };
+            part.perpendicular
+                .push(if imaginary { arena.neg(b) } else { b });
+        }
+        Some(None) => return Ok(LimVal { value, weak: true }),
+        // `e/k = ∞ + i·b` by the rules of a limit (`E₁` on its cut, which the
+        // decomposition does not see through): `e = sign(k)·∞ + i·b·k`,
+        // whatever the parts of `k` are.
+        //
+        None if stays_on_an_axis(arena, rest, t) => {}
+        // (Not tried where a function lies on its cut for one sign of a
+        // parameter only: no rule finds one part for both.  `(p − 2)·E₁(y·x)
+        // + …` took up to 1.4 s to be refused.)
+        None if crate::calculus::gruntz::cut_by_a_parameter_at_inf(arena, rest, t) => {
+            return Err(undetermined());
+        }
+        None => {
+            if axis == ParametricAxis::Unknown
+                && crate::transforms::pattern::tree_size_capped(arena, rest, MAX_UNKNOWN_SIZE + 1)
+                    > MAX_UNKNOWN_SIZE
+            {
+                return Err(undetermined());
+            }
+            let q = divide_terms(arena, rest, divisor, t);
+            let depth = depth + PARAMETRIC_DEPTH_STEP;
+            let r = limit_val_parts(arena, q, t, oo, Direction::Both, depth, true);
+            let Some(b) = imaginary_part(arena, r).ok_or_else(undetermined)? else {
+                return Ok(LimVal { value, weak: true });
+            };
+            let bk = arena.mul(&[b, k_axis]);
+            let bk = if arena.is_symbol_free(b) {
+                bk
+            } else {
+                small_ratsimp(arena, bk)
+            };
+            match axis {
+                ParametricAxis::Real => part.perpendicular.push(bk),
+                ParametricAxis::Imaginary(_) => part.perpendicular.push(arena.neg(bk)),
+                ParametricAxis::Off | ParametricAxis::Unknown => {
+                    part.whole.push(arena.mul(&[i, bk]));
+                }
+            }
+        }
+    }
+    let shift = axis.finish(arena, part);
+    if arena.is_zero_structural(shift) {
+        return Ok(LimVal::exact(value));
+    }
+    let shift = parameters.restore(arena, shift);
+    let v = arena.add(&[value, shift]);
+    let v = crate::transforms::eval::eval(arena, v);
+    if is_valid_limit_value(arena, v, t) {
+        Ok(LimVal::exact(v))
+    } else {
+        Err(undetermined())
+    }
+}
+
+/// Does `e` stay on one axis as `t → ∞`, or off both, for generic values of
+/// its parameters: `e = R·g(F(u))` with `R` real for all large `t`, `F` one
+/// function whose branch cut lies on the real line at a real argument `u → u₀`,
+/// `u₀` with parameters, and `g` a real function (`x²·K₁(k + 1/x)`, `x/J_ν(y +
+/// 1/x)`, `x·(Ci(k + 1/x) + z)`)?  Then the infinity `sign(g(F(u₀)))·∞` has no
+/// finite part perpendicular to an axis.
+///
+/// Along the real line, off the cut and inside it, `F` and with it `g(F)` are
+/// real-analytic, so on an interval of `u₀` `g(F)` is on one axis throughout,
+/// also at the `u` near `u₀` (real off the cut; `J_{−1/2}` imaginary on it), or
+/// but at isolated points on none, where a direction claims nothing about a
+/// finite part.  A power `u^r` of a real exponent needs no `u₀`: it stays on one
+/// ray for each sign of `u` (`√(4x·y)` at `∞`).  A constant next to `F` that holds a function on its own cut
+/// may break this (`K₁(y + 1/x) + iπ·I₁(−y)`): every constant is to be real.
+fn stays_on_an_axis(arena: &mut Arena, e: ExprId, t: ExprId) -> bool {
+    let mut function: Option<ExprId> = None;
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let Some((u, cut)) = branch_cut_of(arena, id) else {
+            continue;
+        };
+        if !crate::base::walk::contains(arena, id, t)
+            || crate::calculus::gruntz::real_for_generic_parameters_at_inf(arena, id, t)
+        {
+            continue;
+        }
+        let others_real = arena.children(id).into_iter().all(|c| {
+            c == u || (!crate::base::walk::contains(arena, c, t) && inner_known_real(arena, c))
+        });
+        if function.is_some()
+            || !others_real
+            || matches!(cut, BranchCut::None | BranchCut::ImaginaryAxis)
+            || !crate::base::walk::contains(arena, u, t)
+            || !crate::calculus::gruntz::real_for_generic_parameters_at_inf(arena, u, t)
+        {
+            return false;
+        }
+        if !matches!(arena.node(id), ExprNode::Pow(..)) {
+            match crate::calculus::gruntz::limit_pos_inf(arena, u, t) {
+                Ok(l) if !contains_singular_atom(arena, l) && !arena.is_symbol_free(l) => {}
+                _ => return false,
+            }
+        }
+        function = Some(id);
+    }
+    let Some(f) = function else {
+        return false;
+    };
+    // (a symbol without assumptions, which `inner_known_real` reads as real)
+    let value = arena.internal_symbol("__cut_value");
+    let h = crate::transforms::subs::subs(arena, e, f, value);
+    // `R·g`, or a sum of such terms with the same `g`.
+    let terms: Vec<ExprId> = match arena.node(h) {
+        ExprNode::Add(ts) => ts.to_vec(),
+        _ => vec![h],
+    };
+    let mut common: Option<ExprId> = None;
+    for term in terms {
+        let factors: Vec<ExprId> = match arena.node(term) {
+            ExprNode::Mul(fs) => fs.to_vec(),
+            ExprNode::Neg(u) => vec![*u],
+            _ => vec![term],
+        };
+        let mut g: Vec<ExprId> = Vec::new();
+        for c in factors {
+            let varies = crate::base::walk::contains(arena, c, t);
+            let real = if varies {
+                crate::calculus::gruntz::real_for_generic_parameters_at_inf(arena, c, t)
+            } else {
+                inner_known_real(arena, c)
+            };
+            let holds_value = crate::base::walk::contains(arena, c, value);
+            if !real || (varies && holds_value) {
+                return false;
+            }
+            if holds_value {
+                g.push(c);
+            }
+        }
+        let g = arena.mul(&g);
+        if !crate::base::walk::contains(arena, g, value) || common.is_some_and(|c| c != g) {
+            return false;
+        }
+        common = Some(g);
+    }
+    common.is_some()
+}
+
+/// `e/k`, the terms of `e` with the same factor in `t` taken together: `(y −
+/// 1)·g + h` over `k = y − 1` is `g + h/(y − 1)`, also after an expansion
+/// (`y·g − g + h`).
+fn divide_terms(arena: &mut Arena, e: ExprId, k: NonzeroExpr, t: ExprId) -> ExprId {
+    let e = expand_small(arena, e);
+    let terms: Vec<ExprId> = match arena.node(e) {
+        ExprNode::Add(ts) => ts.to_vec(),
+        _ => vec![e],
+    };
+    // (the factor in `t`, the sum of its coefficients), in the order met
+    let mut groups: Vec<(ExprId, Vec<ExprId>)> = Vec::with_capacity(terms.len());
+    for term in terms {
+        let (term, sign) = match *arena.node(term) {
+            ExprNode::Neg(u) => (u, arena.neg_one()),
+            _ => (term, arena.one()),
+        };
+        let (mut consts, deps) = match arena.node(term).clone() {
+            ExprNode::Mul(fs) => split_by_var(arena, &fs, t),
+            _ => split_by_var(arena, &[term], t),
+        };
+        consts.push(sign);
+        let c = arena.mul(&consts);
+        let f = arena.mul(&deps);
+        match groups.iter_mut().find(|(g, _)| *g == f) {
+            Some((_, cs)) => cs.push(c),
+            None => groups.push((f, vec![c])),
+        }
+    }
+    let mut out: Vec<ExprId> = Vec::with_capacity(groups.len());
+    for (f, cs) in groups {
+        let c = arena.add(&cs);
+        let c = div_by(arena, c, k);
+        let c = small_ratsimp(arena, c);
+        out.push(arena.mul(&[c, f]));
+    }
+    let q = arena.add(&out);
+    crate::transforms::eval::eval(arena, q)
+}
+
+/// `e` expanded, a large one (or one with a large expansion) as it is.
+fn expand_small(arena: &mut Arena, e: ExprId) -> ExprId {
+    if crate::transforms::pattern::tree_size_capped(arena, e, MAX_EXPAND_SIZE + 1) > MAX_EXPAND_SIZE
+        || expansion_cost_estimate(arena, e) > MAX_EXPANSION_COST
+    {
+        return e;
+    }
+    let x = crate::transforms::expand::expand(arena, e);
+    crate::transforms::eval::eval(arena, x)
+}
+
+/// `q` simplified as a rational function, a large one only evaluated.
+fn small_ratsimp(arena: &mut Arena, q: ExprId) -> ExprId {
+    let q = crate::transforms::eval::eval(arena, q);
+    if crate::transforms::pattern::tree_size_capped(arena, q, MAX_EXPAND_SIZE + 1)
+        <= MAX_EXPAND_SIZE
+    {
+        crate::simplify::ratsimp::ratsimp(arena, q)
+    } else {
+        q
+    }
 }
 
 /// `e` with the inverse functions of a purely imaginary argument `i·y` (`y`

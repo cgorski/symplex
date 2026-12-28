@@ -1952,12 +1952,21 @@ impl Expr<Numeric> {
 
     /// Like [`integrate`](Self::integrate), but returns `Err` if the result
     /// contains unevaluated forms (e.g. formal `Integral` nodes).
+    ///
+    /// [`SymplexError::BudgetExhausted`] of kind
+    /// [`BudgetKind::Work`](crate::BudgetKind::Work) if the work of the
+    /// caller's [`Budget`](crate::Budget) was spent before an antiderivative
+    /// was found.
     pub fn try_integrate(&self, var: &Ex) -> Result<Ex, SymplexError> {
+        let _call = self.inner.enter();
         let result = self.integrate(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "integrate",
-                reason: "integral contains unevaluated forms".into(),
+            Err(match crate::base::budget::stop() {
+                Some(hit) => hit.refusal("integrate"),
+                None => SymplexError::ComputationFailed {
+                    operation: "integrate",
+                    reason: "integral contains unevaluated forms".into(),
+                },
             })
         } else {
             Ok(result)
@@ -3759,7 +3768,11 @@ impl Expr<Numeric> {
                     };
                     drop(inner);
                     let found: Vec<Ex> = solutions.into_iter().map(|sol| self.wrap(sol)).collect();
-                    if let Some(coeffs) = coeffs.filter(|cs| cs.len() >= 2) {
+                    // (As many roots as the degree are all: the count is a gcd,
+                    // `n²` operations for `x^65536 − 2`.)
+                    if let Some(coeffs) =
+                        coeffs.filter(|cs| cs.len() >= 2 && found.len() < cs.len() - 1)
+                    {
                         let coeffs: Vec<Ex> = coeffs.into_iter().map(|c| self.wrap(c)).collect();
                         if let Some(n) =
                             crate::domains::linalg::algebraic_poly_distinct_root_count(&coeffs)
@@ -4516,12 +4529,15 @@ impl Expr<Numeric> {
     ///
     /// One kind of expression is not rounded to the nearest `f64`: one that
     /// contains an unevaluated definite integral (`Integral(f, x, a, b)`).
-    /// Its quadrature runs in `f64` and is certified to 8 digits (a relative
+    /// Its quadrature runs in `f64` and is checked to 8 digits (a relative
     /// error below `2⁻³⁰`), which keeps it a matter of microseconds; the
     /// value is usually good to 12 digits or more, and the nearest `f64` for
     /// about a third of such integrals.  For the nearest `f64` of such a
     /// value, parse `eval_decimal(20)`: the arbitrary-precision quadrature,
-    /// some hundred times slower.  (Up to 0.60 this paragraph was missing,
+    /// some hundred times slower.  Either way the value of a numeric integral
+    /// is an estimate with a checked error, not a proof (see
+    /// [`integrate_numeric`](Ex::integrate_numeric)), and it decides no
+    /// sign, zero test or comparison.  (Up to 0.60 this paragraph was missing,
     /// and the first one read as a promise for every expression.)
     ///
     /// # Errors

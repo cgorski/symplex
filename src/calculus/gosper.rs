@@ -718,7 +718,7 @@ const MAX_BINOMIAL_POLY_DEGREE: i64 = 32;
 /// `f = P(k)·H(k)` with `P` the product of the factors of `f` that are
 /// polynomials in `k` over ℚ (a `C(k + a, m)` with a literal `m` is one),
 /// `H` the rest.
-fn split_polynomial_factor(arena: &mut Arena, f: ExprId, k: ExprId) -> (Poly, ExprId) {
+pub(crate) fn split_polynomial_factor(arena: &mut Arena, f: ExprId, k: ExprId) -> (Poly, ExprId) {
     let factors: Vec<ExprId> = match arena.node(f) {
         ExprNode::Mul(cs) => cs.to_vec(),
         _ => vec![f],

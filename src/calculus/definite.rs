@@ -34,7 +34,11 @@
 //!    handled as improper integrals.  A numeric sign-change guard on every
 //!    denominator catches zeros the symbolic solver missed; if a
 //!    singularity cannot be placed relative to symbolic bounds the
-//!    integral is left unevaluated rather than guessed.
+//!    integral is left unevaluated rather than guessed.  A line `p·x + q` in
+//!    a denominator, a logarithm or a power whose two end values have one
+//!    proved sign has no zero between them, wherever the solver puts it
+//!    (`−b/(a − b)` for `a·x + b·(1 − x)`): `linear_factors` integrates these
+//!    for every admissible parameter value, `a = b` included.
 //! 5. **Fundamental theorem.** An antiderivative `F` is obtained from the
 //!    indefinite integrator.  Its own discontinuities inside the interval
 //!    (e.g. the `atan(tan(x/2))` jump produced by the Weierstrass
@@ -88,11 +92,13 @@ mod branch_cuts;
 mod endpoints;
 mod gauss_kronrod;
 mod known_values;
+mod linear_factors;
 mod special_integrands;
 use branch_cuts::*;
 use endpoints::*;
 pub use gauss_kronrod::*;
 use known_values::*;
+use linear_factors::*;
 use special_integrands::*;
 
 /// Maximum nesting of interval splits before giving up.
@@ -589,10 +595,31 @@ fn integrate_ordered(
     }
 
     // ── Breakpoint analysis → pieces ────────────────────────────────
-    let pieces = split_at_breakpoints(arena, f, x, a, b)?;
-    let result = integrate_pieces(arena, f, x, &pieces, depth);
-    if matches!(result, Err(SymplexError::ComputationFailed { .. }))
-        && let Some(v) = log_rational_tail_inverted(arena, f, x, a, b, depth)
+    let result = match split_at_breakpoints(arena, f, x, a, b) {
+        Ok(pieces) => {
+            let result = integrate_pieces(arena, f, x, &pieces, depth);
+            if matches!(result, Err(SymplexError::ComputationFailed { .. }))
+                && let Some(v) = log_rational_tail_inverted(arena, f, x, a, b, depth)
+            {
+                return Ok(v);
+            }
+            result
+        }
+        Err(e) => Err(e),
+    };
+    // ── Linear denominators with parameters of declared sign ────────
+    // Where the analysis above cannot place a zero, or its value divides by
+    // a parameter expression that may be 0.
+    let open = match &result {
+        Ok(v) => has_open_denominator(arena, f, x, *v),
+        Err(e) => matches!(e, SymplexError::ComputationFailed { .. }),
+    };
+    if open && let Some(v) = linear_factor_integral(arena, f, x, a, b, depth) {
+        return Ok(v);
+    }
+    if result.is_err()
+        && open
+        && let Some(v) = line_substituted(arena, f, x, a, b, depth)
     {
         return Ok(v);
     }

@@ -222,6 +222,31 @@ let ctx = Context::with_config(config);
 
 When a computation exceeds these limits, the result stays in unevaluated form rather than consuming unbounded memory. For example, `2^5000` with `max_pow_exponent = 1000` remains as `2^5000` (a `Pow` node) instead of computing a 1,506-digit number.
 
+### A budget for a call
+
+`Budget` (since 0.61) limits what a call may do: an amount of work, a deadline, or a `CancelToken` that another thread can cancel. `Budget::run` puts it in force for a block and returns the value together with the limit that ran out, if one did. `Context::set_budget` sets a default for every call on a context.
+
+```rust
+use symplex::prelude::*;
+use symplex::{Budget, BudgetHit};
+
+fn main() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let f = x.powi(2) * x.sin();
+
+    // Too little work: the unevaluated integral, and the reason.
+    let cut = Budget::work(10).run(|| f.integrate(&x));
+    assert_eq!(cut.hit(), Some(BudgetHit::Work));
+    assert_eq!(cut.into_value().to_string(), "Integral(x^2*sin(x), x)");
+
+    // Nothing of the short attempt is remembered.
+    assert!(!f.integrate(&x).has_unevaluated());
+}
+```
+
+One unit of work is one expression node asked for, so the count does not depend on the machine. **In this release only symbolic integration stops when a budget is spent**, and with it what integrates (the solver of differential equations). Every other operation is counted, runs to its end and is complete; `hit()` reports that it went over. Numeric evaluation, big integers, exact matrices and the statistics in `f64` are not counted yet, so a budget does not protect a program from every slow call.
+
 ## Assumptions
 
 You can declare properties of symbols to help the simplifier:

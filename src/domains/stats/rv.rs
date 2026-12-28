@@ -89,8 +89,10 @@ impl RandomVariable {
         self.dist.support()
     }
 
-    /// The density (continuous) or probability mass function (discrete) as
-    /// an expression in `var`, valid on the support.  SymPy: `density(X)(x)`.
+    /// The density (continuous) or probability mass function (discrete) at
+    /// `var`: 0 at a number outside the support; with a symbol, the formula
+    /// valid on the support ([`Distribution::density`]).  SymPy:
+    /// `density(X)(x)`.
     pub fn density(&self, var: &Ex) -> Ex {
         self.dist.density(var)
     }

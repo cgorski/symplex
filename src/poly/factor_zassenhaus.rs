@@ -104,6 +104,15 @@ pub const PRIMES_TO_TRY: usize = 5;
 /// recombination.  Beyond this the remaining cofactor is returned as-is.
 pub const MAX_RECOMBINATION_SUBSETS: usize = 400_000;
 
+/// Upper bound on the work of the products and trial divisions of the
+/// recombination, in coefficient products times the 64-bit words of the
+/// modulus: about ten seconds.  The number of subsets does not bound it: the
+/// 32 factors of `x¹⁰⁰⁰ + … + x + 1` modulo 5 come in reciprocal pairs, each
+/// union of pairs passes the test of the constant term, and up to 0.60 its
+/// recombination took more than a minute.  Beyond it the remaining cofactor
+/// is returned as with the bound on the subsets.
+const MAX_RECOMBINATION_WORK: u64 = 400_000_000;
+
 /// Maximum number of candidate primes examined before giving up on finding
 /// one for which `f mod p` is square-free.
 const MAX_PRIMES_EXAMINED: usize = 600;
@@ -1098,7 +1107,7 @@ fn subset_sums(degs: &[usize], n: usize) -> Vec<bool> {
 /// (`sympy/polys/factortools.py`, BSD-3; von zur Gathen & Gerhard, *Modern
 /// Computer Algebra*, Algorithms 15.10 and 15.17): the factors are split
 /// into two halves, the two products are lifted together with their Bézout
-/// cofactors from `m` to `m²` until `p^{2^d} ≥ p^k`, and each half is
+/// cofactors from `m` to at most `m²` until `p^k` is reached, and each half is
 /// lifted recursively (depth `⌈log₂ r⌉`).  Until 0.35 this was linear
 /// lifting, one step per power of `p`: the Mignotte bound of a quartic with
 /// 5,000-digit coefficients needs `3^{21000}`, and the 21,000 steps (each
@@ -1144,12 +1153,17 @@ fn lift_tree(f: &[BigInt], p: u64, factors: &[FpPoly], k: u32) -> Vec<Vec<BigInt
         s: to_z(&eg.u),
         t: to_z(&eg.v),
     };
-    let mut m = BigInt::from(p);
-    let mut reached = 1u32;
-    while reached < k {
-        lift = hensel_step(&m, f, &lift);
-        m = &m * &m;
-        reached = reached.saturating_mul(2);
+    // The exponents `1 = e₀ < e₁ < … = k` with `eᵢ₊₁ ≤ 2eᵢ` that end at `k`:
+    // doubled from 1, as up to 0.60, the last one is up to `2k`, and the last
+    // step, the largest, costs up to four times as much.
+    let mut exponents: Vec<u32> = Vec::new();
+    let mut e = k;
+    while e > 1 {
+        exponents.push(e);
+        e = e.div_ceil(2);
+    }
+    for &e in exponents.iter().rev() {
+        lift = hensel_step(&BigInt::from(p).pow(e), f, &lift, e == k);
     }
     let mut out = lift_tree(&lift.g, p, &factors[..half], k);
     out.extend(lift_tree(&lift.h, p, &factors[half..], k));
@@ -1166,22 +1180,28 @@ struct HenselPair {
 }
 
 /// One quadratic Hensel step (SymPy's `dup_zz_hensel_step`, von zur Gathen
-/// & Gerhard Algorithm 15.10): the [`HenselPair`] relations modulo `m`
-/// lifted to `m²` (symmetric representatives).
-fn hensel_step(m: &BigInt, f: &[BigInt], lift: &HenselPair) -> HenselPair {
+/// & Gerhard Algorithm 15.10): the [`HenselPair`] relations modulo `p^d`
+/// lifted to `mm = p^e`, `e ≤ 2d` (symmetric representatives).  The Bézout
+/// cofactors serve the next step only: the last one leaves them.
+fn hensel_step(mm: &BigInt, f: &[BigInt], lift: &HenselPair, last: bool) -> HenselPair {
     let HenselPair { g, h, s, t } = lift;
-    let mm = m * m;
-    let tr = |a: Vec<BigInt>| trunc_symmetric(a, &mm);
+    let tr = |a: Vec<BigInt>| trunc_symmetric(a, mm);
     let e = tr(vz_sub(f, &vz_mul(g, h)));
-    let (q, r) = vz_div_rem_monic(&vz_mul(s, &e), h);
-    let (q, r) = (tr(q), tr(r));
+    let (q, r) = vz_div_rem_monic(&vz_mul(s, &e), h, mm);
     let u = vz_add(&vz_mul(t, &e), &vz_mul(&q, g));
     let gg = tr(vz_add(g, &u));
     let hh = tr(vz_add(h, &r));
+    if last {
+        return HenselPair {
+            g: gg,
+            h: hh,
+            s: Vec::new(),
+            t: Vec::new(),
+        };
+    }
     let u = vz_add(&vz_mul(s, &gg), &vz_mul(t, &hh));
     let b = tr(vz_sub(&u, &[BigInt::one()]));
-    let (c, d) = vz_div_rem_monic(&vz_mul(s, &b), &hh);
-    let (c, d) = (tr(c), tr(d));
+    let (c, d) = vz_div_rem_monic(&vz_mul(s, &b), &hh, mm);
     let u = vz_add(&vz_mul(t, &b), &vz_mul(&c, &gg));
     HenselPair {
         s: tr(vz_sub(s, &d)),
@@ -1269,29 +1289,34 @@ fn vz_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
     vz_trim(out)
 }
 
-/// `(q, r)` with `a = q·h + r`, `deg r < deg h`, for a monic `h` (exact in
-/// `ℤ[x]`).
-fn vz_div_rem_monic(a: &[BigInt], h: &[BigInt]) -> (Vec<BigInt>, Vec<BigInt>) {
+/// `(q, r)` with `a ≡ q·h + r (mod m)`, `deg r < deg h`, for a monic `h`, in
+/// symmetric representatives.  Each coefficient of the quotient is reduced
+/// when it is found: divided in `ℤ[x]` and reduced at the end, as up to
+/// 0.60, the coefficients grow by the size of `m` at every step, to `deg q`
+/// times its bits — the factorization of `x⁶⁰⁰ + x + 1` spent more than a
+/// minute in the lift of its four factors modulo 11.
+fn vz_div_rem_monic(a: &[BigInt], h: &[BigInt], m: &BigInt) -> (Vec<BigInt>, Vec<BigInt>) {
     let mut r = vz_trim(a.to_vec());
     if h.is_empty() || r.len() < h.len() {
-        return (Vec::new(), r);
+        return (Vec::new(), trunc_symmetric(r, m));
     }
-    let m = h.len() - 1;
-    let mut q = vec![BigInt::zero(); r.len() - m];
-    while r.len() > m {
+    let d = h.len() - 1;
+    let mut q = vec![BigInt::zero(); r.len() - d];
+    while r.len() > d {
         let k = r.len() - 1;
-        let Some(qk) = r.pop() else {
+        let Some(top) = r.pop() else {
             break;
         };
-        let s = k - m;
+        let qk = symmetric(top.mod_floor(m), m);
+        let s = k - d;
         if !qk.is_zero() {
-            for (rj, hj) in r[s..].iter_mut().zip(&h[..m]) {
+            for (rj, hj) in r[s..].iter_mut().zip(&h[..d]) {
                 *rj -= &qk * hj;
             }
         }
         q[s] = qk;
     }
-    (vz_trim(q), vz_trim(r))
+    (vz_trim(q), trunc_symmetric(r, m))
 }
 
 /// The linear multifactor lift of 0.35 and before: the reference that
@@ -1388,6 +1413,8 @@ fn recombine(
     let mut f_cur = f.clone();
     let mut found: Vec<ZPoly> = Vec::new();
     let mut budget = MAX_RECOMBINATION_SUBSETS;
+    let words = pk.bits().div_ceil(64);
+    let mut work = 0u64;
     let mut s = 1usize;
 
     'outer: while 2 * s <= g.len() {
@@ -1395,6 +1422,7 @@ fn recombine(
         let n_cur = f_cur.degree().unwrap_or(0);
         let lc_cur = f_cur.coeffs[n_cur].clone();
         let lc_f0 = &lc_cur * &f_cur.coeffs[0];
+        let norm = isqrt_ceil(&f_cur.coeffs.iter().map(|c| c * c).sum());
         let degs: Vec<usize> = g.iter().map(|gi| gi.degree().unwrap_or(0)).collect();
 
         let mut idx: Vec<usize> = (0..s).collect();
@@ -1416,6 +1444,11 @@ fn recombine(
                 let c = symmetric(c, pk);
                 if !c.is_zero() && (&lc_f0 % &c).is_zero() {
                     // Full candidate.
+                    let products = (deg_sum as u64).saturating_mul(n_cur as u64);
+                    work = work.saturating_add(products.saturating_mul(words));
+                    if work > MAX_RECOMBINATION_WORK {
+                        break 'outer;
+                    }
                     let mut cand = ZPoly::constant(lc_cur.mod_floor(pk));
                     for &i in &idx {
                         cand = cand.mul_mod(&g[i], pk);
@@ -1425,7 +1458,13 @@ fn recombine(
                     }
                     cand.normalize();
                     let cand = cand.primitive_part();
-                    if cand.degree().is_some_and(|d| d >= 1)
+                    // A factor of degree `d` has coefficients of at most
+                    // `2^d·‖f‖₂` (Mignotte); those of a wrong candidate have
+                    // the size of the modulus, and its trial division would
+                    // let the quotient grow by that size at each step.
+                    let bound = &norm << deg_sum;
+                    if cand.coeffs.iter().all(|c| c.abs() <= bound)
+                        && cand.degree().is_some_and(|d| d >= 1)
                         && let Some(quot) = f_cur.div_exact(&cand)
                     {
                         found.push(cand);
@@ -1646,17 +1685,109 @@ fn fp_factor_squarefree_monic(a: &FpPoly) -> Vec<FpPoly> {
     out
 }
 
+/// Arithmetic modulo a monic `f` of degree `n ≥ 1` over `GF(p)` for a small
+/// `p`: sums of products are collected in 64 bits and reduced once, where
+/// [`FpPoly`] reduces every product (some six times as slow; the powers
+/// modulo `f` are nearly all of the time of a factorization of high degree).
+struct SmallModulus<'a> {
+    p: u64,
+    /// `⌊(2⁶⁴ − 1)/p⌋`.
+    inverse: u64,
+    f: &'a [u64],
+}
+
+impl<'a> SmallModulus<'a> {
+    /// `None` when `f` is not monic of positive degree, or `2(n + 1)·p²` is
+    /// beyond 64 bits.
+    fn new(f: &'a FpPoly) -> Option<Self> {
+        let p = f.modulus();
+        let f = f.coeffs();
+        let terms = u64::try_from(f.len()).ok()?;
+        let fits = p
+            .checked_mul(p)
+            .and_then(|s| s.checked_mul(terms))
+            .and_then(|s| s.checked_mul(2))
+            .is_some();
+        (fits && f.len() >= 2 && f.last() == Some(&1)).then_some(SmallModulus {
+            p,
+            inverse: u64::MAX / p,
+            f,
+        })
+    }
+
+    /// `x mod p`: the estimated quotient is at most 1 too small.
+    #[inline]
+    fn reduce(&self, x: u64) -> u64 {
+        let q = ((u128::from(x) * u128::from(self.inverse)) >> 64) as u64;
+        let r = x - q * self.p;
+        if r >= self.p { r - self.p } else { r }
+    }
+
+    /// `a·b mod f` for reduced `a`, `b` of degree below `n` (coefficients
+    /// ascending, trailing zeros allowed).
+    fn mul(&self, a: &[u64], b: &[u64]) -> Vec<u64> {
+        let n = self.f.len() - 1;
+        let mut out = vec![0u64; (a.len() + b.len()).max(n + 1) - 1];
+        // At most `n` products below `p²` meet in a coefficient …
+        for (i, &x) in a.iter().enumerate() {
+            if x != 0 {
+                for (o, &y) in out[i..].iter_mut().zip(b) {
+                    *o += x * y;
+                }
+            }
+        }
+        // … and at most `n` more here.
+        for k in (n..out.len()).rev() {
+            let c = self.reduce(out[k]);
+            if c != 0 {
+                let c = self.p - c;
+                for (o, &y) in out[k - n..k].iter_mut().zip(self.f) {
+                    *o += c * y;
+                }
+            }
+        }
+        out.truncate(n);
+        for o in &mut out {
+            *o = self.reduce(*o);
+        }
+        out
+    }
+
+    /// `a^exp mod f`.
+    fn pow(&self, a: &FpPoly, exp: &BigUint) -> FpPoly {
+        let ring = *a.ring();
+        let base = a.rem(&FpPoly::from_coeffs(ring, self.f.to_vec()));
+        let base = base.coeffs();
+        let mut result = vec![1u64];
+        for bit in (0..exp.bits()).rev() {
+            result = self.mul(&result, &result);
+            if exp.bit(bit) {
+                result = self.mul(&result, base);
+            }
+        }
+        FpPoly::from_coeffs(ring, result)
+    }
+}
+
+/// `a^exp mod f`, by [`SmallModulus`] where it applies.
+fn fp_powmod(a: &FpPoly, exp: &BigUint, f: &FpPoly) -> FpPoly {
+    match SmallModulus::new(f) {
+        Some(m) => m.pow(a, exp),
+        None => a.powmod_big(exp, f),
+    }
+}
+
 /// Distinct-degree factorization: returns `[(g, d)]` where every irreducible
 /// factor of `g` has degree exactly `d`.
 fn fp_distinct_degree(a: &FpPoly) -> Vec<(FpPoly, usize)> {
-    let p = a.modulus();
+    let frobenius = BigUint::from(a.modulus());
     let mut result = Vec::new();
     let mut f = a.clone();
     let x = FpPoly::x(*a.ring());
     let mut h = x.clone();
     let mut i = 1usize;
     while f.degree().unwrap_or(0) >= 2 * i {
-        h = h.powmod(p, &f);
+        h = fp_powmod(&h, &frobenius, &f);
         let g = h.sub(&x).gcd(&f);
         if g.degree().unwrap_or(0) > 0 {
             f = f.div(&g);
@@ -1706,7 +1837,7 @@ fn fp_equal_degree(g: &FpPoly, d: usize, rng: &mut XorShift, out: &mut Vec<FpPol
                 split = Some(g1);
                 break;
             }
-            let b = a.powmod_big(&exp, &cur);
+            let b = fp_powmod(&a, &exp, &cur);
             let h = b.sub(&one).gcd(&cur);
             let dh = h.degree().unwrap_or(0);
             if dh > 0 && dh < deg {

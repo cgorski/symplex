@@ -42,7 +42,7 @@ use crate::base::node::{ExprId, ExprNode};
 /// to JSON or any serde-supported format. Use [`Ex::to_tree()`](crate::api::expr::Ex::to_tree) to
 /// convert from an expression handle, and [`Context::from_tree()`](crate::api::context::Context::from_tree) to
 /// convert back.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ExprTree {
     /// A rational number with arbitrary-precision numerator and denominator.
@@ -573,6 +573,307 @@ pub enum ExprTree {
         /// The expression in `var`.
         body: Box<ExprTree>,
     },
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Clone, PartialEq and Drop without recursion
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The walks over the children of an [`ExprTree`] node, written once per
+/// shape of variant: without fields, with boxed children only, with one list
+/// of children; the variants with other data are spelled out.  The matches
+/// are exhaustive, so a new variant does not compile until it is listed.
+macro_rules! child_walks {
+    (
+        atoms { $($atom:ident)* }
+        boxed { $($boxed:ident { $($field:ident),* })* }
+        listed { $($listed:ident { $list:ident })* }
+    ) => {
+        /// This node with every child `c` replaced by `f(c)`, in the order of
+        /// [`push_children`](Self::push_children).
+        fn map_children(&self, f: &mut dyn FnMut(&ExprTree) -> ExprTree) -> ExprTree {
+            match self {
+                $(ExprTree::$atom => ExprTree::$atom,)*
+                $(ExprTree::$boxed { $($field),* } => ExprTree::$boxed {
+                    $($field: Box::new(f($field))),*
+                },)*
+                $(ExprTree::$listed { $list } => ExprTree::$listed {
+                    $list: $list.iter().map(f).collect(),
+                },)*
+                ExprTree::Num { numer, denom } => ExprTree::Num {
+                    numer: numer.clone(),
+                    denom: denom.clone(),
+                },
+                ExprTree::Symbol { name } => ExprTree::Symbol { name: name.clone() },
+                ExprTree::PhysicalConstant { name, value } => ExprTree::PhysicalConstant {
+                    name: name.clone(),
+                    value: Box::new(f(value)),
+                },
+                ExprTree::Piecewise { pieces } => ExprTree::Piecewise {
+                    pieces: pieces.iter().map(|(v, c)| (f(v), f(c))).collect(),
+                },
+                ExprTree::Apply { name, args } => ExprTree::Apply {
+                    name: name.clone(),
+                    args: args.iter().map(f).collect(),
+                },
+                ExprTree::Interval { start, end, flags } => ExprTree::Interval {
+                    start: Box::new(f(start)),
+                    end: Box::new(f(end)),
+                    flags: *flags,
+                },
+                ExprTree::RootOf { poly, var, index } => ExprTree::RootOf {
+                    poly: Box::new(f(poly)),
+                    var: var.as_ref().map(|v| Box::new(f(v))),
+                    index: Box::new(f(index)),
+                },
+            }
+        }
+
+        /// Append the children of this node to `out`, in order.
+        fn push_children<'t>(&'t self, out: &mut Vec<&'t ExprTree>) {
+            match self {
+                $(ExprTree::$atom => {})*
+                $(ExprTree::$boxed { $($field),* } => {
+                    $(out.push($field);)*
+                })*
+                $(ExprTree::$listed { $list } => out.extend($list),)*
+                ExprTree::Num { .. } | ExprTree::Symbol { .. } => {}
+                ExprTree::PhysicalConstant { value, .. } => out.push(value),
+                ExprTree::Piecewise { pieces } => {
+                    out.extend(pieces.iter().flat_map(|(v, c)| [v, c]));
+                }
+                ExprTree::Apply { args, .. } => out.extend(args),
+                ExprTree::Interval { start, end, .. } => {
+                    out.push(start);
+                    out.push(end);
+                }
+                ExprTree::RootOf { poly, var, index } => {
+                    out.push(poly);
+                    out.extend(var.as_deref());
+                    out.push(index);
+                }
+            }
+        }
+
+        /// Move every child that has children of its own to `out`, an atom
+        /// left in its place.
+        fn take_compound_children(&mut self, out: &mut Vec<ExprTree>) {
+            let mut take = |child: &mut ExprTree| {
+                if !child.is_atom() {
+                    out.push(std::mem::replace(child, ExprTree::NaN));
+                }
+            };
+            match self {
+                $(ExprTree::$atom => {})*
+                $(ExprTree::$boxed { $($field),* } => {
+                    $(take($field);)*
+                })*
+                $(ExprTree::$listed { $list } => $list.iter_mut().for_each(take),)*
+                ExprTree::Num { .. } | ExprTree::Symbol { .. } => {}
+                ExprTree::PhysicalConstant { value, .. } => take(value),
+                ExprTree::Piecewise { pieces } => {
+                    for (v, c) in pieces {
+                        take(v);
+                        take(c);
+                    }
+                }
+                ExprTree::Apply { args, .. } => args.iter_mut().for_each(take),
+                ExprTree::Interval { start, end, .. } => {
+                    take(start);
+                    take(end);
+                }
+                ExprTree::RootOf { poly, var, index } => {
+                    take(poly);
+                    if let Some(var) = var {
+                        take(var);
+                    }
+                    take(index);
+                }
+            }
+        }
+
+        /// Is this a node of a variant that has no children?
+        fn is_atom(&self) -> bool {
+            matches!(
+                self,
+                $(ExprTree::$atom)|* | ExprTree::Num { .. } | ExprTree::Symbol { .. }
+            )
+        }
+    };
+}
+
+impl ExprTree {
+    child_walks! {
+        atoms {
+            Pi E ImaginaryUnit EulerGamma Catalan GoldenRatio Infinity NegInfinity
+            ComplexInfinity NaN BoolTrue BoolFalse EmptySet UniversalSet
+        }
+        boxed {
+            Pow { base, exp }
+            Neg { inner }
+            Sin { arg }
+            Cos { arg }
+            Tan { arg }
+            Exp { arg }
+            Ln { arg }
+            Sqrt { arg }
+            Abs { arg }
+            Asin { arg }
+            Acos { arg }
+            Atan { arg }
+            Atan2 { y, x }
+            Sinh { arg }
+            Cosh { arg }
+            Tanh { arg }
+            Asinh { arg }
+            Acosh { arg }
+            Atanh { arg }
+            Sign { arg }
+            Heaviside { arg }
+            DiracDelta { arg }
+            Gamma { arg }
+            LogGamma { arg }
+            Digamma { arg }
+            Erf { arg }
+            Erfc { arg }
+            LambertW { arg }
+            Beta { a, b }
+            Re { arg }
+            Im { arg }
+            Conjugate { arg }
+            Arg { arg }
+            Si { arg }
+            Ci { arg }
+            Ei { arg }
+            Li { arg }
+            Zeta { arg }
+            Polygamma { n, arg }
+            KroneckerDelta { i, j }
+            Floor { arg }
+            Ceiling { arg }
+            Gt { lhs, rhs }
+            Ge { lhs, rhs }
+            Eq_ { lhs, rhs }
+            Ne { lhs, rhs }
+            Not { arg }
+            Derivative { body, var }
+            Integral { body, var }
+            DefiniteIntegral { body, var, lower, upper }
+            Sum { body, var, lower, upper }
+            Product_ { body, var, lower, upper }
+            SetComplement { set, universe }
+            Limit { body, var, point }
+            Series { body, var, point, order }
+            LaplaceTransform { body, t, s }
+            InverseLaplaceTransform { body, s, t }
+            Residue { body, var, point }
+            DSolve { expr, func, var }
+            RootSum { poly, body, sumvar }
+            ConditionSet { var, condition }
+            Subs { body, var, point }
+            ImageSet { var, body }
+        }
+        listed {
+            Add { terms }
+            Mul { factors }
+            Min { args }
+            Max { args }
+            And { args }
+            Or { args }
+            FiniteSet { elements }
+            SetUnion { sets }
+            SetIntersection { sets }
+        }
+    }
+
+    /// Same variant and same data beside the children (whose number the
+    /// caller compares).
+    fn same_node(&self, other: &ExprTree) -> bool {
+        match (self, other) {
+            (
+                ExprTree::Num { numer, denom },
+                ExprTree::Num {
+                    numer: numer2,
+                    denom: denom2,
+                },
+            ) => numer == numer2 && denom == denom2,
+            (ExprTree::Symbol { name }, ExprTree::Symbol { name: name2 })
+            | (
+                ExprTree::PhysicalConstant { name, .. },
+                ExprTree::PhysicalConstant { name: name2, .. },
+            )
+            | (ExprTree::Apply { name, .. }, ExprTree::Apply { name: name2, .. }) => name == name2,
+            (ExprTree::Interval { flags, .. }, ExprTree::Interval { flags: flags2, .. }) => {
+                flags == flags2
+            }
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+}
+
+/// Post-order over an explicit stack: a tree can be as deep as its builder
+/// made it (up to 0.60.1 the derived `Clone` called itself once per level,
+/// and a tree nested some 10,000 deep overflowed a thread's stack, which
+/// aborts the process).
+impl Clone for ExprTree {
+    fn clone(&self) -> ExprTree {
+        enum Visit<'t> {
+            Enter(&'t ExprTree),
+            Leave(&'t ExprTree),
+        }
+        let mut done: Vec<ExprTree> = Vec::new();
+        let mut children = Vec::new();
+        let mut stack = vec![Visit::Enter(self)];
+        while let Some(visit) = stack.pop() {
+            match visit {
+                Visit::Enter(node) if !node.is_atom() => {
+                    stack.push(Visit::Leave(node));
+                    node.push_children(&mut children);
+                    stack.extend(children.drain(..).map(Visit::Enter));
+                }
+                // The last child was copied first: the first is on top.
+                Visit::Enter(node) | Visit::Leave(node) => {
+                    let copy = node.map_children(&mut |_| done.pop().unwrap_or(ExprTree::NaN));
+                    done.push(copy);
+                }
+            }
+        }
+        done.pop().unwrap_or(ExprTree::NaN)
+    }
+}
+
+/// Node by node over an explicit stack (derived, and recursive, up to
+/// 0.60.1).
+impl PartialEq for ExprTree {
+    fn eq(&self, other: &ExprTree) -> bool {
+        let (mut left, mut right) = (vec![self], vec![other]);
+        while let (Some(a), Some(b)) = (left.pop(), right.pop()) {
+            if !a.same_node(b) {
+                return false;
+            }
+            a.push_children(&mut left);
+            b.push_children(&mut right);
+            if left.len() != right.len() {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Takes the tree apart over an explicit stack: every node is freed with
+/// atoms for children (the compiler's own drop called itself once per level
+/// up to 0.60.1).  Because of this `Drop`, a field cannot be moved out of an
+/// owned `ExprTree` by a pattern: match on a reference, or take the child
+/// with [`std::mem::replace`].
+impl Drop for ExprTree {
+    fn drop(&mut self) {
+        let mut stack = Vec::new();
+        self.take_compound_children(&mut stack);
+        while let Some(mut node) = stack.pop() {
+            node.take_compound_children(&mut stack);
+        }
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

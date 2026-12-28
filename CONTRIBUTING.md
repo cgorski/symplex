@@ -143,7 +143,10 @@ versions (`cargo update`) and `cargo check` on the oldest ones the
 manifests allow (`cargo update -Z direct-minimal-versions`, on Rust 1.93
 and on stable, all four crates).  When it goes red: latest — fix the code
 or pin the dependency with the reason in `Cargo.toml`; minimal — raise the
-floor.  The side crates
+floor.  Before you replace a dependency that was withdrawn (yanked) or has a
+security advisory, find out why — the registry's record, the project's
+changelog and issues, RustSec, the difference of the sources — and write the
+reason into the CHANGELOG.  The side crates
 (`symplex-macros`, `symplex-build`, `symplex-wasm`, `fuzz`, `rubi-harness`,
 `probes/*`) keep their locks untracked and resolve on their own
 (`.gitignore`).  Users of the library do not get our lock, so when a
@@ -440,6 +443,8 @@ code (see "Type rules that keep bug classes out").
 | `Truth`, `SignSet`, `Evidence`, `Verdict<T>` | `src/base/truth.rs` | Three-valued decisions, the set of signs a finite value can have, and how a decision was established. See "Decisions: `Truth`, signs and evidence". |
 | `SolveCx`, `Domain`, `Solutions` | `src/transforms/solve/{context,outcome}.rs` | The domain of the unknown, passed explicitly through the solvers, and their outcome (`Complete` / `Partial` / `Refused`). See "Solving". |
 | `Work`, `WorkScope`, `BudgetKind` | `src/base/budget.rs` | Deterministic work budgets carried by the arena. See "Budgets count work". |
+| `Budget`, `CancelToken`, `Budgeted`, `CallScope` | `src/base/budget.rs` | The caller's budget, its meter (one per thread) and its scopes. See "Budgets count work". |
+| `Integer`, `Rational`, `Decimal`, `Complex64` | `src/base/number/` | The library's own number types (`symplex::num`, since 0.61), to replace `BigInt`, `Ratio<BigInt>` and `num_complex::Complex64` everywhere; nothing else uses them yet. Their operators are written by one macro, `number_ops!` (`ops.rs`): a new form goes there, for all types. No `From` a foreign number type (a trait impl is public): `pub(crate)` functions `from_bigint`, `into_bigint`. |
 | `Context` | `src/api/context.rs` | User-facing entry point. Owns an arena + assumption cache. |
 | `Expr<S>` / `Ex` | `src/api/expr.rs` | User-facing expression handle. Carries a context reference + ExprId. |
 | `Poly` (internal) | `src/poly/dense.rs` | Dense univariate polynomial over `Ratio<BigInt>`. Type alias for `GenPoly<Ratio<BigInt>>`; `pub(crate)`. |
@@ -470,7 +475,7 @@ The user never sees `ExprId` directly. They hold `Ex`, which is:
 ```rust
 pub struct Expr<S: Sort> {
     pub(crate) ctx_id: CtxId,           // which context this belongs to
-    pub(crate) inner: Arc<RwLock<ContextInner>>,  // pointer to the context
+    pub(crate) inner: Arc<ContextLock>,  // pointer to the context (an RwLock)
     id: ExprId,                          // PRIVATE — index into the arena
     pub(crate) _sort: PhantomData<S>,    // Numeric, Boolean, or SetValued
 }
@@ -558,7 +563,13 @@ matrices of mismatched shapes (`&a + &b`; `add`/`sub`/`matmul` return a
 (`try_with_halfspace` returns a `Result`) and the compile-time
 `const_assert_dim!` macro.  Every other operation that can fail returns
 `Result`, `Option`, or an unevaluated form.  Tests are free to unwrap;
-`debug_assert!` is acceptable for internal invariants.
+`debug_assert!` is acceptable for internal invariants, and only for what
+cannot fail: up to 0.60.1 one asserted that a determinant is never refused,
+and `eigenvals` panicked in a debug build.
+
+`/`, `%` and the plain division methods of `num::Integer` and
+`num::Rational` panic on a zero divisor, as Rust's integers do; library code
+uses the `checked_` forms unless the divisor is known not to be zero.
 
 A second, shrinking category is **runtime `assert!`/`assert_eq!`/`assert_ne!`
 on caller-supplied shapes and preconditions** — 82 sites in 19 files at 0.22,
@@ -1070,7 +1081,7 @@ for every node up to 0.59.
 
 Tests are in `tests/` (integration tests: about 12,100 `#[test]` functions
 in about 590 source files) and inline `#[cfg(test)]` modules (about 3,000
-unit tests).  At 0.60 `cargo nextest run` runs about 15,130 tests (15 more
+unit tests).  At 0.61 `cargo nextest run` runs about 15,540 tests (15 more
 are skipped: the `#[ignore]`d ones), and `cargo test --doc` about 1,370
 doctests: the API examples and the Rust blocks of `README.md` and the book
 (`src/doctests.rs` includes `README.md` and every book chapter, so
@@ -1433,9 +1444,9 @@ first: one input that fails every night hides the others (the tree of 0.58
 was red for five weeks on two slow inputs, and a report of 2026-11-11, a false
 positive of the harness, went unread).  `fuzz_stats` checks the symbolic
 distributions by properties decided exactly or from certified digits; a
-quadrature that disagrees is re-decided by the certified
-`integrate_numeric_decimal`, whose digits are final (since 0.60.1 a
-certified value that contradicts the expected one fails the check; before,
+quadrature that disagrees is re-decided by `integrate_numeric_decimal` (an
+estimate with a checked error), whose digits are final for the test (since
+0.60.1 such a value that contradicts the expected one fails the check; before,
 the range was split and asked again, and the verdict depended on the
 clock), a refusal is skipped (never a failure), and a
 slow refusal is a timeout and a finding.  It draws distribution parameters
@@ -1467,8 +1478,8 @@ set (data files `cases/<prefix>_*.tsv`, its scipy mapping and mpmath formula
 in `refs.py`); run the oracle before a release that touches `stats` or the
 special functions it uses (`betainc`, `gammainc`, `erfc`, `erfinv`, `ln Γ`).
 
-**When a release may be tagged.**  CI, the statistics oracle and the 13
-randomized targets are green on the commit.  One exception: an input that
+**When a release may be tagged.**  CI, the tests on Windows and macOS, the
+statistics oracle and the 13 randomized targets are green on the commit.  One exception: an input that
 is only *slow* does not hold up the release when a replay on both builds
 shows it to be as slow on the previous release (within a factor of 1.2); it
 is then listed in the CHANGELOG's known issues.  A failed check, a wrong
@@ -1592,6 +1603,10 @@ tuple is one of these, which stay:
 - **enum tuple variants** (`ExprNode::Pow(base, exp)`): always destructured
   by a pattern that names each field at the site.
 
+`symplex::num` returns records even for the conventional pairs:
+`num::DivRem` for a division with remainder, `num::RationalParts` for the
+parts of a fraction, `num::ExtendedGcd` for Bézout's identity.
+
 The rule is not absolute — the goal is to remove a class of stupid mistake
 where a type does it for free, not to wrap every pair.  It is
 **enforced** by `tests/unit/test_homogeneous_tuples.rs`, a `syn`-based
@@ -1690,7 +1705,14 @@ relation holds only between real numbers: the inequality solvers return the
 empty set where a side is certainly not real (`logic::known_nonreal` for a
 constant side or bound, `inequalities::real_points` for a side with the
 variable), take a plain parameter for real, and refuse a bound whose
-realness is undecided.  Up to 0.59 the evaluator gave ℝ and the universal
+realness is undecided.  Whether a side is real is asked of
+`inequalities::real_points` (`where_real`, since 0.61): real wherever it is
+defined, real on a given set, or an error.  "The imaginary part was not
+found" is an error, never "real": up to 0.60.1 only a literal `i` was looked
+for, and `t + acos 2 > 2t + acos 2` held on `(−∞, 0)`.  In the sign chart
+`±∞` is a value with a sign (`ValueSign::Infinite`) but no real number: it
+satisfies a relation and is no endpoint; only `ValueSign::Undefined`
+excludes a point.  Up to 0.59 the evaluator gave ℝ and the universal
 set one value and asked none of this: `{i} ⊆ ℝ` was true, `{i} \ ℝ = ∅`,
 `{i} ∪ ℝ = ℝ`, `U \ {0} = ℝ \ {0}`, and `|t| + i > 0` held on `(−i, ∞) ∪
 (−∞, i)`.
@@ -1816,6 +1838,16 @@ verdict of a public query that is meant for every value of the symbols
 (`is_diagonalizable` → `Some(true)`) needs more than the generic
 elimination: a quantity proved finite and nonzero at every point (up to
 0.60.0 `[[1, 1], [0, x]]`, a Jordan block at `x = 1`, was `Some(true)`).
+The same holds for the "no" (since 0.61): a verdict "for no value of the
+symbols" is never read off an elimination with generic pivots; it needs an
+expression that vanishes nowhere (`nonzero_everywhere`, `no_common_zero`).
+Up to 0.60.1 `[[1, x], [0, 1]]`, the identity at `x = 0`, was `Some(false)`.
+A caller that refuses an undecided pivot takes `ClosureOracle::deciding`:
+the elimination ends there.  Going on divides by an entry that is most often
+an exact zero (up to 0.60.1 `eigenvects` did not return for that reason).
+The solves of `eigenvects` and `jordan_form` are charged to
+`EliminationWork`; where they give up, `CharPolyRoute` finds the vectors
+without an elimination.
 
 **Float evidence** (`tests/unit/test_float_evidence.rs`).  A computed
 float compared with a small threshold (`|v| < 1e-12`, `z.im == 0.0`) is a
@@ -2005,6 +2037,24 @@ integral whose quadrature refuses is evaluated from its closed form
 raised in precision until it certifies the working precision, since
 `evalf` reads an integral's ball around 0 as an integral equal to 0.
 
+**Closed forms with parameters.**  A closed form names the values it does
+not hold for: a denominator not proved nonzero belongs in a `Piecewise`
+branch with its condition.  For a linear factor of the integrand the signs
+of its two end values settle that it has no zero between them, also where
+the sign of its slope is open (`definite/linear_factors.rs`, since 0.61);
+`has_open_denominator` finds a value that is divided by something that may
+be 0.
+
+**A quadrature is told where to look.**  Two rules that agree prove nothing
+about a place neither has a node in.  `evalf/mass.rs` finds where each term
+of an integrand keeps its mass, in logarithms, and only *locates*: a cut is
+sound wherever it is, and the integrand is integrated whole (integrating
+term by term is not sound: `(e^-x - e^-2x)/x`).  A new `f64` route over an
+integrand records its nodes and asks `evalf::f64_quadrature_visited` before it
+returns a value.  The value of an integral is an estimate: it decides no
+zero test, sign, comparison or convergence (`evalf_settled` and
+`summation::abs_less_than_one` ask for an unevaluated node first).
+
 **Quadrature tails and underflow.**  What an integrand does beyond the last
 point a quadrature sampled is never read from the samples.  An `f64` tail is
 trusted only when the integrand's constants lie within the samples' reach
@@ -2151,7 +2201,8 @@ raw comparisons left per file (identity checks that decide nothing, each
 commented, and the calculus files, which migrate with their deciders).
 Direct substitution in a limit never stops where the `Poles` facet of the
 `funcs!` table puts a pole (`limit::tabulated_pole`): at an integer `≤ 0` (or
-a value not proved nonzero) it refuses, and at a `0`/`1` place it accepts
+a value not proved nonzero) it refuses, or gives the condition under which
+the place is off the poles (next paragraph), and at a `0`/`1` place it accepts
 only a value folded to a proved-finite constant or a parameter that makes
 the function regular there; `B` at a pole is rewritten as a ratio of `Γ`
 (`beta_poles_as_gamma`).  At `zoo` the library functions are tabulated by
@@ -2177,6 +2228,24 @@ infinities the constructors fold keep their extended-real reading
 ratio keeps its value (`B(−3, 1) = −1/3`).  What `0` and `zoo` times a
 quantity that vanishes on a region are (`0/0^e`, `0/H(y)`) is under
 "Piecewise parameters".
+
+**Poles that a step or an integer hides** (since 0.61).  A step function
+takes values on whole regions of its parameters: `calculus_util::step_part`
+lists them (`H` 0 and 1, `sign` ±1, a `min`/`max` its arguments, a
+`Piecewise` its pieces, `⌊·⌋`/`⌈·⌉` an integer symbol with the known sign),
+and both the zero test of a constant (`vanishes_at_a_step_value`) and the
+pole test of an argument (`limit::nonpositive_integer_place`) ask it; never
+test a value with a step in it by a sample or by its structure.  A symbol
+declared an integer is a generic point for a zero (`k − 3`) but not for the
+poles of `Γ` (half of the integers).  A function off its poles for a part of
+the parameters is `TabulatedPole::Region` with the conditions: internal
+limits, Gruntz and series refuse it, only the public `limit_dir` returns the
+value with the condition.  Poles the `Poles` facet does not describe
+(`Poles::Other`: `betainc`, `n!`, `Hₙ`, `tan`, `atanh`) are in
+`limit::other_pole`; a new function with such poles is added there.  A
+Gruntz value `sign(k)·∞` is only a direction: `with_parametric_part` adds the
+finite part or refuses.  "Not shown off a cut" is not "on the cut": where
+the sign depends on a parameter, refuse.
 
 **Symbols pinned to a value.**  A symbol whose assumptions allow one value
 (`zero`, `even ∧ prime`, a positive integer neither prime nor composite:
@@ -2683,6 +2752,28 @@ golden corpus (record it with an instrumented build), it is shown harmless
 by a hunt of the class with the frozen base as "before", and where the rule
 has a cheap way to succeed beyond the bound (an integral already in the
 memo) the bound shortens the search instead of ending it.
+Since 0.61 `solve` factors over ℤ up to `closed_forms::MAX_FACTORED_DEGREE`
+(`n³` operations a prime) and lists `RootOf` of the square-free rest beyond;
+the recombination counts products times words
+(`factor_zassenhaus::MAX_RECOMBINATION_WORK`), not subsets; a step of the
+Aberth iteration counts pairs times words (`roots::MAX_ABERTH_STEP_WORK`),
+and a list of roots that would be short is empty, so no index reads a wrong
+root.  A division by a monic polynomial modulo `m` reduces at each step.
+The check of an ODE solution counts the terms of an expansion before it
+expands (`ode/verify.rs`: `MAX_RESIDUAL_TERMS`); beyond, it proves nothing.
+
+**The caller's budget** (`Budget::run`, `Context::set_budget`; since 0.61)
+is above the engines' own budgets and counts on the thread, not in the
+arena: `Arena::intern` calls `budget::tick`, and a limit that has run out is
+`budget::stop()`.  In 0.61 only the integrator asks
+(`Arena::work_exhausted`).  An engine that sees a stop takes the refusal it
+already has (`hit.refusal("operation")` where it returns a `Result`) and
+**writes no memo that outlives the call**.  Private arenas do not heed a stop
+(`Arena::heed_stop`) because the quadrature remembers what is sought in
+them.  A zero, sign or realness test never turns a stop into a verdict.
+Taking the lock of a context (`ContextLock`) starts a call under the
+context's default budget; an operation that takes it more than once opens
+the call itself with `let _call = self.inner.enter();`.
 
 **The envelope.**  The statistics code works to one rule (the roadmap's
 decision D-2, adopted as the working default in 0.60.1): *never a wrong
@@ -2739,6 +2830,12 @@ denominator of the parent's tails (`order::exact_masses`), bounded by
 `EXACT_TABLE_BUDGET`, beyond which the `OrderStatistic` family is the law;
 do not expand `Σ C(n, j) Fʲ(1 − F)ⁿ⁻ʲ` in a symbolic `F`.
 
+**A law has its mass on its support** (since 0.61).  A law's `support()` is
+the set where it has mass: where a parameter value makes the law a point
+mass, return that point.  `Distribution::density` answers 0 at a number
+outside the support; inside a family, `density` is the formula on the
+support.
+
 **Finite sums for every integer bound.**  Reversed limits follow Karr's
 convention (`Σ_{a}^{b} = −Σ_{b+1}^{a−1}` for `b < a − 1`; the empty sum for
 `b = a − 1`) in `summation`, `eval` and `evalf` alike.  A closed form for a
@@ -2748,9 +2845,15 @@ allow where the sum is defined; each rule says where it holds
 for `hi ≥ h` (the identities with `C(n, k)`: `n ≥ 0`) says so, and
 `finite_sum` decides `hi ≥ h` from the assumptions or returns
 `SumOutcome::Conditional`; Gosper's antidifference is checked at the empty
-sum, at the first term, and below the lower limit term by term
-(`gosper_closed`, `zero_below`).  A closed form undefined as a whole is never
-returned for symbolic limits.  `convergence` decides a symbolic geometric
+sum, at every upper limit up to the integer from which its certificate is
+proved (`gosper_holds`, `certificate_from`), and below the lower limit term
+by term (`gosper_closed`, `zero_below`).  A closed form undefined as a whole
+is never returned for symbolic limits.  A symbolic lower limit has its own
+condition (`summation::Lower`, since 0.61): a rule that returns
+`T(hi) − T(lo − 1)` says where `T(lo − 1)` is finite.  Where both ends are at
+a pole the form is undefined and the sum need not be (the empty sum).  Test a
+new rule at every pair of bounds from −6 to 6 against the terms added one by
+one.  `convergence` decides a symbolic geometric
 base with `summation::modulus_vs_one`, so `is_convergent` agrees with the
 regions `summation` returns.  Products follow Karr's convention like sums
 (`Π_a^b = 1/Π_{b+1}^{a−1}` for `b < a − 1`): `product_closed` returns a
@@ -2978,7 +3081,9 @@ constant column).
 
 ### Locking
 
-The arena is behind a `parking_lot::RwLock`. Follow these rules:
+The arena is behind a `ContextLock`: a `parking_lot::RwLock` together with the
+context's default budget (since 0.61; its `read()` and `write()` are used as
+before). Follow these rules:
 
 1. **Hold the lock for the minimum time.** Use the `drop(inner);` pattern:
    ```rust
@@ -3124,8 +3229,11 @@ The same holds for every tree a caller can hand in.  `ExprTree` is a public
 owned tree and can be as deep as the caller builds it: since 0.59
 `tree_to_expr` walks it with an explicit stack (children from
 `ExprTree::head_and_children`, results by node address; up to 0.58 a tree
-nested 100,000 deep overflowed the stack in `Context::from_tree`).  The
-tree's own `Drop`, `Clone` and `PartialEq` are still recursive (derived).
+nested 100,000 deep overflowed the stack in `Context::from_tree`).  Since
+0.61 the tree's own `Drop`, `Clone` and `PartialEq` use explicit stacks
+(`child_walks!`); its derived `Debug` and `Serialize` still recurse.  Because
+of the `Drop`, a field cannot be moved out of an owned `ExprTree` by a
+pattern: match on a reference.
 
 ---
 

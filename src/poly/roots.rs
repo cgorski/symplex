@@ -311,9 +311,10 @@ fn initial_guesses(poly: &Poly, n: usize, prec: usize, cc: &mut Consts) -> Vec<C
 /// # Returns
 ///
 /// A vector of `n` complex roots as `(BigFloat, BigFloat)` pairs, sorted
-/// by real part (then imaginary part for ties).  Should astro-float fail to
-/// allocate its constant caches, only the exact zero roots are returned;
-/// callers already treat a short vector as "fewer roots than expected".
+/// by real part (then imaginary part for ties); empty when the work is beyond
+/// [`MAX_ABERTH_STEP_WORK`].  Should astro-float fail to allocate its
+/// constant caches, only the exact zero roots are returned; callers treat a
+/// short vector as "fewer roots than expected".
 pub(crate) fn aberth_roots(poly: &Poly, prec: usize, max_iter: usize) -> Vec<Complex> {
     if poly.degree().is_none_or(|d| d == 0) {
         return vec![];
@@ -398,6 +399,14 @@ fn aberth_roots_to(
         _ => return roots,
     };
 
+    if beyond_aberth_work(n, wp) {
+        tracing::debug!(degree = n, bits = wp, "aberth_roots: beyond the work bound");
+        // (Not the zero roots alone: an index into the list must not read one.)
+        return Vec::new();
+    }
+
+    tracing::debug!(degree = n, bits = wp, "aberth_roots: iterating");
+
     // Normalize to monic
     let monic = reduced.make_monic();
     let deriv = monic.derivative();
@@ -439,6 +448,20 @@ fn aberth_roots_to(
     });
 
     roots
+}
+
+/// Largest work of one step of the Aberth iteration that is started, in
+/// `n²` pairs of roots times the 64-bit words of the working precision: a
+/// pair takes about 0.3 µs a word and the iteration some tens of steps, so
+/// degree 1,250 at the precision of an `f64` result (4 words) is about a
+/// minute.  Beyond it no root is computed: up to 0.60 the iteration for a
+/// polynomial of degree 3,000 did not return in ten minutes.
+const MAX_ABERTH_STEP_WORK: usize = 4 * 1_250 * 1_250;
+
+/// Is the iteration for `n` roots with `wp` bits beyond
+/// [`MAX_ABERTH_STEP_WORK`]?
+fn beyond_aberth_work(n: usize, wp: usize) -> bool {
+    n.saturating_mul(n).saturating_mul(wp.div_ceil(64)) > MAX_ABERTH_STEP_WORK
 }
 
 /// Convergence tolerance of the Aberth iteration: it stops once every
@@ -971,7 +994,12 @@ fn certified_roots_uncached(poly: &Poly, prec: usize) -> Vec<RootBall> {
     let mut distinct: Vec<DistinctRoot> = Vec::new();
     for (index, (factor, multiplicity)) in factors.iter().enumerate() {
         let multiplicity = usize::try_from(*multiplicity).unwrap_or(usize::MAX);
-        for (ball, key) in factor_balls(factor, index, prec) {
+        let balls = factor_balls(factor, index, prec);
+        if balls.len() < factor.degree().unwrap_or(0) {
+            // Roots of one factor are missing: no index is right.
+            return Vec::new();
+        }
+        for (ball, key) in balls {
             distinct.push(DistinctRoot {
                 ball,
                 multiplicity,
@@ -1027,6 +1055,10 @@ fn factor_balls(factor: &Poly, index: usize, prec: usize) -> Vec<(RootBall, Opti
         return vec![(ball, Some(ReKey::Rational(root)))];
     }
     let mut balls = root_balls(factor, &rootof_roots(factor, prec), prec);
+    if balls.len() < factor.degree().unwrap_or(0) {
+        // beyond the work bound: nothing to refine or to place
+        return Vec::new();
+    }
     let mut p = prec;
     for _ in 0..CLUSTER_REFINEMENTS {
         if balls.iter().all(|b| b.radius.is_some()) {
@@ -1038,6 +1070,10 @@ fn factor_balls(factor: &Poly, index: usize, prec: usize) -> Vec<(RootBall, Opti
         p = p.saturating_mul(2);
         let tolerance = -i64::try_from(p).unwrap_or(i64::MAX / 4) + 32;
         let roots = aberth_roots_to(factor, p + 64, 400, Some(tolerance));
+        if roots.len() < balls.len() {
+            // beyond the work bound at this precision
+            break;
+        }
         balls = root_balls(factor, &roots, p);
     }
     let mut keys: Vec<Option<ReKey>> = vec![None; balls.len()];
@@ -1313,7 +1349,8 @@ fn bigfloat_to_f64(bf: &BigFloat) -> f64 {
 /// real part below `10⁻³⁰` of the root was dropped.
 ///
 /// Roots are sorted by real part, then imaginary part.  Constants and the
-/// zero polynomial produce an empty vector.
+/// zero polynomial produce an empty vector; fewer roots than the degree are
+/// a refusal ([`aberth_roots`]).
 pub(crate) fn nroots_f64(poly: &Poly, prec_bits: usize) -> Vec<Complex64> {
     if poly.degree().unwrap_or(0) == 0 {
         return Vec::new();

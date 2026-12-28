@@ -11,9 +11,11 @@
 //!
 //! G(s) = num(s) / den(s) — a ratio of polynomials in the Laplace variable s.
 
+use crate::base::numeric::Q;
 use crate::base::truth::{SignSet, Truth};
 use crate::domains::matrix::{Matrix, Spectrum};
 use crate::prelude::*;
+use num_bigint::BigInt;
 
 /// Ascending coefficients of `expr` viewed as a polynomial in `var`,
 /// allowing symbolic (var-free) coefficients.
@@ -1214,7 +1216,7 @@ impl std::fmt::Display for TransferFunction {
 /// assert!(routh_array(&[]).is_err());
 /// ```
 pub fn routh_array(coeffs: &[Ex]) -> Result<Vec<Vec<Ex>>, SymplexError> {
-    routh_table(coeffs).map(|t| t.rows)
+    routh_table(coeffs, None).map(|t| t.rows)
 }
 
 /// The Routh table and whether a special case occurred in it.
@@ -1223,13 +1225,30 @@ struct RouthTable {
     /// A zero first entry, or an entirely zero row: the polynomial has a
     /// root with non-negative real part.
     degenerate: bool,
+    /// The table was stopped at its size limit: `rows` are its first ones.
+    stopped: bool,
 }
+
+/// Most nodes of the entries of one row of the Routh table behind a verdict
+/// ([`is_routh_stable`] answers `None` beyond it, unless something else
+/// decides).  Every entry is a quotient of the two rows above it, so the
+/// entries grow from row to row where nothing cancels; up to 0.60.1 the zero
+/// test of an entry of one system of six states did not return.  In the
+/// stability hunt (957 systems) no verdict is lost by this limit, and at
+/// least three systems with poles on the imaginary axis need rows of more
+/// than 1,000 nodes.
+const VERDICT_ROW_NODES: usize = 4_000;
 
 fn is_exact_zero(e: &Ex) -> bool {
     crate::domains::matrix::ex_is_zero(e).is_true()
 }
 
-fn routh_table(coeffs: &[Ex]) -> Result<RouthTable, SymplexError> {
+/// The Routh table of `coeffs`.  With `row_nodes` (for a verdict, which is
+/// read off the signs of the entries and not off their form) an entry
+/// without symbols is written shorter where it can be
+/// ([`shorter_constant`]), and the table is stopped at the first row with
+/// more nodes.
+fn routh_table(coeffs: &[Ex], row_nodes: Option<usize>) -> Result<RouthTable, SymplexError> {
     if coeffs.is_empty() {
         return Err(SymplexError::invalid_argument(
             "routh_array",
@@ -1253,6 +1272,7 @@ fn routh_table(coeffs: &[Ex]) -> Result<RouthTable, SymplexError> {
         return Ok(RouthTable {
             rows: vec![vec![lead.clone()]],
             degenerate: false,
+            stopped: false,
         });
     }
 
@@ -1341,8 +1361,23 @@ fn routh_table(coeffs: &[Ex]) -> Result<RouthTable, SymplexError> {
             let mut entry = (&numerator / &pivot).eval();
             if entry.contains(&epsilon) {
                 entry = entry.ratsimp();
+            } else if row_nodes.is_some() && entry.is_constant() {
+                entry = shorter_constant(entry);
             }
             new_row.push(entry);
+        }
+        if let Some(most) = row_nodes {
+            let nodes: usize = new_row
+                .iter()
+                .map(|e| crate::domains::matrix::tree_size_capped(e, most))
+                .sum();
+            if nodes > most {
+                return Ok(RouthTable {
+                    rows: table,
+                    degenerate,
+                    stopped: true,
+                });
+            }
         }
         // Last column is always zero (or not needed), pad if row is too short
         if new_row.is_empty() {
@@ -1354,7 +1389,171 @@ fn routh_table(coeffs: &[Ex]) -> Result<RouthTable, SymplexError> {
     Ok(RouthTable {
         rows: table,
         degenerate,
+        stopped: false,
     })
+}
+
+/// A constant of more than `NESTED_NODES` nodes in normal form, when that
+/// is shorter: in its number field when it is built from square roots and
+/// `i`, otherwise as a rational function of the constants in it (`π`,
+/// `sin(10⁻³⁰)`).  A smaller one is left as it is: a zero written as a factor
+/// (`√2 + √3 − √(5 + 2√6)` times something) is proved zero, and need not be
+/// when it is multiplied out.
+fn shorter_constant(e: Ex) -> Ex {
+    const NESTED_NODES: usize = 400;
+    let nodes = |x: &Ex| crate::domains::matrix::tree_size_capped(x, 100 * VERDICT_ROW_NODES);
+    if nodes(&e) <= NESTED_NODES {
+        return e;
+    }
+    let normal = crate::domains::linalg::algebraic_constant_normal_form(&e)
+        .unwrap_or_else(|| crate::domains::matrix::parametric_normal(&e));
+    if nodes(&normal) < nodes(&e) {
+        normal
+    } else {
+        e
+    }
+}
+
+/// A real number enclosed between two rational ones.
+#[derive(Clone)]
+struct Enclosure {
+    lo: Q,
+    hi: Q,
+}
+
+impl Enclosure {
+    /// The constant `e`, known to be real, to `digits` significant digits;
+    /// `None` when it does not evaluate.
+    fn of(e: &Ex, digits: u32) -> Option<Enclosure> {
+        /// Beyond this decimal exponent the power of ten is not formed.
+        const MOST_EXPONENT: u64 = 100_000;
+        if let Some(q) = e.as_rational() {
+            return Some(Enclosure {
+                lo: q.clone(),
+                hi: q,
+            });
+        }
+        let value = {
+            let inner = e.inner.read();
+            crate::transforms::evalf::const_value(&inner.arena, e.raw_id(), digits).ok()?
+        };
+        // The digits are certified: the error is at most a unit of the last
+        // one.  Three digits are left as a margin.
+        if !value.re_sign().is_nonzero().is_true() {
+            return None;
+        }
+        let v = value.re_decimal()?.to_ratio(MOST_EXPONENT)?;
+        let unit = num_traits::pow(BigInt::from(10), digits.saturating_sub(3) as usize);
+        let radius = num_traits::Signed::abs(&v) / Q::from_integer(unit);
+        Some(Enclosure {
+            lo: &v - &radius,
+            hi: v + radius,
+        })
+    }
+
+    /// The sign: `POSITIVE`, `NEGATIVE`, or `REAL` when 0 is enclosed.
+    fn sign(&self) -> SignSet {
+        use num_traits::Signed;
+        if self.lo.is_positive() {
+            SignSet::POSITIVE
+        } else if self.hi.is_negative() {
+            SignSet::NEGATIVE
+        } else {
+            SignSet::REAL
+        }
+    }
+
+    /// `self − a·b/c`, with its ends rounded outwards to `bits` significant
+    /// bits; `None` when `c` may be 0.
+    fn minus_ratio(&self, a: &Self, b: &Self, c: &Self, bits: u64) -> Option<Self> {
+        if c.sign() == SignSet::REAL {
+            return None;
+        }
+        let ends = |x: [Q; 4]| -> (Q, Q) {
+            let [mut lo, mut hi] = [x[0].clone(), x[0].clone()];
+            for v in x {
+                if v < lo {
+                    lo = v;
+                } else if v > hi {
+                    hi = v;
+                }
+            }
+            (lo, hi)
+        };
+        let (lo, hi) = ends([&a.lo * &b.lo, &a.lo * &b.hi, &a.hi * &b.lo, &a.hi * &b.hi]);
+        let (lo, hi) = ends([&lo / &c.lo, &lo / &c.hi, &hi / &c.lo, &hi / &c.hi]);
+        Some(Enclosure {
+            lo: rounded(&(&self.lo - hi), bits, false),
+            hi: rounded(&(&self.hi - lo), bits, true),
+        })
+    }
+}
+
+/// `q` to about `bits` significant bits, not below it (`up`) or not above it.
+fn rounded(q: &Q, bits: u64, up: bool) -> Q {
+    let size = |n: &BigInt| i64::try_from(n.bits()).unwrap_or(i64::MAX / 4);
+    let shift = i64::try_from(bits).unwrap_or(i64::MAX / 4) - size(q.numer()) + size(q.denom());
+    let by = BigInt::from(1) << shift.unsigned_abs();
+    let scale = if shift >= 0 {
+        Q::from_integer(by)
+    } else {
+        Q::new(BigInt::from(1), by)
+    };
+    let scaled = q * &scale;
+    let whole = if up { scaled.ceil() } else { scaled.floor() };
+    whole / scale
+}
+
+/// The verdict of the Routh criterion for a polynomial with **constant**
+/// coefficients proved real (highest power first, the leading one proved
+/// nonzero), from certified enclosures of the coefficients with `digits`
+/// significant digits: the first column of the table in interval
+/// arithmetic.  `True` and `False` are proofs — each sign read is that of an
+/// enclosure that excludes 0.  `Unknown` when an entry of the first column
+/// encloses 0: it may be an exact zero (a root on the imaginary axis),
+/// which the table over expressions decides, or need more digits (a pair of
+/// poles at a distance `d` from the axis takes about `2·log₁₀(1/d)`).
+///
+/// Up to 0.60.1 every polynomial went to the table over expressions, whose
+/// entries are quotients nested to the depth of the degree: for a system of
+/// six states with poles at a distance of 10⁻⁴⁰⁰ from the axis and
+/// `sin(10⁻³⁰)` in its matrix the zero test of one entry did not return.
+fn routh_by_enclosures(coeffs: &[Ex], digits: u32) -> Truth {
+    let bits = 4 * u64::from(digits);
+    let enclosed: Option<Vec<Enclosure>> =
+        coeffs.iter().map(|e| Enclosure::of(e, digits)).collect();
+    let Some(c) = enclosed else {
+        return Truth::Unknown;
+    };
+    let Some(sign) = c.first().map(Enclosure::sign) else {
+        return Truth::Unknown;
+    };
+    let mut above: Vec<Enclosure> = c.iter().step_by(2).cloned().collect();
+    let mut row: Vec<Enclosure> = c.iter().skip(1).step_by(2).cloned().collect();
+    while let (Some(top), Some(pivot)) = (above.first(), row.first()) {
+        let here = pivot.sign();
+        if here == SignSet::REAL {
+            return Truth::Unknown;
+        }
+        if here != sign {
+            return Truth::False;
+        }
+        // The entry above a missing one is carried down unchanged.
+        let next: Option<Vec<Enclosure>> = above
+            .iter()
+            .skip(1)
+            .enumerate()
+            .map(|(j, x)| match row.get(j + 1) {
+                Some(y) => x.minus_ratio(top, y, pivot, bits),
+                None => Some(x.clone()),
+            })
+            .collect();
+        let Some(next) = next else {
+            return Truth::Unknown;
+        };
+        above = std::mem::replace(&mut row, next);
+    }
+    Truth::True
 }
 
 /// Check Routh-Hurwitz stability: all first-column entries must be positive
@@ -1488,8 +1687,31 @@ fn routh_verdict(coeffs: &[Ex], complex: bool) -> Truth {
         return Truth::False;
     }
     // The table, built only now (its entries swell with symbolic
-    // coefficients).  Its only errors are an empty or zero list.
-    let Ok(table) = routh_table(coeffs) else {
+    // coefficients).
+    let by_table = || table_verdict(coeffs, same, opposite);
+    if !lead.is_constant() || !rest.iter().all(|c| c.is_constant()) {
+        return by_table();
+    }
+    // Constants: certified enclosures decide unless an entry of the first
+    // column is zero or closer to it than their digits, and an exact zero
+    // is seen in the table.  The enclosures come first at every precision:
+    // they take half a second together, where a zero test of an entry of
+    // the table can take several.
+    let p: Vec<Ex> = std::iter::once(lead)
+        .chain(rest.iter().copied())
+        .cloned()
+        .collect();
+    routh_by_enclosures(&p, 40)
+        .or_else(|| routh_by_enclosures(&p, 400))
+        .or_else(|| routh_by_enclosures(&p, 1_600))
+        .or_else(by_table)
+}
+
+/// The verdict read off the Routh table over expressions, for a leading
+/// coefficient of the proved sign `same` (`opposite` is the other one).
+fn table_verdict(coeffs: &[Ex], same: SignSet, opposite: SignSet) -> Truth {
+    // Its only errors are an empty or zero list.
+    let Ok(table) = routh_table(coeffs, Some(VERDICT_ROW_NODES)) else {
         return Truth::False;
     };
     // A zero in the first column (proved): a root with a real part ≥ 0,
@@ -1512,6 +1734,9 @@ fn routh_verdict(coeffs: &[Ex], complex: bool) -> Truth {
         if sign != same {
             return Truth::Unknown;
         }
+    }
+    if table.stopped {
+        return Truth::Unknown;
     }
     Truth::True
 }

@@ -8,6 +8,10 @@ use crate::base::interval::Interval;
 use crate::base::node::ExprNode;
 use crate::calculus::definite::{self, QuadOpts, QuadResult, QuadRule};
 
+/// The error `integrate_numeric_with` states for an `f64` value, in units of
+/// QUADPACK's estimate.
+const STATED_ERROR: f64 = 16.0;
+
 impl Expr<Numeric> {
     /// Compute the definite integral `∫_lo^hi self dvar`.
     ///
@@ -276,7 +280,16 @@ impl Expr<Numeric> {
     /// than `var` and only nodes the compiler supports.
     ///
     /// A value is returned only when its error estimate is within the
-    /// tolerance.  Before 0.44 an estimate up to 1000 times the tolerance
+    /// tolerance.  It is an **estimate with a checked error**, not a proof:
+    /// two successive rules agree, and every place where a term of the
+    /// integrand is known to concentrate was sampled.  An integrand with a
+    /// narrow feature that its formula does not show can still be
+    /// misjudged; give such points explicitly
+    /// ([`integrate_numeric_decimal`](Self::integrate_numeric_decimal) takes
+    /// them).  Up to 0.60.1 the places were not sampled: the density of
+    /// `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` over ℝ was `0.5`.
+    ///
+    /// Before 0.44 an estimate up to 1000 times the tolerance
     /// was accepted, and next to a singularity at a nonzero end the estimate
     /// itself was too small: `∫₀¹ dx/√(1 − x)` was `1.9999999898808887`,
     /// `∫₀¹ log²(1 − x)/√(1 − x) dx` `15.99998` (both now exact to the last
@@ -367,31 +380,37 @@ impl Expr<Numeric> {
     /// the `f64` bisection cannot resolve, a tolerance beyond `f64` — the
     /// integral is evaluated as [`integrate_numeric_decimal`](Self::integrate_numeric_decimal)
     /// evaluates it (tanh-sinh quadrature over arbitrary-precision floats,
-    /// breakpoints split off, the bounds exact) to 17 certified digits, and
+    /// breakpoints split off, the bounds exact) to 17 digits, and
     /// that value is returned with an error of two units in its last place
-    /// (`2⁻⁶⁰` for 0).  So is a run whose every node gave 0 (an estimate 0
+    /// (`2⁻⁶⁰` for 0).  So is a run none of whose nodes came near a place
+    /// where the formula shows that a term of the integrand has mass, after
+    /// a second `f64` run split at those places.  So is a run whose every node gave 0 (an estimate 0
     /// with an error of 0 proves nothing: up to 0.53 `∫₀^(10³⁰⁰) e^{−1000}
     /// dx`, `5.0759588975494566·10⁻¹³⁵`, was `0` with an error of 0); when
-    /// that fails, it gets the value [`eval_f64`](Self::eval_f64) certifies
+    /// that fails, it gets the value [`eval_f64`](Self::eval_f64) gives
     /// for the integral (`0.0` for one it proves below the `f64` range), or
     /// is refused as `eval_f64` refuses it.  An estimate that is not larger
     /// than its own error estimate is all error: it is replaced by the
-    /// certified value as well, and when that fails and the error is within
+    /// arbitrary-precision value as well, and when that fails and the error is within
     /// the tolerance the integral is refused (up to 0.60.0 the density of
     /// `Normal(0, 10⁸⁰)` over ℝ came out `6.13·10⁻⁶⁶` with an error estimate
     /// of `4.8·10⁻⁶²`, inside the absolute tolerance; it is 1).  Nor is a
     /// piece between two breakpoints, every node of which gave 0, taken for
     /// 0 unless the integrand is an exact 0 next to its ends or below the
     /// exponent range there: a bound of what it holds next to them is added
-    /// to the error estimate, and beyond the tolerance the certified route
+    /// to the error estimate, and beyond the tolerance the arbitrary-precision route
     /// decides the whole range, or the integral is refused (up to 0.60.0 the
     /// integral of
     /// `e^{−x²/2}/(2√(2π)) + f(x)/2` over `(−∞, 1]`, `f` the density of
     /// `FDistribution(10⁻²⁷⁰, 1)`, was `0.1707`, the part on `[0, 1]`: the
     /// range is split at `−10²⁷⁰`, a pole of the formula of `f`, and no node
     /// of `[−10²⁷⁰, 0]` came near 0).  Otherwise
-    /// the `f64` estimate is returned with its error estimate even if the
-    /// tolerance was not met; check it before trusting the value.
+    /// the `f64` estimate is returned even if the tolerance was not met, with
+    /// an error of at least its own size: no digit of it is vouched for.  (An
+    /// estimate whose nodes missed a place where a term has mass is refused
+    /// instead.)  The error of an `f64` value is 16 times QUADPACK's estimate
+    /// (since 0.61.0; before it was the estimate itself, up to 7 times below
+    /// the true error on smooth integrands): an estimate still, no bound.
     ///
     /// Before 0.44 the error estimate next to a singularity at a nonzero
     /// end was 30 to 60 times smaller than the error: `∫₀¹ dx/√(1 − x)` was
@@ -502,8 +521,17 @@ impl Expr<Numeric> {
         let lo_x = crate::transforms::eval::eval(arena, lo_id);
         let hi_x = crate::transforms::eval::eval(arena, hi_id);
         // How far the `f64` bounds are from the bounds themselves.
-        let moved =
-            definite::bound_rounding(arena, lo_x, a) + definite::bound_rounding(arena, hi_x, b);
+        let rounded = [
+            definite::bound_rounding(arena, lo_x, a),
+            definite::bound_rounding(arena, hi_x, b),
+        ];
+        let moved = rounded.iter().sum::<f64>();
+        let range = Interval::closed(lo_f, hi_f);
+        let rounding = if a <= b {
+            Interval::closed(rounded[0], rounded[1])
+        } else {
+            Interval::closed(rounded[1], rounded[0])
+        };
         let exact = (a.is_finite() && b.is_finite()).then(|| {
             if a <= b {
                 Interval::closed(lo_x, hi_x)
@@ -524,6 +552,10 @@ impl Expr<Numeric> {
         }
 
         let peak = std::cell::Cell::new(0.0f64);
+        // The largest `|x·f(x)|`: a node is `x` to its rounding, which moves
+        // the value next to a narrow peak of height `h` by up to `h·ε·|x|`
+        // times its width.
+        let drift = std::cell::Cell::new(0.0f64);
         // The pieces between the split points: whether a node lay in each,
         // and the largest value its nodes gave (see below).
         let cuts: Vec<f64> = points
@@ -532,10 +564,15 @@ impl Expr<Numeric> {
             .filter(|&p| lo_f < p && p < hi_f)
             .collect();
         let sights = std::cell::RefCell::new(vec![(false, 0.0f64); cuts.len() + 1]);
+        let nodes = std::cell::RefCell::new(Vec::<f64>::new());
         let f = |t: f64| {
             let v = func(&[t]);
+            if let Ok(mut nodes) = nodes.try_borrow_mut() {
+                nodes.push(t);
+            }
             if v.is_finite() {
                 peak.set(peak.get().max(v.abs()));
+                drift.set(drift.get().max((v * t).abs()));
             }
             let i = cuts.partition_point(|&c| c < t);
             if !cuts.is_empty()
@@ -552,7 +589,9 @@ impl Expr<Numeric> {
         // The bounds' rounding to `f64` moves the range: its effect is in the
         // error estimate (at most the largest value seen times the shift).
         let with_bounds = |r: QuadResult| QuadResult {
-            error: r.error + 2.0 * moved * peak.get(),
+            error: r.error
+                + 2.0 * moved * peak.get()
+                + 2.0 * f64::EPSILON * (drift.get() + r.value.abs()),
             ..r
         };
         let tolerance = |r: &QuadResult| opts.abs_tol.max(opts.rel_tol * r.value.abs());
@@ -562,15 +601,39 @@ impl Expr<Numeric> {
         // far tail is checked by certified evaluations.
         let tail_seen = |r: &QuadResult| {
             let guard = self.inner.read();
+            // (Not `f`: the samples of the tail are no nodes of the run.)
+            let compiled = |t: f64| func(&[t]);
             crate::transforms::evalf::f64_quadrature_tail_trusted(
                 &guard.arena,
                 evaled,
                 var_id,
                 a,
                 b,
-                &f,
+                &compiled,
                 tolerance(r),
             )
+        };
+        // Did the nodes visit every place where the formula shows that a
+        // term of the integrand has mass, to within `allowed`?  An error
+        // estimate says nothing of a place no node came near: up to 0.60.1
+        // the density of `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` over ℝ was
+        // `0.5`, that of `Normal(−2805, ln 2)` `0`.  A run that missed one
+        // goes to the certified route, whose refusal stands.
+        let visited = |r: &QuadResult, allowed: f64| {
+            let guard = self.inner.read();
+            nodes.try_borrow().is_ok_and(|nodes| {
+                crate::transforms::evalf::f64_quadrature_visited(
+                    &guard.arena,
+                    evaled,
+                    var_id,
+                    range,
+                    rounding,
+                    &cuts,
+                    &nodes,
+                    r.value,
+                    allowed,
+                )
+            })
         };
         // An estimate whose error is 0 — every node gave 0, as for values
         // below the `f64` range — is no proof that the integral is 0, as in
@@ -587,10 +650,23 @@ impl Expr<Numeric> {
         // of exactly 0, or refused.
         let seen = |r: &QuadResult| r.error > 0.0;
         let measured = |r: &QuadResult| seen(r) && r.value.abs() > r.error;
+        // QUADPACK's estimate of a segment, `(200·|K15 − G7|/s)^{3/2}·s`, is no
+        // bound: on smooth integrands it was up to 7 times below the error.
+        // The run aims at a sixteenth of the tolerance and states 16 times
+        // the estimate.
+        let strict = QuadOpts {
+            abs_tol: opts.abs_tol / STATED_ERROR,
+            rel_tol: opts.rel_tol / STATED_ERROR,
+            ..*opts
+        };
+        let stated = |r: QuadResult| QuadResult {
+            error: STATED_ERROR * r.error,
+            ..r
+        };
         let report = if a <= b {
-            definite::quadrature_split(&f, a, b, &points, opts)
+            definite::quadrature_split(&f, a, b, &points, &strict)
         } else {
-            definite::quadrature_split(&f, b, a, &points, opts).map(|(r, ok)| {
+            definite::quadrature_split(&f, b, a, &points, &strict).map(|(r, ok)| {
                 (
                     QuadResult {
                         value: -r.value,
@@ -600,7 +676,7 @@ impl Expr<Numeric> {
                 )
             })
         }
-        .map(|(r, ok)| (with_bounds(r), ok));
+        .map(|(r, ok)| (with_bounds(stated(r)), ok));
         // A piece every node of which gave 0 adds `0 ± 0` to the sum, and
         // the other pieces' error estimates hide it: it is no more measured
         // than a whole range of such nodes.  What the integrand holds next
@@ -656,13 +732,46 @@ impl Expr<Numeric> {
             }
             (r, ok)
         });
-        if let Ok((r, _)) = &report
-            && !unseen_piece
-            && r.error <= tolerance(r)
-            && measured(r)
-            && tail_seen(r)
-        {
-            return Ok(*r);
+        let accepted = |r: &QuadResult| {
+            !unseen_piece && r.error <= tolerance(r) && measured(r) && tail_seen(r)
+        };
+        let mut missed = false;
+        if let Ok((r, _)) = &report {
+            if accepted(r) {
+                if visited(r, tolerance(r)) {
+                    return Ok(*r);
+                }
+                missed = true;
+            }
+            // Every node gave next to nothing: they all lay elsewhere.
+            missed |= !measured(r) && r.error <= tolerance(r);
+        }
+        if missed {
+            // Once more, split where the formula shows the mass, each
+            // half-line in the unit of the layer next to it.  To the relative
+            // tolerance: `10⁻¹³¹` within `10⁻¹²` is for the certified route.
+            // (Its nodes are its own: they vouch for nothing of the first run.)
+            let again = |t: f64| {
+                let v = func(&[t]);
+                if v.is_finite() {
+                    peak.set(peak.get().max(v.abs()));
+                    drift.set(drift.get().max((v * t).abs()));
+                }
+                v
+            };
+            if let Some(r) = self
+                .quadrature_by_mass(&again, evaled, var_id, range, rounding, &cuts, opts)
+                .map(with_bounds)
+                && r.error <= opts.rel_tol * r.value.abs()
+                && measured(&r)
+                && tail_seen(&r)
+            {
+                let sign = if a <= b { 1.0 } else { -1.0 };
+                return Ok(QuadResult {
+                    value: sign * r.value,
+                    ..r
+                });
+            }
         }
         let certified = match self.certified_quadrature(var, lo, hi) {
             Ok(r) => return Ok(r),
@@ -720,8 +829,112 @@ impl Expr<Numeric> {
                     ),
                 }),
             },
-            report => report.map(|(r, _)| r),
+            // An estimate from nodes that missed a term of the integrand:
+            // its error estimate does not say so.
+            Ok((r, _)) if !visited(&r, tolerance(&r).max(r.error)) => {
+                Err(SymplexError::ComputationFailed {
+                    operation: "integrate_numeric",
+                    reason: format!(
+                        "the nodes of the f64 quadrature missed a place where a term of the \
+                         integrand has mass by its formula, and the arbitrary-precision \
+                         quadrature failed: {certified}"
+                    ),
+                })
+            }
+            // Short of the tolerance, and the arbitrary-precision route has
+            // no value: the estimate of segments that are not resolved says
+            // nothing (the Poisson kernel `(1 − r²)/(1 − 2r·cos(x − 1) + r²)`,
+            // `r = 1 − 10⁻⁸`, over a period was `4.42` with a far smaller
+            // error; it is `2π`), so no digit is vouched for.
+            report => report.map(|(r, _)| QuadResult {
+                error: r.error.max(r.value.abs()),
+                ..r
+            }),
         }
+    }
+
+    /// The `f64` quadrature of `body` (in `var`, compiled as `func`) over the
+    /// range split where its formula shows that a term has mass, after a run
+    /// split at `first` missed such a place: each half-line as `y ↦ 2^k·f(c ±
+    /// 2^k·y)` in the unit of the layer next to it.  `None` when a piece is
+    /// not resolved, or a place is missed again.
+    #[allow(clippy::too_many_arguments)]
+    fn quadrature_by_mass(
+        &self,
+        func: &dyn Fn(f64) -> f64,
+        body: crate::base::node::ExprId,
+        var: crate::base::node::ExprId,
+        range: Interval<f64>,
+        rounding: Interval<f64>,
+        first: &[f64],
+        opts: &QuadOpts,
+    ) -> Option<QuadResult> {
+        let (lo, hi) = (range.lower, range.upper);
+        let guard = self.inner.read();
+        let (cuts, [low, high]) =
+            crate::transforms::evalf::f64_quadrature_cuts(&guard.arena, body, var, lo, hi, first)?;
+        let (&bottom, &top) = (cuts.first()?, cuts.last()?);
+        let nodes = std::cell::RefCell::new(Vec::<f64>::new());
+        let f = |t: f64| {
+            if let Ok(mut nodes) = nodes.try_borrow_mut() {
+                nodes.push(t);
+            }
+            func(t)
+        };
+        let tails = [(lo, bottom, -1.0, low), (hi, top, 1.0, high)];
+        let share = QuadOpts {
+            abs_tol: opts.abs_tol / 3.0 / STATED_ERROR,
+            rel_tol: opts.rel_tol / STATED_ERROR,
+            ..*opts
+        };
+        let mut total = QuadResult {
+            value: 0.0,
+            error: 0.0,
+        };
+        let mut add = |run: Result<(QuadResult, bool), SymplexError>| -> Option<()> {
+            let (r, resolved) = run.ok()?;
+            total.value += r.value;
+            total.error += STATED_ERROR * r.error;
+            resolved.then_some(())
+        };
+        let mut inner = cuts.clone();
+        let (mut from, mut to) = (lo, hi);
+        for (end, cut, sign, scale) in tails {
+            if end.is_finite() {
+                continue;
+            }
+            let unit = f64::from(scale).exp2();
+            let tail = |y: f64| unit * f(cut + sign * unit * y);
+            add(definite::quadrature_split(
+                &tail,
+                0.0,
+                f64::INFINITY,
+                &[],
+                &share,
+            ))?;
+            if sign < 0.0 {
+                from = cut;
+            } else {
+                to = cut;
+            }
+        }
+        inner.retain(|&c| from < c && c < to);
+        if from < to {
+            add(definite::quadrature_split(&f, from, to, &inner, &share))?;
+        }
+        let allowed = opts.abs_tol.max(opts.rel_tol * total.value.abs());
+        crate::transforms::evalf::f64_quadrature_visited(
+            &guard.arena,
+            body,
+            var,
+            range,
+            rounding,
+            &cuts,
+            &nodes.into_inner(),
+            total.value,
+            allowed,
+        )
+        .then_some(total)
     }
 
     /// `∫_lo^hi self dvar` by the arbitrary-precision quadrature of
@@ -762,11 +975,12 @@ impl Expr<Numeric> {
     /// Numerically integrate `self` in `var` from the first of `points` to
     /// the last, split at the points in between, to `digits` significant
     /// digits — mpmath's `quad(f, [a, p₁, …, b])` with symplex's error
-    /// tracking.  The bounds may be expressions or `±∞`.  The digits are
-    /// those on which two successive quadrature levels agree: an error
-    /// estimate, not a proof.  The quadrature knows the integrand only at
-    /// its nodes, so a feature much narrower than their spacing (a tall
-    /// thin spike) can be missed without an error.
+    /// tracking.  The bounds may be expressions or `±∞`.  The value is an
+    /// **estimate with a checked error**, not a proof: two successive
+    /// quadrature levels agree on its digits, and every place where a term
+    /// of the integrand is known to concentrate was sampled.  An integrand
+    /// with a narrow feature that its formula does not show can still be
+    /// misjudged; give such points explicitly.
     ///
     /// Each piece is an unevaluated definite integral evaluated as
     /// [`eval_decimal`](Self::eval_decimal) evaluates one: by
@@ -782,7 +996,7 @@ impl Expr<Numeric> {
     ///   is not a symbol,
     /// * as [`eval_decimal`](Self::eval_decimal): a free symbol other than
     ///   `var`, [`SymplexError::PrecisionExhausted`] when the digits cannot
-    ///   be certified, [`SymplexError::ComputationFailed`] when the
+    ///   be reached, [`SymplexError::ComputationFailed`] when the
     ///   quadrature does not converge (a divergent integral, an oscillating
     ///   integrand on an infinite range).
     ///

@@ -1,5 +1,5 @@
-//! Limits on one call: an absolute deadline, a relative time limit, and a
-//! cap on the number of steps.
+//! Limits on one call: an absolute deadline, a relative time limit, a cap
+//! on the number of steps, an allowance of work and a token that cancels it.
 //!
 //! [`Budget`] is the one spelling of "how long may this run" for every
 //! budgeted algorithm — the exact simplex ([`linprog`](crate::linprog)),
@@ -12,6 +12,26 @@
 //! The two helpers [`deadline_from`] and [`deadline_passed`] are the rule
 //! behind that — the earlier of the absolute deadline and now + limit, and
 //! "has it passed" with `None` never passing.
+//!
+//! # The budget in force on a thread
+//!
+//! [`Budget::run`] puts a budget in force for a block, and a context's
+//! default ([`Context::set_budget`](crate::context::Context::set_budget))
+//! for one call.  A thread has a stack of budgets in force (`Meter`) and
+//! one counter: `Arena::intern` calls `tick` once per node it is asked
+//! for (in the arena of a context: once a budget has been in force there),
+//! and all but a few of these calls only count down to the next
+//! *checkpoint*, where the meter compares the work with the caps and, if one
+//! is set, reads the token and the clock.  A limit found spent
+//! there is *sticky*: it stays the hit of its budget and of every budget
+//! inside.
+//!
+//! An engine asks `Arena::work_exhausted` or `stop` and takes the refusal
+//! it already has; nothing is ever interrupted from outside, so no lock, no
+//! memo and no half-built state is left behind.  **A result that a stop cut
+//! short is never remembered**: a memo that outlives the call must not be
+//! written once `stop` is `Some`, or the engine that fills it must not see
+//! the stop (`Arena::heed_stop`).
 //!
 //! # Deterministic work budgets
 //!
@@ -37,15 +57,88 @@
 //! on the speed of the machine.  When a budget surfaces as an error it is
 //! [`SymplexError::BudgetExhausted`] with its kind.
 
+use std::cell::{Cell, RefCell};
 use std::fmt;
+use std::marker::PhantomData;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 
-/// A limit on one call: an absolute deadline, a relative time limit and/or
-/// a cap on the number of steps (pivots, iterations).  Each defaults to
-/// "none".
+/// How much a call may do: an absolute deadline, a relative time limit, a
+/// cap on the number of steps (pivots, iterations), an allowance of
+/// [`work`](Self::work) and a [`CancelToken`] that stops it from outside.
+/// Each defaults to "none".
+///
+/// A budget is given in one of three ways:
+///
+/// * [`run`](Self::run) puts it in force for a block of code;
+/// * [`Context::set_budget`](crate::context::Context::set_budget) makes it
+///   the default of every call on a context;
+/// * the exact linear programs and the certificate provers take one as an
+///   option ([`LpProblem::with_budget`](crate::linprog::LpProblem::with_budget)).
+///   They read its deadline, time limit and step cap, not its work or its
+///   token.
+///
+/// ```
+/// use symplex::prelude::*;
+/// use symplex::{Budget, BudgetHit};
+///
+/// let ctx = Context::new();
+/// let x = ctx.symbol("x");
+/// let f = x.powi(2) * x.sin();
+///
+/// // Enough work: the answer, and no limit was hit.
+/// let done = Budget::work(1_000_000).run(|| f.integrate(&x));
+/// assert_eq!(done.hit(), None);
+/// let answer = done.into_result()?;
+///
+/// // Too little: the call returns the unevaluated integral, and says why.
+/// let cut = Budget::work(10).run(|| f.integrate(&x));
+/// assert_eq!(cut.hit(), Some(BudgetHit::Work));
+/// assert!(cut.into_value().has_unevaluated());
+///
+/// // Nothing of the short attempt is remembered.
+/// assert_eq!(f.integrate(&x), answer);
+/// # Ok::<(), SymplexError>(())
+/// ```
+///
+/// # What a unit of work is
+///
+/// One expression node asked for: a sum, a product, a function value, a
+/// number is built, or found because it exists already.  The count depends
+/// neither on the machine nor on the time: in a new context, a budget of work
+/// alone gives the same outcome everywhere.  A context that has computed
+/// before can need less, because it remembers what it found out about
+/// constants ("this is 0").  The count of a call may change between versions
+/// of the library.
+///
+/// # What the meter does not see yet
+///
+/// A budget in force can only stop a call at a *checkpoint*.  In this
+/// release:
+///
+/// * **Loops that build no nodes are not counted**: the numeric evaluation
+///   (`eval_f64`, `eval_decimal`, quadrature), arithmetic of big integers
+///   and polynomials, exact matrices and linear programs, compiled
+///   functions, the statistics in `f64`.  They spend no work, and a deadline
+///   or a token is not looked at while one runs.
+/// * **Symbolic integration is the engine that stops**, and with it the
+///   operations that integrate (the solver of differential equations, for
+///   example): they give the refusal they give for an integral without a
+///   closed form.  Every other operation is counted, but runs to its end;
+///   its result is complete.
+/// * **The closed form of an integral sought by its numeric evaluation** is
+///   counted and does not stop, because the outcome is remembered.
+///
+/// So a budget does not yet bound every call.  What it reports is right in
+/// either case: a limit that has run out by the end of the block is reported
+/// by [`Budgeted::hit`], whether or not it stopped anything.  More engines
+/// will stop in later releases, without a change to this interface.
+///
+/// # The step cap and the deadline of a linear program
 ///
 /// The deadline is checked at every step (for the simplex: before the
 /// entering column is chosen), the step cap before the step is performed,
@@ -91,6 +184,10 @@ pub struct Budget {
     /// both phases and all cell-type attempts (and, for a prover, across
     /// every LP of the call).
     pub max_pivots: Option<usize>,
+    /// Units of work allowed ([`Budget::work`]).
+    pub(crate) work: Option<u64>,
+    /// The token that stops the calls under this budget.
+    pub(crate) cancel: Option<CancelToken>,
 }
 
 impl Budget {
@@ -100,6 +197,8 @@ impl Budget {
             deadline: None,
             time_limit: None,
             max_pivots: None,
+            work: None,
+            cancel: None,
         }
     }
 
@@ -109,6 +208,8 @@ impl Budget {
             deadline: Some(at),
             time_limit: None,
             max_pivots: None,
+            work: None,
+            cancel: None,
         }
     }
 
@@ -118,6 +219,8 @@ impl Budget {
             deadline: None,
             time_limit: None,
             max_pivots: Some(n),
+            work: None,
+            cancel: None,
         }
     }
 
@@ -130,6 +233,8 @@ impl Budget {
             deadline: Instant::now().checked_add(duration),
             time_limit: None,
             max_pivots: None,
+            work: None,
+            cancel: None,
         }
     }
 
@@ -140,6 +245,25 @@ impl Budget {
             deadline: None,
             time_limit: Some(duration),
             max_pivots: None,
+            work: None,
+            cancel: None,
+        }
+    }
+
+    /// A budget with only an allowance of `units` of work: at most that many
+    /// expression nodes asked for (see [the type](Self#what-a-unit-of-work-is)).
+    /// Deterministic: it never reads the clock.
+    ///
+    /// For scale, in this release: `(x + 1).powi(2).expand()` takes 11 units,
+    /// the integral of `x²·sin x` 155, that of `1/(x⁴ + 1)` 1,400; a million
+    /// units are of the order of a second.
+    pub const fn work(units: u64) -> Self {
+        Budget {
+            deadline: None,
+            time_limit: None,
+            max_pivots: None,
+            work: Some(units),
+            cancel: None,
         }
     }
 
@@ -172,9 +296,82 @@ impl Budget {
         self.with_max_pivots(n)
     }
 
-    /// Is every limit absent?
+    /// Set (or replace) the allowance of [`work`](Self::work).
+    #[must_use]
+    pub fn with_work(mut self, units: u64) -> Self {
+        self.work = Some(units);
+        self
+    }
+
+    /// Set (or replace) the token that stops the calls under this budget:
+    /// they stop at the next checkpoint after [`CancelToken::cancel`].
+    #[must_use]
+    pub fn with_cancel(mut self, token: &CancelToken) -> Self {
+        self.cancel = Some(token.clone());
+        self
+    }
+
+    /// The allowance of [`work`](Self::work), if there is one.
+    pub const fn work_value(&self) -> Option<u64> {
+        self.work
+    }
+
+    /// Is every limit absent (and no token set)?
     pub const fn is_unlimited(&self) -> bool {
-        self.deadline.is_none() && self.time_limit.is_none() && self.max_pivots.is_none()
+        self.deadline.is_none()
+            && self.time_limit.is_none()
+            && self.max_pivots.is_none()
+            && self.work.is_none()
+            && self.cancel.is_none()
+    }
+
+    /// Runs `f` with this budget in force for every call of symplex that
+    /// `f` makes on this thread, on any context, and says whether a limit
+    /// ran out.
+    ///
+    /// * The allowance is the block's: the time limit starts now, and the
+    ///   calls inside share the work.
+    /// * It takes the place of the default of a context
+    ///   ([`Context::set_budget`](crate::context::Context::set_budget)), in
+    ///   both directions: `Budget::unlimited().run(…)` lifts the default for
+    ///   a call you trust.
+    /// * Blocks nest: what runs in an inner block counts for the outer one
+    ///   too, and once the outer budget is spent the inner calls stop.  An
+    ///   inner limit that runs out does not touch the outer block.
+    /// * `f` always runs, even if the token is cancelled or the deadline has
+    ///   passed already; the calls in it then stop at their first
+    ///   checkpoint.
+    /// * A thread started by `f` is not under the budget.  Give it a `run` of
+    ///   its own, with the same [`CancelToken`].
+    /// * `max_pivots` is not looked at: only the linear programs count
+    ///   steps, and they take their own budget.
+    ///
+    /// If `f` panics the budget goes out of force and the panic continues.
+    ///
+    /// Which calls stop in this release is said
+    /// [above](Self#what-the-meter-does-not-see-yet).
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::{Budget, BudgetHit, CancelToken};
+    ///
+    /// let ctx = Context::new();
+    /// let x = ctx.symbol("x");
+    /// let token = CancelToken::new();
+    /// let budget = Budget::unlimited().with_cancel(&token);
+    ///
+    /// assert_eq!(budget.run(|| x.sin().integrate(&x)).hit(), None);
+    /// token.cancel(); // from any thread
+    /// let stopped = budget.run(|| x.sin().integrate(&x));
+    /// assert_eq!(stopped.hit(), Some(BudgetHit::Cancelled));
+    /// ```
+    pub fn run<T>(&self, f: impl FnOnce() -> T) -> Budgeted<T> {
+        let scope = CallScope::open(self);
+        let value = f();
+        Budgeted {
+            value,
+            hit: scope.finish(),
+        }
     }
 
     /// The deadline of a call starting now: the earlier of `deadline` and
@@ -192,7 +389,7 @@ impl Budget {
         Budget {
             deadline: self.deadline_from_now(),
             time_limit: None,
-            max_pivots: self.max_pivots,
+            ..self.clone()
         }
     }
 
@@ -202,9 +399,13 @@ impl Budget {
         deadline_passed(self.deadline)
     }
 
-    /// Which limit has run out after `spent` steps, if any: the deadline
-    /// is reported before the step cap.
+    /// Which limit has run out after `spent` steps, if any: a cancelled
+    /// token is reported before the deadline, the deadline before the step
+    /// cap.  The work is not known here; [`run`](Self::run) counts it.
     pub fn exhausted(&self, spent: usize) -> Option<BudgetHit> {
+        if self.cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
+            return Some(BudgetHit::Cancelled);
+        }
         if self.deadline_passed() {
             return Some(BudgetHit::Deadline);
         }
@@ -212,6 +413,107 @@ impl Budget {
             return Some(BudgetHit::MaxPivots);
         }
         None
+    }
+}
+
+/// Stops the calls that run under a [`Budget`] holding it
+/// ([`Budget::with_cancel`]), from any thread.
+///
+/// A clone is the same token: keep one and give the other to the budget.
+/// Cancelling is final — a token does not become fresh again, so use a new
+/// one for the next computation.  It takes no lock and never waits for the
+/// computation, which returns at its next checkpoint (see
+/// [what the meter does not see yet](Budget#what-the-meter-does-not-see-yet)).
+///
+/// Two tokens are equal if cancelling one cancels the other.
+///
+/// ```
+/// use symplex::prelude::*;
+/// use symplex::{Budget, BudgetHit, CancelToken};
+///
+/// let token = CancelToken::new();
+/// let worker = {
+///     let budget = Budget::unlimited().with_cancel(&token);
+///     std::thread::spawn(move || {
+///         let ctx = Context::new();
+///         let x = ctx.symbol("x");
+///         // Works until it is told to stop.
+///         budget.run(|| while !x.sin().integrate(&x).has_unevaluated() {}).hit()
+///     })
+/// };
+/// token.cancel();
+/// assert_eq!(worker.join().unwrap(), Some(BudgetHit::Cancelled));
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct CancelToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancelToken {
+    /// A token that is not cancelled.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Stops the calls under every budget that holds this token, now and
+    /// later.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Has [`cancel`](Self::cancel) been called on this token or a clone?
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
+
+impl PartialEq for CancelToken {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.cancelled, &other.cancelled)
+    }
+}
+
+impl Eq for CancelToken {}
+
+/// What [`Budget::run`] returns: the value of the block, and the limit that
+/// ran out, if one did.
+///
+/// With a limit hit, the value is what the calls returned all the same.
+/// Each of them kept its own contract: an unevaluated form, an `Err`, or a
+/// complete result if the call did not stop.  It is never a wrong or a
+/// half-finished value, but it may be less than an unlimited run gives.
+#[derive(Clone, Debug)]
+#[must_use = "the value may be cut short by the budget: ask `hit()` or use `into_result()`"]
+pub struct Budgeted<T> {
+    value: T,
+    hit: Option<BudgetHit>,
+}
+
+impl<T> Budgeted<T> {
+    /// The limit that had run out when the block ended — the first one, if
+    /// several had — or `None` if everything ran within the budget.
+    pub const fn hit(&self) -> Option<BudgetHit> {
+        self.hit
+    }
+
+    /// The value of the block, whether or not a limit was hit.
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    /// The value of the block, or an error if a limit was hit.
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::BudgetExhausted`] of kind [`BudgetKind::Work`] when
+    /// the work was spent; [`SymplexError::ComputationFailed`] when the
+    /// deadline passed or the token was cancelled ([`hit`](Self::hit) tells
+    /// the two apart).
+    pub fn into_result(self) -> Result<T, SymplexError> {
+        match self.hit {
+            None => Ok(self.value),
+            Some(hit) => Err(hit.refusal("Budget::run")),
+        }
     }
 }
 
@@ -225,6 +527,29 @@ pub enum BudgetHit {
     Deadline,
     /// The pivot / step cap was reached.
     MaxPivots,
+    /// The allowance of [`work`](Budget::work) was spent.
+    Work,
+    /// The [`CancelToken`] was cancelled.
+    Cancelled,
+}
+
+impl BudgetHit {
+    /// The error of `operation`, stopped by this limit of the caller's
+    /// budget.
+    pub(crate) fn refusal(self, operation: &'static str) -> SymplexError {
+        let reason = match self {
+            BudgetHit::Work => {
+                return SymplexError::BudgetExhausted {
+                    operation,
+                    kind: BudgetKind::Work,
+                };
+            }
+            BudgetHit::Deadline => "the deadline of the caller's budget passed",
+            BudgetHit::MaxPivots => "the step cap of the caller's budget was reached",
+            BudgetHit::Cancelled => "it was cancelled",
+        };
+        SymplexError::computation_failed(operation, reason)
+    }
 }
 
 impl fmt::Display for BudgetHit {
@@ -232,6 +557,8 @@ impl fmt::Display for BudgetHit {
         f.write_str(match self {
             BudgetHit::Deadline => "deadline",
             BudgetHit::MaxPivots => "max_pivots",
+            BudgetHit::Work => "work",
+            BudgetHit::Cancelled => "cancelled",
         })
     }
 }
@@ -275,6 +602,9 @@ pub enum BudgetKind {
     /// the term operations of its polynomial divisions, weighted by the
     /// size of the coefficients, and the critical pairs it examines.
     GroebnerBasis,
+    /// The work allowed by the caller ([`Budget::work`]): expression nodes
+    /// asked for.  Every other kind is a limit the library sets itself.
+    Work,
 }
 
 impl BudgetKind {
@@ -296,6 +626,7 @@ impl BudgetKind {
                 "the parametric rational integration exceeded its work budget"
             }
             BudgetKind::GroebnerBasis => "the Gröbner basis computation exceeded its work budget",
+            BudgetKind::Work => "the work allowed by the caller's budget was spent",
         }
     }
 }
@@ -310,6 +641,7 @@ impl fmt::Display for BudgetKind {
             BudgetKind::IntegrationSteps => "integration steps",
             BudgetKind::ParametricRational => "parametric rational integration",
             BudgetKind::GroebnerBasis => "Gröbner basis",
+            BudgetKind::Work => "work",
         })
     }
 }
@@ -401,6 +733,205 @@ impl std::ops::DerefMut for WorkScope<'_> {
 impl Drop for WorkScope<'_> {
     fn drop(&mut self) {
         self.arena.close_work_scope();
+    }
+}
+
+/// Units between two looks at the clock and the token.  A unit costs
+/// between 0.1 and a few µs, so a limit is seen within some milliseconds of
+/// work that builds nodes, and the clock read (some 25 ns) does not show.
+const CHECK_EVERY: u64 = 1024;
+
+/// A budget in force on a thread.
+struct InForce {
+    /// The count of the thread beyond which the work is spent (`u64::MAX`:
+    /// no cap).
+    work_end: u64,
+    deadline: Option<Instant>,
+    cancel: Option<CancelToken>,
+    /// The limit found spent at a checkpoint, here or further out; sticky.
+    hit: Option<BudgetHit>,
+}
+
+/// The budgets in force on a thread, outermost first, and its count of work.
+struct Meter {
+    /// Units counted up to the last [`settle`](Self::settle).
+    spent: u64,
+    /// What [`FUSE`] held then.
+    armed: u64,
+    budgets: Vec<InForce>,
+}
+
+thread_local! {
+    /// Units that pass before the next checkpoint.  Without a budget in
+    /// force it starts at `u64::MAX`, which no computation counts down.
+    static FUSE: Cell<u64> = const { Cell::new(u64::MAX) };
+    /// Is a budget in force?
+    static IN_FORCE: Cell<bool> = const { Cell::new(false) };
+    /// The hit of the innermost budget in force.
+    static STOP: Cell<Option<BudgetHit>> = const { Cell::new(None) };
+    static METER: RefCell<Meter> = const {
+        RefCell::new(Meter { spent: 0, armed: u64::MAX, budgets: Vec::new() })
+    };
+}
+
+/// Is a budget in force on this thread?
+#[inline]
+pub(crate) fn in_force() -> bool {
+    IN_FORCE.with(Cell::get)
+}
+
+/// Counts one unit of work on this thread.
+#[inline]
+pub(crate) fn tick() {
+    FUSE.with(|fuse| match fuse.get().checked_sub(1) {
+        Some(left) => fuse.set(left),
+        None => checkpoint(),
+    });
+}
+
+/// The fuse has burnt down: count the unit that found it so, and look.
+#[cold]
+#[inline(never)]
+fn checkpoint() {
+    let looked = Meter::with(|m| {
+        m.settle();
+        m.spent = m.spent.saturating_add(1);
+        m.look();
+        m.arm();
+    });
+    if looked.is_none() {
+        // The thread is ending and its meter is gone.
+        FUSE.with(|fuse| fuse.set(u64::MAX));
+    }
+}
+
+/// The limit of the caller's budget that has run out on this thread: an
+/// engine that sees one takes its refusal, and remembers nothing.
+pub(crate) fn stop() -> Option<BudgetHit> {
+    STOP.with(Cell::get)
+}
+
+impl Meter {
+    /// Runs `f` on this thread's meter; `None` when the thread is ending and
+    /// the meter has been dropped.  No caller's code runs inside, so the
+    /// borrow never fails.
+    fn with<R>(f: impl FnOnce(&mut Meter) -> R) -> Option<R> {
+        METER
+            .try_with(|m| m.try_borrow_mut().ok().map(|mut m| f(&mut m)))
+            .ok()
+            .flatten()
+    }
+
+    /// Adds the units counted since the last time.
+    fn settle(&mut self) {
+        let left = FUSE.with(Cell::get);
+        self.spent = self.spent.saturating_add(self.armed.saturating_sub(left));
+        self.armed = left;
+    }
+
+    /// Compares every budget with its limits.
+    fn look(&mut self) {
+        let mut now = None;
+        let mut hit = None;
+        for b in &mut self.budgets {
+            if b.hit.is_none() {
+                b.hit = if hit.is_some() {
+                    hit
+                } else if b.cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
+                    Some(BudgetHit::Cancelled)
+                } else if b
+                    .deadline
+                    .is_some_and(|d| *now.get_or_insert_with(Instant::now) >= d)
+                {
+                    Some(BudgetHit::Deadline)
+                } else if self.spent > b.work_end {
+                    Some(BudgetHit::Work)
+                } else {
+                    None
+                };
+            }
+            hit = b.hit;
+        }
+        STOP.with(|s| s.set(hit));
+    }
+
+    /// Sets the fuse to the next checkpoint that can find something new.
+    fn arm(&mut self) {
+        let mut units = u64::MAX;
+        for b in self.budgets.iter().filter(|b| b.hit.is_none()) {
+            units = units.min(b.work_end.saturating_sub(self.spent));
+            if b.cancel.is_some() || b.deadline.is_some() {
+                units = units.min(CHECK_EVERY - 1);
+            }
+        }
+        self.armed = units;
+        FUSE.with(|fuse| fuse.set(units));
+    }
+}
+
+/// Keeps a budget in force on this thread until it is dropped, also when a
+/// panic unwinds.
+pub(crate) struct CallScope {
+    /// The budgets further out.
+    depth: usize,
+    /// The meter is the thread's: not `Send`.
+    _thread: PhantomData<*const ()>,
+}
+
+impl CallScope {
+    /// Puts `budget` in force; its time limit starts now.
+    fn open(budget: &Budget) -> Self {
+        let deadline = budget.deadline_from_now();
+        let depth = Meter::with(|m| {
+            m.settle();
+            let depth = m.budgets.len();
+            m.budgets.push(InForce {
+                work_end: budget
+                    .work
+                    .map_or(u64::MAX, |units| m.spent.saturating_add(units)),
+                deadline,
+                cancel: budget.cancel.clone(),
+                hit: None,
+            });
+            IN_FORCE.with(|f| f.set(true));
+            m.look();
+            m.arm();
+            depth
+        });
+        CallScope {
+            depth: depth.unwrap_or(usize::MAX),
+            _thread: PhantomData,
+        }
+    }
+
+    /// Starts a call under the default budget of its context, if it has one
+    /// and the thread has no budget in force: a call inside another, or
+    /// inside [`Budget::run`], draws from the budget it finds.
+    #[inline]
+    pub(crate) fn enter(default: Option<&Budget>) -> Option<Self> {
+        default.filter(|_| !in_force()).map(Self::open)
+    }
+
+    /// Ends the scope: the limit that has run out by now, if any.
+    fn finish(self) -> Option<BudgetHit> {
+        Meter::with(|m| {
+            m.settle();
+            m.look();
+            m.budgets.get(self.depth).and_then(|b| b.hit)
+        })
+        .flatten()
+    }
+}
+
+impl Drop for CallScope {
+    fn drop(&mut self) {
+        Meter::with(|m| {
+            m.settle();
+            m.budgets.truncate(self.depth);
+            IN_FORCE.with(|f| f.set(!m.budgets.is_empty()));
+            STOP.with(|s| s.set(m.budgets.last().and_then(|b| b.hit)));
+            m.arm();
+        });
     }
 }
 
@@ -512,6 +1043,55 @@ mod tests {
             assert!(!outer.work_exhausted(BudgetKind::Integration));
         }
         assert!(!arena.work_exhausted(BudgetKind::SeriesExpansion));
+    }
+
+    /// A private arena counts on the thread's meter but does not stop: what
+    /// is sought there is remembered beyond the call.  The arena of a
+    /// context stops, and only for an integration.
+    #[test]
+    fn only_the_arena_of_a_context_heeds_a_stop() {
+        let mut private = Arena::new();
+        let mut shared = Arena::new();
+        shared.enter_context();
+        let run = Budget::work(1).run(|| {
+            private.symbol("x");
+            assert_eq!(stop(), None);
+            private.symbol("x");
+            assert_eq!(stop(), Some(BudgetHit::Work));
+            [
+                private.work_exhausted(BudgetKind::Integration),
+                shared.work_exhausted(BudgetKind::Integration),
+                shared.work_exhausted(BudgetKind::SeriesExpansion),
+            ]
+        });
+        assert_eq!(run.hit(), Some(BudgetHit::Work));
+        assert_eq!(run.into_value(), [false, true, false]);
+        assert!(!shared.work_exhausted(BudgetKind::Integration));
+    }
+
+    /// A token is seen within `CHECK_EVERY` units, and a thread without a
+    /// budget has no stop and no checkpoint ahead.
+    #[test]
+    fn a_token_is_seen_at_the_next_checkpoint() {
+        let mut arena = Arena::new();
+        let token = CancelToken::new();
+        let budget = Budget::unlimited().with_cancel(&token);
+        let units = budget
+            .run(|| {
+                arena.symbol("x");
+                token.cancel();
+                let mut units = 0;
+                while stop().is_none() {
+                    arena.symbol("x");
+                    units += 1;
+                }
+                units
+            })
+            .into_value();
+        assert!((1..=CHECK_EVERY).contains(&units), "{units}");
+        assert!(stop().is_none() && !in_force());
+        let left = FUSE.with(Cell::get);
+        assert!(left > u64::MAX / 2, "{left}");
     }
 
     #[test]

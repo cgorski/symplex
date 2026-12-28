@@ -69,7 +69,7 @@ use crate::domains::exact_matrix::PERMANENT_MAX_DIM;
 mod eigen;
 mod zero_test;
 use eigen::*;
-pub(crate) use eigen::{PivotWork, Spectrum, pivot_truth, undecided_pivot};
+pub(crate) use eigen::{PivotWork, Spectrum, parametric_normal, pivot_truth, undecided_pivot};
 pub(crate) use zero_test::*;
 
 /// A dense matrix of symbolic expressions.
@@ -2121,7 +2121,15 @@ impl Matrix {
     ///   [`eigenvals_with_multiplicity`](Self::eigenvals_with_multiplicity)),
     ///   or if an entry of an eigenvector solve, or the equality of two
     ///   eigenvalues, is neither proved nor refuted (the message names
-    ///   it).
+    ///   it), or if the solve exceeds its work budget.
+    ///
+    /// The solve is an elimination on the entries of `A − λI`; where it meets
+    /// an entry that it cannot decide, or its entries grow beyond the budget
+    /// (a deterministic count of their nodes), the eigenvectors are read off
+    /// the characteristic polynomial instead, and the error is what is left
+    /// when that finds none.  (Up to 0.60.1 the elimination had no limit and
+    /// went on behind an undecided entry: the call did not return for some
+    /// 6×6 matrices with `π` and `e` in their entries.)
     ///
     /// # Examples
     ///
@@ -2161,6 +2169,10 @@ impl Matrix {
             && crate::domains::linalg::in_square_root_tower(
                 &self.iter().cloned().collect::<Vec<_>>(),
             );
+        // One work budget for the eliminations of all the eigenvalues; and
+        // the route without one, set up when it is first needed.
+        let mut work = EliminationWork::new();
+        let mut route: Option<Option<CharPolyRoute>> = None;
         for (eigenval, alg_mult) in &eigen_pairs {
             let a_minus_lambda_i = self.sub(&eye.scale(eigenval))?;
             let field = self
@@ -2191,14 +2203,8 @@ impl Matrix {
                     // such a `λ` and takes minutes trying: no answer then.)
                     let exact = match exact {
                         None if n >= 3 && *alg_mult == 1 && is_parametric_radical(eigenval) => {
-                            if charpoly.is_none() {
-                                charpoly = self.char_poly_coeffs().ok();
-                            }
-                            let v = charpoly
-                                .as_deref()
-                                .and_then(|cp| self.adjugate_eigenvector(cp, eigenval));
-                            match v {
-                                Some(v) => Some(vec![v]),
+                            match self.eigenspace_by_charpoly(&mut route, eigenval, 1) {
+                                Some(vs) => Some(vs),
                                 None => {
                                     return Err(failed(
                                         "eigenvects",
@@ -2215,40 +2221,45 @@ impl Matrix {
                             .into_iter()
                             .map(Matrix::col_vector)
                             .collect::<Result<Vec<_>, _>>()?,
-                        None => {
-                            // A simple eigenvalue has exactly one eigenvector:
-                            // `n − 1` pivots proved nonzero are enough, when
-                            // the elimination meets one it cannot decide (or
-                            // finds none: an eigenvalue in radicals that is
-                            // one only on a part of the symbols' domain).
-                            match a_minus_lambda_i.nullspace_decided("eigenvects") {
-                                Ok(vs) if *alg_mult != 1 || vs.len() == 1 => vs,
-                                found if *alg_mult == 1 => {
-                                    match (simple_eigenvector(&a_minus_lambda_i), found) {
-                                        (Some(v), _) => vec![v],
-                                        (None, Err(e)) => return Err(e),
-                                        (None, Ok(vs)) => {
-                                            return Err(failed(
-                                                "eigenvects",
-                                                format!(
-                                                    "found {} eigenvectors for a simple \
-                                                     eigenvalue",
-                                                    vs.len()
-                                                ),
-                                            ));
-                                        }
-                                    }
+                        None => match a_minus_lambda_i.nullspace_within(&mut work) {
+                            Ok(vs) if *alg_mult != 1 || vs.len() == 1 => vs,
+                            // The elimination met an entry it cannot decide,
+                            // or grew beyond its budget (or found no vector:
+                            // an eigenvalue in radicals that is one only on a
+                            // part of the symbols' domain).  A simple
+                            // eigenvalue has exactly one eigenvector: `n − 1`
+                            // pivots proved nonzero are enough.  Then without
+                            // an elimination, from the characteristic
+                            // polynomial.  An eigenvalue of multiplicity
+                            // above 1 whose eigenspace has an unknown
+                            // dimension is refused.  (Up to 0.60.0 the
+                            // undecided entry was a pivot: one eigenvector
+                            // for the eigenvalue 1 of the identity matrix
+                            // written `[[1, Γ(x + 1) − x·Γ(x)], [0, 1]]`.)
+                            found => {
+                                let one = (*alg_mult == 1)
+                                    .then(|| simple_eigenvector(&a_minus_lambda_i, &mut work))
+                                    .flatten();
+                                if let Some(v) = one {
+                                    vec![v]
+                                } else if let Some(vs) =
+                                    self.eigenspace_by_charpoly(&mut route, eigenval, *alg_mult)
+                                {
+                                    vs.into_iter().map(Matrix::col_vector_unchecked).collect()
+                                } else {
+                                    return Err(match found {
+                                        Err(gap) => gap.refusal("eigenvects"),
+                                        Ok(vs) => failed(
+                                            "eigenvects",
+                                            format!(
+                                                "found {} eigenvectors for a simple eigenvalue",
+                                                vs.len()
+                                            ),
+                                        ),
+                                    });
                                 }
-                                // An eigenvalue of multiplicity above 1: the
-                                // dimension of its eigenspace is not known
-                                // when a pivot is undecided.  (Up to 0.60.0
-                                // the undecided entry was a pivot: one
-                                // eigenvector for the eigenvalue 1 of the
-                                // identity matrix written `[[1, Γ(x + 1) −
-                                // x·Γ(x)], [0, 1]]`.)
-                                other => other?,
                             }
-                        }
+                        },
                     }
                 }
             };
@@ -2268,74 +2279,18 @@ impl Matrix {
         Ok(result)
     }
 
-    /// The eigenvector of a simple eigenvalue `lam` as a column of
-    /// `adj(λI − A)`: `(λI − A)·adj(λI − A) = det(λI − A)·I = 0`, and at a
-    /// simple eigenvalue the adjugate has rank 1, so every nonzero column is
-    /// an eigenvector.  The adjugate is `Σⱼ Nⱼ·λ^(n−1−j)` with `N₀ = I`,
-    /// `Nⱼ = A·Nⱼ₋₁ + cₙ₋ⱼ·I` (Faddeev–LeVerrier, as
-    /// [`sylvester_function`](Self::sylvester_function)), so each entry is a
-    /// polynomial in `λ` of degree below `n` with coefficients rational in
-    /// the entries — no zero test on an expression in `λ` is needed, only
-    /// one that some entry of the chosen column is not the zero function
-    /// ([`radical_nonzero_by_value`]: certified values at rational points).
-    ///
-    /// This is what an eigenvalue in Cardano/Ferrari radicals of a symbolic
-    /// matrix needs: the pivots of `A − λI` in such a `λ` are undecidable by
-    /// the elimination's zero tests.  `charpoly` is
-    /// [`char_poly_coeffs`](Self::char_poly_coeffs).  `None` when no column
-    /// is proven nonzero.
-    fn adjugate_eigenvector(&self, charpoly: &[Ex], lam: &Ex) -> Option<Vec<Ex>> {
-        let n = self.nrows;
-        if charpoly.len() != n + 1 {
-            return None;
-        }
-        let ctx = self.ctx();
-        // Monic det(tI − A) = (−1)ⁿ·det(A − tI), ascending.
-        let sign = ctx.int(if n.is_multiple_of(2) { 1 } else { -1 });
-        let c: Vec<Ex> = charpoly
-            .iter()
-            .map(|x| parametric_normal(&(x * &sign)))
-            .collect();
-        let eye = Matrix::identity_unchecked(&ctx, n);
-        let mut ns: Vec<Matrix> = vec![eye.clone()];
-        for j in 1..n {
-            let next = self
-                .matmul(&ns[j - 1])
-                .ok()?
-                .add(&eye.scale(&c[n - j]))
-                .ok()?;
-            budget_check(next.iter(), "eigenvects").ok()?;
-            ns.push(next.map(parametric_normal));
-        }
-        let lam_pows: Vec<Ex> = (0..n).map(|k| lam.powi(k as i64)).collect();
-        let mut best: Option<(usize, Vec<Ex>)> = None;
-        for s in 0..n {
-            // Entry r: Σⱼ Nⱼ[r][s]·λ^(n−1−j).
-            let col: Vec<Ex> = (0..n)
-                .map(|r| {
-                    let terms = ns.iter().enumerate().filter_map(|(j, nj)| {
-                        let coef = &nj.rows[r][s];
-                        (!coef.is_zero_structural()).then(|| {
-                            let k = n - 1 - j;
-                            if k == 0 {
-                                coef.clone()
-                            } else {
-                                coef * &lam_pows[k]
-                            }
-                        })
-                    });
-                    Ex::sum_of(&ctx, terms)
-                })
-                .collect();
-            let size: usize = col.iter().map(Ex::count_ops).sum();
-            if best.as_ref().is_some_and(|(b, _)| *b <= size) {
-                continue;
-            }
-            if col.iter().any(radical_nonzero_by_value) {
-                best = Some((size, col));
-            }
-        }
-        best.map(|(_, v)| v)
+    /// [`CharPolyRoute::eigenspace`] of the eigenvalue `lam` of multiplicity
+    /// `m`; `route` is set up by the first call.
+    fn eigenspace_by_charpoly<'a>(
+        &'a self,
+        route: &mut Option<Option<CharPolyRoute<'a>>>,
+        lam: &Ex,
+        m: usize,
+    ) -> Option<Vec<Vec<Ex>>> {
+        route
+            .get_or_insert_with(|| CharPolyRoute::new(self, &self.char_poly_coeffs().ok()?))
+            .as_mut()?
+            .eigenspace(lam, m)
     }
 
     /// Is the matrix diagonalizable (three-valued)?
@@ -2350,18 +2305,23 @@ impl Matrix {
     ///   P·D` holds identically, so `A = P·D·P⁻¹` everywhere: `[[x, y], [y,
     ///   x]]`).  Up to 0.60.0 the answer for generic values was given:
     ///   `[[1, 1], [0, x]]`, a Jordan block at `x = 1`, was `Some(true)`.
-    /// - `Some(false)` — non-square, or some eigenvalue is defective.  With
-    ///   symbols this is the answer for generic values of them (as SymPy's
-    ///   `is_diagonalizable`): every zero test of the eigenvector solves
-    ///   was a proof, in the reading of [`rref`](Self::rref).  `[[sin x, 1],
-    ///   [0, sin x]]` is a Jordan block for every `x` (`None` up to 0.60.0,
-    ///   which answered only for rational functions of the symbols: `[[x,
-    ///   1], [0, x]]` was `None` before 0.38).
-    /// - `None` — the eigenvalue solver could not find all eigenvalues (a
+    /// - `Some(false)` — non-square, or the matrix is diagonalizable for
+    ///   **no value of its symbols**: some eigenvalue has fewer eigenvectors
+    ///   than its multiplicity, and — when there are symbols — that is
+    ///   proved for every value of them (a polynomial with every eigenvalue
+    ///   as a root is 0 at the matrix for none, or there is a Jordan chain
+    ///   at each).  `[[sin x, 1], [0, sin x]]` is a Jordan block for every
+    ///   `x`.  Up to 0.60.1 the answer for generic values was given (as
+    ///   SymPy's `is_diagonalizable`): `[[1, x], [0, 1]]`, the identity
+    ///   matrix at `x = 0`, was `Some(false)`.
+    /// - `None` — the answer depends on the values of the symbols, or is not
+    ///   proved: the eigenvalue solver could not find all eigenvalues (a
     ///   part of the spectrum decides nothing here); an entry of an
     ///   eigenvector solve, or the equality of two eigenvalues, is neither
-    ///   proved nor refuted; or the matrix is diagonalizable for generic
-    ///   values of its symbols and none of the proofs above holds.
+    ///   proved nor refuted; the eigenvectors were given up on (see
+    ///   [`eigenvects`](Self::eigenvects)); or the generic answer is known
+    ///   and not proved for every value.  The generic answer is that of
+    ///   [`diagonalize`](Self::diagonalize).
     ///
     /// # Examples
     ///
@@ -2377,6 +2337,10 @@ impl Matrix {
     /// assert_eq!(m.is_diagonalizable(), None);
     /// assert_eq!(m.subs(&x, &ctx.int(2)).is_diagonalizable(), Some(true));
     /// assert_eq!(m.subs(&x, &ctx.int(1)).is_diagonalizable(), Some(false));
+    /// // Not diagonalizable unless x = 0:
+    /// let m = Matrix::new(vec![vec![ctx.int(1), x.clone()], vec![ctx.int(0), ctx.int(1)]]).unwrap();
+    /// assert_eq!(m.is_diagonalizable(), None);
+    /// assert_eq!(m.subs(&x, &ctx.int(0)).is_diagonalizable(), Some(true));
     /// ```
     pub fn is_diagonalizable(&self) -> Option<bool> {
         if !self.is_square() {
@@ -2390,9 +2354,12 @@ impl Matrix {
         if total_alg != self.nrows {
             return None;
         }
+        let constant = self.iter().all(|e| e.free_symbols().is_empty());
         if eigvs.iter().any(|(_, m, v)| v.len() != *m) {
-            // Every decision behind the missing eigenvector was a proof.
-            return Some(false);
+            // Every decision behind the missing eigenvector was a proof, for
+            // generic values of the symbols.  For every value?
+            let defective = constant || self.defective_everywhere(&eigvs);
+            return defective.then_some(false);
         }
         // Diagonalizable for generic values of the symbols.  For every
         // value?
@@ -2402,11 +2369,33 @@ impl Matrix {
                 .sum::<usize>()
                 <= EVERYWHERE_PROOF_NODES
         };
-        let holds_everywhere = self.iter().all(|e| e.free_symbols().is_empty())
+        let holds_everywhere = constant
             || eigenvectors_independent_everywhere(&eigvs)
             || self.eigenvalues_differ_everywhere()
             || (small() && Truth::from(self.is_hermitian()).is_true());
         holds_everywhere.then_some(true)
+    }
+
+    /// Is the matrix, not diagonalizable for generic values of its symbols
+    /// with the eigenvectors `spaces`, diagonalizable at **no** value of
+    /// them?  From the characteristic polynomial
+    /// ([`CharPolyRoute::defective_everywhere`]), or by a Jordan chain of a
+    /// defective eigenvalue ([`jordan_chain_everywhere`]).  `false` proves
+    /// nothing.
+    fn defective_everywhere(&self, spaces: &[(Ex, usize, Vec<Matrix>)]) -> bool {
+        let eigenvalues: Vec<&Ex> = spaces.iter().map(|(l, _, _)| l).collect();
+        let by_charpoly = self
+            .char_poly_coeffs()
+            .ok()
+            .and_then(|charpoly| CharPolyRoute::new(self, &charpoly))
+            .is_some_and(|mut route| route.defective_everywhere(&eigenvalues));
+        let eye = Matrix::identity_unchecked(&self.ctx(), self.nrows);
+        by_charpoly
+            || spaces
+                .iter()
+                .filter(|(l, m, v)| v.len() < *m && finite_everywhere(l))
+                .filter_map(|(l, _, _)| self.sub(&eye.scale(l)).ok())
+                .any(|shifted| jordan_chain_everywhere(&shifted))
     }
 
     /// The eigenvalues `pairs` with those proved equal merged
@@ -2613,17 +2602,22 @@ impl Matrix {
             ));
         }
 
+        // One work budget for the ranks and null spaces of the powers.
+        let mut work = EliminationWork::new();
         let mut jordan_rows: Vec<Vec<Ex>> = Vec::new();
         let mut basis_cols: Vec<Matrix> = Vec::new();
 
-        for (eigenval, alg_mult, _) in &eigvs {
+        for (eigenval, alg_mult, vecs) in &eigvs {
             let a_minus_lambda = self.sub(&eye.scale(eigenval))?;
 
             // Nullity chain: [0, nullity(E), nullity(E²), …] where E = A − λI.
-            let mut chain: Vec<usize> = vec![0];
+            // The first is the number of eigenvectors.
+            let mut chain: Vec<usize> = vec![0, vecs.len()];
             let mut power = a_minus_lambda.clone();
-            loop {
-                let nullity = n - power.rank_decided("jordan_form")?;
+            while vecs.len() < *alg_mult {
+                power = power.matmul(&a_minus_lambda)?;
+                power.check_budget("jordan_form")?;
+                let nullity = n - power.rank_within("jordan_form", &mut work)?;
                 let last = *chain.last().unwrap_or(&0);
                 if nullity == last || nullity >= *alg_mult {
                     if nullity > last {
@@ -2632,8 +2626,6 @@ impl Matrix {
                     break;
                 }
                 chain.push(nullity);
-                power = power.matmul(&a_minus_lambda)?;
-                power.check_budget("jordan_form")?;
             }
 
             // block_counts[i] = number of Jordan blocks of size (i+1).
@@ -2659,14 +2651,19 @@ impl Matrix {
             let mut eig_basis: Vec<Matrix> = Vec::new();
             for (block_size, count) in &blocks {
                 for _ in 0..*count {
-                    let null_big = jordan_null_power(&a_minus_lambda, *block_size)?;
+                    let null_big = match jordan_null_power(&a_minus_lambda, *block_size, &mut work)
+                    {
+                        // The null space of `E` itself is known.
+                        Err(_) if *block_size == 1 => vecs.clone(),
+                        found => found?,
+                    };
                     let null_small = if *block_size > 1 {
-                        jordan_null_power(&a_minus_lambda, block_size - 1)?
+                        jordan_null_power(&a_minus_lambda, block_size - 1, &mut work)?
                     } else {
                         Vec::new()
                     };
                     let exclude: Vec<&Matrix> = null_small.iter().chain(eig_basis.iter()).collect();
-                    let Some(vec) = pick_independent_vec(&null_big, &exclude)? else {
+                    let Some(vec) = pick_independent_vec(&null_big, &exclude, &mut work)? else {
                         return Err(failed(
                             "jordan_form",
                             "could not find independent generalized eigenvector",
@@ -3889,7 +3886,7 @@ impl Matrix {
 
     /// [`rref`](Self::rref) with the first pivot that was taken without a
     /// proof (an entry neither proved zero nor proved nonzero), if any.
-    fn rref_generic(&self) -> (Matrix, Vec<usize>, Option<Ex>) {
+    fn rref_generic(&self) -> (Matrix, Vec<usize>, Option<Gap>) {
         // Rational literals: every zero test agrees, so the fraction-free
         // exact core gives the same (unique) RREF and pivots.
         if let Some(q) = self.as_qmatrix() {
@@ -3905,9 +3902,14 @@ impl Matrix {
         &self,
         operation: &'static str,
     ) -> Result<(Matrix, Vec<usize>), SymplexError> {
-        match self.rref_generic() {
+        let found = if self.as_qmatrix().is_some() {
+            self.rref_generic()
+        } else {
+            self.rref_core(&mut ClosureOracle::deciding(true))
+        };
+        match found {
             (r, pivots, None) => Ok((r, pivots)),
-            (_, _, Some(entry)) => Err(undecided_pivot(operation, &entry)),
+            (_, _, Some(gap)) => Err(gap.refusal(operation)),
         }
     }
 
@@ -3921,7 +3923,19 @@ impl Matrix {
     /// entry of the elimination: `None` means every pivot decision was a
     /// proof.  A row is cleared whenever its entry is not proved zero, which
     /// is right whatever the entry is.
-    fn rref_core(&self, oracle: &mut dyn PivotOracle) -> (Matrix, Vec<usize>, Option<Ex>) {
+    ///
+    /// For an oracle that refuses undecided pivots the elimination ends at
+    /// the first one.  Up to 0.60.1 it went on and the caller threw the
+    /// result away: such an entry is most often an exact zero that no test
+    /// proves (the last pivot of `A − λI`), and dividing by it asks for each
+    /// product that follows whether a factor vanishes — `eigenvects` of a
+    /// 6×6 matrix with `π` and `e` in its entries did not return.
+    ///
+    /// The oracle is asked before each row operation whether it may be made
+    /// ([`PivotOracle::may_build`]).  When it says no the elimination ends
+    /// there, and the third component is [`Gap::OutOfWork`]: the matrix and
+    /// the pivots are then those of an unfinished elimination.
+    fn rref_core(&self, oracle: &mut dyn PivotOracle) -> (Matrix, Vec<usize>, Option<Gap>) {
         let nrows = self.nrows;
         let ncols = self.ncols;
         let mut rows: Vec<Vec<Ex>> = self.rows.clone();
@@ -3961,6 +3975,11 @@ impl Matrix {
             let found = match (found, open) {
                 (Some(i), _) => i,
                 (None, Some(i)) => {
+                    if oracle.refuses_undecided() {
+                        let entry = rows[i][col].clone();
+                        let stopped = Matrix::with_shape(rows, nrows, ncols);
+                        return (stopped, pivots, Some(Gap::Undecided(entry)));
+                    }
                     if undecided.is_none() {
                         undecided = Some(rows[i][col].clone());
                     }
@@ -3974,6 +3993,10 @@ impl Matrix {
                 oracle.swap(pivot_row, found);
             }
             let pivot_val = rows[pivot_row][col].clone();
+            if !oracle.may_build(row_operation_units(&rows[pivot_row], &pivot_val, &[])) {
+                let stopped = Matrix::with_shape(rows, nrows, ncols);
+                return (stopped, pivots, Some(Gap::OutOfWork));
+            }
             for j in 0..ncols {
                 rows[pivot_row][j] = &rows[pivot_row][j] / &pivot_val;
             }
@@ -3984,6 +4007,11 @@ impl Matrix {
                 }
                 if !oracle.is_zero(i, col, &rows[i][col]).is_true() {
                     let factor = rows[i][col].clone();
+                    let units = row_operation_units(&rows[i], &factor, &rows[pivot_row]);
+                    if !oracle.may_build(units) {
+                        let stopped = Matrix::with_shape(rows, nrows, ncols);
+                        return (stopped, pivots, Some(Gap::OutOfWork));
+                    }
                     for j in 0..ncols {
                         let term = &factor * &rows[pivot_row][j];
                         rows[i][j] = &rows[i][j] - &term;
@@ -4008,7 +4036,8 @@ impl Matrix {
             }
         }
 
-        (Matrix::with_shape(rows, nrows, ncols), pivots, undecided)
+        let shown = Matrix::with_shape(rows, nrows, ncols);
+        (shown, pivots, undecided.map(Gap::Undecided))
     }
 
     /// Rank of the matrix (number of pivot columns in RREF).
@@ -4041,7 +4070,7 @@ impl Matrix {
     /// [`nullspace`](Self::nullspace) with the first pivot that was taken
     /// without a proof, if any.  The entries are those of the elimination
     /// (not replaced by `0` where they were found zero).
-    fn nullspace_generic(&self) -> (Vec<Matrix>, Option<Ex>) {
+    fn nullspace_generic(&self) -> (Vec<Matrix>, Option<Gap>) {
         if let Some(q) = self.as_qmatrix() {
             let (r, pivots) = q.rref();
             let basis = self.nullspace_from_rref(&r.to_matrix(&self.ctx()), &pivots);
@@ -4052,13 +4081,38 @@ impl Matrix {
     }
 
     /// [`nullspace`](Self::nullspace) for a caller that can refuse (the
-    /// eigenvector solves): an error (under `operation`) when a pivot was
-    /// neither proved zero nor proved nonzero.
-    fn nullspace_decided(&self, operation: &'static str) -> Result<Vec<Matrix>, SymplexError> {
-        match self.nullspace_generic() {
-            (basis, None) => Ok(basis),
-            (_, Some(entry)) => Err(undecided_pivot(operation, &entry)),
+    /// eigenvector solves), within the work budget `work`: the [`Gap`] when
+    /// a pivot was neither proved zero nor proved nonzero, or the budget is
+    /// spent.
+    fn nullspace_within(&self, work: &mut EliminationWork) -> Result<Vec<Matrix>, Gap> {
+        let (basis, gap) = if self.as_qmatrix().is_some() {
+            self.nullspace_generic()
+        } else {
+            let (r, pivots, gap) = self.rref_core(&mut ClosureOracle::within(work, false));
+            (self.nullspace_from_rref(&r, &pivots), gap)
+        };
+        gap.map_or(Ok(basis), Err)
+    }
+
+    /// [`rank_decided`](Self::rank_decided) within the work budget `work`.
+    fn rank_within(
+        &self,
+        operation: &'static str,
+        work: &mut EliminationWork,
+    ) -> Result<usize, SymplexError> {
+        if self.as_qmatrix().is_some() {
+            return self.rank_decided(operation);
         }
+        let rank = |m: &Matrix, work: &mut EliminationWork| {
+            let (_, pivots, gap) = m.rref_core(&mut ClosureOracle::within(work, true));
+            gap.map_or(Ok(pivots.len()), Err)
+        };
+        match rank(self, work) {
+            // The entries multiplied out: those of a product are not.
+            Err(Gap::Undecided(_)) => rank(&self.map(parametric_normal), work),
+            found => found,
+        }
+        .map_err(|gap| gap.refusal(operation))
     }
 
     /// Null space of `self = A − λI` for a rational `A` (`a`) and an

@@ -14,8 +14,10 @@
 //! (level `k`) converges about as fast as for an analytic one.  As in mpmath
 //! level 1 has `h = ½` and the centre, and each further level adds the odd
 //! multiples of `h`, reusing the previous sum.  An interval `[a, b]` is
-//! mapped linearly; `[a, ∞)` by `x = a − 1 + 2/(s + 1)` and `(−∞, b]` by
-//! `x = b + 1 − 2/(s + 1)` (mpmath's `transform_nodes`); `(−∞, ∞)` is
+//! mapped linearly; `[a, ∞)` by `x = a − u + 2u/(s + 1)` and `(−∞, b]` by
+//! `x = b + u − 2u/(s + 1)` (mpmath's `transform_nodes`, `u = 1`), with
+//! the unit `u = 2^k` of the layer next to `a` or `b` that the integrand's
+//! formula shows (`mass`; since 0.61); `(−∞, ∞)` is
 //! split at 0 (and at the breakpoints) so that each half must converge on
 //! its own — mpmath folds it to `f(x) + f(−x)` on `[0, ∞)`, which gives a
 //! finite "principal value" for `∫ x dx`.
@@ -103,7 +105,16 @@
 //! A piece integrated
 //! after others needs only a share of their tolerance in absolute terms.
 //!
-//! # What is certified
+//! # What is checked
+//!
+//! The value is an estimate with a checked error, not a proof.
+//!
+//! Where each additive term of the integrand keeps its mass is read off the
+//! formula first (`mass`), and the range is cut there; a term whose mass
+//! reaches beyond every node refuses the integral, and so does a sum
+//! smaller than a term it must hold.  Up to 0.60.1 two rules whose nodes
+//! all lay elsewhere agreed on what they both missed: the density of
+//! `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` over ℝ was `0.5`.
 //!
 //! At working precision `p` a piece is accepted at level `k ≥ 4` when
 //!
@@ -123,7 +134,8 @@
 //! higher precision otherwise, and refuses beyond its limit.  The first
 //! criterion is mpmath's (its estimate is the same difference, extrapolated
 //! more aggressively); it is a heuristic, not a proof: an integrand with a
-//! feature narrower than the node spacing at level 4 that no node sees, or
+//! feature narrower than the node spacing at level 4 that no node sees and
+//! that its formula does not show, or
 //! an unresolved interior singularity the scanner misses whose effect on two
 //! successive levels happens to agree, can pass it (so can a pair of
 //! crossings of a kink argument between two of its samples).  Up to 0.49 the
@@ -131,7 +143,7 @@
 //! criterion passed across them: `∫₀³ sign(cos x² − 1/7) dx` was `0.5178`
 //! (truly `0.5360`).  A piece that does not
 //! meet it within the work limit reports the difference it reached — `evalf`
-//! certifies the digits that covers — and an integral whose terms do not
+//! prints the digits that covers; a sum with no two digits is refused — and an integral whose terms do not
 //! decay (a divergent or oscillatory infinite integral) is refused.
 //!
 //! # Cost
@@ -173,6 +185,11 @@ use num_traits::{One, Zero};
 /// bits more than the digits need (`3.4d + 64` bits for `3.32d + 4`, and at
 /// least 128 bits for at most 64), so `p − 48` leaves 12 to spare.
 const TARGET_GUARD: usize = 48;
+/// A layer next to an end of a finite piece is out of Gauss–Legendre's
+/// sight when it takes less than `2^−this` of the piece: the first node of
+/// the 192-point rule lies `2⁻¹⁴` of the piece from the end, that of the
+/// 24-point rule, the first accepted, `2⁻⁹`.
+const LAYER_WIDTH: f64 = 9.0;
 /// Bits added to the working precision for the integrand's values.
 const EVAL_GUARD: usize = 16;
 /// Bits added to the evaluation precision for the nodes and weights.
@@ -815,10 +832,22 @@ impl End {
 pub(super) enum Piece {
     /// `[a, b]`: `x = (a + b)/2 + C·s`, `C = (b − a)/2`.
     Finite(End, End),
-    /// `[a, ∞)`: `x = a − 1 + 2/(s + 1)`.
-    Upper(End),
-    /// `(−∞, b]`: `x = b + 1 − 2/(s + 1)`.
-    Lower(End),
+    /// `[a, ∞)`: `x = a − u + 2u/(s + 1)` with the unit `u = 2^k`.
+    Upper(End, i32),
+    /// `(−∞, b]`: `x = b + u − 2u/(s + 1)`, likewise.
+    Lower(End, i32),
+}
+
+impl Piece {
+    /// `log₂` of the unit of a half-infinite piece (0 for a finite one).  Up
+    /// to 0.60.1 it was always 0, and a tail on another scale had its mass
+    /// where no node of a low level lies.
+    fn scale(&self) -> i32 {
+        match self {
+            Piece::Finite(..) => 0,
+            Piece::Upper(_, k) | Piece::Lower(_, k) => *k,
+        }
+    }
 }
 
 /// Which side of the centre a node lies on: towards the lower or the upper
@@ -1024,6 +1053,14 @@ fn lg(x: &BigFloat) -> f64 {
     accuracy::part_lg(x)
 }
 
+/// The bits a cancellation of `lost` bits takes, at most 10,000 (0 for none
+/// or an unknown number).
+fn more_bits(lost: f64) -> usize {
+    crate::base::cast::f64_to_i64(lost.min(1e4).ceil())
+        .and_then(|b| usize::try_from(b).ok())
+        .unwrap_or(0)
+}
+
 /// Two units in the last place of `x` at `p` bits (`log₂`), exact for 0.
 fn ulp2(x: &BigFloat, p: usize) -> ErrExp {
     accuracy::part_mag(x).map_or(accuracy::EXACT, |m| (m - p as i64 + 1) as f64)
@@ -1086,6 +1123,18 @@ pub(super) struct Quad<'a> {
     /// than the integral (the tail of a split infinite range) is not held to
     /// its own relative accuracy.
     abs_floor: ErrExp,
+    /// The absolute tolerance the size of the largest layer gives
+    /// ([`Quad::follow`]), below which `abs_floor` does not fall.
+    least_floor: ErrExp,
+    /// `log₂` of the size of the largest layer the formula shows, for an
+    /// integrand whose terms are of one sign: `∫|f|` is not below it by more
+    /// than a factor `e²`.
+    size: Option<f64>,
+    /// The anchors of the layers with `log₂` of the distance of the nearest
+    /// layer.
+    layers: Vec<(End, f64)>,
+    /// The integrand's size where `evalf` has no value for it.
+    sizes: Option<super::mass::Sizes>,
     /// Where the integrand's terms cross over ([`Integrand::crossover_reach`]),
     /// once computed.
     reach: Option<f64>,
@@ -1118,6 +1167,10 @@ impl<'a> Quad<'a> {
             ends: FxHashMap::default(),
             nodes: FxHashMap::default(),
             abs_floor: accuracy::EXACT,
+            least_floor: accuracy::EXACT,
+            size: None,
+            layers: Vec::new(),
+            sizes: None,
             reach: None,
             frequency: None,
         }
@@ -1131,6 +1184,74 @@ impl<'a> Quad<'a> {
         let s = self.f.crossover_reach(&mut Wp::new(self.pe, cc));
         self.reach = Some(s);
         s
+    }
+
+    /// Take from the mass map of the integrand (`mass::guide`) the size of
+    /// its largest layer, where the layers lie, and the integrand's size
+    /// where it has no value.
+    pub(super) fn follow(
+        &mut self,
+        size: Option<f64>,
+        layers: Vec<(End, f64)>,
+        sizes: Option<super::mass::Sizes>,
+    ) {
+        self.sizes = sizes;
+        if let Some(size) = size {
+            let bits = (self.prec - TARGET_GUARD.min(self.prec)) as f64;
+            self.least_floor = accuracy::shift(size, -bits - FLOOR_SHARE);
+            self.abs_floor = self.least_floor;
+        }
+        self.size = size;
+        self.layers = layers;
+    }
+
+    /// Does a finite piece from `a` to `b` end at the anchor of a layer that
+    /// takes less than `2^−LAYER_WIDTH` of it?  Gauss–Legendre has no node
+    /// there and agrees with itself on the rest.
+    fn layered(&mut self, a: &End, b: &End, cc: &mut Consts) -> bool {
+        let Some(near) = self
+            .layers
+            .iter()
+            .filter(|(e, _)| e.same(a) || e.same(b))
+            .map(|(_, lg)| *lg)
+            .reduce(f64::min)
+        else {
+            return false;
+        };
+        let pw = self.pe + NODE_GUARD;
+        let av = self.end_value(a, &mut Wp::new(pw, cc));
+        let bv = self.end_value(b, &mut Wp::new(pw, cc));
+        let (Ok((av, _)), Ok((bv, _))) = (av, bv) else {
+            return true;
+        };
+        near < lg(&bv.sub(&av, pw, RM)) - LAYER_WIDTH
+    }
+
+    /// Half the width of the piece from `a` to `b`, with its error bound: at
+    /// more bits where the ends agree in more than 16.  (A piece `10⁻³⁹`
+    /// wide next to `1/3` had its width to 38 bits, so every node of it was
+    /// evaluated again up to the highest precision, and no digit beyond
+    /// the 11th came of it.)
+    fn half_width(
+        &mut self,
+        a: &End,
+        b: &End,
+        cc: &mut Consts,
+    ) -> Result<(BigFloat, ErrExp), SymplexError> {
+        let base = self.pe + NODE_GUARD;
+        let mut pw = base;
+        loop {
+            let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
+            let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
+            let c = scale2(&bv.sub(&av, pw, RM), -1);
+            let lost = lg(&av).max(lg(&bv)) - lg(&c);
+            if lost > 16.0 && pw == base {
+                pw += more_bits(lost) + 8;
+                continue;
+            }
+            let err = accuracy::lsum(accuracy::lsum(ae, be), ulp2(&c, pw));
+            return Ok((c, err));
+        }
     }
 
     /// A quarter of the evaluations: a first try that has a fallback.
@@ -1238,6 +1359,15 @@ impl<'a> Quad<'a> {
         let pe = self.pe;
         let one = small(1);
         let two = small(2);
+        let scale = piece.scale();
+        let unit = scale2(&one, scale);
+        let need_far = |end: &BigFloat, dist: &BigFloat| {
+            if scale == 0 {
+                p
+            } else {
+                need_for(end, dist, pe)
+            }
+        };
         let (Some(node), Some(side)) = (node, side) else {
             // The centre: s = 0, w = π/2.
             let pi_half = scale2(&wpc.cc.pi(pw, RM), -1);
@@ -1254,27 +1384,27 @@ impl<'a> Quad<'a> {
                         which: None,
                     }
                 }
-                Piece::Upper(a) => {
+                Piece::Upper(a, _) => {
                     let (av, ae) = self.end_value(a, wpc)?;
-                    let x = av.add(&one, p, RM);
+                    let x = av.add(&unit, p, RM);
                     Placed {
                         x_err: accuracy::lsum(ae, ulp2(&x, p)),
                         x,
-                        w: scale2(&pi_half, step + 1),
+                        w: scale2(&pi_half, step + 1 + scale),
                         w_rel: 2.0 - pw as f64,
-                        need: p,
+                        need: need_far(&av, &unit),
                         which: None,
                     }
                 }
-                Piece::Lower(b) => {
+                Piece::Lower(b, _) => {
                     let (bv, be) = self.end_value(b, wpc)?;
-                    let x = bv.sub(&one, p, RM);
+                    let x = bv.sub(&unit, p, RM);
                     Placed {
                         x_err: accuracy::lsum(be, ulp2(&x, p)),
                         x,
-                        w: scale2(&pi_half, step + 1),
+                        w: scale2(&pi_half, step + 1 + scale),
                         w_rel: 2.0 - pw as f64,
-                        need: p,
+                        need: need_far(&bv, &unit),
                         which: None,
                     }
                 }
@@ -1310,11 +1440,11 @@ impl<'a> Quad<'a> {
                     which: None,
                 }
             }
-            // The finite end of a half-infinite piece: x = a ± δ/(2 − δ).
-            (Piece::Upper(a), Side::Lo) | (Piece::Lower(a), Side::Hi) => {
+            // The finite end of a half-infinite piece: x = a ± uδ/(2 − δ).
+            (Piece::Upper(a, _), Side::Lo) | (Piece::Lower(a, _), Side::Hi) => {
                 let tmd = two.sub(d, pw, RM);
-                let dist = d.div(&tmd, pw, RM);
-                let factor = scale2(&one.div(&tmd.mul(&tmd, pw, RM), pw, RM), 1);
+                let dist = scale2(&d.div(&tmd, pw, RM), scale);
+                let factor = scale2(&one.div(&tmd.mul(&tmd, pw, RM), pw, RM), 1 + scale);
                 if let Some(i) = self.variant(a, side == Side::Lo) {
                     return Ok(Placed {
                         x_err: ulp2(&dist, pw),
@@ -1340,19 +1470,29 @@ impl<'a> Quad<'a> {
                     which: None,
                 }
             }
-            // The infinite end: x = a − 1 + 2/δ, x = b + 1 − 2/δ.
-            (Piece::Upper(a), Side::Hi) | (Piece::Lower(a), Side::Lo) => {
-                let far = scale2(&one.div(d, pw, RM), 1);
+            // The infinite end: x = a − u + 2u/δ, x = b + u − 2u/δ.
+            (Piece::Upper(a, _), Side::Hi) | (Piece::Lower(a, _), Side::Lo) => {
+                let far = scale2(&one.div(d, pw, RM), 1 + scale);
                 let (av, ae) = self.end_value(a, wpc)?;
-                let x = if side == Side::Hi {
-                    av.sub(&one, p, RM).add(&far, p, RM)
+                // (Two roundings, each of a number of the size of `a` or `x`.)
+                let (near, x) = if side == Side::Hi {
+                    let near = av.sub(&unit, p, RM);
+                    let x = near.add(&far, p, RM);
+                    (near, x)
                 } else {
-                    av.add(&one, p, RM).sub(&far, p, RM)
+                    let near = av.add(&unit, p, RM);
+                    let x = near.sub(&far, p, RM);
+                    (near, x)
                 };
-                let factor = scale2(&one.div(&d.mul(d, pw, RM), pw, RM), 1);
+                let rounding = if scale == 0 {
+                    ulp2(&x, p)
+                } else {
+                    accuracy::lsum(ulp2(&x, p), ulp2(&near, p))
+                };
+                let factor = scale2(&one.div(&d.mul(d, pw, RM), pw, RM), 1 + scale);
                 Placed {
-                    x_err: accuracy::lsum(ae, ulp2(&x, p)),
-                    need: p,
+                    x_err: accuracy::lsum(ae, rounding),
+                    need: need_far(&av, &far),
                     x,
                     w: scale2(&node.w.mul(&factor, pw, RM), step),
                     w_rel: base_rel + 1.0,
@@ -1430,6 +1570,22 @@ impl<'a> Quad<'a> {
                     placed.need.max(p + deficit + 16)
                 }
                 Ok(_) | Err(_) if p >= self.p_cap => {
+                    // No value at the node, and by the logarithms of its terms
+                    // the integrand lies below the exponent range there: an
+                    // underflow (`e^{−z}/(1 + e^{−z})²` at `z = −10¹⁰`, whose
+                    // parts overflow).  At the last precision only: there the
+                    // node's place is known as well as it can be.
+                    if placed.which.is_none()
+                        && let Some(size) =
+                            self.sizes.as_ref().and_then(|s| s.below_range(&placed.x))
+                    {
+                        return Ok(Term {
+                            value: c_zero(psum),
+                            err: accuracy::shift(size, lg(&placed.w)),
+                            real: true,
+                            seen: false,
+                        });
+                    }
                     let why = match evaluated {
                         Err(e) => format!(": {e}"),
                         Ok(_) => String::new(),
@@ -1452,13 +1608,7 @@ impl<'a> Quad<'a> {
         let psum = self.pe + SUM_GUARD;
         let pw = self.pe + NODE_GUARD;
         let half = match piece {
-            Piece::Finite(a, b) => {
-                let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
-                let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
-                let c = scale2(&bv.sub(&av, pw, RM), -1);
-                let err = accuracy::lsum(accuracy::lsum(ae, be), ulp2(&c, pw));
-                (c, err)
-            }
+            Piece::Finite(a, b) => self.half_width(a, b, cc)?,
             _ => (small(1), accuracy::EXACT),
         };
         // Level 1: the centre and the walk outwards on each side.
@@ -1489,11 +1639,31 @@ impl<'a> Quad<'a> {
             // stopped short of the crossing of close powers, and
             // `∫₁^∞ x⁻²e^{x^(1/1000)} dx`, which diverges, was `2.7210`.  Where
             // no node reaches, nothing is seen.
+            let scale = f64::from(piece.scale());
             let reach_needed = match (piece, side) {
-                (Piece::Upper(_), Side::Hi) | (Piece::Lower(_), Side::Lo) => self.reach(cc),
+                (Piece::Upper(..), Side::Hi) | (Piece::Lower(..), Side::Lo) => self.reach(cc),
                 _ => f64::NEG_INFINITY,
             };
-            if reach_needed > walk_reach(T_MAX_HALVES) {
+            // Nor, towards an end next to which the formula shows a layer,
+            // before it is as close as the layer: the terms on the way may
+            // all be negligible (`1/y²` down to `y = 10⁻⁴⁰⁰`).
+            let close_needed = match (piece, side) {
+                (Piece::Finite(e, _), Side::Lo)
+                | (Piece::Finite(_, e), Side::Hi)
+                | (Piece::Upper(e, _), Side::Lo)
+                | (Piece::Lower(e, _), Side::Hi) => self
+                    .layers
+                    .iter()
+                    .filter(|(l, _)| l.same(e))
+                    .map(|(_, near)| near - 2.0)
+                    .fold(f64::INFINITY, f64::min),
+                _ => f64::INFINITY,
+            };
+            let width = match piece {
+                Piece::Finite(..) => lg(&half.0),
+                _ => scale - 1.0,
+            };
+            if reach_needed > walk_reach(T_MAX_HALVES) + scale {
                 debug!(
                     reach_needed,
                     "quadrature: the terms cross over beyond the nodes"
@@ -1534,14 +1704,24 @@ impl<'a> Quad<'a> {
                     quiet = 0;
                 }
                 // `log₂` of the distance of the node from the centre on an
-                // infinite piece, `2/δ`.
-                let reach = 1.0 - lg(&node.delta);
-                if quiet >= 2 && (j >= T_MAX_HALVES || (j >= T_MIN_HALVES && reach >= reach_needed))
+                // infinite piece, `2u/δ`.
+                let reach = 1.0 - lg(&node.delta) + scale;
+                let close = width + lg(&node.delta) <= close_needed;
+                if quiet >= 2
+                    && (j >= T_MAX_HALVES || (j >= T_MIN_HALVES && reach >= reach_needed && close))
                 {
                     break;
                 }
                 j += 1;
             }
+            debug!(
+                ?side,
+                j,
+                reach_needed,
+                l1,
+                last = ?sizes[si].last(),
+                "quadrature: the walk ended"
+            );
         }
         // The finer levels stop at the first level-1 node from which every
         // term was negligible (`cut`, in halves of `t`); the terms from there
@@ -1750,25 +1930,27 @@ impl<'a> Quad<'a> {
         let psum = pe + SUM_GUARD;
         let pw = pe + NODE_GUARD;
         let one = small(1);
+        let scale = piece.scale();
+        let unit = scale2(&one, scale);
         // `x = centre + C·s` on a finite piece; on a half-infinite one
-        // `x = e ∓ 1 ± 2/(s + 1)` with weight factor `2/(s + 1)²` (mpmath's
-        // `transform_nodes`), `centre` holding `e ∓ 1`.
+        // `x = e ∓ u ± 2u/(s + 1)` with weight factor `2u/(s + 1)²` (mpmath's
+        // `transform_nodes`, `u = 1`), `centre` holding `e ∓ u`.
         let (centre, c, end_err, upper) = match piece {
             Piece::Finite(a, b) => {
                 let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
                 let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
-                let c = scale2(&bv.sub(&av, pw, RM), -1);
+                let (c, _) = self.half_width(a, b, cc)?;
                 let mid = scale2(&av.add(&bv, pw, RM), -1);
                 let err = accuracy::lsum(accuracy::lsum(ae, be), ulp2(&mid, pw));
                 (mid, c, err, None)
             }
-            Piece::Upper(a) => {
+            Piece::Upper(a, _) => {
                 let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
-                (av.sub(&one, pw, RM), one.clone(), ae, Some(true))
+                (av.sub(&unit, pw, RM), one.clone(), ae, Some(true))
             }
-            Piece::Lower(b) => {
+            Piece::Lower(b, _) => {
                 let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
-                (bv.add(&one, pw, RM), one.clone(), be, Some(false))
+                (bv.add(&unit, pw, RM), one.clone(), be, Some(false))
             }
         };
         let rel_tol_bits = (self.prec - TARGET_GUARD.min(self.prec)) as f64;
@@ -1804,13 +1986,14 @@ impl<'a> Quad<'a> {
                         None => (centre.add(&c.mul(&s, pw, RM), pe, RM), c.mul(w, pw, RM)),
                         Some(up) => {
                             let sp1 = s.add(&one, pw, RM);
-                            let u = scale2(&one.div(&sp1, pw, RM), 1);
+                            let u = scale2(&one.div(&sp1, pw, RM), 1 + scale);
                             let x = if up {
                                 centre.add(&u, pe, RM)
                             } else {
                                 centre.sub(&u, pe, RM)
                             };
-                            (x, scale2(&w.div(&sp1.mul(&sp1, pw, RM), pw, RM), 1))
+                            let square = sp1.mul(&sp1, pw, RM);
+                            (x, scale2(&w.div(&square, pw, RM), 1 + scale))
                         }
                     };
                     let x_err = accuracy::lsum(end_err, ulp2(&x, pe));
@@ -1886,11 +2069,22 @@ impl<'a> Quad<'a> {
         // ([`Quad::blind_end_mass`]).
         let mut blind_end = accuracy::EXACT;
         let mut count = pieces.len();
+        // A piece that holds a layer and oscillates beyond resolution: at
+        // once, not after the others.
+        for piece in &pieces {
+            if let Piece::Finite(a, b) = piece
+                && self.layers.iter().any(|(e, _)| e.same(a) || e.same(b))
+                && let Some(periods) = self.unresolvable(piece, 0, cc)
+            {
+                debug!(periods, "quadrature: a layer oscillates beyond resolution");
+                return Err(QuadError::Unresolvable(periods));
+            }
+        }
         // Pieces with their bisection depth, and whether to try
         // Gauss–Legendre first (a parent on which tanh-sinh resolved nothing).
         let mut queue: Vec<(Piece, u32, bool)> =
             pieces.into_iter().rev().map(|p| (p, 0, false)).collect();
-        let gl_only = GAUSS_LEGENDRE.with(std::cell::Cell::get);
+        let gl_only = gauss_legendre_rule();
         while let Some((piece, depth, gl_first)) = queue.pop() {
             let finite = match &piece {
                 Piece::Finite(a, b) => Some((a.clone(), b.clone())),
@@ -1901,8 +2095,20 @@ impl<'a> Quad<'a> {
             // An end layer on which tanh-sinh did not converge and that no
             // level within the evaluations resolves ([`end_layer`]).
             let mut layer: Option<EndLayer> = None;
+            // Next to a narrow layer the formula shows, tanh-sinh alone
+            // (see [`Quad::layered`]).  Up to 0.60.1 the density of
+            // `1/2·Gamma(5/2, 10⁻²⁰) + 1/2·Normal(0, 1)` was `0.5`:
+            // tanh-sinh saw the layer at 0 and did not converge, and
+            // Gauss–Legendre, first on the half `[0, 1]`, agreed with itself
+            // to 91 bits at degree 4 without it.
+            let layered = match &finite {
+                Some((a, b)) if !gl_only => self.layered(a, b, cc),
+                _ => false,
+            };
             let order: &[bool] = if gl_only {
                 &[true]
+            } else if layered {
+                &[false]
             } else if gl_first {
                 &[true, false]
             } else {
@@ -1950,6 +2156,19 @@ impl<'a> Quad<'a> {
             let Some(mut out) = best else {
                 return Err(internal("piece result").into());
             };
+            // Gauss–Legendre as the caller's rule, next to a layer it has no
+            // node in: bisected towards the layer, and without a bound at
+            // the last depth.
+            if gl_only
+                && let Some((a, b)) = &finite
+                && self.layered(a, b, cc)
+            {
+                out.converged = false;
+                out.discretisation = true;
+                if depth >= MAX_DEPTH || count >= MAX_PIECES {
+                    out.err = accuracy::UNKNOWN;
+                }
+            }
             // The mass of the piece lies in a layer at an end that no
             // bisection isolates, and the level that resolves it is the
             // last or beyond, more evaluations than the quadrature has:
@@ -1997,22 +2216,24 @@ impl<'a> Quad<'a> {
                         queue.push((Piece::Finite(m.clone(), b.clone()), depth + 1, osc));
                         queue.push((Piece::Finite(a.clone(), m), depth + 1, osc));
                     }
-                    Piece::Upper(a) => {
-                        let m = self.step_out(a, true, cc)?;
+                    Piece::Upper(a, scale) => {
+                        let m = self.step_out(a, true, *scale, cc)?;
                         debug!(
                             depth,
                             "quadrature: splitting an infinite piece that did not converge"
                         );
-                        queue.push((Piece::Upper(m.clone()), depth + 1, false));
+                        let next = scale + i32::from(*scale != 0);
+                        queue.push((Piece::Upper(m.clone(), next), depth + 1, false));
                         queue.push((Piece::Finite(a.clone(), m), depth + 1, osc));
                     }
-                    Piece::Lower(b) => {
-                        let m = self.step_out(b, false, cc)?;
+                    Piece::Lower(b, scale) => {
+                        let m = self.step_out(b, false, *scale, cc)?;
                         debug!(
                             depth,
                             "quadrature: splitting an infinite piece that did not converge"
                         );
-                        queue.push((Piece::Lower(m.clone()), depth + 1, false));
+                        let next = scale + i32::from(*scale != 0);
+                        queue.push((Piece::Lower(m.clone(), next), depth + 1, false));
                         queue.push((Piece::Finite(m, b.clone()), depth + 1, osc));
                     }
                 }
@@ -2024,7 +2245,8 @@ impl<'a> Quad<'a> {
             self.abs_floor = accuracy::shift(
                 l1,
                 -((self.prec - TARGET_GUARD.min(self.prec)) as f64) - FLOOR_SHARE,
-            );
+            )
+            .max(self.least_floor);
             real &= out.real;
             converged &= out.converged;
             discretisation &= out.converged || out.discretisation;
@@ -2036,6 +2258,31 @@ impl<'a> Quad<'a> {
         if !seen {
             debug!("quadrature: every node underflowed");
             return Err(not_converged(BLIND).into());
+        }
+        // A sum that did not converge and has no two digits of its own size
+        // is no estimate: the difference of its last two levels says nothing
+        // of what both missed.  It is refused, not given an unknown bound,
+        // so that the closed form is asked next.  Up to 0.60.1 that
+        // difference was the bound: over ℝ the density of `Normal(-2805,
+        // ln 2)`, of which the nodes saw values near `2^-666967`, was a ball
+        // of radius `2^-666967` around 0, read as an integral equal to 0.
+        if !converged && err > accuracy::shift(l1, -BLIND_END_REFUSAL) {
+            debug!(err, l1, "quadrature: no digit of the sum is resolved");
+            return Err(if discretisation {
+                no_digit()
+            } else {
+                not_converged(NO_DIGIT).into()
+            });
+        }
+        // The formula shows a term with more mass than the nodes saw.
+        if let Some(size) = self.size
+            && l1 < size - 2.0 * std::f64::consts::LOG2_E
+        {
+            debug!(
+                size,
+                l1, "quadrature: a layer of the integrand was not seen"
+            );
+            return Err(not_converged(UNSEEN_LAYER).into());
         }
         // A blind piece counts as 0 next to pieces that were seen (a far
         // tail cut off by a breakpoint or a bisection), but for what it may
@@ -2096,8 +2343,8 @@ impl<'a> Quad<'a> {
                 };
                 (vec![(a, true), (b, false)], lg(&bv.sub(&av, pw, RM)))
             }
-            Piece::Upper(a) => (vec![(a, true)], 0.0),
-            Piece::Lower(b) => (vec![(b, false)], 0.0),
+            Piece::Upper(a, k) => (vec![(a, true)], f64::from(*k)),
+            Piece::Lower(b, k) => (vec![(b, false)], f64::from(*k)),
         };
         let mut mass = accuracy::EXACT;
         for (e, above) in ends {
@@ -2139,9 +2386,37 @@ impl<'a> Quad<'a> {
 
     /// The split point of an infinite piece from its finite end `e`:
     /// `max(e + 1, 2e)` upwards, `min(e − 1, 2e)` downwards, exact for a
-    /// rational end.
-    fn step_out(&mut self, e: &End, up: bool, cc: &mut Consts) -> Result<End, SymplexError> {
+    /// rational end; `e ± 2^scale` for a piece with a unit of its own.
+    fn step_out(
+        &mut self,
+        e: &End,
+        up: bool,
+        scale: i32,
+        cc: &mut Consts,
+    ) -> Result<End, SymplexError> {
         use num_traits::Signed;
+        if scale != 0 {
+            let bits = scale.unsigned_abs() as usize;
+            let power = BigInt::one() << bits;
+            let step = if scale > 0 {
+                Ratio::from_integer(power)
+            } else {
+                Ratio::new(BigInt::one(), power)
+            };
+            if let End::Rational(q) = e {
+                return Ok(End::Rational(if up { q + step } else { q - step }));
+            }
+            let p = self.pe + NODE_GUARD;
+            let (v, _) = self.end_value(e, &mut Wp::new(p, cc))?;
+            let p = p + more_bits(lg(&v) - f64::from(scale));
+            let (v, _) = self.end_value(e, &mut Wp::new(p, cc))?;
+            let step = scale2(&small(1), scale);
+            return Ok(End::Float(if up {
+                v.add(&step, p, RM)
+            } else {
+                v.sub(&step, p, RM)
+            }));
+        }
         if let End::Rational(q) = e {
             let one = Ratio::from_integer(BigInt::from(1));
             let step = if q.abs() > one { q.abs() } else { one };
@@ -2169,6 +2444,12 @@ impl<'a> Quad<'a> {
             return Ok(End::Rational((x + y) / BigInt::from(2)));
         }
         let p = self.pe + NODE_GUARD;
+        let (av, _) = self.end_value(a, &mut Wp::new(p, cc))?;
+        let (bv, _) = self.end_value(b, &mut Wp::new(p, cc))?;
+        // (Ends that agree in many bits: more bits, or the midpoint is one
+        // of them.)
+        let lost = lg(&av).max(lg(&bv)) - lg(&bv.sub(&av, p, RM));
+        let p = if lost > 16.0 { p + more_bits(lost) } else { p };
         let (av, _) = self.end_value(a, &mut Wp::new(p, cc))?;
         let (bv, _) = self.end_value(b, &mut Wp::new(p, cc))?;
         Ok(End::Float(scale2(&av.add(&bv, p, RM), -1)))
@@ -2317,6 +2598,12 @@ const BLIND_END: &str = "the integrand underflowed the exponent range at every n
                          of the range and has a value at an end of that piece: what it holds \
                          next to that end lies in a layer the nodes did not reach";
 
+const UNSEEN_LAYER: &str = "a term of the integrand has more mass, by its formula, than the \
+                            quadrature's nodes saw";
+
+const NO_DIGIT: &str = "the last two levels agree to no two digits of the integral's size, which \
+                        does not show what the integral is";
+
 const NOT_DECAYING: &str = "the integrand does not decay towards an end of the interval (the \
                             integral may diverge, or oscillate without decaying)";
 
@@ -2327,10 +2614,34 @@ fn not_converged(why: &str) -> SymplexError {
     }
 }
 
+/// The refusal of an integrand a term of which keeps a part of its mass
+/// beyond the last node of every rule, or in a place narrower than can be
+/// located (`mass::MassMap::beyond_reach`): no digit is known.
+pub(super) fn beyond_reach() -> QuadError {
+    debug!("quadrature: a term has mass beyond the reach of every node");
+    no_digit()
+}
+
+/// No digit of the integral is known (the caller knows how many were
+/// asked): the documented refusal is `PrecisionExhausted`.
+fn no_digit() -> QuadError {
+    QuadError::Failed(SymplexError::PrecisionExhausted {
+        requested: 0,
+        achieved: 0,
+    })
+}
+
 /// Split the range from `lo` to `hi` (`None`: infinite in its direction)
 /// at the sorted interior points `points` into pieces; `(−∞, ∞)` without a
-/// point is split at 0.
-pub(super) fn pieces(lo: Option<End>, hi: Option<End>, points: Vec<End>) -> Vec<Piece> {
+/// point is split at 0.  `scales`: `log₂` of the units of the lower and the
+/// upper half-infinite piece.
+pub(super) fn pieces(
+    lo: Option<End>,
+    hi: Option<End>,
+    points: Vec<End>,
+    scales: [i32; 2],
+) -> Vec<Piece> {
+    let [low, high] = scales;
     let mut cuts = points;
     if lo.is_none() && hi.is_none() && cuts.is_empty() {
         cuts.push(End::Rational(Ratio::from_integer(BigInt::from(0))));
@@ -2340,15 +2651,15 @@ pub(super) fn pieces(lo: Option<End>, hi: Option<End>, points: Vec<End>) -> Vec<
     for c in cuts {
         out.push(match left {
             Some(a) => Piece::Finite(a, c.clone()),
-            None => Piece::Lower(c.clone()),
+            None => Piece::Lower(c.clone(), low),
         });
         left = Some(c);
     }
     out.push(match (left, hi) {
         (Some(a), Some(b)) => Piece::Finite(a, b),
-        (Some(a), None) => Piece::Upper(a),
-        (None, Some(b)) => Piece::Lower(b),
-        (None, None) => Piece::Upper(End::Rational(Ratio::from_integer(BigInt::from(0)))),
+        (Some(a), None) => Piece::Upper(a, high),
+        (None, Some(b)) => Piece::Lower(b, low),
+        (None, None) => Piece::Upper(End::Rational(Ratio::from_integer(BigInt::from(0))), high),
     });
     out
 }
@@ -2361,6 +2672,11 @@ pub(super) fn same_end(a: &End, b: &End) -> bool {
 thread_local! {
     /// Gauss–Legendre on every piece instead of tanh-sinh (see [`RuleGuard`]).
     static GAUSS_LEGENDRE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Is Gauss–Legendre the rule of the quadratures on this thread?
+pub(super) fn gauss_legendre_rule() -> bool {
+    GAUSS_LEGENDRE.with(std::cell::Cell::get)
 }
 
 /// The rule of the quadratures on this thread while it lives:
@@ -2481,7 +2797,8 @@ thread_local! {
 const MEMO_CAP: usize = 16;
 
 /// The key of `∫_lo^hi body d(var)` in `arena` (nodes are only appended,
-/// so the ids keep naming the same nodes).
+/// so the ids keep naming the same nodes) by the rule of the thread: what
+/// one rule could not do says nothing of the other.
 pub(super) fn memo_key(
     arena: &Arena,
     body: ExprId,
@@ -2492,7 +2809,7 @@ pub(super) fn memo_key(
     [
         arena.serial(),
         u64::from(body.index()),
-        u64::from(var.index()),
+        u64::from(var.index()) << 1 | u64::from(gauss_legendre_rule()),
         u64::from(lo.index()),
         u64::from(hi.index()),
     ]
@@ -2652,6 +2969,7 @@ impl QuadError {
                 | QuadError::Unresolvable(_)
                 | QuadError::Failed(
                     SymplexError::Divergent { .. }
+                        | SymplexError::PrecisionExhausted { requested: 0, .. }
                         | SymplexError::BudgetExhausted {
                             kind: BudgetKind::QuadratureEvaluations,
                             ..
@@ -2668,7 +2986,9 @@ impl QuadError {
             QuadError::NotDecaying
                 | QuadError::Unresolvable(_)
                 | QuadError::Failed(
-                    SymplexError::ComputationFailed { .. } | SymplexError::BudgetExhausted { .. }
+                    SymplexError::ComputationFailed { .. }
+                        | SymplexError::PrecisionExhausted { requested: 0, .. }
+                        | SymplexError::BudgetExhausted { .. }
                 )
         )
     }
@@ -2783,20 +3103,21 @@ mod tests {
     #[test]
     fn pieces_split_the_range() {
         let zero = || End::Rational(Ratio::from_integer(BigInt::from(0)));
-        let p = pieces(None, None, Vec::new());
+        let p = pieces(None, None, Vec::new(), [0, 0]);
         assert!(matches!(
             &p[..],
             [
-                Piece::Lower(End::Rational(_)),
-                Piece::Upper(End::Rational(_))
+                Piece::Lower(End::Rational(_), 0),
+                Piece::Upper(End::Rational(_), 0)
             ]
         ));
         let p = pieces(
             Some(zero()),
             None,
             vec![End::Rational(Ratio::from_integer(BigInt::from(1)))],
+            [0, 5],
         );
-        assert!(matches!(&p[..], [Piece::Finite(..), Piece::Upper(_)]));
+        assert!(matches!(&p[..], [Piece::Finite(..), Piece::Upper(_, 5)]));
         assert!(same_end(&zero(), &zero()));
     }
 }

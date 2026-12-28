@@ -279,11 +279,17 @@ fn solve_periodic_inequality(
         }
     }
     let rewritten = crate::transforms::eval::eval(arena, rewritten);
-    let (numer, denom) = numer_denom(arena, rewritten);
     let constraints = domain_constraints(arena, rewritten, var)?;
-    let mut critical: Vec<(ExprId, bool, bool)> = vec![(numer, true, false)];
-    if denom != arena.one {
-        critical.push((denom, false, true));
+    let mut critical: Vec<(ExprId, bool, bool)> = Vec::new();
+    if let Some(coefficients) = infinite_term_coefficients(arena, rewritten, var) {
+        // As in the sign chart: `sin(t)·∞` changes sign at the zeros of `sin`.
+        critical.extend(coefficients.into_iter().map(|g| (g, false, true)));
+    } else {
+        let (numer, denom) = numer_denom(arena, rewritten);
+        critical.push((numer, true, false));
+        if denom != arena.one {
+            critical.push((denom, false, true));
+        }
     }
     for c in &constraints {
         critical.push((c.expr, false, c.kind != ConstraintKind::NonNegative));
@@ -674,62 +680,374 @@ fn solveset_over_all_values(arena: &mut Arena, expr: ExprId, var: ExprId) -> Exp
     crate::transforms::solve::solve_classified(arena, expr, var).into_set(arena, var, expr)
 }
 
-/// `expr rel 0` for an expression with non-real coefficients (`i`), which
-/// holds only where `expr` is real: at the real zeros of its imaginary part
-/// (for a real `var`) at which its real part satisfies the relation.  Up
-/// to 0.46 the sign chart sampled `expr` between the zeros of `expr`
-/// itself, found it non-real everywhere and answered `EmptySet`:
-/// `((x − 1)(x − 2) + i)·((x − 1)(x − 2) + 2i) < 0` holds at `x = 1` and
-/// `x = 2`, where it is `−2` (SymPy: `{1, 2}`).  `None` when `expr` has no
-/// `i`, its parts are not found, or its imaginary part vanishes
-/// identically.
-fn try_solve_nonreal_inequality(
-    arena: &mut Arena,
-    expr: ExprId,
-    var: ExprId,
-    rel: Relation,
-) -> Option<Result<ExprId, SymplexError>> {
-    let has_i = walk::post_order_ids(arena, expr)
-        .into_iter()
-        .any(|id| matches!(arena.node(id), ExprNode::ImaginaryUnit));
-    if !has_i || !walk::contains(arena, expr, var) {
+/// Where an expression with non-real constants is real ([`where_real`]).
+enum RealAt {
+    /// Wherever it is defined.
+    Everywhere,
+    /// On this set of real numbers only: finite, or a union of intervals.
+    Only(ExprId),
+}
+
+/// The symbol-free constants of `expr` (as large as they come) with a value
+/// that is not real, `i` written out or not (`acos(2)` is `1.317·i`): is
+/// there one?  A constant whose realness no evaluation settles counts as
+/// real, as a plain parameter does.
+pub(crate) fn has_nonreal_constant(arena: &Arena, expr: ExprId) -> bool {
+    let mut cache = crate::base::assumptions::AssumptionCache::new();
+    let mut seen: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
+    for id in walk::post_order_ids(arena, expr) {
+        if arena.is_symbol_free(id) {
+            continue;
+        }
+        for c in arena.children(id) {
+            if arena.is_symbol_free(c)
+                && arena.as_num(c).is_none()
+                && seen.insert(c)
+                && (walk::contains(arena, c, arena.i_unit)
+                    || crate::transforms::logic::known_nonreal(arena, &mut cache, c))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `(re, im)` of an inverse function of a real constant outside its real
+/// range, in real functions: `acos 2 = i·acosh 2` and `acos(−2) = π −
+/// i·acosh 2`, so that the parts of `acos 2 + acos(−2) = π` cancel exactly.
+/// The moduli are identities of the principal values (`cos(iy) = cosh y`,
+/// `cosh(iy) = cos y`, `tanh(y + iπ/2) = coth y`); the sign of the imaginary
+/// part is read off the certified value, never off a convention for the
+/// cut.  `None` for another node, or where the value is not certified.
+fn nonreal_inverse_parts(arena: &mut Arena, id: ExprId) -> Option<(ExprId, ExprId)> {
+    let (ExprNode::Acos(x) | ExprNode::Asin(x) | ExprNode::Acosh(x) | ExprNode::Atanh(x)) =
+        *arena.node(id)
+    else {
+        return None;
+    };
+    if !arena.is_symbol_free(id) {
         return None;
     }
-    // The parts for a real variable: a real stand-in for `var`.
-    let mut real = crate::base::assumptions::Assumptions::default();
-    real.assert_true(crate::base::assumptions::Props::REAL);
+    let mut cache = crate::base::assumptions::AssumptionCache::new();
+    if !Truth::from(cache.query(arena, x, crate::base::assumptions::Props::REAL)).is_true() {
+        return None;
+    }
+    let value = crate::transforms::evalf::const_value(arena, id, DECISION_DIGITS).ok()?;
+    let upward = match value.im_sign() {
+        SignSet::POSITIVE => true,
+        SignSet::NEGATIVE => false,
+        _ => return None,
+    };
+    let positive = match crate::transforms::eval::certified_real_sign(arena, x)? {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => return None,
+    };
+    let size = if positive { x } else { arena.neg(x) };
+    let half = arena.rational(1, 2);
+    let half_pi = arena.mul(&[half, arena.pi]);
+    let (re, im) = match arena.node(id) {
+        ExprNode::Acos(_) => {
+            let re = if positive { arena.zero } else { arena.pi };
+            (re, arena.acosh(size))
+        }
+        ExprNode::Asin(_) => {
+            let re = if positive {
+                half_pi
+            } else {
+                arena.neg(half_pi)
+            };
+            (re, arena.acosh(size))
+        }
+        ExprNode::Acosh(_) => {
+            // `x < 1`: `i·acos x` down to `−1`, `acosh |x| ± iπ` below.
+            let one = arena.one;
+            let below = arena.add(&[x, one]);
+            match crate::transforms::eval::certified_real_sign(arena, below)? {
+                std::cmp::Ordering::Less => (arena.acosh(size), arena.pi),
+                _ => (arena.zero, arena.acos(x)),
+            }
+        }
+        // `|x| > 1`
+        _ => {
+            let inverse = arena.pow(x, arena.neg_one);
+            (arena.atanh(inverse), half_pi)
+        }
+    };
+    let im = if upward { im } else { arena.neg(im) };
+    Some((re, im))
+}
+
+/// The real `var` at which `expr` is real, when it holds a constant that is
+/// not ([`has_nonreal_constant`]): the zeros of its imaginary part.  The
+/// variable, plain parameters and the functions of the variable with a
+/// natural domain (`√t`, `ln t`, `acos t`: real wherever the sign chart
+/// admits the point) are real; the imaginary part is taken apart exactly
+/// ([`as_real_imag`](crate::base::complex::as_real_imag)).  `Everywhere` only
+/// when it is proved 0, `Only` when all its zeros are found: a polynomial
+/// with constant coefficients is solved completely, any other part by the
+/// sign charts of `im ≥ 0` and `im ≤ 0`.  An error otherwise.
+///
+/// Up to 0.60 only a literal `i` was looked for and only polynomial parts
+/// over ℚ were solved; anything else counted as real everywhere: `t +
+/// acos(2) > 2t + acos(2)` was `(−∞, 0)` (it holds nowhere), and `(t −
+/// 1)·acos(2) + t > 0` (it holds at `t = 1`) was `EmptySet`.
+fn where_real(arena: &mut Arena, expr: ExprId, var: ExprId) -> Result<RealAt, SymplexError> {
+    use crate::base::assumptions::{AssumptionCache, Assumptions, Props};
+    if !walk::contains(arena, expr, var) || !has_nonreal_constant(arena, expr) {
+        return Ok(RealAt::Everywhere);
+    }
+    // Real stand-ins, and the exact parts of the constants.
+    let mut real = Assumptions::default();
+    real.assert_true(Props::REAL);
     let t = arena.fresh_internal_symbol("__ineq_real", real, &[expr]);
-    let e_t = crate::transforms::subs::subs(arena, expr, var, t);
+    let mut stand_in: FxHashMap<ExprId, ExprId> = FxHashMap::default();
+    let mut original: FxHashMap<ExprId, ExprId> = FxHashMap::default();
+    // (each stand-in a symbol of its own: `√t` and `ln t`)
+    let mut taken: Vec<ExprId> = vec![expr, t];
+    stand_in.insert(var, t);
+    for s in walk::free_symbols(arena, expr) {
+        if s != var
+            && let ExprNode::Symbol(sid) = *arena.node(s)
+            && arena.symbol_assumptions(sid) == Assumptions::default()
+        {
+            let r = arena.fresh_internal_symbol("__ineq_param", real, &taken);
+            taken.push(r);
+            stand_in.insert(s, r);
+        }
+    }
+    // The expressions that must be real: `expr`, and the argument of each
+    // function with a natural domain (`√(t + i)` is admitted only where `t +
+    // i` is real), inner ones first.
+    let mut must_be_real: Vec<ExprId> = Vec::new();
+    for id in walk::post_order_ids(arena, expr) {
+        if arena.is_symbol_free(id) {
+            if let Some((re, im)) = nonreal_inverse_parts(arena, id) {
+                let i = arena.i_unit;
+                let i_im = arena.mul(&[i, im]);
+                let parts = arena.add(&[re, i_im]);
+                stand_in.insert(id, parts);
+            }
+            continue;
+        }
+        let argument = match *arena.node(id) {
+            ExprNode::Ln(a)
+            | ExprNode::Asin(a)
+            | ExprNode::Acos(a)
+            | ExprNode::Acosh(a)
+            | ExprNode::Atanh(a)
+            | ExprNode::LambertW(a) => a,
+            ExprNode::Pow(b, e) if !arena.as_num(e).is_some_and(|r| r.is_integer()) => {
+                if !arena.is_symbol_free(e) && has_nonreal_constant(arena, e)
+                    || arena.is_symbol_free(e)
+                        && !Truth::from(AssumptionCache::new().query(arena, e, Props::REAL))
+                            .is_true()
+                {
+                    continue;
+                }
+                b
+            }
+            _ => continue,
+        };
+        if !walk::contains(arena, argument, var) {
+            continue;
+        }
+        if has_nonreal_constant(arena, argument) {
+            must_be_real.push(argument);
+        }
+        let u = arena.fresh_internal_symbol("__ineq_function", real, &taken);
+        taken.push(u);
+        stand_in.insert(id, u);
+        let back = crate::transforms::subs::subs(arena, id, var, t);
+        original.insert(u, back);
+    }
+    must_be_real.push(expr);
+
+    let mut only: Vec<ExprId> = Vec::new();
+    for e in must_be_real {
+        match zeros_of_imaginary_part(arena, e, t, &stand_in, &original)? {
+            Some(RealAt::Everywhere) => {}
+            Some(RealAt::Only(set)) if set == arena.empty_set => return Ok(RealAt::Only(set)),
+            Some(RealAt::Only(set)) => only.push(set),
+            None => {
+                return Err(failed(format!(
+                    "cannot decide at which points {} is real",
+                    arena.display(e)
+                )));
+            }
+        }
+    }
+    Ok(match only.len() {
+        0 => RealAt::Everywhere,
+        1 => RealAt::Only(only[0]),
+        _ => {
+            let meet = arena.set_intersection(&only);
+            RealAt::Only(crate::transforms::sets::simplify_set(arena, meet))
+        }
+    })
+}
+
+/// [`where_real`] for one expression, with the real stand-ins of its variable
+/// (`t`), parameters and functions and the parts of its constants
+/// (`stand_in`), and the functions the stand-ins stand for (`original`).
+/// `None` when the imaginary part is not taken apart or not decided.
+fn zeros_of_imaginary_part(
+    arena: &mut Arena,
+    expr: ExprId,
+    t: ExprId,
+    stand_in: &FxHashMap<ExprId, ExprId>,
+    original: &FxHashMap<ExprId, ExprId>,
+) -> Result<Option<RealAt>, SymplexError> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    // (`expr` itself has no stand-in: a function whose argument is asked.)
+    let e_t = walk::walk_and_rebuild(arena, expr, &|_, id| stand_in.get(&id).copied());
     let expanded = crate::transforms::expand::expand(arena, e_t);
     let (_, im) = crate::base::complex::as_real_imag(arena, expanded);
     let im = crate::transforms::eval::eval(arena, im);
+    if arena.is_zero_structural(im) {
+        return Ok(Some(RealAt::Everywhere));
+    }
+    // (The parts of a product with `±∞` hold `0·∞`: `ln(t)·W(−1) − ∞·t`.)
+    if crate::base::value_class::holds_special_atom(arena, im) {
+        return Ok(None);
+    }
+    // A part of the variable that was not taken apart.
     let opaque = walk::post_order_ids(arena, im).into_iter().any(|id| {
         matches!(
             arena.node(id),
             ExprNode::Re(_) | ExprNode::Im(_) | ExprNode::Arg(_) | ExprNode::Conjugate(_)
-        )
+        ) && (walk::contains(arena, id, t)
+            || original.keys().any(|&u| walk::contains(arena, id, u)))
     });
-    if opaque || arena.is_zero_structural(im) {
+    if opaque {
+        return Ok(None);
+    }
+    let im = if original.is_empty() {
+        im
+    } else {
+        walk::walk_and_rebuild(arena, im, &|_, id| original.get(&id).copied())
+    };
+
+    if !walk::contains(arena, im, t) {
+        let zero = match crate::transforms::eval::constant_zero_decision(arena, im) {
+            Some(z) => Truth::from_bool(z),
+            // `t + i·p` for a positive `p`
+            None => Truth::from(AssumptionCache::new().query(arena, im, Props::ZERO)),
+        };
+        return Ok(match zero {
+            Truth::True => Some(RealAt::Everywhere),
+            Truth::False => Some(RealAt::Only(arena.empty_set)),
+            Truth::Unknown => None,
+        });
+    }
+
+    let (numer, _) = numer_denom(arena, im);
+    if let Some(p) = polynomial_with_constant_coefficients(arena, numer, t) {
+        return Ok(Some(match real_roots(arena, p, t)? {
+            RootSet::Everywhere => RealAt::Everywhere,
+            RootSet::Finite(roots) => RealAt::Only(arena.finite_set(&roots)),
+        }));
+    }
+    let above = solve_inequality_over_reals(arena, im, t, Relation::Ge)?;
+    let below = solve_inequality_over_reals(arena, im, t, Relation::Le)?;
+    let meet = arena.set_intersection(&[above, below]);
+    let zeros = crate::transforms::sets::simplify_set(arena, meet);
+    let pieces: Vec<ExprId> = match arena.node(zeros) {
+        ExprNode::SetUnion(parts) => parts.to_vec(),
+        _ => vec![zeros],
+    };
+    let listed = pieces.iter().all(|&p| {
+        p == arena.empty_set
+            || matches!(
+                arena.node(p),
+                ExprNode::FiniteSet(_) | ExprNode::Interval(..)
+            )
+    });
+    Ok((listed && !walk::contains(arena, zeros, t)).then_some(RealAt::Only(zeros)))
+}
+
+/// `e` when it is a polynomial in `var` whose zeros [`real_roots`] lists
+/// completely: over ℚ, or with symbol-free coefficients and a leading one
+/// proved nonzero; divided by the leading one when that leaves a polynomial
+/// over ℚ (`acosh(2)·t² − acosh(2)`: `t² − 1`, counted by Sturm's theorem).
+fn polynomial_with_constant_coefficients(
+    arena: &mut Arena,
+    e: ExprId,
+    var: ExprId,
+) -> Option<ExprId> {
+    if crate::poly::polybridge::expr_to_poly(arena, e, var).is_some() {
+        return Some(e);
+    }
+    let coeffs = crate::transforms::solve::symbolic_poly_coeffs(arena, e, var)?;
+    let lead = *coeffs.last()?;
+    if !coeffs.iter().all(|&c| arena.is_symbol_free(c))
+        || !Truth::from(crate::transforms::eval::constant_zero_decision(arena, lead)).is_false()
+    {
         return None;
     }
-    let (im_numer, _) = numer_denom(arena, im);
-    // Only a polynomial imaginary part has its real zeros all found (a
-    // Sturm count); `sin t` from `e^(i·x)` would give its principal zeros.
-    crate::poly::polybridge::expr_to_poly(arena, im_numer, t)?;
-    let roots = match real_roots(arena, im_numer, t) {
-        Ok(RootSet::Finite(r)) => r,
-        // the imaginary part vanishes identically: `expr` is real
-        Ok(RootSet::Everywhere) => return None,
-        Err(e) => return Some(Err(e)),
+    let mut terms: Vec<ExprId> = Vec::with_capacity(coeffs.len());
+    for (k, &c) in coeffs.iter().enumerate() {
+        let q = arena.div(c, lead);
+        let q = crate::transforms::eval::eval(arena, q);
+        if arena.as_num(q).is_none() {
+            return Some(e);
+        }
+        let k = arena.int(i64::try_from(k).ok()?);
+        let power = arena.pow(var, k);
+        terms.push(arena.mul(&[q, power]));
+    }
+    Some(arena.add(&terms))
+}
+
+/// The points of the finite `set` at which `expr` is defined and has a real
+/// or infinite value with a sign in `wanted`.  `None` for a set that is not
+/// finite; an error when a sign is not decided.
+fn points_with_sign(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    set: ExprId,
+    wanted: impl Fn(std::cmp::Ordering) -> bool,
+) -> Option<Result<ExprId, SymplexError>> {
+    if set == arena.empty_set {
+        return Some(Ok(set));
+    }
+    let ExprNode::FiniteSet(points) = arena.node(set).clone() else {
+        return None;
+    };
+    // (Outside the natural domain a product of non-real values can be real:
+    // `√t·√(t − 3)` at `−1`.)
+    let constraints = if kink_expressions(arena, expr, var).is_empty() {
+        match domain_constraints(arena, expr, var) {
+            Ok(c) => c,
+            Err(e) => return Some(Err(e)),
+        }
+    } else {
+        Vec::new()
     };
     let mut kept: Vec<ExprId> = Vec::new();
-    for r in roots {
+    'points: for r in points {
+        for c in &constraints {
+            let at = crate::transforms::subs::subs(arena, c.expr, var, r);
+            let s = value_sign(arena, at);
+            if s.undecided() {
+                return Some(Err(failed(format!(
+                    "cannot decide the domain constraint {} at {}",
+                    arena.display(c.expr),
+                    arena.display(r)
+                ))));
+            }
+            if !s.is_in(c.kind.allowed()).is_true() {
+                continue 'points;
+            }
+        }
         let at = crate::transforms::subs::subs(arena, expr, var, r);
         let at = crate::transforms::eval::eval(arena, at);
         let value = value_sign(arena, at);
         match value.ordering() {
             Some(o) => {
-                if rel.accepts(o) {
+                if wanted(o) {
                     kept.push(r);
                 }
             }
@@ -746,24 +1064,51 @@ fn try_solve_nonreal_inequality(
     Some(Ok(arena.finite_set(&kept)))
 }
 
+/// `expr rel 0` for an expression with non-real constants, which holds only
+/// where `expr` is real: at the real zeros of its imaginary part
+/// ([`where_real`]) at which its value satisfies the relation.  Up to 0.46
+/// the sign chart sampled `expr` between the zeros of `expr` itself, found
+/// it non-real everywhere and answered `EmptySet`: `((x − 1)(x − 2) + i)·((x
+/// − 1)(x − 2) + 2i) < 0` holds at `x = 1` and `x = 2`, where it is `−2`
+/// (SymPy: `{1, 2}`).  `None` when `expr` is real wherever it is defined.
+fn try_solve_nonreal_inequality(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    rel: Relation,
+) -> Option<Result<ExprId, SymplexError>> {
+    let set = match where_real(arena, expr, var) {
+        Ok(RealAt::Everywhere) => return None,
+        Ok(RealAt::Only(set)) => set,
+        Err(e) => return Some(Err(e)),
+    };
+    let points = points_with_sign(arena, expr, var, set, |o| rel.accepts(o));
+    Some(points.unwrap_or_else(|| {
+        Err(failed(format!(
+            "{} is real on an interval only",
+            arena.display(expr)
+        )))
+    }))
+}
+
 /// The real `var` at which a side of an order relation is real, for a side
-/// with non-real coefficients: the real zeros of its imaginary part where
-/// it has a value (the points [`try_solve_nonreal_inequality`] finds for `side
-/// ≥ 0` and for `side < 0`).  `None` when the side has no `i` or is real
-/// for every real `var` (no restriction), or its parts are not found.  The
+/// with non-real constants: the zeros of its imaginary part, without those
+/// where it has no value.  `None` when the side is real wherever it is
+/// defined (no restriction); an error when that is not decided.  The
 /// relation holds at such points only, whatever the difference of the two
-/// sides is: up to 0.59 `t + i > 2t + i` was `(−∞, 0)`.
+/// sides is: up to 0.59 `t + i > 2t + i` was `(−∞, 0)`, up to 0.60 `t +
+/// acos(2) > 2t + acos(2)`.
 pub(crate) fn real_points(
     arena: &mut Arena,
     side: ExprId,
     var: ExprId,
 ) -> Option<Result<ExprId, SymplexError>> {
-    let at_or_above = try_solve_nonreal_inequality(arena, side, var, Relation::Ge)?;
-    let below = try_solve_nonreal_inequality(arena, side, var, Relation::Lt)?;
-    Some(match (at_or_above, below) {
-        (Ok(a), Ok(b)) => Ok(arena.set_union(&[a, b])),
-        (Err(e), _) | (_, Err(e)) => Err(e),
-    })
+    let set = match where_real(arena, side, var) {
+        Ok(RealAt::Everywhere) => return None,
+        Ok(RealAt::Only(set)) => set,
+        Err(e) => return Some(Err(e)),
+    };
+    Some(points_with_sign(arena, side, var, set, |_| true).unwrap_or(Ok(set)))
 }
 
 /// The set of real `var` where every expression of `sides` is defined
@@ -772,15 +1117,26 @@ pub(crate) fn real_points(
 /// `combined` (their difference, in which singular terms can cancel:
 /// `x + 1/x` and `−2 + 1/x` differ by `x + 2`).  `Ok(None)` when every
 /// constraint of `sides` is one of `combined` (nothing is lost) or there
-/// is none, also when a side has piecewise-defined pieces (not looked
-/// into).  An error when a constraint cannot be solved.
+/// is none, also when a side has a piecewise function (not looked into; up
+/// to 0.60 nor with `|t|`: `|t − 1| + ln t > ln t` held for negative `t`).
+/// An error when a constraint cannot be solved.
 pub(crate) fn lost_domain(
     arena: &mut Arena,
     sides: &[ExprId],
     combined: ExprId,
     var: ExprId,
 ) -> Result<Option<ExprId>, SymplexError> {
-    if !kink_expressions(arena, combined, var).is_empty() {
+    // `|u|`, `sign u`, `min` and `max` need their arguments everywhere; a
+    // branch of a piecewise function need not be defined off its piece.
+    let has_branches = |arena: &Arena, e: ExprId| {
+        walk::post_order_ids(arena, e).into_iter().any(|id| {
+            matches!(
+                arena.node(id),
+                ExprNode::Piecewise(_) | ExprNode::Heaviside(_)
+            ) && walk::contains(arena, id, var)
+        })
+    };
+    if has_branches(arena, combined) {
         return Ok(None);
     }
     let have = domain_constraints(arena, combined, var)?;
@@ -789,7 +1145,7 @@ pub(crate) fn lost_domain(
         if !walk::contains(arena, s, var) {
             continue;
         }
-        if !kink_expressions(arena, s, var).is_empty() {
+        if has_branches(arena, s) {
             return Ok(None);
         }
         for c in domain_constraints(arena, s, var)? {
@@ -1047,18 +1403,23 @@ struct Branch {
 }
 
 /// The value of a variable-free expression ([`value_sign`]): a finite value
-/// with the signs it may have, or no finite value.  A [`SignSet`] describes
-/// finite values only (`base::truth`, "Infinities"), so `±∞`, `zoo`, NaN
-/// and booleans are the case of their own, [`Undefined`](Self::Undefined).
-/// Up to 0.49 a six-variant enum (`Neg`, `Zero`, `Pos`, `NonReal`,
-/// `Undefined`, `Unknown`) compared with `==` at each use.
+/// with the signs it may have, `±∞`, or no value.  A [`SignSet`] describes
+/// finite values only (`base::truth`, "Infinities"), so the infinities are a
+/// case of their own: `±∞` has a sign, which an order relation reads (`−∞ <
+/// 0`), but is no real number (no endpoint or zero).  Only an undefined
+/// value (`zoo`, NaN, a boolean) excludes a point.  Up to 0.60 `±∞` did too:
+/// `|t| − ∞ < 0`, true for every `t`, was `EmptySet`.  Up to 0.49 a
+/// six-variant enum (`Neg`, `Zero`, `Pos`, `NonReal`, `Undefined`,
+/// `Unknown`) compared with `==` at each use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ValueSign {
     /// A finite value: one atom when its sign is decided, [`SignSet::UNKNOWN`]
     /// when it is not (symbolic, unevaluable, or numerically
     /// indistinguishable from zero).
     Defined(SignSet),
-    /// Infinite, NaN or a boolean.
+    /// `∞` (`Greater`) or `−∞` (`Less`).
+    Infinite(std::cmp::Ordering),
+    /// `zoo`, NaN or a boolean.
     Undefined,
 }
 
@@ -1066,19 +1427,20 @@ impl ValueSign {
     /// A value whose sign is not decided.
     const UNDECIDED: ValueSign = ValueSign::Defined(SignSet::UNKNOWN);
 
-    /// The decided sign of a real value against 0.
+    /// The decided sign of a real or infinite value against 0.
     fn ordering(self) -> Option<std::cmp::Ordering> {
         match self {
             ValueSign::Defined(s) => s.to_ordering(),
+            ValueSign::Infinite(o) => Some(o),
             ValueSign::Undefined => None,
         }
     }
 
-    /// Is the value finite with a sign in `property`?  `False` for no
-    /// finite value.
+    /// Has the value a sign in `property`?  `False` for no value.
     fn is_in(self, property: SignSet) -> Truth {
         match self {
             ValueSign::Defined(s) => s.is_in(property),
+            ValueSign::Infinite(o) => SignSet::from_ordering(o).is_in(property),
             ValueSign::Undefined => Truth::False,
         }
     }
@@ -1091,7 +1453,7 @@ impl ValueSign {
     /// Is the value certainly not taken by a real variable: not real, or no
     /// finite value?
     fn takes_no_real_value(self) -> bool {
-        self == ValueSign::Undefined || self.is_nonreal().is_true()
+        !matches!(self, ValueSign::Defined(_)) || self.is_nonreal().is_true()
     }
 
     /// Is the value finite with an undecided sign?
@@ -1150,9 +1512,25 @@ fn sign_chart(
             expr
         };
         let constraints = domain_constraints(arena, resolved, var)?;
-        let (numer, denom) = numer_denom(arena, resolved);
-
         let mut new_points: Vec<Critical> = Vec::new();
+        // An infinite term leaves no other zero or pole to the branch than
+        // those of its coefficients (`∞·0`: undefined) and the domain.
+        let (numer, denom) = match infinite_term_coefficients(arena, resolved, var) {
+            Some(coefficients) => {
+                for g in coefficients {
+                    match real_roots(arena, g, var)? {
+                        RootSet::Everywhere => {
+                            return Err(failed("an infinity times 0 is undefined".into()));
+                        }
+                        RootSet::Finite(roots) => {
+                            add_roots(arena, &mut new_points, &roots, false, true)?;
+                        }
+                    }
+                }
+                (arena.one, arena.one)
+            }
+            None => numer_denom(arena, resolved),
+        };
         match real_roots(arena, numer, var)? {
             // The branch vanishes identically: sampling reports `Zero`.
             RootSet::Everywhere => {}
@@ -1272,6 +1650,50 @@ fn sign_chart(
             crate::transforms::sets::simplify_set(arena, u)
         }
     })
+}
+
+/// The coefficients with `var` of the infinite terms of `e`, when `e` is a
+/// sum in which `±∞` occurs only as a term or as a factor of a term (`t·∞ −
+/// 1`: `[t]`): where they are nonzero and the other terms are finite, `e` is
+/// infinite with the sign of its infinite terms.  `None` when `e` holds no
+/// infinity, or one elsewhere (`e^(−t·∞)`).
+fn infinite_term_coefficients(arena: &Arena, e: ExprId, var: ExprId) -> Option<Vec<ExprId>> {
+    use crate::base::value_class::{ValueClass, holds_real_infinity};
+    let is_infinite = |id: ExprId| {
+        ValueClass::special_atom(arena, id).is_some_and(|c| c.real_infinity().is_some())
+    };
+    let holds_infinity = |id: ExprId| holds_real_infinity(arena, id);
+    let terms: Vec<ExprId> = match arena.node(e) {
+        ExprNode::Add(terms) => terms.to_vec(),
+        _ => vec![e],
+    };
+    let mut coefficients: Option<Vec<ExprId>> = None;
+    for term in terms {
+        let term = match *arena.node(term) {
+            ExprNode::Neg(inner) => inner,
+            _ => term,
+        };
+        if !holds_infinity(term) {
+            continue;
+        }
+        let factors: Vec<ExprId> = match arena.node(term) {
+            ExprNode::Mul(factors) => factors.to_vec(),
+            _ => vec![term],
+        };
+        let found = coefficients.get_or_insert_default();
+        for f in factors {
+            if is_infinite(f) {
+                continue;
+            }
+            if holds_infinity(f) {
+                return None;
+            }
+            if walk::contains(arena, f, var) {
+                found.push(f);
+            }
+        }
+    }
+    coefficients
 }
 
 /// Reject expressions the sign chart cannot handle honestly: periodic
@@ -1946,11 +2368,9 @@ fn sample_satisfies(
     }
     let at = crate::transforms::subs::subs(arena, branch.resolved, var, p);
     let value = value_sign(arena, at);
-    if value.takes_no_real_value() {
-        return Ok(false);
-    }
     match value.ordering() {
         Some(o) => Ok(rel.accepts(o)),
+        None if value.takes_no_real_value() => Ok(false),
         None => Err(failed(format!(
             "cannot decide the sign of {} at a sample point",
             arena.display(branch.resolved)
@@ -1976,9 +2396,6 @@ fn point_in_domain(
     for k in &branch.constraints {
         let at = crate::transforms::subs::subs(arena, k.expr, var, c.id);
         let s = value_sign(arena, at);
-        if s.takes_no_real_value() {
-            return Ok(false);
-        }
         if s.undecided() {
             return Err(failed(format!(
                 "cannot decide the domain constraint {} at {}",
@@ -2006,11 +2423,9 @@ fn point_satisfies(
     }
     let at = crate::transforms::subs::subs(arena, expr, var, c.id);
     let value = value_sign(arena, at);
-    if value.takes_no_real_value() {
-        return Ok(false);
-    }
     match value.ordering() {
         Some(o) => Ok(rel.accepts(o)),
+        None if value.takes_no_real_value() => Ok(false),
         None if c.numer_zero => Ok(rel.accepts(std::cmp::Ordering::Equal)),
         None => Err(failed(format!(
             "cannot decide the sign of the expression at {}",
@@ -2032,12 +2447,11 @@ fn value_sign(arena: &mut Arena, e: ExprId) -> ValueSign {
         return real_sign(r);
     }
     match arena.node(ev) {
-        ExprNode::Infinity
-        | ExprNode::NegInfinity
-        | ExprNode::ComplexInfinity
-        | ExprNode::NaN
-        | ExprNode::BoolTrue
-        | ExprNode::BoolFalse => return ValueSign::Undefined,
+        ExprNode::Infinity => return ValueSign::Infinite(std::cmp::Ordering::Greater),
+        ExprNode::NegInfinity => return ValueSign::Infinite(std::cmp::Ordering::Less),
+        ExprNode::ComplexInfinity | ExprNode::NaN | ExprNode::BoolTrue | ExprNode::BoolFalse => {
+            return ValueSign::Undefined;
+        }
         _ => {}
     }
     if !walk::free_symbols(arena, ev).is_empty() || walk::has_unevaluated(arena, ev) {

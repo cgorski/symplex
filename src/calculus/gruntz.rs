@@ -1504,6 +1504,8 @@ fn check_growth_known(
     };
     let mut children: SmallVec<[ExprId; 4]> = SmallVec::new();
     node.for_each_child(|c| children.push(c));
+    let mut varying: SmallVec<[ExprId; 4]> = SmallVec::new();
+    let mut limits: SmallVec<[ExprId; 4]> = SmallVec::new();
     for c in children {
         if !crate::base::walk::contains(arena, c, x) {
             continue;
@@ -1513,7 +1515,10 @@ fn check_growth_known(
             reason: "a function of unknown growth at the limit of its argument".into(),
         };
         match limitinf(arena, c, x, depth + 1, budget) {
-            Ok(l) if !is_infinite(arena, l) && !contains_singular_atom(arena, l) => {}
+            Ok(l) if !is_infinite(arena, l) && !contains_singular_atom(arena, l) => {
+                varying.push(c);
+                limits.push(l);
+            }
             Ok(l) if real_infinity(arena, l).is_some() => {
                 // The Fresnel integrals are power-like along the reals only:
                 // `sin(πu²/2)` grows like `e^{π·k·|Im c|·x}` for `u = c + k·x`
@@ -1529,6 +1534,15 @@ fn check_growth_known(
             Err(e) if is_budget_error(&e) => return Err(e),
             _ => return Err(unknown()),
         }
+    }
+    // (up to 0.60 `x·Γ(k + x)` at 0 was 0 for an integer `k`: −1 at `k = −1`)
+    if !varying.is_empty()
+        && crate::calculus::limit::at_pole_region(arena, node, x, &varying, &limits)
+    {
+        return Err(crate::base::errors::SymplexError::ComputationFailed {
+            operation: "gruntz::mrv",
+            reason: "a function is at a pole for some values of the parameters".into(),
+        });
     }
     Ok(())
 }
@@ -5222,6 +5236,16 @@ fn continue_real_on_cut(
                     && eventually_real(arena, u, x, depth + 1, budget)
                     && !real_off_cut(arena, u, cut, x, depth, budget) =>
             {
+                // On the cut for some values of the parameters only (`E₁(r/x)`
+                // for a real `r`): no one form.  Up to 0.60 "not shown off the
+                // cut" was read as on it, and `limit(x + Γ(0, r/x), x, ∞)` was
+                // `∞ − iπ` for every `r` (mpmath: real for `r > 0`).
+                let parameters = crate::base::walk::free_symbols(arena, u)
+                    .into_iter()
+                    .any(|s| s != x);
+                if parameters && !real_on_cut(arena, u, cut, x, depth, budget) {
+                    return None;
+                }
                 let l = limitinf(arena, u, x, depth + 1, budget).ok()?;
                 let along = if is_infinite(arena, l) {
                     0
@@ -5239,6 +5263,31 @@ fn continue_real_on_cut(
     Some(crate::transforms::eval::eval(arena, result))
 }
 
+/// Does `e` hold a function on its branch cut for some values of a real
+/// parameter and off it for others as `x → ∞` (`E₁(r/x)`, `ln(r·x)`), so that
+/// its imaginary part has no one form ([`continue_real_on_cut`])?
+pub(crate) fn cut_by_a_parameter_at_inf(arena: &mut Arena, e: ExprId, x: ExprId) -> bool {
+    use crate::calculus::limit::BranchCut;
+    let mut budget = Budget::new();
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let Some((u, cut)) = crate::calculus::limit::branch_cut_of(arena, id) else {
+            continue;
+        };
+        if cut != BranchCut::ImaginaryAxis
+            && crate::base::walk::contains(arena, u, x)
+            && crate::base::walk::free_symbols(arena, u)
+                .into_iter()
+                .any(|s| s != x)
+            && eventually_real(arena, u, x, 1, &mut budget)
+            && !real_off_cut(arena, u, cut, x, 0, &mut budget)
+            && !real_on_cut(arena, u, cut, x, 0, &mut budget)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Is the eventually real `u` eventually off the branch cut `cut` (by the
 /// eventual sign of its distance to the cut)?
 fn real_off_cut(
@@ -5249,10 +5298,38 @@ fn real_off_cut(
     depth: usize,
     budget: &mut Budget,
 ) -> bool {
+    match distance_to_cut(arena, u, cut) {
+        None => true,
+        Some(d) => matches!(sign_at_inf(arena, d, x, depth + 1, budget), Ok(1)),
+    }
+}
+
+/// Is the eventually real `u` eventually on the branch cut `cut`?
+fn real_on_cut(
+    arena: &mut Arena,
+    u: ExprId,
+    cut: crate::calculus::limit::BranchCut,
+    x: ExprId,
+    depth: usize,
+    budget: &mut Budget,
+) -> bool {
+    match distance_to_cut(arena, u, cut) {
+        None => false,
+        Some(d) => matches!(sign_at_inf(arena, d, x, depth + 1, budget), Ok(-1)),
+    }
+}
+
+/// A quantity positive for a real `u` off the branch cut `cut` and negative
+/// inside it; `None` for a cut that no real `u` meets.
+fn distance_to_cut(
+    arena: &mut Arena,
+    u: ExprId,
+    cut: crate::calculus::limit::BranchCut,
+) -> Option<ExprId> {
     use crate::calculus::limit::BranchCut;
     let one = arena.one();
-    let d = match cut {
-        BranchCut::None | BranchCut::ImaginaryAxis => return true,
+    Some(match cut {
+        BranchCut::None | BranchCut::ImaginaryAxis => return None,
         BranchCut::NegativeReals => u,
         BranchCut::BelowOne => arena.sub(u, one),
         BranchCut::AboveOne => arena.sub(one, u),
@@ -5266,8 +5343,7 @@ fn real_off_cut(
             let inv_e = arena.exp(m1);
             arena.add(&[u, inv_e])
         }
-    };
-    matches!(sign_at_inf(arena, d, x, depth + 1, budget), Ok(1))
+    })
 }
 
 /// [`continue_real_on_cut`] for the positive variable `x → ∞`, with a
