@@ -203,6 +203,19 @@ independent computation (mpmath, exact arithmetic, SymPy).
 - `integrate_numeric_decimal` with `QuadRule::GaussLegendre` prints only digits
   that the default rule confirms.  Of 3,343 integrals 760 were wrong by this
   rule, none is.
+- **Double precision is asked whether it holds the integrand.**  Up to 18
+  digits a numeric integral is first tried in `f64`.  Its rule estimated its own
+  error, and nobody asked whether the integrand survives the rounding:
+  `(x + 10^20)^3 − 3·10^20·x² − 3·10^40·x − 10^60`, which is `x³`, was
+  `−1.5·10^40` over `[0, 1]` and is `1/4`; `10^20·(ln(x + 10^20) − ln(10^20))`
+  was `524288` and is `1/2`; the standardized density of `Triangular(A, A + 1,
+  A + 1/3)` for `A = 10^17` had the total mass 3.  A running bound of the
+  rounding is part of the error now, and beyond the tolerance the
+  arbitrary-precision quadrature decides.  Of 610 such integrals (two calls
+  each) 344 calls were wrong and none is.
+- Moments of order statistics, of functions of a normal variable and of
+  truncated laws are computed faster: a constant of the integrand that is itself
+  an integral is computed once.
 - **An estimate decides nothing.**  With `I` the integral of the density of
   `Normal(−2805, ln 2)`, which is 1, `(I − 1).is_zero()` was `Some(false)`; it is
   `None`.  A geometric series whose ratio is such an integral had a value where
@@ -293,6 +306,24 @@ independent computation (mpmath, exact arithmetic, SymPy).
 - **Densities outside the support** (see *Breaking*).  `Uniform(0, 1)` under
   `exp((x − 1/10)³)`, whose values are at least `e^(−1/1000)`, had the density
   `0.851` at `1/2` and has `0`.  Of 4,828 densities 965 were wrong, none is.
+- **Mixtures with a table.**  A value of a table between two integers also got the
+  mass of an integer of the lattice law beside it: `E[X²]` of 1/2
+  `DiscreteUniform(1, 13)` + 1/2 {15/2: 1/2, 8: 1/2} was `63.73` and is
+  `985/16`.  The variance, higher moments, expectations, the entropy, order
+  statistics, affine images and truncations were wrong for the same reason.  A
+  value that two components write in different forms (`√2 + √3` and `√(5 +
+  2√6)`) was counted twice.  A lattice law has the mass 0 at an irrational
+  number (a die with four sides had 1/4 at `2√2`).  A value of probability 0 adds
+  nothing (`E[1/X]` was `nan` for a table with the probability 0 at 0).
+- **A law truncated to several intervals.**  Its distribution function counted
+  what lies outside them: `P(X ≤ 5/2)` of the standard normal law on `[0, 1] ∪
+  [2, 3]` was `2.74` and is `0.98660`; its quantiles were wrong too.
+- **Truncated log-normal laws with `μ = ln q`.**  Their moments lost the factor
+  `qⁿ`: the mean of `LogNormal(ln 3, 1/100)` on `[8·10⁻⁴⁵, ∞)` was `1.00005` and
+  is `3.00015`.  The cause was an antiderivative, that of `e^(−a·ln(x/q)²)` for a
+  large `a`.
+- For these three, 3,120 random laws with 54,764 values: 5,964 wrong → 0, and no
+  value became a refusal.
 - **Point masses.**  The mean of `Geometric(1)` truncated to `[1, 2049]` was
   `nan` and is 1; the entropy of `Bernoulli(1)` was `nan` and is 0.
 - **Quantiles of a reflected law.**  `−X` for `X` with the law `Poisson(49/100)`
@@ -441,11 +472,15 @@ independent computation (mpmath, exact arithmetic, SymPy).
 - **The nightly randomized tests on the code of 0.60.1.**  In the 32 nights
   from 2026-11-26 to 2026-12-28, 30 were green.  The two red ones are one
   input of `fuzz_stats` at the edge of the 30 s limit, slow and not wrong; the
-  integral in which its time went is fast now (*Performance*): @RED@.
-- **The campaign on this release** (the sanitizer build, 48 processes, half of
-  the nightly job's time limit, inside the envelope): no failed check, where
-  the same campaign without the repair of the numeric integral had ten.
-  @CAMP@
+  integral in which its time went is fast now (*Performance*): the
+  whole input takes 0.11 s in a plain build, where 0.60.1 takes 4.0 s.
+- **The campaign on the candidates of this release** (the sanitizer build, 48
+  processes, half of the nightly job's time limit, inside the envelope).  With
+  everything but the numeric integral it failed ten checks, nine of them the
+  numeric integral; with it, the first run failed none and the second one, a
+  second moment of a mixture, which is repaired (*Statistics*).  Slow inputs
+  remain, as in 0.60.1: characteristic functions of F and log-normal laws, far
+  quantiles of negative binomial laws, moments of order statistics.
 - **The campaign that 0.60.1 announced as still to be run** (its *Known
   issues*, "The nightly run of `fuzz_stats`, honestly") was run on the
   library code of the release: the sanitizer build, 48 processes, half of

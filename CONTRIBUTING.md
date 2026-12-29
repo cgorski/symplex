@@ -1081,7 +1081,7 @@ for every node up to 0.59.
 
 Tests are in `tests/` (integration tests: about 12,100 `#[test]` functions
 in about 590 source files) and inline `#[cfg(test)]` modules (about 3,000
-unit tests).  At 0.61 `cargo nextest run` runs about 15,540 tests (15 more
+unit tests).  At 0.61 `cargo nextest run` runs about 15,570 tests (15 more
 are skipped: the `#[ignore]`d ones), and `cargo test --doc` about 1,370
 doctests: the API examples and the Rust blocks of `README.md` and the book
 (`src/doctests.rs` includes `README.md` and every book chapter, so
@@ -2051,7 +2051,12 @@ of an integrand keeps its mass, in logarithms, and only *locates*: a cut is
 sound wherever it is, and the integrand is integrated whole (integrating
 term by term is not sound: `(e^-x - e^-2x)/x`).  A new `f64` route over an
 integrand records its nodes and asks `evalf::f64_quadrature_visited` before it
-returns a value.  The value of an integral is an estimate: it decides no
+returns a value, and has `evalf::f64_quadrature_rounding` in its error: the
+running bound of the integrand's rounding at the nodes of that very run
+(`evalf/f64_error.rs`).  A new node that the VM compiles needs a rule in
+`f64_error::lower`; without one every integrand that contains it goes to the
+arbitrary-precision route.  The bound only sends an `f64` run away; it proves
+nothing.  The value of an integral is an estimate: it decides no
 zero test, sign, comparison or convergence (`evalf_settled` and
 `summation::abs_less_than_one` ask for an unevaluated node first).
 
