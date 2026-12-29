@@ -295,8 +295,30 @@ pub(super) fn try_log_substitution(
     {
         return None;
     }
-    // K = c^{−1/n} where it is kept (see above).
-    let scale = (anywhere && c != arena.one).then(|| {
+    // K = c^{−1/n} where it is kept (see above), and wherever the logarithm
+    // stands in a function other than linearly: `e^{−a·w²}·e^{w/n}` is one
+    // Gaussian, whose integral (an `erf`) has no factor `e^{w/n}` to carry `K`.
+    // Up to 0.60.1 `∫ e^{−5000·ln(x/3)²} dx` lost its factor 3 (the self-check
+    // compares to an absolute 10⁻²⁰, and the integrand is below that at every
+    // sample point), and with it the mean of a truncated log-normal law.
+    let mut in_w = arena.subs_structural(expr, ln_node, w);
+    in_w = crate::transforms::eval::eval(arena, in_w);
+    let mut absorbs = false;
+    for id in crate::base::walk::post_order_ids(arena, in_w) {
+        if let ExprNode::Sin(a)
+        | ExprNode::Cos(a)
+        | ExprNode::Tan(a)
+        | ExprNode::Sinh(a)
+        | ExprNode::Cosh(a)
+        | ExprNode::Tanh(a)
+        | ExprNode::Exp(a) = *arena.node(id)
+            && crate::base::walk::has_free_symbol(arena, a, w_sym)
+            && symbolic_linear_coeff_of(arena, a, w, w_sym).is_none()
+        {
+            absorbs = true;
+        }
+    }
+    let scale = ((anywhere || absorbs) && c != arena.one).then(|| {
         let minus_one = arena.int(-1);
         let e = arena.div(minus_one, n);
         let k = arena.pow(c, e);

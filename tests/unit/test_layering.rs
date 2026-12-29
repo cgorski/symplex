@@ -89,6 +89,9 @@ const ALLOWLIST: &[(&str, usize)] = &[
     // documentation of `evalf.rs` links to the definite integrator), and evaluates
     // combinatorial functions (`evalf/polylog_eta.rs`).
     ("transforms/evalf.rs", 1),
+    // The error bound of a compiled integrand evaluates the runtime functions of the compiled
+    // code (`numeric_rt`) themselves.
+    ("transforms/evalf/f64_error.rs", 1),
     ("transforms/evalf/integral.rs", 2),
     ("transforms/evalf/polylog_eta.rs", 1),
     // `expand` delegates trig/log expansion to the simplifiers.

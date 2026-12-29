@@ -488,3 +488,73 @@ fn an_estimated_integral_decides_no_zero_test() {
     assert_eq!((e.is_zero(), e.is_positive()), (None, None));
     assert!((e.eval_f64().unwrap() - 0.25).abs() < 1e-8);
 }
+
+/// `∫ |z|ⁿ·s·f(m + s·z) dz` over ℝ for the density `f` of `d`, `m` its mean and `s` its standard
+/// deviation (without the bars for `signed`), to 12 digits: what `check_moments` of the statistics
+/// module asks.
+fn standardized_moment(ctx: &Context, d: &Distribution, n: i64, signed: bool) -> f64 {
+    let (x, z) = (ctx.symbol("x"), ctx.symbol("z"));
+    let (m, s) = (d.mean(), d.variance().sqrt());
+    let g = d.density(&x).subs(&x, &(&m + &(&s * &z))) * &s;
+    let power = if signed { z.powi(n) } else { z.abs().powi(n) };
+    let (lo, hi) = (ctx.neg_infinity(), ctx.infinity());
+    (power * g)
+        .integrate_numeric_decimal(&z, &[&lo, &hi], 12, QuadRule::default())
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// Moments of a law on the half-line beside a normal one.  Before (state 11 of this block): "the
+/// integrand has no error bound at a node (x ≈ −0.793…)", the end of the support, which was a cut
+/// twice, as the breakpoint and as the root of `s·z + m`, `2^−190` apart by rounding; 0.60.1 had
+/// the values.
+///
+/// Oracle: the definition (the first standardized moment is 0); `E|z|` = 0.8283340408587895017…
+/// for `1/2·ChiSquared(8e/3) + 1/2·Normal(0, 1)` by mpmath 1.3 `quad` of each part in its own
+/// scale at 40 and 80 digits (the tester's `mo.txt`, row `mx001`).
+#[test]
+fn moments_of_a_half_line_law_beside_a_normal_one_are_values() {
+    let ctx = Context::new();
+    let half = ctx.rational(1, 2);
+    let k = ctx.parse("8*exp(1)/3").unwrap();
+    let d = Distribution::mixture(&[
+        (half.clone(), Distribution::try_chi_squared(k).unwrap()),
+        (half, Distribution::normal(ctx.int(0), ctx.int(1))),
+    ])
+    .unwrap();
+    assert!(standardized_moment(&ctx, &d, 1, true).abs() < 1e-11);
+    let e = standardized_moment(&ctx, &d, 1, false);
+    assert!((e - 0.828_334_040_858_789_5).abs() < 1e-11, "{e:e}");
+}
+
+/// A moment of a law whose mean and variance are integrals themselves, the largest of four draws
+/// from `Logistic(1, 3)`.  Before (state 11 of this block): "expression contains free symbol
+/// `_x`" after 22 s (a bound of the map held an integral, and its variable has no value);
+/// 0.60.1 had the value in 2.4 s.
+///
+/// Oracle: mpmath 1.3 `quad` at 40 and 80 digits, 0.7693188328711748135… (the tester's `mo.txt`,
+/// row `or809`).
+#[test]
+fn a_moment_over_a_mean_that_is_an_integral_is_a_value() {
+    let ctx = Context::new();
+    let law = Distribution::try_logistic(ctx.int(1), ctx.int(3)).unwrap();
+    let largest = symplex::stats::order::order_statistic(&law, 4, 4).unwrap();
+    let e = standardized_moment(&ctx, &largest, 1, false);
+    assert!((e - 0.769_318_832_871_174_8).abs() < 1e-11, "{e:e}");
+}
+
+/// The same for `sinh X`, `X ~ Normal(0, 1/2)`: its density is a function of `asinh(s·z + m)` with
+/// integrals `m` and `s`.  Before (state 11 of this block): no end within 60 s (the two integrals
+/// were computed at every place of the map, some at 1088 bits); 0.60.1 had the value in 9.5 s.
+///
+/// Oracle: the definition (the first standardized moment is 0).
+#[test]
+fn the_first_moment_of_sinh_of_a_normal_variable_is_zero() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let d = Distribution::normal(ctx.int(0), ctx.rational(1, 2))
+        .transformed(&x, &ctx.parse("sinh(x)").unwrap())
+        .unwrap();
+    assert!(standardized_moment(&ctx, &d, 1, true).abs() < 1e-11);
+}

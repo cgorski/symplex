@@ -131,6 +131,7 @@ mod celem;
 mod constants;
 mod erf;
 mod expint;
+mod f64_error;
 mod f64_special;
 mod format;
 mod gamma;
@@ -320,6 +321,32 @@ pub(crate) fn f64_quadrature_visited(
         ))
     })
     .is_ok_and(|trusted| trusted)
+}
+
+/// By how much can an `f64` quadrature of `body` (in `var`) over `range`,
+/// split at `cuts`, with the nodes `nodes` and the integrand `compiled`, be
+/// wrong because the `f64` integrand is not the integrand (absorption,
+/// cancellation, a condition or a breakpoint decided by rounding; see
+/// [`f64_error`])?  `∞` when nothing is known of the integrand's rounding.
+pub(crate) fn f64_quadrature_rounding(
+    arena: &Arena,
+    body: ExprId,
+    var: ExprId,
+    range: crate::base::interval::Interval<f64>,
+    cuts: &[f64],
+    nodes: &[f64],
+    compiled: &dyn Fn(f64) -> f64,
+) -> f64 {
+    f64_error::integrated_bound(
+        arena,
+        body,
+        var,
+        range.lower,
+        range.upper,
+        cuts,
+        nodes,
+        compiled,
+    )
 }
 
 /// Can an `f64` quadrature of `body` (in `var`) from `a` to `b` (`±∞`

@@ -178,6 +178,8 @@ mod v36_s19i_issue10;
 mod v36_s19n_num;
 #[path = "v36/v36_s19q_quadrature.rs"]
 mod v36_s19q_quadrature;
+#[path = "v36/v36_s19r_f64_integrands.rs"]
+mod v36_s19r_f64_integrands;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]

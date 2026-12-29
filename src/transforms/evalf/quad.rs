@@ -168,9 +168,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::debug;
 
 use super::accuracy::{self, Bound, ErrExp};
-use super::{
-    ErrMap, eval_node_with_error, evaluate_tree, exponent_range_error, is_condition, root_cause,
-};
+use super::{ErrMap, eval_node_with_error, exponent_range_error, is_condition, root_cause};
 use crate::base::arena::Arena;
 use crate::base::bigcomplex::{Complex, c_add, c_sub, c_zero};
 use crate::base::budget::{BudgetKind, Work};
@@ -229,6 +227,9 @@ const MAX_PERIODS_PER_PIECE: f64 = 256.0;
 /// The absolute tolerance a piece may stop at is `2^−FLOOR_SHARE` of the
 /// tolerance of the pieces done before it (see `Quad::abs_floor`).
 const FLOOR_SHARE: f64 = 6.0;
+/// Bits two levels of a piece agree in for their difference to be its bound
+/// when it stops at the absolute tolerance.
+const OWN_DIGITS: f64 = 8.0;
 /// A node's weighted error is accepted below `2^−NODE_SHARE` of the
 /// tolerance (the tolerance covers 2¹⁴ such nodes four times over).
 const NODE_SHARE: f64 = 18.0;
@@ -262,7 +263,7 @@ const END_LAYER_RISE: f64 = 0.5;
 /// The integrand `root` as a function of `var`, evaluated at a `BigFloat`
 /// node with `evalf`'s error bounds: the nodes that depend on `var` in
 /// post-order by [`eval_node_with_error`] at every node, the others once per
-/// precision by [`evaluate_tree`].
+/// precision by `evaluate_tree`.
 pub(super) struct Integrand<'a> {
     arena: &'a Arena,
     root: ExprId,
@@ -270,9 +271,8 @@ pub(super) struct Integrand<'a> {
     /// The nodes that depend on `var`, in post-order, without `var` itself
     /// and without conditions (`Piecewise` reads their operands).
     dependent: Vec<ExprId>,
-    /// The variable-free nodes the dependent ones read, with their
-    /// post-orders.
-    frontier: Vec<(ExprId, Vec<ExprId>)>,
+    /// The variable-free nodes the dependent ones read.
+    frontier: Vec<ExprId>,
     /// Per precision: the values and bounds of the frontier, and the latest
     /// values of the dependent nodes.
     scratch: FxHashMap<usize, (FxHashMap<ExprId, Complex>, ErrMap)>,
@@ -291,7 +291,7 @@ impl<'a> Integrand<'a> {
         let mut frontier = Vec::new();
         let mut seen: FxHashSet<ExprId> = FxHashSet::default();
         if !dep.contains(&root) {
-            frontier.push((root, post.clone()));
+            frontier.push(root);
         }
         for &id in &post {
             if !dep.contains(&id) {
@@ -312,7 +312,7 @@ impl<'a> Integrand<'a> {
                     continue;
                 }
                 if seen.insert(c) {
-                    frontier.push((c, walk::post_order_ids(arena, c)));
+                    frontier.push(c);
                 }
             }
         }
@@ -393,7 +393,7 @@ impl<'a> Integrand<'a> {
             return f64::INFINITY;
         };
         let mut scale = 0.0f64;
-        for (c, _) in &self.frontier {
+        for c in &self.frontier {
             let Some(v) = cache.get(c) else {
                 return f64::INFINITY;
             };
@@ -652,9 +652,8 @@ impl<'a> Integrand<'a> {
         }
         let mut cache: FxHashMap<ExprId, Complex> = FxHashMap::default();
         let mut errs = ErrMap::default();
-        for (c, order) in &self.frontier {
-            if let Ok(CBall { mid: v, err: b }) =
-                evaluate_tree(self.arena, *c, order, None, false, w)
+        for c in &self.frontier {
+            if let Ok(CBall { mid: v, err: b }) = super::integral::constant_ball(self.arena, *c, w)
             {
                 cache.insert(*c, v);
                 errs.insert(*c, b);
@@ -1278,9 +1277,10 @@ impl<'a> Quad<'a> {
                 if let Some(hit) = self.ends.get(&(*id, p)) {
                     return Ok(hit.clone());
                 }
-                let order = walk::post_order_ids(self.f.arena, *id);
+                // (Not strict: an end may hold a definite integral, whose
+                // own variable has no value.)
                 let CBall { mid: v, err: b } =
-                    evaluate_tree(self.f.arena, *id, &order, None, true, w)?;
+                    super::integral::constant_ball(self.f.arena, *id, w)?;
                 if !accuracy::exact_zero(&v.1, b.im) || b.is_unknown() {
                     return Err(SymplexError::Unevaluable {
                         reason: "integration bounds of a definite integral must be real".into(),
@@ -1617,7 +1617,12 @@ impl<'a> Quad<'a> {
         let mut rerr = accuracy::EXACT; // log₂ Σ err
         let mut real = true;
         let mut additions = 0usize;
-        let centre = self.term(piece, &half, None, None, 1, accuracy::EXACT, cc)?;
+        // What a node may be wrong by whatever the size of the piece: in one
+        // far from the mass `1/2 + erf(s·z + m)/2` cancels to `2^−21000`, and
+        // held to digits of that every node was evaluated up to the highest
+        // precision, with the integrals `s` and `m`.
+        let floor = accuracy::shift(self.abs_floor, -NODE_SHARE);
+        let centre = self.term(piece, &half, None, None, 1, floor, cc)?;
         real &= centre.real;
         let mut seen = centre.seen;
         l1 = accuracy::lsum(
@@ -1630,6 +1635,9 @@ impl<'a> Quad<'a> {
         // The walk outwards on each side: the level-1 terms' sizes, until
         // two in a row are negligible (and not before `t = 3`).
         let mut sizes: [Vec<ErrExp>; 2] = [Vec::new(), Vec::new()];
+        // Whether each was negligible: also a term that is all error, within
+        // the floor.
+        let mut still: [Vec<bool>; 2] = [Vec::new(), Vec::new()];
         for (si, side) in [Side::Lo, Side::Hi].into_iter().enumerate() {
             // Towards an infinite end the walk does not stop before its
             // nodes reach where the integrand's terms cross over
@@ -1687,7 +1695,7 @@ impl<'a> Quad<'a> {
                     return Err(QuadError::NotDecaying);
                 }
                 let node = self.ts_node(j, 1, &mut Wp::new(pw, cc));
-                let budget = accuracy::shift(l1, -((self.pe as f64) + 8.0));
+                let budget = accuracy::shift(l1, -((self.pe as f64) + 8.0)).max(floor);
                 let t = self.term(piece, &half, Some(side), Some(node.as_ref()), 1, budget, cc)?;
                 real &= t.real;
                 seen |= t.seen;
@@ -1698,7 +1706,9 @@ impl<'a> Quad<'a> {
                 additions += 1;
                 sizes[si].push(size);
                 let threshold = accuracy::shift(l1, -((self.pe as f64) + 8.0));
-                if size <= threshold || accuracy::is_exact(size) {
+                let noise = t.seen && t.err <= floor && accuracy::lg_abs(&t.value) <= t.err;
+                still[si].push(noise);
+                if size <= threshold || accuracy::is_exact(size) || noise {
                     quiet += 1;
                 } else {
                     quiet = 0;
@@ -1732,7 +1742,11 @@ impl<'a> Quad<'a> {
         let mut tail = accuracy::EXACT;
         for (si, s) in sizes.iter().enumerate() {
             let mut first = s.len();
-            while first > 0 && (s[first - 1] <= threshold || accuracy::is_exact(s[first - 1])) {
+            while first > 0
+                && (s[first - 1] <= threshold
+                    || accuracy::is_exact(s[first - 1])
+                    || still[si][first - 1])
+            {
                 first -= 1;
             }
             // `s[i]` is the node `j = i + 1`; the finer levels fill in up to
@@ -1802,13 +1816,21 @@ impl<'a> Quad<'a> {
             let e = accuracy::lsum(accuracy::lsum(diff, r), tail);
             out_err = e;
             prev = sum.clone();
-            let rel_tol = accuracy::shift(l1, -((self.prec - TARGET_GUARD.min(self.prec)) as f64))
-                .max(self.abs_floor);
+            let rel_own = accuracy::shift(l1, -((self.prec - TARGET_GUARD.min(self.prec)) as f64));
+            let rel_tol = rel_own.max(self.abs_floor);
             let tol = rel_tol.max(accuracy::shift(r, 1.0));
             debug!(k, diff, tol, r, tail, "quadrature: level done");
             if k >= MIN_LEVEL && diff <= tol && tail <= tol - 2.0 {
                 converged = true;
                 digits = digits.max(l1 - diff);
+                // A piece small enough to be left as it is, without a digit
+                // of its own: the levels' difference is no bound, its size
+                // is.  (The tail of a law truncated at `4·10⁹⁰`, `2^−97`, was
+                // stated to `2^−99`, and the first standardized moment, 0,
+                // was sought at five precisions and refused.)
+                if diff > rel_own && l1 - diff < OWN_DIGITS {
+                    out_err = accuracy::lsum(e, l1 + 3.0);
+                }
                 break;
             }
             if r > rel_tol && diff <= tol {

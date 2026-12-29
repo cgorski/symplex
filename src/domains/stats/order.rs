@@ -182,6 +182,27 @@ impl OrderStatistic {
         (tail.is_normal() && tail < 1.0).then_some(at)
     }
 
+    /// The parent's `F(x⁻)` at a value `x` of a discrete parent: `F(x − 1)`
+    /// on the integer lattice, `F(x) − P(X = x)` with values listed beside
+    /// it (½ Poisson(2) + ½ {5/2: ½, 8: ½} has 5/2 between 2 and 3: up to
+    /// 0.60.1 the larger of two draws was 3 with a probability 0.346 for 0.114).
+    fn parent_below(&self, x: &Ex) -> Ex {
+        if self.inner.support().lists_values() {
+            self.parent_cdf(x) - self.inner.density(x)
+        } else {
+            self.parent_cdf(&(x - 1))
+        }
+    }
+
+    /// The parent's `P(X ≥ x)`, as [`parent_below`](Self::parent_below).
+    fn parent_from(&self, x: &Ex) -> Ex {
+        if self.inner.support().lists_values() {
+            self.parent_sf(x) + self.inner.density(x)
+        } else {
+            self.parent_sf(&(x - 1))
+        }
+    }
+
     /// `I_u(k, n − k + 1)`: `P(X_(k) ≤ x)` as a function of `u = F(x)`.
     fn beta_cdf(&self, u: &Ex) -> Ex {
         let ctx = self.ctx();
@@ -224,8 +245,7 @@ impl Family for OrderStatistic {
         let ctx = self.ctx();
         if self.inner.kind() == Kind::Discrete && self.k == 1 && self.n > 1 {
             let n = usize_to_i64(self.n);
-            let below = x - 1;
-            return self.parent_sf(&below).powi(n) - self.parent_sf(x).powi(n);
+            return self.parent_from(x).powi(n) - self.parent_sf(x).powi(n);
         }
         let f_x = self.parent_cdf(x);
         match self.inner.kind() {
@@ -242,7 +262,7 @@ impl Family for OrderStatistic {
                 acc
             }
             Kind::Discrete => {
-                let below = self.parent_cdf(&(x - 1));
+                let below = self.parent_below(x);
                 self.beta_cdf(&f_x) - self.beta_cdf(&below)
             }
         }
@@ -426,7 +446,13 @@ fn finite_table(dist: &Distribution) -> Result<Option<Vec<(Ex, Ex)>>, SymplexErr
         let ctx = dist.context();
         (lo..=hi).map(|v| ctx.int(v)).collect()
     } else {
-        return Ok(None);
+        // The integers of an interval and values listed beside them.
+        match dist.enumerate_lattice() {
+            Some(values) if i64::try_from(values.len()).is_ok_and(|m| m <= MAX_ENUMERATED) => {
+                values
+            }
+            _ => return Ok(None),
+        }
     };
     let mut keyed: Vec<(f64, Ex)> = Vec::with_capacity(values.len());
     for v in values {

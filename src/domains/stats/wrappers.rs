@@ -18,7 +18,7 @@ use crate::base::truth::{SignSet, Truth};
 
 use super::family::{Distribution, Family, Sampler, TailOrders, family_boilerplate};
 use super::sample::Rng;
-use super::support::{Kind, Piece, Support, is_neg_inf, is_pos_inf};
+use super::support::{Kind, Piece, Support, is_lattice_point, is_neg_inf, is_pos_inf};
 
 fn invalid(reason: impl Into<String>) -> SymplexError {
     SymplexError::invalid_argument("stats", reason)
@@ -70,6 +70,44 @@ impl Truncated {
             .intersect(&self.region)
             .unwrap_or_else(|| self.inner.support())
     }
+
+    /// `P(X ≤ x)` on a region of several pieces, not all of them listed
+    /// values: at a number the mass of the region up to it; for a density
+    /// and a symbol the sum of the pieces' own functions.  `None` (the
+    /// generic route) otherwise.  Up to 0.60.1 every case took that route,
+    /// the integral of the inner density from `−∞` on, outside the region as
+    /// well: `P(X ≤ 5/2)` for a normal law on `[0, 1] ∪ [2, 3]` was 2.74.
+    fn cdf_on_pieces(&self, clipped: &Support, x: &Ex) -> Option<Ex> {
+        let ctx = self.context();
+        if x.free_symbols().is_empty() {
+            let below = Interval::left_open(ctx.neg_infinity(), x.clone());
+            let below = Support::from_pieces(Kind::Continuous, vec![Piece::Interval(below)]);
+            return Family::probability_of(self, &below)?.ok();
+        }
+        if clipped.kind() == Kind::Discrete {
+            return None;
+        }
+        self.inner.family().cdf(x)?;
+        let zero = ctx.zero();
+        let mut acc = ctx.zero();
+        for piece in clipped.pieces() {
+            // (a single point has no mass)
+            let Piece::Interval(iv) = piece else { continue };
+            let below = self.inner.mass_below(&iv.lower)?;
+            let inside = self.inner.cdf_on_support(x) - &below;
+            let whole = if is_pos_inf(&iv.upper) {
+                ctx.one()
+            } else {
+                self.inner.cdf_on_support(&iv.upper)
+            } - &below;
+            acc += Ex::piecewise(&[
+                (&zero, &x.lt(&iv.lower)),
+                (&inside, &x.lt(&iv.upper)),
+                (&whole, &ctx.bool_true()),
+            ]);
+        }
+        Some(acc / &self.mass)
+    }
 }
 
 impl Family for Truncated {
@@ -89,7 +127,15 @@ impl Family for Truncated {
         self.clipped()
     }
 
+    // The inner formula, 0 at a number outside the region (the inner law may
+    // well have a mass there).
     fn density(&self, x: &Ex) -> Ex {
+        if x.free_symbols().is_empty() {
+            let region = self.region.clone().with_kind(Kind::Continuous);
+            if Truth::from(region.contains(x)).is_false() {
+                return self.context().zero();
+            }
+        }
         self.inner.density(x) / &self.mass
     }
 
@@ -100,6 +146,9 @@ impl Family for Truncated {
     // (S(lo⁻) − S(x)) / mass instead: the two F are within 10⁻²³ of 1.
     fn cdf(&self, x: &Ex) -> Option<Ex> {
         let clipped = self.clipped();
+        if clipped.pieces().len() > 1 && clipped.as_points().is_none() {
+            return self.cdf_on_pieces(&clipped, x);
+        }
         let lo = &clipped.as_interval()?.lower;
         let probe = self.inner.fresh_var("t", &[x]);
         if self.inner.family().cdf(&probe).is_none() {
@@ -821,11 +870,37 @@ impl Family for Transformed {
 /// their supports overlap.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mixture {
-    /// `(weight, component)` pairs; the weights sum to `1`.
+    /// `(weight, component)` pairs; the weights sum to `1`.  A value listed
+    /// by several components is one expression in all of them, and one equal
+    /// to an integer is that integer: [`Distribution::mixture`] writes them
+    /// so, and the support tells its values apart by it.
     pub components: Vec<(Ex, Distribution)>,
 }
 
 impl Mixture {
+    /// Does some component list values (a table)?
+    pub(super) fn lists_values(&self) -> bool {
+        self.components
+            .iter()
+            .any(|(_, d)| d.support().lists_values())
+    }
+
+    /// `f(x)` of the component `d` at the number `x`, 0 off its support;
+    /// `None` where the place of `x` is not decided.
+    fn component_density_at(d: &Distribution, s: &Support, x: &Ex) -> Option<Ex> {
+        // The mass function of a table, or of an affine image of one, is 0
+        // off its values by itself.
+        let mut law = d;
+        while let Some(a) = law.downcast_ref::<Affine>() {
+            law = &a.inner;
+        }
+        if law.downcast_ref::<super::discrete::Finite>().is_some() || s.contains(x)? {
+            Some(d.density(x))
+        } else {
+            Some(d.context().zero())
+        }
+    }
+
     fn ctx(&self) -> Context {
         // The constructor guarantees at least one component.
         self.components
@@ -883,13 +958,32 @@ impl Family for Mixture {
     }
 
     // Σ wᵢ fᵢ(x)·[x ∈ Sᵢ]; the indicator is dropped when every component
-    // has the same support.
+    // has the same support.  That of a lattice component beside a table
+    // with a value not proved an integer says that `x` is an integer: up to
+    // 0.60.1 it was the interval alone, and ½ DiscreteUniform(1, 13) +
+    // ½ {15/2: ½, 8: ½} had the mass 1/26 too much at 15/2 (its `E[X²]` was
+    // 63.73 for 61.56).
     fn density(&self, x: &Ex) -> Ex {
         let ctx = self.ctx();
         let supports: Vec<Support> = self.components.iter().map(|(_, d)| d.support()).collect();
         let same = supports.windows(2).all(|w| w[0] == w[1]);
+        let numeric = x.free_symbols().is_empty();
+        let off_lattice = supports.iter().any(|s| {
+            s.kind() == Kind::Discrete
+                && s.pieces().iter().any(|p| match p {
+                    Piece::Point(v) => !is_lattice_point(v).is_true(),
+                    Piece::Interval(_) => false,
+                })
+        });
         let mut acc = ctx.zero();
         for ((w, d), s) in self.components.iter().zip(&supports) {
+            if numeric
+                && !same
+                && let Some(f) = Self::component_density_at(d, s, x)
+            {
+                acc += w * f;
+                continue;
+            }
             let f = d.density(x);
             if same {
                 acc += w * f;
@@ -898,6 +992,12 @@ impl Family for Mixture {
                     .to_set(&ctx)
                     .to_condition(x)
                     .unwrap_or_else(|_| ctx.bool_true());
+                let on_lattice = s.pieces().iter().all(|p| matches!(p, Piece::Interval(_)));
+                let cond = if off_lattice && on_lattice {
+                    cond.and(&x.floor().eq_expr(x))
+                } else {
+                    cond
+                };
                 let zero = ctx.zero();
                 acc += w * Ex::piecewise(&[(&f, &cond), (&zero, &ctx.bool_true())]);
             }
@@ -915,8 +1015,15 @@ impl Family for Mixture {
 
     fn raw_moment(&self, n: u32) -> Option<Ex> {
         let mut acc = self.ctx().zero();
+        // A lattice beside a table: each component's own sum (`E[Xⁿ]` is
+        // linear in the law), not a sum of the mixed masses.
+        let split = self.lists_values();
         for (w, d) in &self.components {
-            acc += w * d.family().raw_moment(n)?;
+            acc += w * match d.family().raw_moment(n) {
+                Some(m) => m,
+                None if split => d.moment(n),
+                None => return None,
+            };
         }
         Some(acc.simplify())
     }
@@ -1694,7 +1801,7 @@ fn compare_ends(a: &Ex, b: &Ex) -> Option<std::cmp::Ordering> {
 /// they overlap (or touch at a closed end; on the integer lattice, where
 /// they are adjacent), listed values dropped when an interval covers them
 /// and kept once otherwise.  `None` when two ends do not compare.
-fn merge_pieces(kind: Kind, pieces: &[Piece]) -> Option<Vec<Piece>> {
+pub(super) fn merge_pieces(kind: Kind, pieces: &[Piece]) -> Option<Vec<Piece>> {
     use std::cmp::Ordering::{Greater, Less};
     let mut ivs: Vec<Interval<Ex>> = Vec::new();
     let mut points: Vec<Ex> = Vec::new();
@@ -2241,21 +2348,31 @@ impl Distribution {
             || Truth::from(g.is_strictly_decreasing(x, &hull)).is_true()
     }
 
-    /// The values of a discrete distribution on a finite numeric integer
-    /// range (at most 100 000 of them); `None` otherwise.
-    fn enumerate_lattice(&self) -> Option<Vec<Ex>> {
+    /// The values of a discrete distribution on finite numeric integer
+    /// ranges (at most 100 000 of them) and the values listed beside them (a
+    /// mixture of a die and a table); `None` otherwise.
+    pub(super) fn enumerate_lattice(&self) -> Option<Vec<Ex>> {
         if self.kind() != Kind::Discrete {
             return None;
         }
         let support = self.support();
-        let iv = support.as_interval()?;
-        let lo = iv.lower.eval().as_i64()?;
-        let hi = iv.upper.eval().as_i64()?;
-        if hi < lo || hi - lo > 100_000 {
-            return None;
-        }
         let ctx = self.context();
-        Some((lo..=hi).map(|k| ctx.int(k)).collect())
+        let mut values: Vec<Ex> = Vec::new();
+        for piece in support.normalize_lattice().pieces() {
+            match piece {
+                Piece::Point(v) => values.push(v.clone()),
+                Piece::Interval(iv) => {
+                    let lo = iv.lower.eval().as_i64()?;
+                    let hi = iv.upper.eval().as_i64()?;
+                    let room = 100_000 - i64::try_from(values.len()).ok()?;
+                    if hi < lo || hi.checked_sub(lo)? > room {
+                        return None;
+                    }
+                    values.extend((lo..=hi).map(|k| ctx.int(k)));
+                }
+            }
+        }
+        Some(values)
     }
 
     /// A finite mixture `Σ wᵢ · Fᵢ`.
@@ -2309,10 +2426,144 @@ impl Distribution {
         if all_numeric && total != num_rational::Ratio::from_integer(1.into()) {
             return Err(invalid(format!("the weights sum to {total}, not 1")));
         }
-        Ok(Distribution::from_family(Mixture {
-            components: components.to_vec(),
-        }))
+        let components = if kind == Kind::Discrete {
+            alike_values(components)?
+        } else {
+            components.to_vec()
+        };
+        Ok(Distribution::from_family(Mixture { components }))
     }
+}
+
+/// The components of a discrete mixture with every listed value written as
+/// one expression: an integer (or another rational that is listed) where it
+/// is equal to one, else the first form met.  The support lists a value
+/// once and leaves out one that a lattice component covers, and it tells
+/// them by their form: up to 0.60.1 the atom `√2 + √3` of one table and
+/// `√(5 + 2√6)` of another were two values with the mass of both each
+/// (`E[eˣ]` and the entropy counted it twice), and so was `(1 + √2)² − 2√2`
+/// beside the 3 of a die.
+///
+/// # Errors
+///
+/// [`SymplexError::NotImplemented`] when two values with the same `f64` are
+/// not proved equal or different, or when a component to rewrite is neither
+/// a law on listed values nor a mixture.
+fn alike_values(
+    components: &[(Ex, Distribution)],
+) -> Result<Vec<(Ex, Distribution)>, SymplexError> {
+    let key = |v: &Ex| (v.ctx_id(), v.id());
+    // The values listed, each form once.
+    let mut seen = std::collections::HashSet::new();
+    let mut forms: Vec<Ex> = Vec::new();
+    for (_, d) in components {
+        for piece in d.support().pieces() {
+            if let Piece::Point(v) = piece
+                && seen.insert(key(v))
+            {
+                forms.push(v.clone());
+            }
+        }
+    }
+    if forms.iter().all(|v| v.as_rational().is_some()) {
+        return Ok(components.to_vec());
+    }
+    // Beside each value that is not a rational, the integer its `f64` may be.
+    let mut valued: Vec<(Option<f64>, Ex)> = Vec::with_capacity(forms.len());
+    for v in forms {
+        let f = v.eval_f64().ok();
+        if v.as_rational().is_none()
+            && let Some(f) = f
+            && f.abs() < 9_007_199_254_740_992.0
+            && (f - f.round()).abs() <= 4.0 * f64::EPSILON * f.abs().max(1.0)
+            && let Ok(m) = v.context().from_f64(f.round())
+            && seen.insert(key(&m))
+        {
+            valued.push((Some(f.round()), m));
+        }
+        valued.push((f, v));
+    }
+    // Neighbours in the order of the `f64`s are compared as long as those do
+    // not separate them; a value without a normal `f64` with every other.
+    let plain = |f: &Option<f64>| f.is_some_and(f64::is_normal);
+    valued.sort_by(|a, b| {
+        let at = |f: &Option<f64>| (!plain(f), f.unwrap_or(0.0));
+        let (a, b) = (at(&a.0), at(&b.0));
+        a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+    });
+    let mut form_of: std::collections::HashMap<_, Ex> = std::collections::HashMap::new();
+    for i in 1..valued.len() {
+        let (fi, vi) = &valued[i];
+        for (fj, vj) in valued[..i].iter().rev() {
+            if certified_apart(*fi, *fj) {
+                if plain(fi) {
+                    break;
+                }
+                continue;
+            }
+            if form_of.contains_key(&key(vj))
+                || (vi.as_rational().is_some() && vj.as_rational().is_some())
+            {
+                continue;
+            }
+            let equal = Truth::from((vi - vj).is_zero()).or_else(|| Truth::from(vi.equals(vj)));
+            match equal {
+                Truth::True => {
+                    // A rational is the form of the value.
+                    if vi.as_rational().is_some() {
+                        for form in form_of.values_mut() {
+                            if form == vj {
+                                *form = vi.clone();
+                            }
+                        }
+                        form_of.insert(key(vj), vi.clone());
+                    } else {
+                        form_of.insert(key(vi), vj.clone());
+                    }
+                    break;
+                }
+                Truth::False => {}
+                // (Symbols: two values as listed.)
+                Truth::Unknown if fi.is_none() || fj.is_none() => {}
+                Truth::Unknown => {
+                    return Err(not_implemented(format!(
+                        "a mixture whose listed values `{vj}` and `{vi}` are not proved equal or different"
+                    )));
+                }
+            }
+        }
+    }
+    if form_of.is_empty() {
+        return Ok(components.to_vec());
+    }
+    let mut out: Vec<(Ex, Distribution)> = Vec::with_capacity(components.len());
+    let mut todo: Vec<(Ex, Distribution)> = components.iter().rev().cloned().collect();
+    while let Some((w, d)) = todo.pop() {
+        let support = d.support();
+        let rewritten = support
+            .pieces()
+            .iter()
+            .any(|p| matches!(p, Piece::Point(v) if form_of.contains_key(&key(v))));
+        if !rewritten {
+            out.push((w, d));
+        } else if let Some(values) = support.as_points() {
+            let table = values
+                .into_iter()
+                .map(|v| {
+                    let mass = d.family().density(&v).eval();
+                    (form_of.get(&key(&v)).cloned().unwrap_or(v), mass)
+                })
+                .collect();
+            out.push((w, Distribution::finite(&d.context(), table)));
+        } else if let Some(m) = d.downcast_ref::<Mixture>() {
+            todo.extend(m.components.iter().rev().map(|(u, c)| (&w * u, c.clone())));
+        } else {
+            return Err(not_implemented(format!(
+                "a mixture with the component {d}, which lists a value of another component in another form"
+            )));
+        }
+    }
+    Ok(out)
 }
 
 /// The fewest values of a finite distribution for which

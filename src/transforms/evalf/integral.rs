@@ -107,8 +107,255 @@ const FAR_RANGE_BITS: f64 = 48.0;
 /// Up to 0.51 `eval_f64` of `∫ |sin(x/3 + 1/2)| dx` over
 /// `[10¹⁰⁰ + 7/10, 10¹⁰⁰ + 100]` was refused (in 16 s at 0.50): the
 /// nodes need 330 bits before the first fractional one of `x/3`.
+///
+/// A value is kept by what the integral says ([`Values`]), so that one that
+/// is a constant of another integrand is computed once per precision.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eval_definite_integral(
+    arena: &Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: ExprId,
+    cache: Cache<'_>,
+    w: &mut Wp<'_>,
+) -> Result<CBall, SymplexError> {
+    let key = value_key(arena, body, var, lo, hi, w.bits());
+    if let Some(key) = &key
+        && let Some(known) = VALUES.with(|v| v.try_borrow().ok()?.get(key))
+    {
+        debug!(prec = w.bits(), "evalf: DefiniteIntegral — known");
+        return Ok(known);
+    }
+    let value = eval_definite_integral_anew(arena, body, var, lo, hi, cache, w)?;
+    if let Some(key) = key {
+        VALUES.with(|v| {
+            if let Ok(mut v) = v.try_borrow_mut() {
+                v.keep(key, &value);
+            }
+        });
+    }
+    Ok(value)
+}
+
+/// The latest values of definite integrals without a free symbol, by the
+/// integral itself: its parts are copied into an arena of this memo, where
+/// equal expressions have equal ids.  (The ids of the caller's arena do not
+/// do: every quadrature works in a private copy of its integrand.)  The
+/// standardized moments of a law whose mean and variance are integrals hold
+/// those as constants, and the integrand's map, its shifted copies and its
+/// ends each read them: the first moment of `sinh X`, `X ~ Normal(0, 1/2)`,
+/// computed two integrals 50 times.
+struct Values {
+    arena: Arena,
+    known: Vec<(ValueKey, CBall)>,
+}
+
+/// The memo's arena and the ids in it of body, variable and bounds; the
+/// precision; the rule.
+type ValueKey = (u64, [ExprId; 4], usize, bool);
+
+/// Values kept: a few integrals at the ten precisions of a node.
+const VALUES_CAP: usize = 64;
+/// Nodes of the memo's arena beyond which it starts afresh.
+const VALUES_NODES: usize = 20_000;
+
+thread_local! {
+    static VALUES: std::cell::RefCell<Values> = std::cell::RefCell::new(Values {
+        arena: Arena::new(),
+        known: Vec::new(),
+    });
+}
+
+impl Values {
+    fn get(&self, key: &ValueKey) -> Option<CBall> {
+        self.known
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    }
+
+    fn keep(&mut self, key: ValueKey, value: &CBall) {
+        if key.0 != self.arena.serial() || self.get(&key).is_some() {
+            return;
+        }
+        if self.known.len() >= VALUES_CAP {
+            self.known.remove(0);
+        }
+        self.known.push((key, value.clone()));
+    }
+}
+
+/// The key of `∫_lo^hi body d(var)` at `prec` bits in [`Values`]; `None` when
+/// a part of it depends on another symbol (its value is the caller's).
+fn value_key(
+    arena: &Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: ExprId,
+    prec: usize,
+) -> Option<ValueKey> {
+    let closed = |id: ExprId, but: Option<ExprId>| {
+        walk::free_symbols(arena, id)
+            .into_iter()
+            .all(|s| Some(s) == but)
+    };
+    if !(closed(body, Some(var)) && closed(lo, None) && closed(hi, None)) {
+        return None;
+    }
+    VALUES.with(|v| {
+        let mut v = v.try_borrow_mut().ok()?;
+        if !same_limits(&v.arena, arena) || v.arena.node_count() > VALUES_NODES {
+            *v = Values {
+                arena: Arena::with_config(arena.config.clone()),
+                known: Vec::new(),
+            };
+        }
+        let mut map: FxHashMap<ExprId, ExprId> = FxHashMap::default();
+        let ids = [body, var, lo, hi]
+            .map(|id| crate::base::compact::transfer_subtree(arena, &mut v.arena, id, &mut map));
+        Some((v.arena.serial(), ids, prec, quad::gauss_legendre_rule()))
+    })
+}
+
+/// Nodes from which a constant of an integrand is evaluated through
+/// [`Constants`]; a smaller one costs less than its copy, unless it holds a
+/// special function.
+const LARGE_CONSTANT: usize = 200;
+/// Values kept in [`Constants`] (a node at a precision).
+const CONSTANTS_CAP: usize = 50_000;
+
+/// The values of the nodes of the latest large constants, by precision, in an
+/// arena of this memo (as [`Values`]).  A truncated law standardized by its
+/// mean and variance has both as constants of some thousand nodes (for
+/// `Beta(40, 100)` on `[9·10⁻⁴⁵, 1/2]`), and every shifted copy of the
+/// integrand and every place of its map holds them in another expression:
+/// the parts are common.
+struct Constants {
+    arena: Arena,
+    known: FxHashMap<usize, (FxHashMap<ExprId, Complex>, ErrMap)>,
+    count: usize,
+    /// The ids here of the constants copied so far, by the serial number of
+    /// their arena and their id in it.
+    ids: FxHashMap<(u64, ExprId), ExprId>,
+}
+
+thread_local! {
+    static CONSTANTS: std::cell::RefCell<Constants> = std::cell::RefCell::new(Constants {
+        arena: Arena::new(),
+        known: FxHashMap::default(),
+        count: 0,
+        ids: FxHashMap::default(),
+    });
+}
+
+/// The value of the constant `root` as [`evaluate_tree`] gives it; one that
+/// is large or holds a special function from the parts already known, with
+/// the bounds a node of the quadrature has.
+pub(super) fn constant_ball(
+    arena: &Arena,
+    root: ExprId,
+    w: &mut Wp<'_>,
+) -> Result<CBall, SymplexError> {
+    let known = CONSTANTS.with(|c| {
+        let c = c.try_borrow().ok()?;
+        let id = c.ids.get(&(arena.serial(), root))?;
+        let (values, errs) = c.known.get(&w.bits())?;
+        read_ball(values.get(id)?, *errs.get(id)?)
+    });
+    if let Some(ball) = known {
+        return Ok(ball);
+    }
+    let order = walk::post_order_ids(arena, root);
+    let costly = |&id: &ExprId| {
+        let node = arena.node(id);
+        !(node.children().is_empty()
+            || matches!(
+                node,
+                ExprNode::Add(_)
+                    | ExprNode::Mul(_)
+                    | ExprNode::Neg(_)
+                    | ExprNode::Pow(..)
+                    | ExprNode::Exp(_)
+                    | ExprNode::Ln(_)
+                    | ExprNode::Abs(_)
+                    | ExprNode::Sin(_)
+                    | ExprNode::Cos(_)
+            ))
+    };
+    if (order.len() >= LARGE_CONSTANT || order.iter().any(costly))
+        && let Some(ball) = large_constant(arena, root, w)
+    {
+        return Ok(ball);
+    }
+    evaluate_tree(arena, root, &order, None, false, w)
+}
+
+/// A value of [`Constants`] that is finite and has a bound.
+fn read_ball(mid: &Complex, err: accuracy::Bound) -> Option<CBall> {
+    let finite = |x: &BigFloat| !x.is_nan() && !x.is_inf();
+    (!err.is_unknown() && finite(&mid.0) && finite(&mid.1)).then(|| CBall::new(mid.clone(), err))
+}
+
+/// `None` when it has no value or no bound that way, or a constant is being
+/// evaluated on this thread.
+fn large_constant(arena: &Arena, root: ExprId, w: &mut Wp<'_>) -> Option<CBall> {
+    CONSTANTS.with(|c| {
+        let mut c = c.try_borrow_mut().ok()?;
+        if !same_limits(&c.arena, arena)
+            || c.count > CONSTANTS_CAP
+            || c.arena.node_count() > CONSTANTS_CAP
+            || c.ids.len() > CONSTANTS_CAP
+        {
+            *c = Constants {
+                arena: Arena::with_config(arena.config.clone()),
+                known: FxHashMap::default(),
+                count: 0,
+                ids: FxHashMap::default(),
+            };
+        }
+        let Constants {
+            arena: own,
+            known,
+            count,
+            ids,
+        } = &mut *c;
+        let id = *ids.entry((arena.serial(), root)).or_insert_with(|| {
+            let mut map: FxHashMap<ExprId, ExprId> = FxHashMap::default();
+            crate::base::compact::transfer_subtree(arena, own, root, &mut map)
+        });
+        let (values, errs) = known.entry(w.bits()).or_default();
+        if !values.contains_key(&id) {
+            for n in walk::post_order_ids(own, id) {
+                if values.contains_key(&n) || is_condition(own.node(n)) {
+                    continue;
+                }
+                let Ok(CBall { mid, err }) = eval_node_with_error(own, n, values, errs, w) else {
+                    continue;
+                };
+                if exponent_range_error(own, n, &mid, values, errs).is_none() {
+                    values.insert(n, mid);
+                    errs.insert(n, err);
+                    *count += 1;
+                }
+            }
+        }
+        read_ball(values.get(&id)?, *errs.get(&id)?)
+    })
+}
+
+/// Do two arenas evaluate under the same limits?
+fn same_limits(a: &Arena, b: &Arena) -> bool {
+    let (a, b) = (&a.config, &b.config);
+    a.max_evalf_precision == b.max_evalf_precision
+        && a.max_pow_exponent == b.max_pow_exponent
+        && a.max_result_digits == b.max_result_digits
+}
+
+/// [`eval_definite_integral`], computed.
+#[allow(clippy::too_many_arguments)]
+fn eval_definite_integral_anew(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
@@ -414,6 +661,22 @@ fn eval_definite_integral_by_rule(
     let var_p = crate::base::compact::transfer_subtree(arena, &mut pa, var, &mut map);
     let lo_e = quadrature_end(arena, lo, cache, &mut pa, &mut map)?;
     let hi_e = quadrature_end(arena, hi, cache, &mut pa, &mut map)?;
+    // A bound that holds a definite integral: every node next to it needs
+    // that integral at the precision that tells the node from the bound, a
+    // quadrature each time.  Refused at once, as up to 0.60.1 (by the
+    // integral's variable, which has no value); the closed form is asked
+    // next.  In a draft the moments of `atan X`, `X ~ Normal(0, 1/8)`,
+    // standardized, ran for more than a minute.
+    for e in [&lo_e, &hi_e] {
+        if let Ok(quad::End::Expr(id)) = e
+            && contains_definite_integral(&pa, *id)
+        {
+            return Err(SymplexError::Unevaluable {
+                reason: "a bound of the definite integral holds a definite integral".into(),
+            }
+            .into());
+        }
+    }
     let exact_zero = || Ok(CBall::exact(c_zero(prec)));
     let probe = prec + 32;
     let mut q = quad::Quad::new(&pa, body_p, var_p, Vec::new(), prec);
@@ -770,13 +1033,13 @@ fn eval_definite_integral_f64(
         },
         ..default
     };
-    let run = match &kinks {
+    let resolve = |opts: &QuadOpts| match &kinks {
         Some(k) => crate::calculus::definite::quadrature_resolved_split(
             &f,
             a.min(b),
             a.max(b),
             &k.cuts,
-            &opts,
+            opts,
         )
         .map(|r| {
             r.map(|r| QuadResult {
@@ -784,9 +1047,13 @@ fn eval_definite_integral_f64(
                 ..r
             })
         }),
-        None => quadrature_resolved(&f, a, b, &opts, smoothing),
+        None => quadrature_resolved(&f, a, b, opts, smoothing),
     };
-    let Ok(Some(QuadResult { value, error })) = run else {
+    let Ok(Some(QuadResult {
+        mut value,
+        mut error,
+    })) = resolve(&opts)
+    else {
         return Ok(None);
     };
     // A piece every node of which gave 0 adds `0 ± 0` to the sum, and the
@@ -804,7 +1071,8 @@ fn eval_definite_integral_f64(
     let gave_value = |largest: f64| largest > 0.0;
     let (low, high) = (a.min(b), a.max(b));
     let unseen: Vec<usize> = sights
-        .into_inner()
+        .try_borrow()
+        .map_or_else(|_| Vec::new(), |s| s.clone())
         .into_iter()
         .enumerate()
         .filter(|(_, (visited, largest))| *visited && !gave_value(*largest))
@@ -831,7 +1099,8 @@ fn eval_definite_integral_f64(
     let endpoints = (a_err + b_err) * peak.get();
     let misplaced = kinks.as_ref().map_or(0.0, |k| k.misplaced) * peak.get();
     let placed = 2.0 * f64::EPSILON * drift.get();
-    let total = error + rounding + endpoints + misplaced + placed + unseen_held;
+    let others = endpoints + misplaced + placed + unseen_held;
+    let mut total = error + others + rounding;
     debug!(
         value,
         error, rounding, endpoints, "evalf: DefiniteIntegral evaluated in f64"
@@ -863,6 +1132,9 @@ fn eval_definite_integral_f64(
     // 0.60.1 the run was served on its own error estimate: the density of
     // `1/2·Normal(−64, 1) + 1/2·Normal(0, 1)` over ℝ was `0.5` with 12
     // digits, no node lying near −64.
+    let visited = nodes
+        .try_borrow()
+        .map_or_else(|_| Vec::new(), |nodes| nodes.clone());
     if !mass::f64_run_trusted(
         arena,
         body,
@@ -870,11 +1142,41 @@ fn eval_definite_integral_f64(
         mass::widened(low, if a <= b { a_err } else { b_err }, false),
         mass::widened(high, if a <= b { b_err } else { a_err }, true),
         cuts,
-        &nodes.into_inner(),
+        &visited,
         value,
         total,
         w.cc,
     ) {
+        return Ok(None);
+    }
+    // The `f64` integrand is the integrand to its own running error bound,
+    // added up over the range.  Up to 0.60.1 nobody asked: the 12 digits of
+    // `∫₀¹ (x + 10²⁰)³ − 3·10²⁰x² − 3·10⁴⁰x − 10⁶⁰ dx` (1/4) were those of
+    // `−1.5·10⁴⁰`, absorbed and cancelled at every node.
+    let absorbed =
+        f64_error::integrated_bound(arena, body, var, low, high, cuts, &visited, &compiled);
+    // (`rounding` is the same quantity for an integrand that loses nothing.)
+    let rounding = rounding.max(absorbed);
+    // The bisection stops at the first estimate that meets its aim: where
+    // that leaves no room for the rounding, once more with an aim that does.
+    let room = opts.rel_tol * value.abs() - absorbed;
+    if error + others + rounding > opts.rel_tol * value.abs()
+        && error > absorbed
+        && room > 0.1 * opts.rel_tol * value.abs()
+        && let Ok(Some(r)) = resolve(&QuadOpts {
+            rel_tol: 0.75 * room / value.abs(),
+            ..opts
+        })
+        && r.error < error
+    {
+        (value, error) = (r.value, r.error);
+    }
+    total = error + others + rounding;
+    if total.is_nan() || total > value.abs() * (-needed).exp2() {
+        debug!(
+            value,
+            absorbed, "evalf: the f64 integrand is not known well enough"
+        );
         return Ok(None);
     }
     Ok(Some(CBall::new(

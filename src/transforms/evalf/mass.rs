@@ -25,10 +25,10 @@
 
 use super::accuracy::{self, ErrExp};
 use super::ball::CBall;
+use super::f64_of;
 use super::integral::compiled_function;
 use super::quad::{self, End};
 use super::wp::{RM, Wp};
-use super::{evaluate_tree, f64_of};
 use crate::base::arena::Arena;
 use crate::base::bigcomplex::Complex;
 use crate::base::node::{ExprId, ExprNode};
@@ -130,6 +130,9 @@ pub(super) struct MassMap {
     /// The terms are of one sign and none oscillates: the layers' masses
     /// are lower bounds of `∫|f|` (to a factor `e`).
     pub(super) one_signed: bool,
+    /// One term, which does not oscillate: its layers' masses are lower
+    /// bounds of `∫|f|` too, whatever its signs (`z·f(z)`).
+    single: bool,
     /// A limit on terms, anchors or evaluations was hit: places are missing.
     cut_short: bool,
     /// `ln` of the mass of the largest layer beyond [`MAX_LAYERS`].
@@ -281,9 +284,7 @@ fn signed_big(x: &BigFloat, err: ErrExp) -> Signed {
 
 /// The value of a constant expression at `bits` bits and its error.
 fn constant(pa: &Arena, id: ExprId, bits: usize, cc: &mut Consts) -> Option<(Complex, ErrExp)> {
-    let order = walk::post_order_ids(pa, id);
-    let CBall { mid, err } =
-        evaluate_tree(pa, id, &order, None, false, &mut Wp::new(bits, cc)).ok()?;
+    let CBall { mid, err } = super::integral::constant_ball(pa, id, &mut Wp::new(bits, cc)).ok()?;
     let finite = |x: &BigFloat| !x.is_nan() && !x.is_inf();
     (!err.is_unknown() && finite(&mid.0) && finite(&mid.1)).then(|| (mid, err.joint()))
 }
@@ -292,9 +293,12 @@ fn constant(pa: &Arena, id: ExprId, bits: usize, cc: &mut Consts) -> Option<(Com
 /// first 70 decimals is no 0.
 fn nonzero_constant(pa: &Arena, id: ExprId, cc: &mut Consts) -> Option<(Complex, ErrExp)> {
     let mut read = None;
+    // (A constant that is a definite integral is a quadrature at every step:
+    // at 1088 bits the variance of `sinh X` took 11 s.)
+    let costly = super::integral::contains_definite_integral(pa, id);
     for bits in [CONSTANT_BITS, ANCHOR_BITS, 4096] {
         let (v, err) = constant(pa, id, bits, cc)?;
-        let known = accuracy::is_exact(err) || accuracy::lg_abs(&v) > err;
+        let known = costly || accuracy::is_exact(err) || accuracy::lg_abs(&v) > err;
         read = Some((v, err));
         if known {
             break;
@@ -309,7 +313,52 @@ fn real_constant(pa: &Arena, id: ExprId, bits: usize, cc: &mut Consts) -> Option
         return Some(ratio_to_bigfloat(q, bits, RM));
     }
     let (v, err) = constant(pa, id, bits, cc)?;
-    (v.1.is_zero() || accuracy::part_lg(&v.1) <= err).then_some(v.0)
+    // (Within its error of 0 it is 0: a mean that is an integral equal to 0
+    // is no anchor `10⁻⁵⁰` from 0.)
+    let zero = !accuracy::is_exact(err) && accuracy::part_lg(&v.0) <= err;
+    (v.1.is_zero() || accuracy::part_lg(&v.1) <= err)
+        .then(|| if zero { BigFloat::new(bits) } else { v.0 })
+}
+
+/// The place of an anchor, at [`ANCHOR_BITS`] bits; at [`CONSTANT_BITS`] when
+/// it holds a definite integral.
+fn place_of(pa: &Arena, id: ExprId, cc: &mut Consts) -> Option<BigFloat> {
+    let costly = super::integral::contains_definite_integral(pa, id);
+    let bits = if costly { CONSTANT_BITS } else { ANCHOR_BITS };
+    real_constant(pa, id, bits, cc)
+}
+
+/// [`compiled_function`] of `id`, whose constants that hold a definite
+/// integral are read as numbers (the compiler has no integrals): the density
+/// of `sinh X`, standardized, is a function of `asinh(s·z + m)` with the
+/// integrals `m` and `s`.
+fn function_of(
+    pa: &mut Arena,
+    id: ExprId,
+    var: ExprId,
+    cc: &mut Consts,
+) -> Option<Box<dyn Fn(f64) -> f64>> {
+    if !super::integral::contains_definite_integral(pa, id) {
+        return compiled_function(pa, id, var);
+    }
+    let mut numbers: Vec<(ExprId, ExprId)> = Vec::new();
+    let mut seen: FxHashSet<ExprId> = FxHashSet::default();
+    let mut stack = vec![id];
+    while let Some(n) = stack.pop() {
+        if !seen.insert(n) || !super::integral::contains_definite_integral(pa, n) {
+            continue;
+        }
+        if walk::free_symbols(pa, n).is_empty() {
+            let v = f64_of(&real_constant(pa, n, CONSTANT_BITS, cc)?).ok()?;
+            numbers.push((n, pa.num_ratio(f64_to_ratio_exact(v)?)));
+        } else if matches!(pa.node(n), ExprNode::DefiniteIntegral(..)) {
+            return None;
+        } else {
+            stack.extend(pa.node(n).children());
+        }
+    }
+    let read = crate::transforms::subs::subs_map(pa, id, &numbers);
+    compiled_function(pa, read, var)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -680,7 +729,7 @@ impl Table {
                     _ => {
                         let inside: Vec<usize> = node.children().iter().filter_map(at).collect();
                         let erfc = matches!(node, ExprNode::Erfc(_));
-                        compiled_function(pa, id, var).map(|f| match inside.first() {
+                        function_of(pa, id, var, cc).map(|f| match inside.first() {
                             Some(&c) if erfc => Op::Erfc(f, c),
                             _ => Op::Call(f, inside),
                         })
@@ -1114,11 +1163,14 @@ struct Anchor {
     at: BigFloat,
 }
 
-/// `ln|a − b|` (`−∞` for equal numbers, to a relative `2⁻¹⁰⁰⁰`).
+/// `ln|a − b|` (`−∞` for equal numbers, to a relative `2⁻¹⁰⁰⁰`, or `2⁻¹⁰⁴`
+/// for one known to [`CONSTANT_BITS`] only: 88 bits less than it has).
 fn ln_gap(a: &BigFloat, b: &BigFloat) -> f64 {
     let gap = accuracy::part_lg(&a.sub(b, ANCHOR_BITS, RM));
     let size = accuracy::part_lg(a).max(accuracy::part_lg(b));
-    if gap <= size - 1000.0 {
+    let bits = |x: &BigFloat| x.mantissa_max_bit_len().unwrap_or(ANCHOR_BITS);
+    let known = bits(a).min(bits(b)).min(ANCHOR_BITS) as f64 - 88.0;
+    if gap <= size - known {
         f64::NEG_INFINITY
     } else {
         gap * LN_2
@@ -1273,7 +1325,7 @@ pub(super) fn mass_map(
         return None;
     }
     let end = |e: Option<ExprId>, cc: &mut Consts| match e {
-        Some(id) => real_constant(pa, id, ANCHOR_BITS, cc).map(|at| Some(Anchor { id, at })),
+        Some(id) => place_of(pa, id, cc).map(|at| Some(Anchor { id, at })),
         None => Some(None),
     };
     let lo = end(lo, cc)?;
@@ -1407,9 +1459,7 @@ pub(super) fn mass_map(
         ids.extend(also);
         let mut anchors: Vec<Anchor> = Vec::new();
         for id in ids {
-            let at = positions
-                .entry(id)
-                .or_insert_with(|| real_constant(pa, id, ANCHOR_BITS, cc));
+            let at = positions.entry(id).or_insert_with(|| place_of(pa, id, cc));
             let Some(at) = at else { continue };
             if !inside(at)
                 || anchors
@@ -1577,7 +1627,7 @@ pub(super) fn mass_map(
                         let Some(d) = dyadic_exp(u, 52) else { continue };
                         let d = pa.num_ratio(if up { d } else { -d });
                         let id = pa.add(&[anchor.id, d]);
-                        if let Some(at) = real_constant(pa, id, ANCHOR_BITS, cc) {
+                        if let Some(at) = place_of(pa, id, cc) {
                             more.push((Anchor { id, at }, z));
                         }
                     }
@@ -1952,6 +2002,7 @@ pub(super) fn mass_map(
         best,
         "evalf: the mass map of an integrand"
     );
+    let single = !several && !terms.iter().any(|t| t.oscillates);
     let sizes = Sizes::new(pa, table, terms, var, cc).map(|s| {
         let far = positions
             .values()
@@ -1968,6 +2019,7 @@ pub(super) fn mass_map(
         complete,
         beyond_reach,
         one_signed,
+        single,
         cut_short,
         dropped,
         sizes,
@@ -2586,6 +2638,22 @@ pub(super) fn guide(
         .collect::<Option<Vec<ExprId>>>()?;
     let fall = (prec.saturating_sub(40).max(40)) as f64 * LN_2;
     let map = mass_map(pa, body, var, lo, hi, &also, fall, cc)?;
+    // A breakpoint and the root of a polynomial may be one number in two
+    // forms: the anchor of a layer there is the breakpoint.  In a draft both
+    // stayed, `2^−190` apart by their roundings, and no node of the piece
+    // between them told whether `s·z + m ≥ 0` holds there (`m` the mean of
+    // `1/2·ChiSquared(8e/3) + 1/2·Normal(0, 1)`): the moments of the law
+    // were refused.
+    let marks: Vec<(ExprId, BigFloat)> = also
+        .iter()
+        .filter_map(|&p| place_of(pa, p, cc).map(|at| (p, at)))
+        .collect();
+    let anchor_of = |l: &Layer| {
+        marks
+            .iter()
+            .find(|(p, at)| *p == l.anchor || ln_gap(at, &l.at) == f64::NEG_INFINITY)
+            .map_or(l.anchor, |(p, _)| *p)
+    };
     // The bits that tell the closest cut from its anchor.
     let mut deepest = 0.0f64;
     let mut placed: Vec<(ExprId, bool, f64, f64, f64)> = Vec::new();
@@ -2603,11 +2671,19 @@ pub(super) fn guide(
             })
         })
         .collect();
+    let bounds: Vec<BigFloat> = [lo, hi]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| place_of(pa, p, cc))
+        .chain(marks.iter().map(|(_, at)| at.clone()))
+        .chain(edges)
+        .collect();
     for l in &map.layers {
         let near = l.peak * LOG2_E;
-        match anchors.iter_mut().find(|(a, _)| *a == l.anchor) {
+        let anchor = anchor_of(l);
+        match anchors.iter_mut().find(|(a, _)| *a == anchor) {
             Some((_, nearest)) => *nearest = nearest.min(near),
-            None => anchors.push((l.anchor, near)),
+            None => anchors.push((anchor, near)),
         }
         let mut offsets = Vec::new();
         if let Some(d) = l.inner.filter(|&d| d < 3.0) {
@@ -2622,17 +2698,13 @@ pub(super) fn guide(
             // end).
             None => {
                 offsets.push(l.peak);
-                let next = also
+                let next = bounds
                     .iter()
-                    .chain(lo.iter())
-                    .chain(hi.iter())
-                    .filter_map(|&p| real_constant(pa, p, ANCHOR_BITS, cc))
-                    .chain(edges.iter().cloned())
                     .filter(|p| {
                         p.cmp(&l.at)
                             .is_some_and(|o| if l.up { o > 0 } else { o < 0 })
                     })
-                    .map(|p| ln_gap(&p, &l.at))
+                    .map(|p| ln_gap(p, &l.at))
                     .filter(|&d| d > l.peak + 1.0)
                     .fold(f64::INFINITY, f64::min);
                 if next.is_finite() {
@@ -2656,7 +2728,7 @@ pub(super) fn guide(
                 } else {
                     width
                 };
-                placed.push((l.anchor, l.up, u, lg, width));
+                placed.push((anchor, l.up, u, lg, width));
                 deepest = deepest.min(width);
             }
         }
@@ -2762,7 +2834,7 @@ pub(super) fn guide(
     Some(Guide {
         points: kept.iter().map(|c| as_end(c.id)).collect(),
         scales,
-        size: best.filter(|_| map.one_signed && map.complete),
+        size: best.filter(|_| (map.one_signed || map.single) && map.complete),
         layers: anchors
             .into_iter()
             .chain(

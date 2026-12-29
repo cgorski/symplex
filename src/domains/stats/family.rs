@@ -22,7 +22,7 @@ use crate::base::interval::Interval;
 use crate::base::truth::{SignSet, Truth};
 
 use super::sample::Rng;
-use super::support::{Kind, Piece, Support, is_neg_inf, is_pos_inf};
+use super::support::{Kind, Piece, Support, is_lattice_point, is_neg_inf, is_pos_inf};
 
 /// A closure producing one `f64` sample per call.
 pub type Sampler = Box<dyn FnMut(&mut Rng) -> f64 + Send>;
@@ -1402,7 +1402,7 @@ impl Distribution {
         !support.is_empty()
             && support.pieces().iter().all(|piece| match piece {
                 Piece::Interval(iv) => {
-                    (lattice && Truth::from(x.is_integer()).is_false())
+                    (lattice && is_lattice_point(x).is_false())
                         || (!is_neg_inf(&iv.lower) && beyond(x - &iv.lower, iv.kind.lower_open()))
                         || (!is_pos_inf(&iv.upper) && beyond(&iv.upper - x, iv.kind.upper_open()))
                 }
@@ -1626,7 +1626,11 @@ impl Distribution {
             Some(m) => m,
             None => {
                 let x = self.fresh_var("x", &[]);
-                let integrand = x.powi(i64::from(n)) * self.0.density(&x);
+                let power = x.powi(i64::from(n));
+                if let Some(m) = self.expectation_by_components(&power, &x) {
+                    return m;
+                }
+                let integrand = power * self.0.density(&x);
                 self.integrate_over(&integrand, &x, &self.support())
             }
         }
@@ -1830,7 +1834,13 @@ impl Distribution {
             return c;
         }
         let support = self.support();
-        if let Some(values) = support.as_points() {
+        let values = support.as_points().or_else(|| {
+            // (integers of several finite intervals, a table beside some)
+            (support.pieces().len() > 1)
+                .then(|| self.enumerate_lattice())
+                .flatten()
+        });
+        if let Some(values) = values {
             // Σ pᵢ · [vᵢ ≤ x]: decided where possible, else a Heaviside.
             // Rationals are compared as such and values that certified
             // `f64`s separate by those, before the sign of `x − vᵢ` (up to
@@ -1946,6 +1956,12 @@ impl Distribution {
         {
             return Some(ctx.zero());
         }
+        // With values listed beside the lattice `P(X < lo)` is not
+        // `F(lo − 1)`: ½ DiscreteUniform(1, 3) + ½ {5/2: 1} has 5/2 between.
+        if support.lists_values() {
+            self.0.cdf(lo)?;
+            return Some(self.cdf_on_support(lo) - self.0.density(lo));
+        }
         let at = match support.kind() {
             Kind::Continuous => lo.clone(),
             Kind::Discrete => lo - ctx.one(),
@@ -1997,6 +2013,12 @@ impl Distribution {
             && Truth::from((lo - &s.lower).is_zero()).is_true()
         {
             return Some(ctx.one());
+        }
+        if support.lists_values() {
+            if self.0.cdf(lo).is_none() && self.0.sf(lo).is_none() {
+                return None;
+            }
+            return Some(self.sf_on_support(lo) + self.0.density(lo));
         }
         let at = match support.kind() {
             Kind::Continuous => lo.clone(),
@@ -3612,10 +3634,18 @@ impl Distribution {
         }
         // A listed value of mass 0 adds nothing (`p ln p → 0`); the
         // expectation below would read `0·∞` there, a `nan` up to 0.60.1.
-        if let Some(values) = self.support().as_points() {
+        // So for a table beside the integers of finite intervals.
+        let support = self.support();
+        let mixed = support.lists_values() && support.as_points().is_none();
+        let values = if mixed {
+            self.enumerate_lattice()
+        } else {
+            support.as_points()
+        };
+        if let Some(values) = values {
             let masses: Vec<Ex> = values.iter().map(|v| self.0.density(v).eval()).collect();
             let empty = |p: &Ex| Truth::from(p.is_zero()).is_true();
-            if masses.iter().any(empty) {
+            if mixed || masses.iter().any(empty) {
                 let mut acc = self.context().zero();
                 for p in masses.iter().filter(|p| !empty(p)) {
                     acc += -(p * p.ln());
@@ -3734,8 +3764,28 @@ impl Distribution {
         if let Some(by_moments) = self.expectation_by_moments(g, x) {
             return by_moments;
         }
+        if let Some(e) = self.expectation_by_components(g, x) {
+            return e;
+        }
         let integrand = g * self.0.density(x);
-        self.integrate_over(&integrand, x, &self.support())
+        self.integrate_over(&integrand, x, &self.live(self.support()))
+    }
+
+    /// `E[g(X)] = Σ wᵢ Eᵢ[g(X)]`, each component over its own values, for a
+    /// mixture with a table, itself or truncated; `None` for any other law.
+    fn expectation_by_components(&self, g: &Ex, x: &Ex) -> Option<Ex> {
+        let mut law = self;
+        while let Some(t) = law.downcast_ref::<super::wrappers::Truncated>() {
+            law = &t.inner;
+        }
+        if !law
+            .downcast_ref::<super::wrappers::Mixture>()?
+            .lists_values()
+        {
+            return None;
+        }
+        self.expectation_over(g, x, &Support::reals(&self.context()))
+            .ok()
     }
 
     /// `E[g(X)]` through the raw moments, when `g` is a polynomial in `x`
@@ -3793,8 +3843,13 @@ impl Distribution {
             ))
         })?;
         let mut total = ctx.zero();
+        // Beside listed values the tails at the ends of an interval count the
+        // values inside it as well, which are pieces of their own: each
+        // integer by its mass there.
+        let mixed = support.lists_values();
         for piece in clipped.pieces() {
             total += match piece {
+                Piece::Interval(iv) if mixed => self.interval_mass_beside(iv, &clipped)?,
                 Piece::Interval(iv) => self.interval_mass(iv, &support),
                 Piece::Point(v) => match support.kind() {
                     Kind::Continuous => ctx.zero(),
@@ -3803,6 +3858,45 @@ impl Distribution {
             };
         }
         Ok(total.simplify())
+    }
+
+    /// The mass of the integers of `iv`, a piece of the clipped support
+    /// `clipped` of a law that lists values beside the lattice: `P(lo ≤ X ≤
+    /// hi)` from the tails, less the masses of the listed values between.  Up
+    /// to 0.60.1 those were counted twice: `P(−3 ≤ −X ≤ −1)` was 11/12 for 3/4
+    /// for the mixture ½ DiscreteUniform(1, 3) + ½ {5/2: ½, 8: ½}.
+    fn interval_mass_beside(
+        &self,
+        iv: &Interval<Ex>,
+        clipped: &Support,
+    ) -> Result<Ex, SymplexError> {
+        let (lo, hi) = (&iv.lower, &iv.upper);
+        let mut mass = if is_pos_inf(hi) {
+            self.mass_above(lo)
+        } else {
+            self.mass_below(lo)
+                .map(|below| self.cdf_on_support(hi) - below)
+        }
+        .ok_or_else(|| {
+            not_implemented(format!(
+                "probability on {}: no closed distribution function",
+                self.support()
+            ))
+        })?;
+        for piece in clipped.pieces() {
+            let Piece::Point(v) = piece else { continue };
+            match interval_contains(iv, v) {
+                Truth::True => mass -= self.0.density(v),
+                Truth::False => {}
+                Truth::Unknown => {
+                    return Err(not_implemented(format!(
+                        "probability on {}: cannot decide whether `{v}` lies between {lo} and {hi}",
+                        self.support()
+                    )));
+                }
+            }
+        }
+        Ok(mass.simplify())
     }
 
     /// `P(X ∈ iv)` for an interval already clipped to the support.  The
@@ -3874,7 +3968,28 @@ impl Distribution {
             ))
         })?;
         let integrand = g * self.0.density(x);
-        Ok(self.integrate_over(&integrand, x, &clipped))
+        Ok(self.integrate_over(&integrand, x, &self.live(clipped)))
+    }
+
+    /// `region`, a part of the support, without the listed values of
+    /// probability 0: they add nothing to an expectation, whatever `g` is
+    /// there (`E[1/X]` of the table {0: 0, 1: 1} is 1; up to 0.60.1 `0·∞`, a
+    /// `nan`).
+    fn live(&self, region: Support) -> Support {
+        if !region.lists_values() {
+            return region;
+        }
+        let zero = self.context().zero();
+        let pieces = region
+            .pieces()
+            .iter()
+            .filter(|p| match p {
+                Piece::Point(v) => self.0.density(v) != zero,
+                Piece::Interval(_) => true,
+            })
+            .cloned()
+            .collect();
+        Support::from_pieces(region.kind(), pieces)
     }
 
     /// Integrate (continuous) or sum (discrete) an expression in `x` over

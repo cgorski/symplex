@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use symplex::prelude::*;
 use symplex::stats::order::{maximum_of, minimum_of, order_statistic};
-use symplex::stats::{Distribution, Support};
+use symplex::stats::{Distribution, Kind, Piece, RandomVariable, Support};
 
 use crate::perf_assert::CpuTimer;
 
@@ -433,4 +433,391 @@ fn a_density_with_a_symbol_is_the_formula_of_the_support() {
     );
     let f = Distribution::f_distribution(ctx.int(1), ctx.int(5));
     assert_eq!(f.density(&zero), ctx.infinity());
+}
+
+// ── Tables beside a lattice, equal values, values of probability 0 ─────────
+
+/// ½ DiscreteUniform(1, 3) + ½ {5/2: ½, 8: ½}.
+fn die_and_table(ctx: &Context) -> Distribution {
+    let table = vec![
+        (ctx.rational(5, 2), ctx.rational(1, 2)),
+        (ctx.int(8), ctx.rational(1, 2)),
+    ];
+    let half = ctx.rational(1, 2);
+    Distribution::mixture(&[
+        (
+            half.clone(),
+            Distribution::discrete_uniform(ctx.int(1), ctx.int(3)),
+        ),
+        (half, Distribution::try_finite(ctx, table).unwrap()),
+    ])
+    .unwrap()
+}
+
+/// `[lo, hi]`, an infinite end left out.
+fn closed(ctx: &Context, lo: Option<Ex>, hi: Option<Ex>) -> Piece {
+    let kind = match (&lo, &hi) {
+        (Some(_), Some(_)) => IntervalKind::Closed,
+        (Some(_), None) => IntervalKind::RightOpen,
+        (None, Some(_)) => IntervalKind::LeftOpen,
+        (None, None) => IntervalKind::Open,
+    };
+    Piece::Interval(Interval {
+        lower: lo.unwrap_or_else(|| ctx.neg_infinity()),
+        upper: hi.unwrap_or_else(|| ctx.infinity()),
+        kind,
+    })
+}
+
+/// The fuzz input `b268ec472555` (check `mgf`): a die beside a table whose value `7 +
+/// √2/1000` has probability 0.  Before, the indicator of the die was the interval `[1, 13]`,
+/// and `7 + √2/1000` had the mass `1/26` of an integer: `E[X²]` was
+/// `7/13000·√2 + 1220500001/13000000 ≈ 93.885`, the variance 12.885 and the entropy 1.962.
+///
+/// Oracle: exact sums, `63/2 + 121/2 = 92`, `637/2 + 1331/2 = 984`, `92 − 81 = 11`; the
+/// second derivative of the moment generating function at 0; the entropy
+/// `(12/26)·ln 26 + (7/13)·ln(13/7)`.
+#[test]
+fn a_value_of_probability_zero_beside_a_die() {
+    let ctx = Context::new();
+    let odd = ctx.int(2).sqrt() / 1000 + 7;
+    let zero = ctx.zero();
+    let table = vec![
+        (ctx.int(11), ctx.one()),
+        (ctx.int(10), zero.clone()),
+        (ctx.int(9), zero.clone()),
+        (ctx.int(8), zero.clone()),
+        (odd.clone(), zero.clone()),
+    ];
+    let half = ctx.rational(1, 2);
+    let d = Distribution::mixture(&[
+        (
+            half.clone(),
+            Distribution::discrete_uniform(ctx.int(1), ctx.int(13)),
+        ),
+        (half, Distribution::try_finite(&ctx, table).unwrap()),
+    ])
+    .unwrap();
+    assert_eq!(d.moment(2), ctx.int(92));
+    assert_eq!(d.moment(3), ctx.int(984));
+    assert_eq!(d.variance(), ctx.int(11));
+    assert_eq!(d.central_moment(2), ctx.int(11));
+    assert_eq!(d.density(&odd).eval(), zero);
+    assert_eq!(d.density(&ctx.int(7)).eval(), ctx.rational(1, 26));
+    let t = ctx.symbol("t");
+    let second = d.mgf(&t).diff(&t).diff(&t).limit(&t, &zero);
+    assert_eq!(second, ctx.int(92));
+    let entropy = 12.0 / 26.0 * 26f64.ln() + 7.0 / 13.0 * (13f64 / 7.0).ln();
+    assert!(rel(d.entropy().eval_f64().unwrap(), entropy) < 1e-14);
+}
+
+/// The same with a value of positive probability between the integers, which needs neither
+/// an irrational value nor a probability 0.  Before: `E[X²] = 335/16` for `955/48`, the mass
+/// at 5/2 in the formula for a symbol `5/12` for `1/4`; conditioned on `X ≥ 2` the mean
+/// 93/20 for 83/20 and no value of the distribution function; `P(−3 ≤ −X ≤ −1)` was 11/12 for 3/4; the mean of the smaller of two
+/// draws `3835/1152` for `667/288`, of the larger `4181/1152` for `1421/288`; `X²` was
+/// refused.
+///
+/// Oracle: exact enumeration of the five values, and of the 25 pairs, in rationals.
+#[test]
+fn every_operation_on_a_table_beside_a_die() {
+    let ctx = Context::new();
+    let q = |a: i64, b: i64| ctx.rational(a, b);
+    let x = ctx.symbol("x");
+    let d = die_and_table(&ctx);
+    assert_eq!(d.mean(), q(29, 8));
+    assert_eq!(d.moment(2), q(955, 48));
+    assert_eq!(d.moment(3), q(4413, 32));
+    assert_eq!(d.density(&x).subs(&x, &q(5, 2)).eval(), q(1, 4));
+    assert_eq!(d.density(&x).subs(&x, &ctx.int(3)).eval(), q(1, 6));
+    assert_eq!(d.quantile_f64(0.5).unwrap(), 2.5);
+
+    let from = |lo: i64| {
+        Support::from_pieces(
+            Kind::Continuous,
+            vec![closed(&ctx, Some(ctx.int(lo)), None)],
+        )
+    };
+    let two = d.truncated(&from(2)).unwrap();
+    assert_eq!(two.mean(), q(83, 20));
+    assert_eq!(two.moment(2), q(947, 40));
+    assert_eq!(two.cdf(&q(5, 2)).eval(), q(1, 2));
+    assert_eq!(two.cdf(&ctx.int(3)).eval(), q(7, 10));
+    assert_eq!(two.quantile_f64(0.5).unwrap(), 2.5);
+    let three = d.truncated(&from(3)).unwrap();
+    assert_eq!(three.cdf(&ctx.int(3)).eval(), q(2, 5));
+
+    let minus = d.affine(ctx.int(-1), ctx.zero()).unwrap();
+    assert_eq!(minus.moment(2), q(955, 48));
+    assert_eq!(minus.moment(3), q(-4413, 32));
+    let region = Support::from_pieces(
+        Kind::Continuous,
+        vec![closed(&ctx, Some(ctx.int(-3)), Some(ctx.int(-1)))],
+    );
+    assert_eq!(minus.probability_of(&region).unwrap(), q(3, 4));
+
+    assert_eq!(d.transformed(&x, &x.powi(2)).unwrap().mean(), q(955, 48));
+    let (first, last) = (minimum_of(&d, 2).unwrap(), maximum_of(&d, 2).unwrap());
+    assert_eq!(first.mean(), q(667, 288));
+    assert_eq!(last.mean(), q(1421, 288));
+    assert_eq!(first.density(&ctx.int(3)).eval(), q(1, 9));
+    assert_eq!(last.density(&q(5, 2)).eval(), q(11, 48));
+
+    let (a, b) = (
+        RandomVariable::new(&ctx, "A", d.clone()),
+        RandomVariable::new(&ctx, "B", d),
+    );
+    let sum = a.symbol() + b.symbol();
+    assert_eq!(
+        symplex::stats::variance(&[&a, &b], &sum).unwrap(),
+        q(1297, 96)
+    );
+}
+
+/// A table beside an infinite lattice, ½ Poisson(2) + ½ {5/2: ½, 8: ½}: the masses of the
+/// larger of two draws.  Before, `F(x)² − F(x − 1)²`: `0.305` at 5/2 and `0.346` at 3.
+///
+/// Oracle: mpmath at 30 and 50 digits, `F(x)² − F(x⁻)²`: `0.2316691040457658648674993687`
+/// and `0.1143041746585333561853790231`.
+#[test]
+fn the_larger_of_two_draws_from_a_table_beside_a_poisson_law() {
+    let ctx = Context::new();
+    let half = ctx.rational(1, 2);
+    let table = vec![
+        (ctx.rational(5, 2), half.clone()),
+        (ctx.int(8), half.clone()),
+    ];
+    let d = Distribution::mixture(&[
+        (half.clone(), Distribution::poisson(ctx.int(2))),
+        (half, Distribution::try_finite(&ctx, table).unwrap()),
+    ])
+    .unwrap();
+    let last = maximum_of(&d, 2).unwrap();
+    let at = |v: Ex| last.density(&v).eval_f64().unwrap();
+    assert!(rel(at(ctx.rational(5, 2)), 0.231_669_104_045_765_86) < 1e-14);
+    assert!(rel(at(ctx.int(3)), 0.114_304_174_658_533_36) < 1e-14);
+}
+
+/// One value written in two ways, in two tables and beside a die.  Before, each form was a
+/// value with the mass of both: `E[e^(X/10)]` was `2.2024` for `1.5176` and the entropy `ln 4`
+/// for `(3/2)·ln 2`; with `(1 + √2)² − 2√2 = 3` beside a die, `E[X²] = 73/3` for `247/12`.
+///
+/// Oracle: exact sums: `½e^(s/10) + ¼e^(1/10) + ¼e^(8/10)` with `s = √2 + √3`; `¼·2·ln 4 +
+/// ½·ln 2`; `½·14/3 + ½·(9 + 64)/2 = 247/12`.
+#[test]
+fn equal_values_written_differently_are_one_value() {
+    let ctx = Context::new();
+    let half = ctx.rational(1, 2);
+    let x = ctx.symbol("x");
+    let two = |v: Ex, w: i64| {
+        let table = vec![(v, half.clone()), (ctx.int(w), half.clone())];
+        Distribution::try_finite(&ctx, table).unwrap()
+    };
+    let nested = (ctx.int(5) + 2 * ctx.int(6).sqrt()).sqrt();
+    let sum = ctx.int(2).sqrt() + ctx.int(3).sqrt();
+    let d = Distribution::mixture(&[(half.clone(), two(nested, 1)), (half.clone(), two(sum, 8))])
+        .unwrap();
+    let s = 2f64.sqrt() + 3f64.sqrt();
+    let want = 0.5 * (s / 10.0).exp() + 0.25 * 0.1f64.exp() + 0.25 * 0.8f64.exp();
+    let got = d.expectation(&(&x / 10).exp(), &x).eval_f64().unwrap();
+    assert!(rel(got, want) < 1e-14, "{got}");
+    assert!(rel(d.entropy().eval_f64().unwrap(), 1.5 * 2f64.ln()) < 1e-14);
+
+    let root = ctx.int(2).sqrt();
+    let three = (&root + 1).powi(2) - 2 * &root;
+    let die = Distribution::discrete_uniform(ctx.int(1), ctx.int(3));
+    let d = Distribution::mixture(&[(half.clone(), die), (half.clone(), two(three, 8))]).unwrap();
+    assert_eq!(d.moment(2), ctx.rational(247, 12));
+    assert_eq!(d.density(&ctx.int(3)).eval(), ctx.rational(5, 12));
+}
+
+/// A listed value of probability 0 adds nothing to an expectation, whatever the function is
+/// there.  Before, `E[1/X]` of {0: 0, 1: 1} was `nan`.
+///
+/// Oracle: the definition, `Σ g(v)·P(X = v)` over the values the variable takes.
+#[test]
+fn an_expectation_leaves_out_the_values_of_probability_zero() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let table = vec![(ctx.zero(), ctx.zero()), (ctx.one(), ctx.one())];
+    let d = Distribution::try_finite(&ctx, table).unwrap();
+    assert_eq!(d.expectation(&x.powi(-1), &x), ctx.one());
+}
+
+/// A law conditioned on two intervals.  Before, its distribution function was the integral
+/// of the inner density from `−∞` on: `P(X ≤ 5/2)` was `2.7396` for a normal law on `[0, 1] ∪
+/// [2, 3]`, `P(X > 5/2) = −1.7396`, and the median 0; that of a binomial law was refused.
+///
+/// Oracle: mpmath at 30 and 50 digits, `ncdf` differences: `0.5278156055581575418410520`,
+/// `0.9410047413545775040759095`, `0.9866027993155252891785487` at 1/2, 3/2, 5/2; for
+/// `Binomial(5, 1/2)` the masses 1, 5, 10, 10 of 26.
+#[test]
+fn the_distribution_function_on_two_intervals() {
+    let ctx = Context::new();
+    let region = Support::from_pieces(
+        Kind::Continuous,
+        vec![
+            closed(&ctx, Some(ctx.int(0)), Some(ctx.int(1))),
+            closed(&ctx, Some(ctx.int(2)), Some(ctx.int(3))),
+        ],
+    );
+    let z = Distribution::normal(ctx.int(0), ctx.int(1))
+        .truncated(&region)
+        .unwrap();
+    let x = ctx.symbol("x");
+    for (at, want) in [
+        (1, 0.527_815_605_558_157_5),
+        (3, 0.941_004_741_354_577_5),
+        (5, 0.986_602_799_315_525_3),
+    ] {
+        let at = ctx.rational(at, 2);
+        assert!(rel(z.cdf(&at).eval_f64().unwrap(), want) < 1e-14);
+        assert!(rel(z.cdf(&x).subs(&x, &at).eval_f64().unwrap(), want) < 1e-14);
+        let above = z.sf(&at).eval_f64().unwrap();
+        assert!((above - (1.0 - want)).abs() < 1e-14, "{above}");
+    }
+    let median = z.quantile_f64(0.5).unwrap();
+    assert!((z.cdf(&ctx.from_f64(median).unwrap()).eval_f64().unwrap() - 0.5).abs() < 1e-14);
+    let b = Distribution::binomial(ctx.int(5), ctx.rational(1, 2))
+        .truncated(&region)
+        .unwrap();
+    assert_eq!(b.cdf(&ctx.rational(3, 2)).eval(), ctx.rational(6, 26));
+    assert_eq!(b.cdf(&ctx.int(2)).eval(), ctx.rational(16, 26));
+}
+
+// ── Truncated log-normal laws ──────────────────────────────────────────────
+
+/// Moments of orders 1 to 4 of truncated log-normal laws.  Before, a small `σ` with `μ = ln q`
+/// lost the factor `qⁿ`: the mean of `LogNormal(ln 3, 1/100)` on `[8·10⁻⁴⁵, ∞)` was `1.00005`.
+/// The cause was the substitution `w = ln(x/3)` in `∫ e^(−5000·ln(x/3)²) dx`, whose
+/// self-check compares to an absolute `10⁻²⁰`.
+///
+/// Oracle: mpmath `quad` in `u = ln x` with split points every `2σ` at 30 digits and every
+/// `3σ` at 50 digits (`target/scratch/b/test_oracle.py`), the values below.
+#[test]
+fn moments_of_truncated_log_normal_laws() {
+    let ctx = Context::new();
+    let q = |a: i64, b: i64| ctx.rational(a, b);
+    let ln = |a: i64, b: i64| ctx.rational(a, b).ln();
+    let tiny = ctx.int(8) * ctx.int(10).powi(-45);
+    let cases = [
+        (
+            (ln(3, 1), q(1, 100), Some(tiny), None),
+            [
+                3.000_150_003_750_062_5,
+                9.001_800_180_012,
+                27.012_152_734_160_11,
+                81.064_825_926_913_38,
+            ],
+        ),
+        (
+            (ln(3, 1), q(1, 100), None, Some(ctx.int(3))),
+            [
+                2.976_212_669_025_458,
+                8.858_161_808_306,
+                26.365_672_319_057_554,
+                78.478_300_764_091_92,
+            ],
+        ),
+        (
+            (-ln(3, 1), q(1, 40), Some(q(1, 3)), None),
+            [
+                0.340_087_939_673_846_65,
+                0.115_686_474_603_814_73,
+                0.039_361_856_655_352_76,
+                0.013_395_894_705_478_16,
+            ],
+        ),
+        (
+            (ln(3, 2), q(1, 100), Some(ctx.int(1)), Some(ctx.int(2))),
+            [
+                1.500_075_001_875_031_3,
+                2.250_450_045_003,
+                3.376_519_091_770_013_6,
+                5.066_551_620_432_086,
+            ],
+        ),
+        (
+            (q(2, 3), q(1, 2), Some(ctx.int(1)), None),
+            [
+                2.347_528_394_627_999,
+                6.814_904_784_311_915,
+                24.986_524_361_741_402,
+                116.965_625_326_450_55,
+            ],
+        ),
+        (
+            (ln(3, 1), q(1, 2), Some(ctx.int(1)), Some(ctx.int(5))),
+            [
+                2.840_126_099_918_099,
+                9.053_315_814_338_612,
+                31.576_312_017_705_646,
+                117.856_870_916_914_2,
+            ],
+        ),
+    ];
+    for ((mu, sigma, lo, hi), want) in cases {
+        let lo = lo.unwrap_or_else(|| ctx.zero());
+        let region = Support::from_pieces(Kind::Continuous, vec![closed(&ctx, Some(lo), hi)]);
+        let d = Distribution::log_normal(mu, sigma)
+            .truncated(&region)
+            .unwrap();
+        for (n, want) in (1..).zip(want) {
+            let got = d.moment(n).eval_f64().unwrap();
+            assert!(rel(got, want) < 1e-13, "{d}, order {n}: {got} for {want}");
+        }
+    }
+}
+
+/// The antiderivative behind it, at a symbol: before, `∫ e^(−5000·ln(x/3)²) dx` was a third of
+/// the integral.
+///
+/// Oracle: its derivative at 3 is the integrand's value there, 1.
+#[test]
+fn the_logarithmic_substitution_keeps_its_scale() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    for (a, c) in [(5000, 3), (500, 3), (20_000, 7)] {
+        let f = (-ctx.int(a) * (&x / c).ln().powi(2)).exp();
+        let slope = f.integrate(&x).diff(&x).subs(&x, &ctx.int(c));
+        assert!((slope.eval_f64().unwrap() - 1.0).abs() < 1e-14, "{a}, {c}");
+    }
+}
+
+/// The mass of a lattice law at an irrational number.  Before, `2√2` was not decided to be no
+/// integer, and the formula was read there: `1/4` for a die of four sides, `0.00985` for
+/// `Geometric(4/5)` at `2 + √3`.
+///
+/// Oracle: the definition: no mass between the integers.
+#[test]
+fn a_lattice_law_has_no_mass_at_an_irrational_number() {
+    let ctx = Context::new();
+    let at = 2 * ctx.int(2).sqrt();
+    let zero = ctx.zero();
+    assert_eq!(Distribution::die(ctx.int(4)).density(&at).eval(), zero);
+    let geometric = Distribution::geometric(ctx.rational(4, 5));
+    let at = ctx.int(3).sqrt() + 2;
+    assert_eq!(geometric.density(&at).eval(), zero);
+}
+
+/// A region given by overlapping pieces, and the one a conditioned table makes itself.
+/// Before, the overlap was counted once per piece: `P(Z ∈ [0, 2] ∪ [1, 3])` was `0.6346`,
+/// and ½ DiscreteUniform(1, 3) + ½ {5/2: ½, 8: ½} on `X ≥ 3/2` had the mean 93/20.
+///
+/// Oracle: mpmath, `ncdf(3) − ncdf(0) = 0.4986501019683699054734`; exact enumeration, `(2/6 +
+/// 3/6 + 5/8 + 2)/(5/6) = 83/20`.
+#[test]
+fn the_overlap_of_two_pieces_counts_once() {
+    let ctx = Context::new();
+    let piece = |a: i64, b: i64| closed(&ctx, Some(ctx.int(a)), Some(ctx.int(b)));
+    let region = Support::from_pieces(Kind::Continuous, vec![piece(0, 2), piece(1, 3)]);
+    let z = Distribution::normal(ctx.int(0), ctx.int(1));
+    let p = z.probability_of(&region).unwrap().eval_f64().unwrap();
+    assert!(rel(p, 0.498_650_101_968_369_9) < 1e-14, "{p}");
+    let half_line = closed(&ctx, Some(ctx.rational(3, 2)), None);
+    let d = die_and_table(&ctx)
+        .truncated(&Support::from_pieces(Kind::Continuous, vec![half_line]))
+        .unwrap();
+    assert_eq!(d.mean(), ctx.rational(83, 20));
+    assert_eq!(d.cdf(&ctx.int(3)).eval(), ctx.rational(7, 10));
 }

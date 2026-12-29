@@ -58,6 +58,31 @@ pub struct Support {
     pieces: Vec<Piece>,
 }
 
+/// Is the value `v` an integer?  By its structure where that decides
+/// ([`Ex::is_integer`]), else for a number by its certified `f64`: one that is
+/// not within four ulps of an integer is none, and one that is, is by the zero
+/// test of the difference.  Up to 0.60.1 `2√2` was "undecided", and a die had
+/// the mass of an integer there.
+pub(crate) fn is_lattice_point(v: &Ex) -> Truth {
+    // (integers beyond it are not told apart by their doubles)
+    const EXACT: f64 = 4_503_599_627_370_496.0;
+    let known = Truth::from(v.is_integer());
+    if known.is_known() || !v.free_symbols().is_empty() {
+        return known;
+    }
+    let Some(f) = v.eval_f64().ok().filter(|f| f.abs() < EXACT) else {
+        return Truth::Unknown;
+    };
+    let nearest = f.round();
+    if (f - nearest).abs() > 4.0 * f64::EPSILON * f.abs() {
+        return Truth::False;
+    }
+    match v.context().from_f64(nearest) {
+        Ok(m) => Truth::from((v - m).is_zero()),
+        Err(_) => Truth::Unknown,
+    }
+}
+
 /// Is `e` the node `+∞`?
 pub(crate) fn is_pos_inf(e: &Ex) -> bool {
     *e == e.context().infinity()
@@ -314,6 +339,13 @@ impl Support {
             .collect()
     }
 
+    /// Does a discrete support list values one by one (a table, or a table
+    /// beside the integers of an interval)?  The point before `x` is then
+    /// not `x − 1`.
+    pub(crate) fn lists_values(&self) -> bool {
+        self.kind == Kind::Discrete && self.pieces.iter().any(|p| matches!(p, Piece::Point(_)))
+    }
+
     /// Is `v` in the support?  `None` when undecidable (symbolic ends or
     /// values).  On a discrete lattice support a non-integer `v` is out.
     pub fn contains(&self, v: &Ex) -> Option<bool> {
@@ -324,7 +356,7 @@ impl Support {
                 Piece::Interval(iv) => {
                     let in_interval = interval_contains(iv, v);
                     if self.kind == Kind::Discrete {
-                        in_interval.and(Truth::from(v.is_integer())).to_option()
+                        in_interval.and(is_lattice_point(v)).to_option()
                     } else {
                         in_interval.to_option()
                     }
@@ -438,6 +470,14 @@ impl Support {
                     },
                 }
             }
+        }
+        // The pieces of a region may overlap (`[2, 6]` and the value `2√2` of
+        // a conditioned table, `[0, 2]` and `[1, 3]`): each point once.  Up to
+        // 0.60.1 it had its mass once per piece.
+        if region.pieces.len() > 1
+            && let Some(disjoint) = super::wrappers::merge_pieces(self.kind, &out)
+        {
+            out = disjoint;
         }
         Some(Support {
             kind: self.kind,

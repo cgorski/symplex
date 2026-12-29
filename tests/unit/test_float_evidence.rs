@@ -133,7 +133,10 @@ const ALLOWLIST: &[(&str, [usize; 2])] = &[
     ("transforms/evalf/cexpint.rs", [0, 4]),
     ("transforms/evalf/cspecial.rs", [1, 0]),
     ("transforms/evalf/hypsum.rs", [7, 1]),
-    ("transforms/evalf/integral.rs", [2, 6]),
+    // The error bound of a compiled integrand and its use (0.61.0): `f64` numbers that judge an
+    // `f64` estimate; they only refuse it or run the rule once more, none decides a claim.
+    ("transforms/evalf/f64_error.rs", [3, 19]),
+    ("transforms/evalf/integral.rs", [5, 6]),
     ("transforms/evalf/lambertw.rs", [1, 2]),
     ("transforms/evalf/loggamma.rs", [0, 1]),
     // The mass map (0.61.0): every number is a guide value that places a cut of a quadrature
