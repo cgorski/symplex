@@ -152,7 +152,6 @@ const ALLOWLIST: &[(&str, [usize; 2])] = &[
     // FTC checks and continuity probes guard refusals (reviewed in s15g4); `known_zero` is exact
     // since s14c; real roots, their order and the side of `Ei`'s cut are certified since s15g4.
     ("transforms/integrate/piecewise.rs", [1, 2]),
-    ("transforms/integrate/special.rs", [0, 1]),
     ("transforms/integrate/trig_rational.rs", [1, 0]),
     ("transforms/integrate/u_substitution.rs", [1, 0]),
     ("transforms/integrate/verify.rs", [8, 0]),

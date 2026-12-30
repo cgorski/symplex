@@ -1,6 +1,8 @@
 //! Special function integration table (part of [`integrate`](super)).
 
 use super::*;
+use crate::base::truth::SignSet;
+use crate::base::value_class::ValueClass;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Special function integration table
@@ -350,31 +352,41 @@ pub(super) fn try_special_function_integral(
     with_parameter_cases(arena, generic, integrand, &cases, var, var_sym, depth)
 }
 
-/// `Σ f(rₖ)/|g′(rₖ)|·H(x − rₖ)` over the real roots `rₖ` of `g` (all of them,
-/// numeric, simple), an antiderivative of `f·δ(g)`.
-pub(super) fn delta_simple_roots(
+/// An antiderivative of `f·δ(g)`: `δ(g) = Σ δ(x − rₖ)/|g′(rₖ)|` over the real
+/// roots `rₖ` of `g`, so it is `Σ f(rₖ)/|g′(rₖ)|·H(x − rₖ)`, a step of
+/// `f(rₖ)/|g′(rₖ)|` upwards at each root, and 0 when `g` has none.  `None`
+/// where the roots are not proved to be all ([`every_real_root`]), one is not
+/// simple, or `f` has no finite value at one.
+///
+/// Up to 0.61 a single root found was taken for the only one and its weight
+/// `1/|g′|` left out: `∫ x·δ(2x − 1) dx` was `H(2x − 1)/2` for
+/// `H(2x − 1)/4`, and `∫ x·δ(tan x − 1) dx` was `(π/4)·H(tan x − 1)`.
+pub(super) fn delta_antiderivative(
     arena: &mut Arena,
     f: ExprId,
     g: ExprId,
     var: ExprId,
+    var_sym: SymbolId,
 ) -> Option<ExprId> {
-    let roots = real_roots(arena, g, var)?;
-    if roots.len() < 2 {
-        return None;
+    if let Some((a, b)) = symbolic_linear_coeff_of(arena, g, var, var_sym) {
+        return delta_of_linear(arena, f, g, (a, b), var);
     }
+    let roots = every_real_root(arena, g, var, var_sym)?;
     let dg = crate::transforms::diff::diff(arena, g, var);
     let mut terms: Vec<ExprId> = Vec::with_capacity(roots.len());
     for r in roots {
         let slope = crate::transforms::subs::subs(arena, dg, var, r);
         let slope = crate::transforms::eval::eval(arena, slope);
-        let s = crate::transforms::evalf::eval_const_f64(arena, slope)?;
-        // A nonzero printed digit is certified; 0 (a double root?) refuses.
-        if s == 0.0 || !s.is_finite() {
-            return None;
+        let at = value_at_root(arena, f, var, r)?;
+        // An infinite slope (`x^(2/3)` at 0) is the weight 0.
+        if matches!(
+            ValueClass::special_atom(arena, slope),
+            Some(ValueClass::ComplexInf)
+        ) {
+            continue;
         }
-        let at = crate::transforms::subs::subs(arena, f, var, r);
-        let at = crate::transforms::eval::eval(arena, at);
-        if contains_non_finite(arena, at) {
+        // (0: a double root)
+        if !constant_sign(arena, slope).is_nonzero().is_true() {
             return None;
         }
         let abs_slope = arena.abs(slope);
@@ -385,6 +397,286 @@ pub(super) fn delta_simple_roots(
     }
     let sum = arena.add(&terms);
     Some(crate::transforms::eval::eval(arena, sum))
+}
+
+/// [`delta_antiderivative`] for `g = a·x + b`, with symbols in `a` and `b`:
+/// `f(−b/a)·H(g)/a`, which steps upwards by `f(−b/a)/|a|` for both signs of
+/// `a` (`H(g)` falls where `a < 0`); written `H(x + b/a)/|a|` for a negative
+/// `a`.  `a` is taken nonzero, as everywhere in the integrator.
+fn delta_of_linear(
+    arena: &mut Arena,
+    f: ExprId,
+    g: ExprId,
+    (a, b): (ExprId, ExprId),
+    var: ExprId,
+) -> Option<ExprId> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let minus_b = arena.neg(b);
+    let root = arena.div(minus_b, a);
+    let root = crate::transforms::eval::eval(arena, root);
+    if crate::base::walk::free_symbols(arena, root).is_empty() && !is_certified_real(arena, root) {
+        return None;
+    }
+    let negative = if crate::base::walk::free_symbols(arena, a).is_empty() {
+        let sign = constant_sign(arena, a);
+        if !sign.is_nonzero().is_true() {
+            return None;
+        }
+        sign.is_negative().is_true()
+    } else {
+        Truth::from(AssumptionCache::new().query(arena, a, Props::NEGATIVE)).is_true()
+    };
+    let at = value_at_root(arena, f, var, root)?;
+    let (step, weight) = if negative {
+        (arena.sub(var, root), arena.neg(a))
+    } else {
+        (g, a)
+    };
+    let h = arena.heaviside(step);
+    let t = arena.div(at, weight);
+    Some(arena.mul(&[t, h]))
+}
+
+/// `f` at the root `r` of the argument of a `δ` it multiplies; `None` where
+/// it has no finite value (`δ(x)/x`, `δ(x)·δ(2x)`), or jumps there and its
+/// value is not what `δ` takes.  `H(0) = 1/2` is for an `f` linear in one step
+/// `H(x)`, and a factor 0 at `r` makes the weight 0 whatever a step beside it is.
+/// The product of `δ(x)` with another function of `H(x)` has no weight of its
+/// own (`H(x)²·δ(x)`: 1/3 where `H′ = δ`, 1/2 for a sharp step), and `⌊0⌋` is not
+/// the mean −1/2 of its sides.
+fn value_at_root(arena: &mut Arena, f: ExprId, var: ExprId, r: ExprId) -> Option<ExprId> {
+    let mut steps: SmallVec<[ExprId; 2]> = SmallVec::new();
+    let mut linear = true;
+    for id in crate::base::walk::post_order_ids(arena, f) {
+        let (u, mean) = match *arena.node(id) {
+            ExprNode::Heaviside(u) | ExprNode::Sign(u) => (u, true),
+            ExprNode::Floor(u) | ExprNode::Ceiling(u) => (u, false),
+            _ => continue,
+        };
+        if !crate::base::walk::contains(arena, u, var) {
+            continue;
+        }
+        let at = crate::transforms::subs::subs(arena, u, var, r);
+        let at = crate::transforms::eval::eval(arena, at);
+        let jumps = |q: &Q| q.is_zero() || (!mean && q.is_integer());
+        if arena.as_num(at).is_some_and(jumps) {
+            steps.push(id);
+            linear &= mean;
+        }
+    }
+    if let [step] = steps[..]
+        && linear
+    {
+        let w = crate::transforms::subs::fresh_symbol(arena, "__delta_w", &[f, var]);
+        let in_w = arena.subs_structural(f, step, w);
+        let slope = crate::transforms::diff::diff(arena, in_w, w);
+        linear = !crate::base::walk::contains(arena, slope, w);
+    }
+    if !steps.is_empty() && !(linear && steps.len() == 1) {
+        let factors: SmallVec<[ExprId; 4]> = match arena.node(f) {
+            ExprNode::Mul(children) => children.iter().copied().collect(),
+            _ => SmallVec::new(),
+        };
+        let vanishes = factors.into_iter().any(|p| {
+            let smooth = !steps
+                .iter()
+                .any(|&step| crate::base::walk::contains(arena, p, step));
+            let at = crate::transforms::subs::subs(arena, p, var, r);
+            let at = crate::transforms::eval::eval(arena, at);
+            smooth && arena.is_zero_structural(at)
+        });
+        if !vanishes {
+            return None;
+        }
+    }
+    let at = crate::transforms::subs::subs(arena, f, var, r);
+    let at = crate::transforms::eval::eval(arena, at);
+    let infinite = contains_non_finite(arena, at)
+        || crate::base::walk::post_order_ids(arena, at)
+            .into_iter()
+            .any(|id| matches!(*arena.node(id), ExprNode::DiracDelta(u) if arena.is_zero_structural(u)));
+    (!infinite).then_some(at)
+}
+
+/// The sign of the constant `e`: every one is possible when it is not found,
+/// and for a value that is not real or not finite.
+fn constant_sign(arena: &mut Arena, e: ExprId) -> SignSet {
+    let known = if contains_non_finite(arena, e) {
+        None
+    } else {
+        crate::poly::algebraic::sign_checked(arena, e)
+    };
+    known.map_or(SignSet::UNKNOWN, SignSet::from_sign_i8)
+}
+
+/// Has the constant `e` a real finite value?
+fn is_certified_real(arena: &mut Arena, e: ExprId) -> bool {
+    arena.as_num(e).is_some()
+        || crate::transforms::evalf::eval_const_f64(arena, e).is_some_and(f64::is_finite)
+}
+
+/// Every root of `g` on the real line, each a constant with a real value;
+/// `None` unless the list is proved complete, for the sum over the roots of
+/// `δ(g)`:
+///
+/// * a polynomial over `ℚ` has as many as Sturm's theorem counts
+///   ([`real_roots`]);
+/// * any other `g` is built of functions that take a value finitely often on
+///   the real line, and the general solve, which lists families of roots and
+///   the second branch of `W`, returns finitely many and says they are all.
+///   A `sin`, `cos` or `tan` has infinitely many as a rule and is refused, and
+///   so are `e^u` with a `u` that is not real and a `|u|` that is 0 at a root,
+///   where `g′` jumps and `δ(g)` has no weight.
+///   Such a `g` must not tend to 0 where it has no value either
+///   ([`tends_to_zero_off_its_roots`]).
+fn every_real_root(
+    arena: &mut Arena,
+    g: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> Option<Vec<ExprId>> {
+    if crate::poly::polybridge::expr_to_poly(arena, g, var).is_some() {
+        return real_roots(arena, g, var);
+    }
+    if crate::base::walk::free_symbols(arena, g).len() > 1 || contains_non_finite(arena, g) {
+        return None;
+    }
+    let mut kinks: Vec<ExprId> = Vec::new();
+    // What is 0 where a part of `g` has no value.
+    let mut singular: Vec<ExprId> = Vec::new();
+    for id in crate::base::walk::post_order_ids(arena, g) {
+        if !contains_var(arena, id, var_sym) {
+            continue;
+        }
+        match *arena.node(id) {
+            ExprNode::Symbol(_)
+            | ExprNode::Add(_)
+            | ExprNode::Mul(_)
+            | ExprNode::Neg(_)
+            | ExprNode::Sinh(_)
+            | ExprNode::Cosh(_)
+            | ExprNode::Tanh(_)
+            | ExprNode::Asin(_)
+            | ExprNode::Acos(_)
+            | ExprNode::Atan(_)
+            | ExprNode::Asinh(_)
+            | ExprNode::Acosh(_) => {}
+            // (`x^x = e^(x·ln x)` is not real for `x < 0`, where it tends to 0)
+            ExprNode::Exp(u) => {
+                let logarithm = crate::base::walk::post_order_ids(arena, u)
+                    .into_iter()
+                    .any(|id| matches!(*arena.node(id), ExprNode::Ln(v) if contains_var(arena, v, var_sym)));
+                if logarithm {
+                    return None;
+                }
+            }
+            ExprNode::Pow(b, e) if contains_var(arena, b, var_sym) => {
+                if contains_var(arena, e, var_sym) {
+                    return None;
+                }
+                if !arena.as_num(e).is_some_and(|q| q.is_positive()) {
+                    singular.push(b);
+                }
+            }
+            ExprNode::Pow(..) => {}
+            ExprNode::Ln(u) => singular.push(u),
+            ExprNode::Atanh(u) => {
+                let one = arena.one;
+                singular.push(arena.sub(u, one));
+                singular.push(arena.add(&[u, one]));
+            }
+            ExprNode::Abs(u) => kinks.push(u),
+            _ => return None,
+        }
+    }
+    if crate::transforms::solve::has_periodic_exponential(arena, g, var) {
+        return None;
+    }
+    if !tends_to_zero_off_its_roots(arena, g, &singular, var).is_false() {
+        return None;
+    }
+    let roots = every_solution(arena, g, var)?;
+    for &r in &roots {
+        for &u in &kinks {
+            let at = crate::transforms::subs::subs(arena, u, var, r);
+            if !constant_sign(arena, at).is_nonzero().is_true() {
+                return None;
+            }
+        }
+    }
+    Some(roots)
+}
+
+/// Does `g` tend to 0 at `±∞`, or at a point where one of the `singular`
+/// expressions is 0 and `g` has no value of its own?  `δ(g)` has a weight there
+/// that no root shows: `x²·asinh(1/x)` tends to 0 at 0, and `1/t` at `∞`, which
+/// is where `t = tan x` puts the roots of `cot x`.  `Unknown` when a limit or a
+/// singular point is not found.
+fn tends_to_zero_off_its_roots(
+    arena: &mut Arena,
+    g: ExprId,
+    singular: &[ExprId],
+    var: ExprId,
+) -> Truth {
+    let w = crate::transforms::subs::fresh_symbol(arena, "__delta_w", &[g, var]);
+    let minus_one = arena.int(-1);
+    let small = arena.pow(w, minus_one);
+    // `g` along each way to such a point, as `w → ∞`.
+    let minus_w = arena.neg(w);
+    let mut ways = vec![w, minus_w];
+    for &u in singular {
+        let Some(points) = every_solution(arena, u, var) else {
+            return Truth::Unknown;
+        };
+        for r in points {
+            ways.push(arena.add(&[r, small]));
+            ways.push(arena.sub(r, small));
+        }
+    }
+    let infinity = arena.infinity;
+    for at in ways {
+        let along = crate::transforms::subs::subs(arena, g, var, at);
+        let along = crate::transforms::eval::eval(arena, along);
+        let Ok(l) = arena.limit_expr(along, w, infinity) else {
+            return Truth::Unknown;
+        };
+        if contains_non_finite(arena, l) {
+            continue;
+        }
+        let zero = Truth::from(crate::poly::algebraic::is_zero_checked(arena, l));
+        if !zero.is_false() {
+            return zero;
+        }
+    }
+    Truth::False
+}
+
+/// The real solutions of `g = 0`, constants, when the general solve lists
+/// finitely many and says that they are all.
+fn every_solution(arena: &mut Arena, g: ExprId, var: ExprId) -> Option<Vec<ExprId>> {
+    let n = crate::transforms::subs::fresh_symbol(arena, "__delta_n", &[g, var]);
+    let solutions = crate::transforms::solve::solve_general(arena, g, var, n);
+    if solutions.is_none_proved() {
+        return Some(Vec::new());
+    }
+    let mut roots = Vec::new();
+    for r in solutions.points_if_complete()? {
+        if !crate::base::walk::free_symbols(arena, r).is_empty() {
+            return None;
+        }
+        if !is_certified_real(arena, r) {
+            let value = crate::transforms::eval::eval(arena, r);
+            if crate::transforms::realness::imaginary_part_sign(arena, value)
+                .is_nonzero()
+                .is_true()
+            {
+                continue;
+            }
+            return None;
+        }
+        roots.push(r);
+    }
+    Some(roots)
 }
 
 /// `∫ xᵃ·e^{c·xᵖ + d} dx = eᵈ·x^{a+1}·z^{−s}·γ(s, z)/p` with `z = −c·xᵖ`,

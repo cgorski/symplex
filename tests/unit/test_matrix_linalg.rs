@@ -820,7 +820,6 @@ fn partial_root_lists_are_not_read_as_complete() {
         ("poly/polysys.rs", [0, 2, 0, 0]),
         ("transforms/apart.rs", [1, 0, 0, 0]),
         ("transforms/inequalities.rs", [1, 2, 0, 0]),
-        ("transforms/integrate.rs", [1, 0, 0, 0]),
         ("transforms/integrate/piecewise.rs", [3, 0, 0, 0]),
         ("transforms/integrate/special.rs", [2, 0, 0, 0]),
         ("transforms/sets.rs", [0, 2, 0, 0]),

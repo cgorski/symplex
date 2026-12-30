@@ -1521,12 +1521,14 @@ fn integrate_node_uncached(
                 }
             }
 
-            // ── DiracDelta sifting property: ∫ f(x)·δ(g(x)) dx = f(root)·H(g(x)) ──
+            // ── DiracDelta sifting property: ∫ f(x)·δ(g(x)) dx = Σ f(r)/|g′(r)|·H(x − r) ──
             // Check if any factor in the product is a DiracDelta.
             {
                 let all_children: SmallVec<[ExprId; 6]> = children.clone();
                 for (i, &child) in all_children.iter().enumerate() {
-                    if let ExprNode::DiracDelta(delta_arg) = arena.node(child).clone() {
+                    if let ExprNode::DiracDelta(delta_arg) = *arena.node(child)
+                        && contains_var(arena, delta_arg, var_sym)
+                    {
                         tracing::debug!(
                             "integrate: detected DiracDelta factor in Mul, attempting sifting property"
                         );
@@ -1546,35 +1548,10 @@ fn integrate_node_uncached(
                             arena.mul(&other_factors)
                         };
 
-                        // Simple case: δ(x) → root = 0
-                        if delta_arg == var {
-                            let f_at_0 =
-                                crate::transforms::subs::subs(arena, f_expr, var, arena.zero);
-                            let f_at_0_eval = crate::transforms::eval::eval(arena, f_at_0);
-                            let heaviside = arena.intern(ExprNode::Heaviside(var));
-                            return arena.mul(&[f_at_0_eval, heaviside]);
-                        }
-
-                        // General case: solve δ(g(x)) = 0, i.e. g(x) = 0 for x
-                        let solutions =
-                            crate::transforms::solve::known_real_roots(arena, delta_arg, var);
-                        if solutions.len() == 1 {
-                            let root = solutions[0];
-                            let f_at_root = crate::transforms::subs::subs(arena, f_expr, var, root);
-                            let f_at_root_eval = crate::transforms::eval::eval(arena, f_at_root);
-                            let heaviside = arena.intern(ExprNode::Heaviside(delta_arg));
-                            return arena.mul(&[f_at_root_eval, heaviside]);
-                        }
-                        // Several simple real roots: δ(g) = Σ δ(x − rₖ)/|g′(rₖ)|, so
-                        // ∫ f·δ(g) = Σ f(rₖ)/|g′(rₖ)|·H(x − rₖ) (up to 0.46 only one
-                        // root was taken: `∫ x·δ(x² − 1)·cos x·sin x dx` stayed
-                        // unevaluated; SymPy's test_deltafunctions).
-                        if let Some(r) = delta_simple_roots(arena, f_expr, delta_arg, var) {
-                            return r;
-                        }
-
-                        // If we can't solve, fall through to other strategies
-                        break;
+                        // (no other rule knows a distribution: by parts would
+                        // differentiate `f` across its pole)
+                        return delta_antiderivative(arena, f_expr, delta_arg, var, var_sym)
+                            .unwrap_or_else(|| arena.intern(ExprNode::Integral(expr, var)));
                     }
                 }
             }
@@ -2642,18 +2619,8 @@ fn integrate_node_uncached(
 
         // ── DiracDelta: ∫δ(f(x))dx ────────────────────────────────
         ExprNode::DiracDelta(inner) => {
-            // ∫δ(x)dx = H(x)
-            if inner == var {
-                return arena.intern(ExprNode::Heaviside(var));
-            }
-            // Linear case: ∫δ(ax+b)dx = H(ax+b) / |a|
-            if let Some((a_expr, _)) = symbolic_linear_coeff_of(arena, inner, var, var_sym) {
-                let h = arena.intern(ExprNode::Heaviside(inner));
-                let abs_a = arena.abs(a_expr);
-                return arena.div(h, abs_a);
-            }
             let one = arena.one;
-            delta_simple_roots(arena, one, inner, var)
+            delta_antiderivative(arena, one, inner, var, var_sym)
                 .unwrap_or_else(|| arena.intern(ExprNode::Integral(expr, var)))
         }
 

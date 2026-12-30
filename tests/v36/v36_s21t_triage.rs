@@ -205,7 +205,6 @@ fn a_condition_on_the_variable_is_decided_near_the_point() {
 /// Oracle: SymPy 1.14 `integrate(x*DiracDelta(2*x - 1), x)` = Heaviside(x - 1/2)/4; the roots of
 /// `tan x = 1` in `[0, 4]` are `π/4`, `5π/4`, with `tan′ = 2`: `(π/4 + 5π/4)/2 = 3π/4`.
 #[test]
-#[ignore = "B-C07-16: the antiderivative of x*DiracDelta(g(x)) lacks 1/|g'| and all roots of g but one"]
 fn the_antiderivative_with_a_dirac_delta_has_every_root_with_its_weight() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
@@ -218,6 +217,83 @@ fn the_antiderivative_with_a_dirac_delta_has_every_root_with_its_weight() {
             let v = v.eval_complex64().unwrap();
             assert!(near(v, want, 0.0), "{f}: {g} gives {v}, not {want}");
         }
+    }
+}
+
+/// B-C07-16, the class: the antiderivative of `f·δ(g)` steps upwards by `f(r)/|g′(r)|` at each root `r`.
+/// Before: `H(1 − x)` for `δ(1 − x)` (downwards), `cos(0)·H(x/3)` for a step of 3, `cos(ln 2)·H(eˣ − 2)`
+/// for one of `cos(ln 2)/2`, and `H(a·x + b)/|a|`, downwards for `a < 0`.
+/// Oracle: the formula in mpmath 1.3, `cos(ln 2)/2` = 0.384619450681986, `1/|e^w·(1 + w)|` at `w = W(−1/10)`
+/// = 1.25913824371972897 and at `W₋₁(−1/10)` = 13.8802522132297807; the integrals of
+/// `f(x)·exp(−g²/2ε²)/(ε√(2π))` for `ε = 10⁻⁵` agree to 6 digits.
+#[test]
+fn a_dirac_delta_integrates_to_steps_of_the_right_height() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let integral = |f: &str| ctx.parse(f).unwrap().try_integrate(&x);
+    for (f, steps) in [
+        ("DiracDelta(1 - x)", vec![(1.0, 1.0)]),
+        ("x*DiracDelta(1 - x)", vec![(1.0, 1.0)]),
+        ("x^2*DiracDelta(3 - 2*x)", vec![(1.5, 1.125)]),
+        ("cos(x)*DiracDelta(x/3)", vec![(0.0, 3.0)]),
+        (
+            "cos(x)*DiracDelta(exp(x) - 2)",
+            vec![(std::f64::consts::LN_2, 0.384_619_450_681_986)],
+        ),
+        ("x*DiracDelta(x^2 - 1)", vec![(-1.0, -0.5), (1.0, 0.5)]),
+        // Both real branches of `W`: the roots of `x·eˣ = −1/10`.
+        (
+            "DiracDelta(x*exp(x) + 1/10)",
+            vec![
+                (-3.577_152_063_957_297, 13.880_252_213_229_78),
+                (-0.111_832_559_158_962_97, 1.259_138_243_719_729),
+            ],
+        ),
+        ("x*DiracDelta(x^2 + 1)", vec![]),
+        ("DiracDelta(cosh(x))", vec![]),
+        ("(Heaviside(x) + 1)*DiracDelta(2*x)", vec![(0.0, 0.75)]),
+    ] {
+        let g = integral(f).unwrap();
+        let at = |v: f64| {
+            let v = ctx.from_f64(v).unwrap();
+            g.subs(&x, &v).eval().eval_complex64().unwrap()
+        };
+        for &(r, height) in &steps {
+            let step = at(r + 1e-6) - at(r - 1e-6);
+            assert!(
+                (step.re - height).abs() < 1e-7 && step.im == 0.0,
+                "{f}: {g} at {r}: {step}"
+            );
+        }
+        let total: f64 = steps.iter().map(|s| s.1).sum();
+        let rise = at(50.0) - at(-50.0);
+        assert!((rise.re - total).abs() < 1e-7, "{f}: {g} rises by {rise}");
+    }
+    // For a negative `a` too.
+    let g = integral("x*DiracDelta(a*x + b)").unwrap();
+    let g = g
+        .subs(&ctx.symbol("a"), &ctx.int(-2))
+        .subs(&ctx.symbol("b"), &ctx.int(1));
+    let rise = (g.subs_i64(&x, 1) - g.subs_i64(&x, 0)).eval();
+    assert_eq!(rise, ctx.rational(1, 4), "{g}");
+    // Infinitely many roots, a double root, no value at the root.
+    for f in [
+        "x*DiracDelta(tan(x) - 1)",
+        "DiracDelta(sin(x))",
+        "x*DiracDelta(exp(I*x) - 1)",
+        "DiracDelta(x^2)",
+        "x*DiracDelta(exp(x) - x - 1)",
+        "DiracDelta(x)/x",
+        "x*DiracDelta(x + I)",
+        // A weight where the argument has no value: `cot x = 1/tan x` at `π/2`, `x²·asinh(1/x)` and
+        // `exp(1/x)` at 0.
+        "DiracDelta(cos(x)/sin(x))",
+        "DiracDelta(x^2*asinh(1/x))",
+        "DiracDelta(exp(1/x))",
+        // `f` jumps at the root, and its value there is not the mean of its sides.
+        "DiracDelta(x)*floor(x)",
+    ] {
+        assert!(integral(f).is_err(), "{f}: {:?}", integral(f));
     }
 }
 

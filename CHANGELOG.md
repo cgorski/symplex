@@ -204,6 +204,12 @@ program.
 - `limit(y/floor(x), x, oo)` was 0 for `y != 0` only, and `nan` at `y = 0`; it is
   0 for every `y`.  A condition on the limit variable that holds near the limit
   point is not a condition of the limit.
+- `integrate(x*DiracDelta(2*x - 1), x)` was `Heaviside(2*x - 1)/2` and is
+  `Heaviside(2*x - 1)/4`: the antiderivative of `f(x)*DiracDelta(g(x))` lacked the
+  factor `1/abs(g'(r))` at a single root `r` of `g`, and for a falling `g`
+  (`DiracDelta(1 - x)`) it stepped down instead of up.  Where one root is double,
+  or the roots are not proved to be all (`x*DiracDelta(tan(x) - 1)` has infinitely
+  many, and one was counted), the integral is left unevaluated.
 - **Numeric integrals that 0.61.0 refused have their values again**: with a
   logarithm or a square root inside a function at an end of the range
   (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel
