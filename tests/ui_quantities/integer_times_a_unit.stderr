@@ -1,0 +1,8 @@
+error[E0277]: write `5.0 * METER`, or `ctx.int(5) * METER` for an exact quantity
+ --> tests/ui_quantities/integer_times_a_unit.rs:6:15
+  |
+6 |     let _ = 5 * METER;
+  |               ^ a whole number times a unit
+  |
+  = help: the trait `quantities::refused::UnitAfterInteger` is not implemented for `Unit<symplex::quantities::kind::Length>`
+  = note: required for `i32` to implement `std::ops::Mul<Unit<symplex::quantities::kind::Length>>`

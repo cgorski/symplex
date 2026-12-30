@@ -1,16 +1,9 @@
-error[E0277]: cannot multiply `Quantity<symplex::quantities::kind::Length>` by `Expr<Numeric>`
+error[E0277]: a quantity times an expression without a unit: write `q.scaled(&ctx.pi())`
  --> tests/ui_quantities/exact_times_bare_expression.rs:8:32
   |
 8 |     let _ = ctx.int(3) * METER * ctx.symbol("x");
-  |                                ^ no implementation for `Quantity<symplex::quantities::kind::Length> * Expr<Numeric>`
+  |                                ^ an expression without a unit
   |
-  = help: the trait `std::ops::Mul<Expr<Numeric>>` is not implemented for `Quantity<symplex::quantities::kind::Length>`
-  = help: the following other types implement trait `std::ops::Mul<Rhs>`:
-            `&Quantity<A, V>` implements `std::ops::Mul<&Quantity<B, V>>`
-            `&Quantity<A, V>` implements `std::ops::Mul<Quantity<B, V>>`
-            `&Quantity<K, f64>` implements `std::ops::Mul<f64>`
-            `&Quantity<K>` implements `std::ops::Mul<i64>`
-            `Quantity<A, V>` implements `std::ops::Mul<&Quantity<B, V>>`
-            `Quantity<A, V>` implements `std::ops::Mul<Quantity<B, V>>`
-            `Quantity<K, f64>` implements `std::ops::Mul<f64>`
-            `Quantity<K>` implements `std::ops::Mul<i64>`
+  = help: the trait `quantities::refused::ExpressionAfterQuantity` is not implemented for `Quantity<symplex::quantities::kind::Length>`
+  = note: an expression that stands for a quantity needs its unit: `x * METER`
+  = note: required for `Quantity<symplex::quantities::kind::Length>` to implement `std::ops::Mul<Expr<Numeric>>`

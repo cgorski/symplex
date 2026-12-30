@@ -1,9 +1,11 @@
-error[E0277]: the trait bound `&str: Scalar` is not satisfied
+error[E0277]: an expression has no operator with `&str`
  --> tests/ui_symbol/fail/op_symbol_plus_str.rs:9:16
   |
 9 |     let _ = &x + "1";
-  |                ^ the trait `Scalar` is not implemented for `&str`
+  |                ^ not an expression, and not one of the number types below
   |
+  = help: the trait `Scalar` is not implemented for `&str`
+  = note: a quantity of `symplex::quantities` is multiplied by an expression with `scaled`: `q.scaled(&(2 * ctx.pi()))`
   = help: the following other types implement trait `Scalar`:
             BigInt
             f64

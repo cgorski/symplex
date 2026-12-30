@@ -160,6 +160,11 @@ mod private {
 /// On the **left** of an operator only `i64`, `f64`, `BigInt` and
 /// `Ratio<BigInt>` are accepted (`2 * &x`, `0.5 * &x`); a wider set there
 /// would make `2 * &x` ambiguous.  Write `&x * n` for other integer types.
+#[diagnostic::on_unimplemented(
+    message = "an expression has no operator with `{Self}`",
+    label = "not an expression, and not one of the number types below",
+    note = "a quantity of `symplex::quantities` is multiplied by an expression with `scaled`: `q.scaled(&(2 * ctx.pi()))`"
+)]
 pub trait Scalar: private::Sealed + Clone {
     /// Intern this value as an arena node (caller holds the write lock).
     #[doc(hidden)]

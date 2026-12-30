@@ -4,12 +4,14 @@ error[E0308]: mismatched types
 16 |     let _ = &f * &k;
    |                  ^^ expected `i64`, found `&Symbol`
 
-error[E0277]: the trait bound `symplex::units::Force: Scalar` is not satisfied
+error[E0277]: an expression has no operator with `symplex::units::Force`
   --> tests/ui_symbol/fail/quantity_times_symbol.rs:17:16
    |
 17 |     let _ = &k * f.clone();
-   |                ^ the trait `Scalar` is not implemented for `symplex::units::Force`
+   |                ^ not an expression, and not one of the number types below
    |
+   = help: the trait `Scalar` is not implemented for `symplex::units::Force`
+   = note: a quantity of `symplex::quantities` is multiplied by an expression with `scaled`: `q.scaled(&(2 * ctx.pi()))`
    = help: the following other types implement trait `Scalar`:
              BigInt
              f64
