@@ -1,0 +1,16 @@
+error[E0277]: a place on a scale: use `.absolute()` for the `symplex::quantities::kind::Pressure` above its zero, or a `symplex::quantities::kind::Pressure` for a difference
+ --> tests/ui_quantities/absolute_pressure_in_a_product.rs:7:15
+  |
+7 |     let _ = p * (1.0 * LITER);
+  |               ^ `symplex::quantities::kind::AbsolutePressure` enters no product, quotient, power or root
+  |
+  = help: the trait `quantities::kinds::StepOf<symplex::quantities::kind::AbsolutePressure>` is not implemented for `symplex::quantities::kind::Pressure`
+help: the trait `quantities::kinds::StepOf<P>` is implemented for `TemperatureDifference`
+ --> src/quantities/kinds.rs
+  |
+  | / impl<P> StepOf<P> for super::tables::kind::TemperatureDifference where
+  | |     class::Absolute: TemperatureInProduct<P>
+  | |____________________________________________^
+  = note: required for `Absolute` to implement `quantities::kinds::rule::FactorOf<symplex::quantities::kind::AbsolutePressure>`
+  = note: required for `symplex::quantities::kind::AbsolutePressure` to implement `quantities::kinds::Factor`
+  = note: required for `Quantity<symplex::quantities::kind::AbsolutePressure, f64>` to implement `std::ops::Mul<Quantity<symplex::quantities::kind::Volume, f64>>`

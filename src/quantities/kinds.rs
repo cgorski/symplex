@@ -27,7 +27,8 @@ pub trait QuantityKind: 'static {
 
 /// The classes of kinds: which rules a kind follows.
 ///
-/// A generic function that adds has to say that it means ordinary kinds:
+/// A generic function that adds, or multiplies by a number, has to say that
+/// it means ordinary kinds, and no temperatures:
 ///
 /// ```
 /// use symplex::quantities::{class, unit::*, Quantity, QuantityKind, Storage};
@@ -52,14 +53,50 @@ pub mod class {
     /// `AngularVelocity::radians(v / r)`.
     pub struct Twin;
     /// A scale with a zero of its own (temperature, absolute pressure):
-    /// place − place = distance, and two places have no sum.
+    /// place − place = distance, two places have no sum, and a place enters
+    /// no product.
     pub struct Absolute;
 }
 
 /// An absolute scale, and the kind of the distances on it.
+///
+/// A kind of one's own with a zero of its own is declared by hand:
+///
+/// ```
+/// use symplex::quantities::{class, kind, unit::*, Point, Quantity, QuantityKind};
+///
+/// /// A height above the sea.
+/// struct AltitudeKind;
+/// impl QuantityKind for AltitudeKind {
+///     type Dim = <kind::Length as QuantityKind>::Dim;
+///     type Class = class::Absolute;
+///     const NAME: &'static str = "Altitude";
+///     const UNIT: &'static [(&'static str, i8)] = &[("m", 2)];
+/// }
+/// impl Point for AltitudeKind {
+///     type Difference = kind::Length;
+///     type AboveZero = kind::Length;
+/// }
+/// type Altitude = Quantity<AltitudeKind, f64>;
+///
+/// let (hut, peak) = (Altitude::above_zero(2.1 * KILOMETER), Altitude::above_zero(2.9 * KILOMETER));
+/// assert_eq!((peak - hut).to_string(), "800 m"); // a `Length`
+/// assert_eq!((hut + 300.0 * METER).to_string(), "2400 m"); // an `Altitude`
+/// assert_eq!(peak.absolute() / 2.0, 1450.0 * METER); // `peak / 2.0` does not compile
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a place on a scale",
+    label = "`absolute` and `above_zero` are for a `Temperature`, an `AbsolutePressure` and the like",
+    note = "a difference or an ordinary quantity goes into a product as it is"
+)]
 pub trait Point: QuantityKind<Class = class::Absolute> {
     /// What the difference of two places is.
     type Difference: QuantityKind;
+    /// What [`absolute`](super::Quantity::absolute) gives: an ordinary kind
+    /// that counts from the zero of the scale.  The same as `Difference`,
+    /// unless a unit of the scale has another zero, as °C has: 293.15 K above
+    /// zero must not be read as "293.15 °C".
+    type AboveZero: QuantityKind;
 }
 
 /// A kind that an unnamed product becomes only by a word, because its
@@ -84,13 +121,40 @@ impl<K: QuantityKind<Class = class::Twin>> Choice for K {}
 )]
 pub trait Compatible<B> {}
 
-/// The same relation, in the words of `in_unit`.
+/// The relation behind [`in_unit`](super::Quantity::in_unit): the same kind,
+/// or one side is unnamed; and an absolute pressure in a unit of pressure.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be measured in a unit of `{U}`",
     label = "a unit of another kind",
     note = "`Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)"
 )]
 pub trait MeasuredIn<U> {}
+
+/// The kinds that enter a product, a quotient, a power or a root: all but the
+/// places on a scale.  20 °C there would be 293.15 K without a word, and who
+/// heats *by* 20 °C means 20 K.
+pub trait Factor {}
+impl<K: QuantityKind> Factor for K where K::Class: rule::FactorOf<K> {}
+
+/// `Self`, the distances on the scale of `P`, let `P` enter a product: never.
+/// The words for every scale but that of temperature.
+#[diagnostic::on_unimplemented(
+    message = "a place on a scale: use `.absolute()` for the `{Self}` above its zero, or a `{Self}` for a difference",
+    label = "`{P}` enters no product, quotient, power or root"
+)]
+pub trait StepOf<P> {}
+impl<P> StepOf<P> for super::tables::kind::TemperatureDifference where
+    class::Absolute: TemperatureInProduct<P>
+{
+}
+
+/// Never: only the words for a temperature.
+#[diagnostic::on_unimplemented(
+    message = "a temperature on a scale: use `.absolute()` for kelvin above zero, or `CELSIUS_DEGREES` for a difference",
+    label = "`{P}` enters no product, quotient, power or root",
+    note = "the gas law is `n * r * t.absolute()`; heating by 20 °C is `m * c * (20.0 * CELSIUS_DEGREES)`"
+)]
+pub trait TemperatureInProduct<P> {}
 
 /// The kind of `a + b`.
 #[diagnostic::on_unimplemented(
@@ -124,13 +188,20 @@ impl<K: QuantityKind> Opposite for K where K::Class: rule::HasOpposite {}
 /// The rules, by the classes of the two sides.
 pub mod rule {
     use super::class::{Absolute, Bare, Plain, Twin};
-    use super::{Point, QuantityKind};
+    use super::{Point, QuantityKind, StepOf};
 
     /// The classes whose kinds have an opposite, `-a`.
     pub trait HasOpposite {}
     impl HasOpposite for Bare {}
     impl HasOpposite for Plain {}
     impl HasOpposite for Twin {}
+
+    /// The classes whose kinds enter a product.
+    pub trait FactorOf<K> {}
+    impl<K> FactorOf<K> for Bare {}
+    impl<K> FactorOf<K> for Plain {}
+    impl<K> FactorOf<K> for Twin {}
+    impl<P: Point> FactorOf<P> for Absolute where P::Difference: StepOf<P> {}
 
     /// `A` and `B` may stand for each other.
     pub trait Same<A, B> {}
@@ -245,6 +316,7 @@ pub trait PureNumber {}
 impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
 impl PureNumber for super::tables::kind::Angle {}
 impl PureNumber for super::tables::kind::Ratio {}
+
 /// What a number without a unit adds to, `1.0 - x`: a ratio, or a product
 /// whose units cancel.  An angle has a unit.
 #[diagnostic::on_unimplemented(

@@ -10,6 +10,6 @@ note: required by a bound in `Quantity::<K, V>::sqrt`
   |
   |     pub fn sqrt<O: QuantityKind>(&self) -> Quantity<O, V>
   |            ---- required by a bound in this associated function
-  |     where
+...
   |         K::Dim: DimRoot<Out = O>,
   |                 ^^^^^^^^^^^^^^^^ required by this bound in `Quantity::<K, V>::sqrt`

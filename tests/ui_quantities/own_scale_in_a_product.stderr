@@ -1,0 +1,16 @@
+error[E0277]: a place on a scale: use `.absolute()` for the `symplex::quantities::kind::Length` above its zero, or a `symplex::quantities::kind::Length` for a difference
+  --> tests/ui_quantities/own_scale_in_a_product.rs:19:18
+   |
+19 |     let _ = peak * 2.0;
+   |                  ^ `AltitudeKind` enters no product, quotient, power or root
+   |
+   = help: the trait `quantities::kinds::StepOf<AltitudeKind>` is not implemented for `symplex::quantities::kind::Length`
+help: the trait `quantities::kinds::StepOf<P>` is implemented for `TemperatureDifference`
+  --> src/quantities/kinds.rs
+   |
+   | / impl<P> StepOf<P> for super::tables::kind::TemperatureDifference where
+   | |     class::Absolute: TemperatureInProduct<P>
+   | |____________________________________________^
+   = note: required for `Absolute` to implement `quantities::kinds::rule::FactorOf<AltitudeKind>`
+   = note: required for `AltitudeKind` to implement `quantities::kinds::Factor`
+   = note: required for `Quantity<AltitudeKind, f64>` to implement `std::ops::Mul<f64>`

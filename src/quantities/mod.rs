@@ -271,7 +271,7 @@ mod units;
 
 pub use self::compiled::CompiledQuantity;
 pub use self::dim::Dim;
-pub use self::kinds::{QuantityKind, class};
+pub use self::kinds::{Point, QuantityKind, class};
 pub use self::quantity::{Per, Pow, Quantity, Sqrt, Times};
 pub use self::storage::Storage;
 pub use self::tables::names::*;

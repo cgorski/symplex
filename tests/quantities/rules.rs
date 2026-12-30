@@ -147,17 +147,96 @@ fn a_difference_has_an_opposite() {
     assert_eq!((-(3.0 * METER / (1.0 * SECOND))).to_string(), "-3 m/s");
 }
 
-/// In a product a place counts from absolute zero, which the gas law needs,
-/// and heating *by* 20 °C takes the difference.  This holds what the module
-/// page says; with `CELSIUS` the first value is 1227 kJ (pint refuses it).
+/// A temperature went into a product as kelvin above zero without a word, and
+/// water heated by "20 °C" took 1227 kJ (pint refuses the line).  Now a
+/// temperature enters no product, and each formula says what it means: a
+/// difference, or `absolute()`.  What must not compile is
+/// `tests/ui_quantities/temperature_*.rs`.
 #[test]
-fn a_temperature_in_a_product_counts_from_absolute_zero() {
-    let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS));
-    let by = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS_DEGREES));
+fn a_temperature_enters_a_product_by_a_word() {
+    let (cold, hot) = (20.0 * CELSIUS, 100.0 * CELSIUS);
+    // m·c·ΔT: 4186 · 20 and 4186 · 80.
+    let (m, c) = (1.0 * KILOGRAM, 4186.0 * (JOULE / (KILOGRAM * CELSIUS)));
+    let by = Energy::of(m * c * (20.0 * CELSIUS_DEGREES));
     assert!(by.is_close(83.72 * KILOJOULE, 1e-12), "{by}");
-    let to = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS));
-    assert!(to.is_close(4186.0 * 293.15 * JOULE, 1e-12), "{to}");
+    let between = Energy::of(m * c * (hot - cold));
+    assert!(between.is_close(334.88 * KILOJOULE, 1e-12), "{between}");
+    // n·R·T/V: 8.31446261815324 · 293.15 / 0.024.
+    let gas = 1.0 * MOLE * (1.0 * MOLAR_GAS_CONSTANT) * cold.absolute();
+    let p = Pressure::of(gas / (24.0 * LITER));
+    assert!(p.is_close(101_557.696_521_317_6 * PASCAL, 1e-12), "{p}");
+    // k·T: 1.380649e-23 · 293.15.
+    let kt = Energy::of(1.0 * BOLTZMANN * cold.absolute());
+    assert!(kt.is_close(4.047_372_543_5e-21 * JOULE, 1e-12), "{kt}");
+    // Carnot: 1 − 293.15/373.15 = 80/373.15.
+    let best = 1.0 - cold.absolute() / hot.absolute();
+    assert!((best.number() - 80.0 / 373.15).abs() < 1e-15, "{best}");
+    // Stefan and Boltzmann: 5.670374419e-8 · 373.15⁴.
+    let sigma = 5.670_374_419e-8 * (WATT / (SQUARE_METER * KELVIN.pow::<4>()));
+    let glow = HeatFlux::of(sigma * hot.absolute().pow::<4>());
+    let want = 5.670_374_419e-8 * 373.15_f64.powi(4);
+    assert!(glow.is_close(want * (WATT / SQUARE_METER), 1e-12), "{glow}");
+    assert_eq!(format!("{glow:.0}"), "1099 W/m²");
 }
+
+/// The same with formulas: the symbol is a temperature, and the number that
+/// is put in its place may be in °C.
+#[test]
+fn a_temperature_enters_a_formula_by_a_word() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; n: Amount, v: Volume, t: Temperature, hot: Temperature);
+    let r = ctx.int(1) * MOLAR_GAS_CONSTANT;
+    let p = Pressure::of(&n * &r * t.absolute() / &v);
+    let p = p.subs(&n, &(ctx.int(1) * MOLE));
+    let p = p.subs(&v, &(ctx.int(24) * LITER));
+    let p = p.subs(&t, &(ctx.int(20) * CELSIUS));
+    assert_eq!(p.show(PASCAL, 9)?, "101557.697 Pa");
+    let best = 1 - t.absolute() / hot.absolute();
+    let best = best.subs(&t, &(ctx.int(20) * CELSIUS));
+    let best = best.subs(&hot, &(ctx.int(100) * CELSIUS));
+    assert_eq!(best.number(), ctx.rational(8_000, 37_315));
+    let power: Pow<ThermodynamicTemperature, 4> = t.absolute().pow::<4>();
+    assert_eq!(power.to_string(), "t^4 [K⁴]");
+    // A temperature may stand under a derivative and as a bound: dT is a
+    // difference.
+    quantities!(ctx; k: HeatCapacity);
+    let heat = k.integrate_over(&t, &(ctx.int(10) * CELSIUS), &(ctx.int(30) * CELSIUS))?;
+    assert_eq!(Energy::of(heat).to_string(), "20*k [J]");
+    Ok(())
+}
+
+/// `absolute` and `above_zero` are inverse, in both storages and for both
+/// scales.  That 293.15 K is not read as "293.15 °C" is
+/// `tests/ui_quantities/absolute_temperature_in_celsius*.rs`.
+#[test]
+fn absolute_is_the_distance_from_zero() {
+    let t = 20.0 * CELSIUS;
+    let above: ThermodynamicTemperature<f64> = t.absolute();
+    assert_eq!(above.to_string(), "293.15 K");
+    assert_eq!(above.unnamed(), t - Temperature::ZERO);
+    assert_eq!(Temperature::above_zero(above), t);
+    // Of one kind: the `T⁴ − T₀⁴` of radiation, and `T₁ + T₂` in a mean.
+    let sum: ThermodynamicTemperature<f64> = above + t.absolute();
+    assert_eq!(Temperature::above_zero(sum / 2.0), t);
+    let ctx = Context::new();
+    let p = AbsolutePressure::above_zero(ctx.int(3) * BAR);
+    let above: Pressure = p.absolute();
+    assert_eq!(above.to_string(), "300000 [Pa]");
+    // V₂ = V₁·p₁/p₂ takes a word as well.
+    let air = AbsolutePressure::above_zero(1.0 * BAR);
+    let pressed = Volume::of(6.0 * LITER * air.absolute() / (air + 2.0 * BAR).absolute());
+    assert!(pressed.is_close(2.0 * LITER, 1e-15), "{pressed}");
+}
+
+/// The mean of temperatures, whose sum does not compile.
+#[test]
+fn a_mean_of_temperatures() {
+    let day = [12.0 * CELSIUS, 18.0 * CELSIUS, 15.0 * CELSIUS];
+    let above: TemperatureDifference<f64> = day.iter().map(|&t| t - day[0]).sum();
+    let mean = day[0] + above / 3.0;
+    assert_eq!(format!("{:.9}", mean.in_unit(CELSIUS)), "15.000000000");
+}
+
 /// `1.0 - x` did not compile.  The type of the result is part of the rule: a
 /// number in a sum is a ratio.
 #[test]

@@ -10,7 +10,7 @@ use serde::ser::SerializeStruct as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::Time;
-use super::kinds::{AddKind, Compatible, QuantityKind, SubKind};
+use super::kinds::{AddKind, Compatible, Factor, QuantityKind, SubKind};
 use super::quantity::{Quantity, unit_of};
 use super::storage::Storage;
 use super::text::Style;
@@ -107,14 +107,14 @@ where
     }
 }
 
-impl<K> ops::MulAssign<f64> for Quantity<K, f64> {
+impl<K: Factor> ops::MulAssign<f64> for Quantity<K, f64> {
     #[inline]
     fn mul_assign(&mut self, r: f64) {
         self.value *= r;
     }
 }
 
-impl<K> ops::DivAssign<f64> for Quantity<K, f64> {
+impl<K: Factor> ops::DivAssign<f64> for Quantity<K, f64> {
     #[inline]
     fn div_assign(&mut self, r: f64) {
         self.value /= r;

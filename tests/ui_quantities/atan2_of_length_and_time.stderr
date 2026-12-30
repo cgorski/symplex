@@ -13,5 +13,5 @@ note: required by a bound in `Quantity::<K, V>::atan2`
   |     pub fn atan2<B>(&self, x: &Quantity<B, V>) -> Quantity<kind::Angle, V>
   |            ----- required by a bound in this associated function
   |     where
-  |         K: Compatible<B>,
-  |            ^^^^^^^^^^^^^ required by this bound in `Quantity::<K, V>::atan2`
+  |         K: Factor + Compatible<B>,
+  |                     ^^^^^^^^^^^^^ required by this bound in `Quantity::<K, V>::atan2`

@@ -73,7 +73,8 @@ fn s05_functions_that_take_a_force() {
     fn weight_text(f: &Force) -> String {
         format!("{f}")
     }
-    fn half<K: QuantityKind>(q: &Quantity<K>) -> Quantity<K> {
+    // Of an ordinary kind: half a temperature has no meaning.
+    fn half<K: QuantityKind<Class = class::Plain>>(q: &Quantity<K>) -> Quantity<K> {
         q / 2
     }
     let ctx = Context::new();
@@ -178,7 +179,7 @@ fn s14_constants_of_nature() {
     let g = Acceleration::of(1.0 * GRAVITATIONAL_CONSTANT * (5.9722e24 * KILOGRAM) / r.pow::<2>());
     near_number(*g.si(), 9.820_302_293_385_643);
     // k_B·T at 300 K.
-    let heat = Energy::of(1.0 * BOLTZMANN * (300.0 * KELVIN));
+    let heat = Energy::of(1.0 * BOLTZMANN * (300.0 * KELVIN).absolute());
     near_number(heat.in_unit(ELECTRONVOLT), 0.025_851_999_786_435_535);
     // h·c/λ at 500 nm: 1239.841984332.../500.
     let photon = Energy::of(1.0 * PLANCK * (1.0 * SPEED_OF_LIGHT) / (500.0 * NANOMETER));

@@ -6,8 +6,8 @@ use std::ops;
 
 use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
 use super::kinds::{
-    AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Opposite, PlusNumber, Point, PureNumber,
-    QuantityKind, SubKind,
+    AddKind, Choice, Compatible, DimOf, Factor, IsQuantity, MeasuredIn, Opposite, PlusNumber,
+    Point, PureNumber, QuantityKind, SubKind,
 };
 use super::num::{Exp, N1, N2, Z0};
 use super::storage::Storage;
@@ -160,6 +160,7 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     #[inline]
     pub fn sqrt<O: QuantityKind>(&self) -> Quantity<O, V>
     where
+        K: Factor,
         K::Dim: DimRoot<Out = O>,
     {
         Quantity::raw(self.value.sqrt())
@@ -169,6 +170,7 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     #[inline]
     pub fn pow<const N: i8>(&self) -> Quantity<<K::Dim as DimPow<Exp<N>>>::Out, V>
     where
+        K: Factor,
         K::Dim: DimPow<Exp<N>>,
     {
         Quantity::raw(self.value.powi(N))
@@ -221,7 +223,7 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     #[inline]
     pub fn atan2<B>(&self, x: &Quantity<B, V>) -> Quantity<kind::Angle, V>
     where
-        K: Compatible<B>,
+        K: Factor + Compatible<B>,
     {
         Quantity::raw(self.value.atan2(&x.value))
     }
@@ -238,21 +240,83 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     }
 
     /// Times a plain number.  Keeps the name in generic code too, where
-    /// `2.0 * q` is not available.
+    /// `2.0 * q` is not available, and takes an exact number that is no
+    /// integer: `q.scaled(&(2 * ctx.pi()))`.
     #[inline]
-    pub fn scaled(&self, by: &V) -> Self {
+    pub fn scaled(&self, by: &V) -> Self
+    where
+        K: Factor,
+    {
         Self::raw(self.value.mul(by))
     }
 
     /// The place at the distance `q` above the zero of an absolute scale:
-    /// `AbsolutePressure::above_zero(p)`.
+    /// `AbsolutePressure::above_zero(p)`, and `Temperature::above_zero(q)` for
+    /// a temperature that comes out of a product.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, *};
+    ///
+    /// let (n, r) = (1.0 * MOLE, 1.0 * MOLAR_GAS_CONSTANT);
+    /// let t = Temperature::above_zero(1.0 * ATMOSPHERE * (25.0 * LITER) / (n * r));
+    /// assert_eq!(format!("{:.1}", t.in_unit(CELSIUS)), "31.5");
+    /// ```
     #[inline]
     pub fn above_zero<A>(q: Quantity<A, V>) -> Self
     where
         K: Point,
-        A: Compatible<K::Difference>,
+        A: Compatible<K::AboveZero>,
     {
         Self::raw(q.value)
+    }
+
+    /// How far a place is above the zero of its scale, an ordinary quantity
+    /// for products and powers: for a temperature the kelvin above absolute
+    /// zero, a [`ThermodynamicTemperature`](super::ThermodynamicTemperature),
+    /// for an absolute pressure the [`Pressure`](super::Pressure) above the
+    /// vacuum.  [`above_zero`](Self::above_zero) is the way back.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, *};
+    ///
+    /// // The volume of a mole of gas at 0 °C and 1 atm.
+    /// let (n, p) = (1.0 * MOLE, 1.0 * ATMOSPHERE);
+    /// let t = 0.0 * CELSIUS;
+    /// let v = Volume::of(n * (1.0 * MOLAR_GAS_CONSTANT) * t.absolute() / p);
+    /// assert_eq!(format!("{:.3}", v.in_unit(LITER)), "22.414");
+    ///
+    /// // Carnot: the best efficiency between 500 °C and 20 °C.
+    /// let (hot, cold) = (500.0 * CELSIUS, 20.0 * CELSIUS);
+    /// let best = 1.0 - cold.absolute() / hot.absolute();
+    /// assert_eq!(format!("{:.1}", best.in_unit(PERCENT)), "62.1");
+    /// ```
+    ///
+    /// The temperature itself enters no product:
+    ///
+    /// ```compile_fail,E0277
+    /// use symplex::quantities::{unit::*, *};
+    ///
+    /// let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS));
+    /// let heat = 1.0 * KILOGRAM * c * (20.0 * CELSIUS);
+    /// // error: a temperature on a scale: use `.absolute()` for kelvin above
+    /// // zero, or `CELSIUS_DEGREES` for a difference
+    /// ```
+    ///
+    /// The kelvin above zero are 293.15 for 20 °C, and are not read in a unit
+    /// with °C in its name, neither in `CELSIUS` nor in `CELSIUS_DEGREES`:
+    ///
+    /// ```compile_fail,E0277
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let _ = (20.0 * CELSIUS).absolute().in_unit(CELSIUS_DEGREES);
+    /// ```
+    // `D` is a parameter for the sake of the message, as in `sqrt`.
+    #[inline]
+    pub fn absolute<D: QuantityKind>(&self) -> Quantity<D, V>
+    where
+        K: Point<AboveZero = D>,
+    {
+        Quantity::raw(self.value.clone())
     }
 
     /// Names an unnamed product where its dimension leaves a choice:
@@ -485,8 +549,8 @@ macro_rules! quantity_op {
 }
 quantity_op!(Add add [A: AddKind<B>] Quantity<<A as AddKind<B>>::Out, V>);
 quantity_op!(Sub sub [A: SubKind<B>] Quantity<<A as SubKind<B>>::Out, V>);
-quantity_op!(Mul mul [A::Dim: DimMul<B::Dim>] Quantity<<A::Dim as DimMul<B::Dim>>::Out, V>);
-quantity_op!(Div div [A::Dim: DimDiv<B::Dim>] Quantity<<A::Dim as DimDiv<B::Dim>>::Out, V>);
+quantity_op!(Mul mul [A: Factor, B: Factor, A::Dim: DimMul<B::Dim>] Quantity<<A::Dim as DimMul<B::Dim>>::Out, V>);
+quantity_op!(Div div [A: Factor, B: Factor, A::Dim: DimDiv<B::Dim>] Quantity<<A::Dim as DimDiv<B::Dim>>::Out, V>);
 
 /// A quantity and a plain number: an integer for the exact storage, an
 /// `f64` for the fast one.
@@ -498,14 +562,14 @@ macro_rules! number_op {
         number_op!(@left $Number, $V, [&Quantity<K, $V>]);
     };
     (@right $Number:ty, $V:ty, [$Q:ty]) => {
-        impl<K: QuantityKind> ops::Mul<$Number> for $Q {
+        impl<K: QuantityKind + Factor> ops::Mul<$Number> for $Q {
             type Output = Quantity<K, $V>;
             #[inline]
             fn mul(self, r: $Number) -> Self::Output {
                 Quantity::raw(&self.value * r)
             }
         }
-        impl<K: QuantityKind> ops::Div<$Number> for $Q {
+        impl<K: QuantityKind + Factor> ops::Div<$Number> for $Q {
             type Output = Quantity<K, $V>;
             #[inline]
             fn div(self, r: $Number) -> Self::Output {
@@ -514,14 +578,14 @@ macro_rules! number_op {
         }
     };
     (@left $Number:ty, $V:ty, [$Q:ty]) => {
-        impl<K: QuantityKind> ops::Mul<$Q> for $Number {
+        impl<K: QuantityKind + Factor> ops::Mul<$Q> for $Number {
             type Output = Quantity<K, $V>;
             #[inline]
             fn mul(self, r: $Q) -> Self::Output {
                 Quantity::raw(self * &r.value)
             }
         }
-        impl<K: QuantityKind> ops::Div<$Q> for $Number
+        impl<K: QuantityKind + Factor> ops::Div<$Q> for $Number
         where
             <kind::Ratio as QuantityKind>::Dim: DimDiv<K::Dim>,
         {
@@ -536,6 +600,7 @@ macro_rules! number_op {
 }
 number_op!(i64, Ex);
 number_op!(f64, f64);
+
 /// A pure number and a number without a unit, `1.0 - x`: the number counts as
 /// a [`Ratio`](super::Ratio), and so does the result.
 macro_rules! number_sum {

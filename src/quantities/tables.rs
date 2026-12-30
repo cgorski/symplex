@@ -42,7 +42,7 @@ pub struct UnitInfo {
 /// A new kind can change how an unnamed product prints: a special unit is
 /// used only while exactly one kind has the dimension.
 macro_rules! kinds {
-    ($($(#[$doc:meta])* $class:ident $(($Difference:ident))? $Name:ident [$($e:ident)*] [$($u:expr),*];)*) => {
+    ($($(#[$doc:meta])* $class:ident $(($Difference:ident, $AboveZero:ident))? $Name:ident [$($e:ident)*] [$($u:expr),*];)*) => {
         /// The kinds: the labels `K` of [`Quantity<K, V>`](crate::quantities::Quantity).
         ///
         /// Each has an alias of the same name one level up:
@@ -62,6 +62,7 @@ macro_rules! kinds {
                 $(
                     impl Point for $Name {
                         type Difference = $Difference;
+                        type AboveZero = $AboveZero;
                     }
                 )?
             )*
@@ -109,7 +110,11 @@ kinds! {
     /// A difference of two temperatures: a kelvin here is a step, not a place on the scale.
     plain TemperatureDifference [Z0 Z0 Z0 Z0 P1 Z0 Z0] [];
     /// A place on the absolute temperature scale.  Two of them have a difference and no sum.
-    point(TemperatureDifference) Temperature [Z0 Z0 Z0 Z0 P1 Z0 Z0] [];
+    point(TemperatureDifference, ThermodynamicTemperature) Temperature [Z0 Z0 Z0 Z0 P1 Z0 Z0] [];
+    /// A temperature as the kelvin above absolute zero, the `T` of the gas law and of radiation: what
+    /// [`absolute`](crate::quantities::Quantity::absolute) gives, for products and powers.  It is read in °C as a
+    /// [`Temperature`], made by [`above_zero`](crate::quantities::Quantity::above_zero).
+    plain ThermodynamicTemperature [Z0 Z0 Z0 Z0 P1 Z0 Z0] [];
     /// An amount of substance.
     plain Amount [Z0 Z0 Z0 Z0 Z0 P1 Z0] [];
     /// A luminous intensity.
@@ -147,7 +152,7 @@ kinds! {
     /// A pressure difference, a mechanical stress or an elastic modulus.
     plain Pressure [N1 P1 N2 Z0 Z0 Z0 Z0] [("Pa", 2)];
     /// A pressure above the vacuum.  Two of them have a difference and no sum.
-    point(Pressure) AbsolutePressure [N1 P1 N2 Z0 Z0 Z0 Z0] [("Pa", 2)];
+    point(Pressure, Pressure) AbsolutePressure [N1 P1 N2 Z0 Z0 Z0 Z0] [("Pa", 2)];
     /// An energy per volume.
     plain EnergyDensity [N1 P1 N2 Z0 Z0 Z0 Z0] [("J", 2), ("m", -6)];
     /// The stiffness of a spring: force per length.

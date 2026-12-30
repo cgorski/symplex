@@ -1,7 +1,7 @@
 //! What only the exact storage can do: symbols, calculus, equations.
 
 use super::dim::{DimDiv, DimMul};
-use super::kinds::{AddKind, Compatible, MeasuredIn, QuantityKind};
+use super::kinds::{AddKind, Compatible, Factor, MeasuredIn, QuantityKind};
 use super::quantity::{Integral, Quantity};
 use super::units::Unit;
 use crate::api::context::Context;
@@ -258,6 +258,7 @@ impl<K: QuantityKind> Quantity<K> {
         X: QuantityKind,
         A: Compatible<X>,
         B: Compatible<X>,
+        K: Factor,
         K::Dim: DimMul<X::Dim>,
     {
         self.value

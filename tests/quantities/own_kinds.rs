@@ -68,3 +68,34 @@ fn units_that_are_not_written_in_the_source() {
 fn a_unit_of_nothing() {
     let _ = Unit::<kind::Length>::new("nothing", std::hint::black_box(0), 1);
 }
+
+/// A scale of one's own: heights above the sea.
+struct AltitudeKind;
+impl QuantityKind for AltitudeKind {
+    type Dim = <kind::Length as QuantityKind>::Dim;
+    type Class = class::Absolute;
+    const NAME: &'static str = "Altitude";
+    const UNIT: &'static [(&'static str, i8)] = &[("m", 2)];
+}
+impl Point for AltitudeKind {
+    type Difference = kind::Length;
+    type AboveZero = kind::Length;
+}
+type Altitude<V = Ex> = Quantity<AltitudeKind, V>;
+
+/// It follows the rules of a temperature;
+/// `tests/ui_quantities/own_scale_in_a_product.rs` is what must not compile.
+#[test]
+fn a_scale_of_ones_own() {
+    let hut = Altitude::above_zero(2_100.0 * METER);
+    let peak: Altitude<f64> = hut + 0.8 * KILOMETER;
+    let climb: Length<f64> = peak - hut;
+    assert_eq!(
+        (peak.to_string().as_str(), climb),
+        ("2900 m", 800.0 * METER)
+    );
+    assert_eq!(peak.absolute().in_unit(KILOMETER), 2.9);
+    let ctx = Context::new();
+    let hut = Altitude::above_zero(ctx.int(2) * KILOMETER);
+    assert_eq!((hut.absolute() / 2).to_string(), "1000 [m]");
+}
