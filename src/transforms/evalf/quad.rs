@@ -198,6 +198,9 @@ const SUM_GUARD: usize = 16;
 const MIN_LEVEL: u32 = 4;
 /// The deepest level (`h = 2⁻¹²`).
 const MAX_LEVEL: u32 = 12;
+/// The level by which a piece that has fewer than 8 correct bits is given up
+/// ([`Quad::hopeless`]).
+pub(super) const GIVE_UP_LEVEL: u32 = 6;
 /// A side of the walk does not stop before `t = 5/2` (`δ ≈ 10⁻⁸`, `x ≈
 /// 10⁸` on an infinite range), however small its terms — nor, towards an
 /// infinite end, before its nodes reach where the integrand's terms cross
@@ -219,7 +222,7 @@ const MAX_EVALS: u64 = 30_000;
 /// Most pieces (breakpoints and bisections).
 const MAX_PIECES: usize = 64;
 /// Deepest bisection of a piece.
-const MAX_DEPTH: u32 = 8;
+pub(super) const MAX_DEPTH: u32 = 8;
 /// Periods of an oscillation beyond which a piece is not resolved: a
 /// Gauss–Legendre rule of `n` points needs about `πP/2` of them for `P`
 /// periods, and the highest degree has 192.
@@ -1894,7 +1897,7 @@ impl<'a> Quad<'a> {
         if next_cost > self.work.left() {
             return true;
         }
-        if k < 6 {
+        if k < GIVE_UP_LEVEL {
             return false;
         }
         let digits = -last;
@@ -2643,6 +2646,20 @@ fn not_converged(why: &str) -> SymplexError {
 /// located (`mass::MassMap::beyond_reach`): no digit is known.
 pub(super) fn beyond_reach() -> QuadError {
     debug!("quadrature: a term has mass beyond the reach of every node");
+    no_digit()
+}
+
+/// The refusal of a wave that no node resolves over the `share` of the mass of
+/// its envelope (`mass::Guide::unresolved`): no digit is known, at any
+/// precision.  In 0.61.0 the infinite piece was split eight times first: the
+/// characteristic function of `FDistribution(1/7, 1/7)`, a tail `x^(−15/14)`
+/// against `cos x`, was refused in 6.6 s, by 0.60.1 in 0.2 s (at a node whose
+/// `x` overflows).
+pub(super) fn unresolved_wave(share: f64) -> QuadError {
+    debug!(
+        share,
+        "quadrature: unresolved wave: no node resolves the oscillation of this share of the mass"
+    );
     no_digit()
 }
 

@@ -8,6 +8,43 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-30
+
+One repair.  Some numeric integrals that the library refuses took much longer
+to be refused in 0.61.0 than in 0.60.1.  No value changes, and nothing in the
+interface.
+
+### Fixed
+
+- **A numeric integral of a wave under a slowly falling function is refused
+  at once.**  Example: the characteristic function of `F(1/7, 1/7)` at 1,
+  which was refused after 6.6 s in 0.61.0 (0.2 s in 0.60.1) and is refused after
+  0.1 s now.  The integrand is `cos(t*x)` or `sin(t*x)` times a density that
+  falls like `x^(-15/14)`: most of its mass lies so far out that no sample
+  point of the rule resolves the wave.  0.61.0 found that out by splitting the
+  infinite piece nine times; now it is read from the formula before a point is
+  sampled.  The test applies to one wave `sin(a*x + b)` or `cos(a*x + b)` times one
+  function that does not oscillate, and asks whether at least 0.3 of the mass
+  lies out of reach.  The bound is measured, not proved: of 676 such
+  integrals, none of the 99 beyond it had a value to a single digit in 0.61.0.
+  The error is `PrecisionExhausted` with no digit achieved, as before; where the
+  work limit used to run out first, the text said that and now says this.
+
+### Known issues
+
+- Those of 0.61.0 below, without the slow refusal of the F laws with less than
+  half a degree of freedom in the denominator.  Refusals with a smaller
+  share out of reach take what they took: `F(1/2, 1/2)` 3.8 s, `F(1, 1)` 1.6 s.
+- `besselj(0, x)` and `besselj(1, x)` over `[0, oo)` are refused after about 40 s;
+  0.60.1 refused them after 0.4 s.  Not new in this release, but not listed in 0.61.0.
+
+### Measured
+
+The 63 characteristic and moment generating functions of the timing probe:
+58.1 s in 0.61.0, 31.1 s now, 30.9 s in 0.60.1; every printed value is the same.
+The input of the statistics fuzzer that turned the nightly run red: 23.5 s in
+0.61.0, 1.2 s now, 1.8 s in 0.60.1 (plain build).
+
 ## [0.61.0] - 2026-12-30
 
 A release of corrections, with two additions to the interface.  The most

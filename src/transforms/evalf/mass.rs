@@ -98,6 +98,21 @@ const SWING: f64 = 80.0;
 /// digits): no `f64` run is served.
 const F64_CONSTANTS: f64 = 900.0;
 
+/// `log₂` of `|a|·x` beyond which level [`quad::GIVE_UP_LEVEL`] does not
+/// resolve the wave `sin(ax + b)`: its nodes on an infinite piece are
+/// `π·x·cosh t·2⁻⁶` apart at the distance `x`, more than half a period from
+/// there on.  A piece that resolved nothing by that level is given up.
+const WAVE_REACH: f64 = quad::GIVE_UP_LEVEL as f64;
+/// The share of the mass of a wave's envelope beyond [`WAVE_REACH`] from
+/// which the integral has no digit.  The nodes there see the wave at random
+/// phases, so two levels differ by a tenth to a twentieth of that mass, and a
+/// sum whose levels differ by `2⁻⁸` of the whole is refused as one without a
+/// digit (`quad::BLIND_END_REFUSAL`).  Measured on 676 integrals (F, Student,
+/// Pareto and log-normal tails, frequencies `10⁻²⁰` to `10⁶`): of the 99 with
+/// a larger share none had a value to one digit, below it some have (at 0.28
+/// `cos(x/10⁹ + 1/3)/(1 + x)^(21/20)` over `[0, ∞)`).
+const UNRESOLVED_SHARE: f64 = 0.3;
+
 /// A place where a term keeps mass: on the side `up` of `anchor`, at the
 /// distance `e^peak`.
 pub(super) struct Layer {
@@ -162,6 +177,9 @@ pub(super) struct Guide {
     pub(super) sizes: Option<Sizes>,
     /// Every term was followed everywhere.
     pub(super) complete: bool,
+    /// The share of the integrand's mass that lies where no node resolves its
+    /// wave, from [`UNRESOLVED_SHARE`] on: no digit is to be had.
+    pub(super) unresolved: Option<f64>,
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1691,6 +1709,9 @@ pub(super) fn mass_map(
     // A limit was hit: places may be missing from the map.
     let mut cut_short = !complete;
     let mut terms = Vec::new();
+    // `ln|a|` of every factor `sin(ax + b)`, `cos(ax + b)` (`None`: another
+    // argument, or a power of a wave).
+    let mut frequencies: Vec<Option<f64>> = Vec::new();
     let several = lists.len() > 1;
     let lists = lists.into_iter().map(|l| (l, false));
     let whole = several.then(|| ((vec![body], Vec::new()), true));
@@ -1704,10 +1725,15 @@ pub(super) fn mass_map(
                     ExprNode::Pow(b, e) => (*b, pa.as_num(*e).and_then(ratio_to_f64)),
                     _ => (f, None),
                 };
-                let argument = match pa.node(wave) {
-                    ExprNode::Sin(a) => Some(*a),
-                    _ => None,
+                let (inner, argument) = match pa.node(wave) {
+                    ExprNode::Sin(a) => (Some(*a), Some(*a)),
+                    ExprNode::Cos(a) => (Some(*a), None),
+                    _ => (None, None),
                 };
+                frequencies.push(match (inner, power) {
+                    (Some(a), None) => ln_frequency(pa, a, var, cc),
+                    _ => None,
+                });
                 let argument = argument.map(|a| {
                     table.compile_tests(pa, a, var, cc);
                     table.compile(pa, a, var, true, cc)
@@ -2359,16 +2385,30 @@ pub(super) fn mass_map(
         "evalf: the mass map of an integrand"
     );
     let single = !several && !terms.iter().any(|t| t.oscillates);
+    // One term that is one wave times an envelope followed everywhere, whose
+    // mass ends.
+    let wave = match frequencies.as_slice() {
+        [Some(l)] if !several && complete && !beyond_reach && edge == f64::NEG_INFINITY => Some(*l),
+        _ => None,
+    };
+    let near = |e: &Option<Anchor>| e.as_ref().and_then(|a| f64_of(&a.at).ok());
     let sizes = Sizes::new(pa, table, terms, var, cc).map(|s| {
         let far = positions
             .values()
             .flatten()
             .map(accuracy::part_lg)
             .fold(0.0f64, f64::max);
-        Sizes {
+        let mut s = Sizes {
             beyond: (far + 2.0) * LN_2,
+            wave,
+            range: [
+                near(&lo).unwrap_or(f64::NEG_INFINITY),
+                near(&hi).unwrap_or(f64::INFINITY),
+            ],
             ..s
-        }
+        };
+        s.total = s.envelope_mass(&layers);
+        s
     });
     Some(MassMap {
         layers,
@@ -2398,6 +2438,12 @@ pub(super) struct Sizes {
     /// `ln` of the distance from 0 beyond which a size is read: four times
     /// that of every anchor, so that no polynomial cancels there.
     beyond: f64,
+    /// `ln|a|` when the integrand is one term, `sin(ax + b)` or `cos(ax + b)`
+    /// times an envelope that does not oscillate.
+    wave: Option<f64>,
+    /// The ends of the range, and `ln` of the mass of that envelope over it.
+    range: [f64; 2],
+    total: f64,
 }
 
 impl Sizes {
@@ -2444,7 +2490,94 @@ impl Sizes {
             calls,
             at,
             beyond: f64::INFINITY,
+            wave: None,
+            range: [f64::NEG_INFINITY, f64::INFINITY],
+            total: f64::NAN,
         })
+    }
+
+    /// `ln` of the mass per e-fold of the envelope of a wave at the distance
+    /// `e^u` from 0 (`up`: above it); `−∞` when it is not read.
+    fn envelope(&self, up: bool, u: f64) -> f64 {
+        let term = self.terms.iter().find(|t| !t.whole);
+        let (Some(term), Some(shifted)) = (term, self.shifted.get(usize::from(!up))) else {
+            return f64::NEG_INFINITY;
+        };
+        let mut at = self.at.borrow_mut();
+        let y = u.exp();
+        let x = if up { y } else { -y };
+        let [low, high] = self.range;
+        if x < low || x > high {
+            return f64::NEG_INFINITY;
+        }
+        self.table.values(&term.nodes, shifted, u, x, None, &mut at);
+        if term
+            .conditions
+            .iter()
+            .any(|(c, wanted)| self.table.holds(*c, &at) != *wanted)
+        {
+            return f64::NEG_INFINITY;
+        }
+        let size = product(
+            term.factors
+                .iter()
+                .map(|&f| at.get(f).copied().unwrap_or(UNREAD)),
+        );
+        let m = size.l + u;
+        if m.is_nan() { f64::NEG_INFINITY } else { m }
+    }
+
+    /// `ln` of the mass of the envelope from the distance `e^u` from 0
+    /// outwards (`out`) or inwards, by the trapezoidal rule in `u` on steps
+    /// that grow by an eighth: a power law and a log-normal fall to a few
+    /// percent, out to where `f64` logarithms end.
+    fn held(&self, up: bool, u: f64, out: bool) -> f64 {
+        let mut sum = f64::NEG_INFINITY;
+        let (mut far, mut last) = (0.0f64, self.envelope(up, u));
+        let mut next = 0.0625f64;
+        while (u.abs() + next) < REACH {
+            let m = self.envelope(up, if out { u + next } else { u - next });
+            sum = ln_add(sum, ln_add(last, m) + (0.5 * (next - far)).ln());
+            (far, last) = (next, m);
+            next *= 1.125;
+        }
+        sum
+    }
+
+    /// `ln` of the mass of the envelope: the sum of its layers, or the mass on
+    /// both sides of the largest one when that is more (the width of a layer
+    /// is not followed beyond 40 nats).
+    fn envelope_mass(&self, layers: &[Layer]) -> f64 {
+        let listed = layers
+            .iter()
+            .fold(f64::NEG_INFINITY, |s, l| ln_add(s, l.ln_mass));
+        let around = layers.first().and_then(|l| {
+            let y = ratio_to_bigfloat(&dyadic_exp(l.peak, 12)?, ANCHOR_BITS, RM);
+            let x = if l.up {
+                l.at.add(&y, ANCHOR_BITS, RM)
+            } else {
+                l.at.sub(&y, ANCHOR_BITS, RM)
+            };
+            let (up, u) = (!x.is_negative(), accuracy::part_lg(&x) * LN_2);
+            u.is_finite()
+                .then(|| ln_add(self.held(up, u, true), self.held(up, u, false)))
+        });
+        around.map_or(listed, |a| listed.max(a))
+    }
+
+    /// The share of the envelope's mass where the wave is not resolved, from
+    /// [`UNRESOLVED_SHARE`] on: beyond `2^WAVE_REACH/|a|`, and beyond the
+    /// starts `ends` (`log₂` of their distance from 0, below and above) that
+    /// the infinite pieces have after the last split.
+    fn unresolved(&self, ends: [Option<f64>; 2]) -> Option<f64> {
+        let fine = WAVE_REACH * LN_2 - self.wave?;
+        let beyond = [false, true]
+            .into_iter()
+            .zip(ends)
+            .filter_map(|(up, start)| Some(self.held(up, (start? * LN_2).max(fine), true)))
+            .fold(f64::NEG_INFINITY, ln_add);
+        let share = (beyond - self.total).exp();
+        (share >= UNRESOLVED_SHARE).then_some(share)
     }
 
     /// `log₂` of a bound on the integrand's size at `x`, from the sum of its
@@ -2510,6 +2643,31 @@ impl Sizes {
         let lg = (top * LOG2_E * (1.0 - 1e-9)).max(-1e300) + 8.0;
         (lg < (0.99 * accuracy::UNDERFLOW).max(small)).then_some(lg)
     }
+}
+
+/// `ln(e^a + e^b)`.
+fn ln_add(a: f64, b: f64) -> f64 {
+    let (top, low) = if a >= b { (a, b) } else { (b, a) };
+    if low > f64::NEG_INFINITY && top < f64::INFINITY {
+        top + (low - top).exp().ln_1p()
+    } else {
+        top
+    }
+}
+
+/// `ln|a|` of the frequency of a wave whose argument `arg` is `a·var + b`;
+/// `None` for another argument.
+fn ln_frequency(pa: &mut Arena, arg: ExprId, var: ExprId, cc: &mut Consts) -> Option<f64> {
+    let post = walk::post_order_ids(pa, arg);
+    if degrees(pa, &post, var).get(&arg).copied().flatten() != Some(1) {
+        return None;
+    }
+    let (zero, one) = (pa.zero, pa.int(1));
+    let at_zero = crate::transforms::subs::subs(pa, arg, var, zero);
+    let at_one = crate::transforms::subs::subs(pa, arg, var, one);
+    let slope = pa.sub(at_one, at_zero);
+    let l = accuracy::part_lg(&real_constant(pa, slope, CONSTANT_BITS, cc)?) * LN_2;
+    l.is_finite().then_some(l)
 }
 
 /// The exponents in `body` that depend on `stand` alone.
@@ -3250,6 +3408,22 @@ pub(super) fn guide(
         None => End::Expr(id),
     };
     let best = map.layers.first().map(|l| l.ln_mass * LOG2_E);
+    // Where the infinite pieces begin after their last split: each split at
+    // most doubles the distance of the start (or the unit of the piece).
+    let start = |outer: Option<&Cut>, end: Option<&BigFloat>, scale: i32| {
+        let at = outer.map(|c| &c.at).or(end);
+        let unit = if scale == 0 { 0.0 } else { f64::from(scale) };
+        let lg = at.map_or(0.0, |x| accuracy::part_lg(x).max(0.0));
+        lg.max(unit) + f64::from(quad::MAX_DEPTH) + 1.0
+    };
+    let [low, high] = scales;
+    let starts = [
+        lo.is_none()
+            .then(|| start(kept.first(), hi_at.as_ref(), low)),
+        hi.is_none()
+            .then(|| start(kept.last(), lo_at.as_ref(), high)),
+    ];
+    let unresolved = map.sizes.as_ref().and_then(|s| s.unresolved(starts));
     Some(Guide {
         points: kept.iter().map(|c| as_end(c.id)).collect(),
         scales,
@@ -3266,6 +3440,7 @@ pub(super) fn guide(
         beyond_reach: diverges || map.beyond_reach || map.cut_short || map.dropped.is_finite(),
         sizes: map.sizes,
         complete: map.complete,
+        unresolved,
     })
 }
 

@@ -742,7 +742,7 @@ fn eval_definite_integral_by_rule(
         prec,
         w.cc,
     );
-    let (points, scales, size, layers, beyond_reach, sizes) = match guide {
+    let (points, scales, size, layers, beyond_reach, sizes, unresolved) = match guide {
         Some(g) => (
             g.points,
             g.scales,
@@ -750,8 +750,9 @@ fn eval_definite_integral_by_rule(
             g.layers,
             g.beyond_reach,
             g.sizes,
+            g.unresolved,
         ),
-        None => (points, [0, 0], None, Vec::new(), false, None),
+        None => (points, [0, 0], None, Vec::new(), false, None, None),
     };
     // The body shifted to each bound and breakpoint `e` other than 0,
     // `body(e ± x)`: the nodes next to `e` are placed at their distance from
@@ -814,6 +815,12 @@ fn eval_definite_integral_by_rule(
     let run = if beyond_reach {
         // No node is evaluated; the closed form is asked next.
         Err(quad::beyond_reach())
+    } else if let Some(share) = unresolved
+        && !light
+    {
+        // Nor here.  (With an `f64` value to fall back on the quadrature
+        // runs: terms that it finds not decaying refuse that value.)
+        Err(quad::unresolved_wave(share))
     } else {
         q.run(pieces, w.cc)
     };
