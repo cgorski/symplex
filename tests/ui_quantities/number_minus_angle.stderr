@@ -1,0 +1,9 @@
+error[E0277]: a number without a unit has no sum or difference with `symplex::quantities::kind::Angle`
+ --> tests/ui_quantities/number_minus_angle.rs:6:17
+  |
+6 |     let _ = 1.0 - 0.5 * RADIAN;
+  |                 ^ `symplex::quantities::kind::Angle` has a unit, the number has none
+  |
+  = help: the trait `quantities::kinds::PlusNumber` is not implemented for `symplex::quantities::kind::Angle`
+  = note: give the number a unit: `1.0 * METER`, `0.5 * RADIAN`
+  = note: required for `f64` to implement `Sub<Quantity<symplex::quantities::kind::Angle, f64>>`

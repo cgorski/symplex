@@ -6,7 +6,7 @@ use std::ops;
 
 use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
 use super::kinds::{
-    AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Opposite, Point, PureNumber,
+    AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Opposite, PlusNumber, Point, PureNumber,
     QuantityKind, SubKind,
 };
 use super::num::{Exp, N1, N2, Z0};
@@ -536,6 +536,43 @@ macro_rules! number_op {
 }
 number_op!(i64, Ex);
 number_op!(f64, f64);
+/// A pure number and a number without a unit, `1.0 - x`: the number counts as
+/// a [`Ratio`](super::Ratio), and so does the result.
+macro_rules! number_sum {
+    ($($Number:ty, $V:ty, |$n:ident| $value:expr;)*) => { $(
+        number_sum!(@each Add add $Number, $V, |$n| $value);
+        number_sum!(@each Sub sub $Number, $V, |$n| $value);
+    )* };
+    (@each $Tr:ident $f:ident $Number:ty, $V:ty, |$n:ident| $value:expr) => {
+        number_sum!(@one $Tr $f $Number, $V, [Quantity<K, $V>], |$n| $value);
+        number_sum!(@one $Tr $f $Number, $V, [&Quantity<K, $V>], |$n| $value);
+    };
+    (@one $Tr:ident $f:ident $Number:ty, $V:ty, [$Q:ty], |$n:ident| $value:expr) => {
+        impl<K: PlusNumber> ops::$Tr<$Number> for $Q {
+            type Output = Quantity<kind::Ratio, $V>;
+            #[inline]
+            fn $f(self, $n: $Number) -> Self::Output {
+                Quantity::raw(ops::$Tr::$f(&self.value, $value))
+            }
+        }
+        impl<K: PlusNumber> ops::$Tr<$Q> for $Number {
+            type Output = Quantity<kind::Ratio, $V>;
+            #[inline]
+            fn $f(self, r: $Q) -> Self::Output {
+                let $n = self;
+                Quantity::raw(ops::$Tr::$f($value, &r.value))
+            }
+        }
+    };
+}
+number_sum! {
+    f64, f64, |n| n;
+    i64, Ex, |n| n;
+    Ex, Ex, |n| n;
+    &Ex, Ex, |n| n;
+    Symbol, Ex, |n| n.as_ex();
+    &Symbol, Ex, |n| n.as_ex();
+}
 
 /// Not for a place on an absolute scale: minus 20 °C is `-20.0 * CELSIUS`.
 impl<K: Opposite, V: Storage> ops::Neg for Quantity<K, V> {

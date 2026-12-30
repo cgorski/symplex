@@ -5,18 +5,13 @@ error[E0277]: cannot add `symplex::units::Length` to `Quantity<symplex::quantiti
   |                                ^ no implementation for `Quantity<symplex::quantities::kind::Length> + symplex::units::Length`
   |
   = help: the trait `std::ops::Add<symplex::units::Length>` is not implemented for `Quantity<symplex::quantities::kind::Length>`
-help: the following other types implement trait `std::ops::Add<Rhs>`
- --> src/quantities/quantity.rs
-  |
-  | /         impl<A: QuantityKind, B: QuantityKind, V: Storage> ops::$Tr<$R> for $L
-  | |         where
-  | |             ^
-  | |             |
-  | |             `&Quantity<A, V>` implements `std::ops::Add<&Quantity<B, V>>`
-  | |             `&Quantity<A, V>` implements `std::ops::Add<Quantity<B, V>>`
-  | |_____________`Quantity<A, V>` implements `std::ops::Add<&Quantity<B, V>>`
-  |               `Quantity<A, V>` implements `std::ops::Add<Quantity<B, V>>`
-...
-  |   quantity_op!(Add add [A: AddKind<B>] Quantity<<A as AddKind<B>>::Out, V>);
-  |   ------------------------------------------------------------------------- in this macro invocation
-  = note: this error originates in the macro `quantity_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = help: the following other types implement trait `std::ops::Add<Rhs>`:
+            `&Quantity<A, V>` implements `std::ops::Add<&Quantity<B, V>>`
+            `&Quantity<A, V>` implements `std::ops::Add<Quantity<B, V>>`
+            `&Quantity<K, f64>` implements `std::ops::Add<f64>`
+            `&Quantity<K>` implements `std::ops::Add<&Expr<Numeric>>`
+            `&Quantity<K>` implements `std::ops::Add<&symplex::prelude::Symbol>`
+            `&Quantity<K>` implements `std::ops::Add<Expr<Numeric>>`
+            `&Quantity<K>` implements `std::ops::Add<i64>`
+            `&Quantity<K>` implements `std::ops::Add<symplex::prelude::Symbol>`
+          and $N others

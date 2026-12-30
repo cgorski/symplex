@@ -245,6 +245,19 @@ pub trait PureNumber {}
 impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
 impl PureNumber for super::tables::kind::Angle {}
 impl PureNumber for super::tables::kind::Ratio {}
+/// What a number without a unit adds to, `1.0 - x`: a ratio, or a product
+/// whose units cancel.  An angle has a unit.
+#[diagnostic::on_unimplemented(
+    message = "a number without a unit has no sum or difference with `{Self}`",
+    label = "`{Self}` has a unit, the number has none",
+    note = "give the number a unit: `1.0 * METER`, `0.5 * RADIAN`"
+)]
+pub trait PlusNumber: QuantityKind {}
+#[diagnostic::do_not_recommend]
+impl PlusNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
+#[diagnostic::do_not_recommend]
+impl PlusNumber for super::tables::kind::Ratio {}
+
 
 /// A quantity, seen as a type: what [`Times`](super::Times),
 /// [`Per`](super::Per), [`Pow`](super::Pow) and [`Sqrt`](super::Sqrt)

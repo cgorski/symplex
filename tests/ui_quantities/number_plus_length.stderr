@@ -1,0 +1,9 @@
+error[E0277]: a number without a unit has no sum or difference with `symplex::quantities::kind::Length`
+ --> tests/ui_quantities/number_plus_length.rs:6:25
+  |
+6 |     let _ = 1.0 * METER + 1.0;
+  |                         ^ `symplex::quantities::kind::Length` has a unit, the number has none
+  |
+  = help: the trait `quantities::kinds::PlusNumber` is not implemented for `symplex::quantities::kind::Length`
+  = note: give the number a unit: `1.0 * METER`, `0.5 * RADIAN`
+  = note: required for `Quantity<symplex::quantities::kind::Length, f64>` to implement `std::ops::Add<f64>`

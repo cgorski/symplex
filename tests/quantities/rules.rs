@@ -158,3 +158,47 @@ fn a_temperature_in_a_product_counts_from_absolute_zero() {
     let to = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS));
     assert!(to.is_close(4186.0 * 293.15 * JOULE, 1e-12), "{to}");
 }
+/// `1.0 - x` did not compile.  The type of the result is part of the rule: a
+/// number in a sum is a ratio.
+#[test]
+fn a_number_and_a_pure_number_add() -> Result<(), SymplexError> {
+    let (part, unnamed) = (25.0 * PERCENT, 1.0 * METER / (4.0 * METER));
+    let all: [Ratio<f64>; 8] = [
+        1.0 - part,
+        1.0 - &unnamed,
+        -(part - 1.0),
+        -(&unnamed - 1.0),
+        1.0 + part - 0.5,
+        &unnamed + 0.5,
+        0.5 + &part,
+        unnamed + 0.5,
+    ];
+    assert!(all.iter().all(|x| x.number() == 0.75), "{all:?}");
+
+    let ctx = Context::new();
+    let part = Ratio::symbol(&ctx, "x")?;
+    let unnamed = (ctx.int(1) * METER) / Length::symbol(&ctx, "l")?;
+    let sum: Ratio = 1 - &part;
+    assert_eq!(sum.to_string(), (1 - part.si()).to_string());
+    let sum: Ratio = part.clone() - 1;
+    assert_eq!(sum.si(), &(part.si() - 1));
+    let sum: Ratio = 2 + unnamed.clone();
+    assert_eq!(sum.si(), &(unnamed.si() + 2));
+    // Exact numbers that are no integers, and symbols for numbers.
+    let pi = ctx.pi();
+    let sums: [Ratio; 4] = [
+        &pi - &part,
+        &part - &pi,
+        pi.clone() + &part,
+        &part + pi.clone(),
+    ];
+    assert_eq!(sums[0].si(), &(&pi - part.si()));
+    assert_eq!(sums[1].si(), &(part.si() - &pi));
+    assert_eq!(sums[2].si(), sums[3].si());
+    let y = ctx.symbol_typed("y");
+    let sums: [Ratio; 2] = [&y + &part, &part - y.clone()];
+    assert_eq!(sums[0].si(), &(&y + part.si()));
+    assert_eq!(sums[1].si(), &(part.si() - &y));
+    Ok(())
+}
+
