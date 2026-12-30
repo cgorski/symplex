@@ -524,7 +524,9 @@ A kind or a unit of `symplex::quantities` is one row of
 `src/quantities/tables.rs`.  A new unit needs its line in
 `scripts/gen_pint_factors.py`, and no symbol may stand for two factors.  A new
 kind can change how an unnamed product prints: the special unit is used only
-while exactly one kind has the dimension.  Units and dimensions are written by
+while exactly one kind has the dimension, and not for a kind marked
+`only_named` (illuminance: an unnamed cd/m² can be a luminance, for which
+there is no kind).  Units and dimensions are written by
 one function, `base::dimension::write`.
 
 The symbol table keeps the dimension of a symbol beside its facts, under the

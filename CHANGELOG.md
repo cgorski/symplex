@@ -44,9 +44,12 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   difference of temperatures are two kinds, and so are hertz and radians per
   second; `quantity!` declares kinds of one's own.
 
-  What it does not do: radians count as a pure number; units known only at run
-  time (`"9.81 m/s^2"` in a file), vectors of quantities, decibels and
-  uncertainties are not there; there is no `f32`.
+  What it does not do: radians count as a pure number, so a frequency in
+  hertz times a torque passes as a power and is wrong by 2π; a temperature in
+  a product counts from absolute zero, and heating by 20 °C is written
+  `20.0 * CELSIUS_DEGREES`; units known only at run time (`"9.81 m/s^2"` in a
+  file), vectors of quantities, decibels and uncertainties are not there;
+  there is no `f32`.
 
   It replaces `symplex::units`, which stays for now and goes away in a later
   release.  The two do not mix.

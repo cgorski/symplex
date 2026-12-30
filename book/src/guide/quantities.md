@@ -104,8 +104,15 @@ fn main() {
     let noon = morning + 10.0 * KELVINS;
     assert_eq!(format!("{:.1}", noon.in_unit(CELSIUS)), "30.0");
     assert_eq!(format!("{:.1}", noon.in_unit(FAHRENHEIT)), "86.0");
+
+    // Heating a kilogram of water BY 20 °C: a distance, `CELSIUS_DEGREES`.
+    let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS));
+    let heat = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS_DEGREES));
+    assert_eq!(format!("{:.2}", heat.in_unit(KILOJOULE)), "83.72");
 }
 ```
+
+Take care in products: a `Temperature` counts from absolute zero there, because the gas law needs it. With `20.0 * CELSIUS` the heat above would be 1227 kJ, and the compiler does not object.
 
 ## Hertz and radians per second
 

@@ -114,10 +114,23 @@ pub trait SubKind<B> {
     type Out: QuantityKind;
 }
 
+/// The kinds with an opposite, `-a`: all but the places on an absolute
+/// scale.  `-(20 °C)` would be −566.3 °C.  A missing operator is reported in
+/// the compiler's own words, with the name of the rule in a note.
+pub trait Opposite {}
+#[diagnostic::do_not_recommend]
+impl<K: QuantityKind> Opposite for K where K::Class: rule::HasOpposite {}
+
 /// The rules, by the classes of the two sides.
 pub mod rule {
     use super::class::{Absolute, Bare, Plain, Twin};
     use super::{Point, QuantityKind};
+
+    /// The classes whose kinds have an opposite, `-a`.
+    pub trait HasOpposite {}
+    impl HasOpposite for Bare {}
+    impl HasOpposite for Plain {}
+    impl HasOpposite for Twin {}
 
     /// `A` and `B` may stand for each other.
     pub trait Same<A, B> {}

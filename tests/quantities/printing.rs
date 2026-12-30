@@ -175,3 +175,42 @@ fn sizes() {
     assert_eq!(size_of::<Length<f64>>(), 8);
     assert_eq!(size_of::<Length>(), size_of::<Ex>());
 }
+
+/// An unnamed cd/m² was printed as `lx` and mol/s as `kat`, because the
+/// library has one kind of each dimension.  A luminance is no illuminance
+/// (lx = lm/m²), a molar flow no catalytic activity: SI brochure, table 4.
+#[test]
+fn an_unnamed_product_is_not_taken_for_a_rare_kind() {
+    let screen = 250.0 * CANDELA / (1.0 * SQUARE_METER);
+    assert_eq!(screen.to_string(), "250 cd/m²");
+    assert_eq!(screen.name(), None);
+    let flow = 5.0 * MOLE / (1.0 * SECOND);
+    assert_eq!(flow.to_string(), "5 mol/s");
+    assert_eq!(flow.name(), None);
+    // With the name they have their unit.
+    assert_eq!(Illuminance::of(screen).to_string(), "250 lx");
+    assert_eq!(CatalyticActivity::of(flow).to_string(), "5 kat");
+}
+
+/// The unit stood behind the last term of a sum: `x + 1\,\mathrm{m}`, which
+/// reads "x plus one metre".  SI brochure, 5.4.7: `(x + 1) m`.
+#[test]
+fn a_sum_stands_in_parentheses_before_its_unit() {
+    let ctx = Context::new();
+    let l = (ctx.symbol("x") + 1) * METER;
+    let sum = l.si().to_latex();
+    assert_eq!(l.to_latex(), format!(r"\left({sum}\right)\,\mathrm{{m}}"));
+    let km = ((ctx.symbol("x") + 1) * KILOMETER).to_latex_in(KILOMETER);
+    assert_eq!(km, format!(r"\left({sum}\right)\,\mathrm{{km}}"));
+    // Nothing to separate: a product, and a sum without a unit.
+    assert_eq!((ctx.symbol("x") * METER).to_latex(), r"x\,\mathrm{m}");
+    let ratio = &l / &(ctx.int(1) * METER);
+    assert_eq!(ratio.to_latex(), sum);
+}
+
+/// A symbol of a user's own with `&`, `$` or `#`: LaTeX stops at a bare one.
+#[test]
+fn latex_escapes_the_symbols_of_own_units() {
+    const ODD: Unit<kind::Length> = METER.multiple("a_b%&$#", 1, 1);
+    assert_eq!(ODD.to_latex(), r"\mathrm{a\_b\%\&\$\#}");
+}

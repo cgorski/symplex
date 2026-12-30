@@ -33,10 +33,15 @@ impl<K> Quantity<K, f64> {
         Self::raw(self.value.max(other.value))
     }
 
-    /// Between `low` and `high`.  Unlike `f64::clamp` it does not panic:
-    /// with `low > high` the result is `low`.
+    /// Between `low` and `high`; NaN stays NaN, as for `f64::clamp`.
+    /// Unlike that it does not panic: with `low > high` the result is `low`,
+    /// and a bound that is NaN is none.
     #[inline]
     pub fn clamp(self, low: Self, high: Self) -> Self {
+        // `min` and `max` drop a NaN: it would come out as `high`.
+        if self.value.is_nan() {
+            return self;
+        }
         self.min(high).max(low)
     }
 
@@ -167,7 +172,8 @@ impl TryFrom<Time<f64>> for Duration {
 }
 
 /// `{"value": 5000.0, "unit": "m"}`: the value in SI units and the name of
-/// that unit in ASCII.
+/// that unit in ASCII.  NaN and the infinities have no JSON: `serde_json`
+/// writes `null`, as for an `f64`, and does not read it back.
 ///
 /// ```
 /// use symplex::quantities::{unit::*, Length, Mass};

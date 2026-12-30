@@ -1,0 +1,11 @@
+error[E0600]: cannot apply unary operator `-` to type `Quantity<symplex::quantities::kind::Temperature, f64>`
+ --> tests/ui_quantities/minus_a_temperature.rs:7:13
+  |
+7 |     let _ = -t;
+  |             ^^ cannot apply unary operator `-`
+  |
+note: `Absolute` does not implement `quantities::kinds::rule::HasOpposite`
+ --> src/quantities/kinds.rs
+  |
+  |     pub struct Absolute;
+  |     ^^^^^^^^^^^^^^^^^^^ `Absolute` is defined in another crate

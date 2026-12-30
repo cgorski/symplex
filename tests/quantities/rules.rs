@@ -133,3 +133,28 @@ fn quantities_and_units_travel_between_threads() {
     travels::<Unit<kind::Force>>();
     travels::<CompiledQuantity<(Mass<f64>,), kind::Force>>();
 }
+
+/// Minus a place has no meaning (`-(5 °C)` was −551.3 °C); minus a
+/// difference, and a negative number of degrees, have.
+/// `tests/ui_quantities/minus_a_temperature.rs` is the program that must not
+/// compile.
+#[test]
+fn a_difference_has_an_opposite() {
+    let (cold, hot) = (-5.0 * CELSIUS, 20.0 * CELSIUS);
+    assert_eq!((cold - hot).to_string(), (-(hot - cold)).to_string());
+    assert_eq!(format!("{:.6}", cold.in_unit(CELSIUS)), "-5.000000");
+    assert_eq!((-(3.0 * HERTZ)).to_string(), "-3 Hz");
+    assert_eq!((-(3.0 * METER / (1.0 * SECOND))).to_string(), "-3 m/s");
+}
+
+/// In a product a place counts from absolute zero, which the gas law needs,
+/// and heating *by* 20 °C takes the difference.  This holds what the module
+/// page says; with `CELSIUS` the first value is 1227 kJ (pint refuses it).
+#[test]
+fn a_temperature_in_a_product_counts_from_absolute_zero() {
+    let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS));
+    let by = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS_DEGREES));
+    assert!(by.is_close(83.72 * KILOJOULE, 1e-12), "{by}");
+    let to = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS));
+    assert!(to.is_close(4186.0 * 293.15 * JOULE, 1e-12), "{to}");
+}

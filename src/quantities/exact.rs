@@ -382,7 +382,8 @@ impl<K: QuantityKind> Quantity<K> {
     }
 
     /// The value in a unit, rounded to `digits` significant digits, with the
-    /// symbol of the unit.
+    /// symbol of the unit.  Zeros at the end are not written: `2.25 J`, also
+    /// with four digits.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -416,12 +417,16 @@ impl<K: QuantityKind> Quantity<K> {
 ///
 /// ```
 /// use symplex::prelude::*;
-/// use symplex::quantities::*;
+/// use symplex::quantities::{unit::*, *};
 ///
 /// let ctx = Context::new();
 /// quantities!(ctx; l: Length [Positive], g: Acceleration [Positive]);
-/// let period = Time::of(2 * (&l / &g).sqrt());
-/// assert_eq!(period.pow::<2>().simplify().to_string(), "4*l/g [s²]");
+/// // A pendulum.  `scaled` multiplies by an exact number that is no integer.
+/// let period = Time::of((&l / &g).sqrt().scaled(&(2 * ctx.pi())));
+/// let here = period
+///     .subs(&l, &(ctx.int(1) * METER))
+///     .subs(&g, &(ctx.int(1) * STANDARD_GRAVITY));
+/// assert_eq!(here.show(SECOND, 4)?, "2.006 s");
 /// # Ok::<(), SymplexError>(())
 /// ```
 #[macro_export]

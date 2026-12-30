@@ -458,7 +458,7 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`](crate::base::errors::SymplexError::InvalidArgument)
+    /// [`SymplexError::InvalidArgument`]
     /// if `name` is empty.
     ///
     /// ```
@@ -532,9 +532,9 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// - [`SymplexError::InvalidArgument`](crate::base::errors::SymplexError::InvalidArgument)
+    /// - [`SymplexError::InvalidArgument`]
     ///   if `name` is empty;
-    /// - [`SymplexError::ContradictoryAssumptions`](crate::base::errors::SymplexError::ContradictoryAssumptions)
+    /// - [`SymplexError::ContradictoryAssumptions`]
     ///   if the assumptions contradict each other or those declared before
     ///   once their consequences are drawn (`Positive` with `Negative`,
     ///   `Integer` with `Irrational`, `Positive` with `Zero`, …).
@@ -1123,10 +1123,10 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`](crate::base::errors::SymplexError::InvalidArgument)
+    /// [`SymplexError::InvalidArgument`]
     /// if the JSON is malformed or doesn't represent a valid `ExprTree`
     /// (as [`from_json`](Self::from_json)); this or
-    /// [`SymplexError::ContradictoryAssumptions`](crate::base::errors::SymplexError::ContradictoryAssumptions)
+    /// [`SymplexError::ContradictoryAssumptions`]
     /// if a declaration of the document contradicts what this context knows
     /// about the symbol.
     ///
@@ -1196,7 +1196,7 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// Returns [`SymplexError::InvalidArgument`](crate::base::errors::SymplexError::InvalidArgument) if the equations are not
+    /// Returns [`SymplexError::InvalidArgument`] if the equations are not
     /// linear in `variables` or the input is empty.
     ///
     /// # Examples

@@ -6,8 +6,8 @@ use std::ops;
 
 use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
 use super::kinds::{
-    AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Point, PureNumber, QuantityKind,
-    SubKind,
+    AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Opposite, Point, PureNumber,
+    QuantityKind, SubKind,
 };
 use super::num::{Exp, N1, N2, Z0};
 use super::storage::Storage;
@@ -281,7 +281,7 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
 
     /// Value and unit in LaTeX, in SI units: `5\,\mathrm{kg}/\mathrm{m}^{2}`.
     pub fn to_latex(&self) -> String {
-        latex(self.value.latex(), unit_of::<K>(Style::Latex))
+        latex(&self.value, &unit_of::<K>(Style::Latex))
     }
 
     /// Value and unit in LaTeX, in a unit of one's choice.
@@ -296,7 +296,7 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     where
         K: MeasuredIn<U>,
     {
-        latex(self.value.count_in(&unit).latex(), unit.to_latex())
+        latex(&self.value.count_in(&unit), &unit.to_latex())
     }
 }
 
@@ -323,6 +323,19 @@ impl<V: Storage> Frequency<V> {
     /// let f = Frequency::cycles(3000.0 / (1.0 * MINUTE));
     /// assert_eq!(f.to_string(), "50 Hz");
     /// assert_eq!(f.to_angular_velocity().in_unit(RPM), 3000.0);
+    /// ```
+    ///
+    /// **Not for a product with [`REVOLUTION`](super::unit::REVOLUTION),
+    /// [`DEGREE`](super::unit::DEGREE) or [`RADIAN`](super::unit::RADIAN)**:
+    /// a revolution is the angle 2π, so that product counts radians, and as a
+    /// frequency it is too large by 2π.  The compiler cannot see it.  Say
+    /// what it is and convert:
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, AngularVelocity};
+    ///
+    /// let w = AngularVelocity::radians(3000.0 * (REVOLUTION / MINUTE));
+    /// assert_eq!(format!("{:.9}", w.to_frequency()), "50.000000000 Hz");
     /// ```
     #[inline]
     pub fn cycles(q: Quantity<PerSecond, V>) -> Self {
@@ -388,21 +401,27 @@ pub(super) fn unit_of<K: QuantityKind>(style: Style) -> String {
     }
 }
 
-fn latex(value: String, unit: String) -> String {
+/// A sum stands in parentheses: `x + 1\,\mathrm{m}` would be x plus a metre.
+fn latex<V: Storage>(value: &V, unit: &str) -> String {
+    let number = value.latex();
     if unit.is_empty() {
-        value
+        number
+    } else if value.is_sum() {
+        format!(r"\left({number}\right)\,{unit}")
     } else {
-        format!(r"{value}\,{unit}")
+        format!(r"{number}\,{unit}")
     }
 }
 
 /// `5000 m`, in SI units.  `{:.2}` rounds, `{:#}` writes the unit in ASCII,
-/// `{:>12}` pads.  Below 10⁻⁵ and from 10¹⁶ on in powers of ten.
+/// `{:>12}` pads.  Below 10⁻⁵ and from 10¹⁶ on in powers of ten.  The plus
+/// sign of `{:+}` and the leading zeros of `{:08}` are ignored.
 ///
 /// An unnamed product is written in base units, `22.86 kg/m²`, or in the
 /// special unit if exactly one kind of the library has its dimension: a
 /// voltage times a current is `6 W`, a force times a length (an energy or a
-/// torque) is `6 kg·m²/s²`.
+/// torque) is `6 kg·m²/s²`.  `lx` and `kat` need the name: cd/m² can be a
+/// luminance and mol/s a molar flow.
 impl<K: QuantityKind> fmt::Display for Quantity<K, f64> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = text::number(self.value, f.precision());
@@ -519,7 +538,8 @@ macro_rules! number_op {
 number_op!(i64, Ex);
 number_op!(f64, f64);
 
-impl<K: QuantityKind, V: Storage> ops::Neg for Quantity<K, V> {
+/// Not for a place on an absolute scale: minus 20 °C is `-20.0 * CELSIUS`.
+impl<K: Opposite, V: Storage> ops::Neg for Quantity<K, V> {
     type Output = Quantity<K, V>;
     #[inline]
     fn neg(self) -> Self::Output {
@@ -527,7 +547,7 @@ impl<K: QuantityKind, V: Storage> ops::Neg for Quantity<K, V> {
     }
 }
 
-impl<K: QuantityKind, V: Storage> ops::Neg for &Quantity<K, V> {
+impl<K: Opposite, V: Storage> ops::Neg for &Quantity<K, V> {
     type Output = Quantity<K, V>;
     #[inline]
     fn neg(self) -> Self::Output {

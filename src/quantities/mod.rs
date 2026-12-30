@@ -120,8 +120,19 @@
 //! assert_eq!(format!("{:.6}", warmer.in_unit(CELSIUS)), "30.000000");
 //! ```
 //!
-//! Inside a product a degree is a distance: `WATT / (SQUARE_METER * CELSIUS)`
-//! is a W/(m²·K).
+//! In a product of *units* a degree is a distance: `WATT / (SQUARE_METER *
+//! CELSIUS)` is a W/(m²·K).  A *quantity* in a product counts from absolute
+//! zero, as the gas law `n * R * T` needs it: **20 °C is 293.15 K there.**
+//! What is heated *by* 20 °C takes a distance:
+//!
+//! ```
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS)); // water
+//! let heat = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS_DEGREES));
+//! assert_eq!(format!("{:.2}", heat.in_unit(KILOJOULE)), "83.72");
+//! // With `20.0 * CELSIUS` it would be 1227.13: from absolute zero to 20 °C.
+//! ```
 //!
 //! # Twins: hertz and radians per second
 //!
@@ -138,6 +149,9 @@
 //! let f = Frequency::cycles(50.0 / (1.0 * SECOND));
 //! assert_eq!(f.to_angular_velocity().in_unit(RPM), 3000.0);
 //! ```
+//!
+//! A [`REVOLUTION`](unit::REVOLUTION) is an angle, 2π: `3000.0 * (REVOLUTION /
+//! MINUTE)` counts radians and is no argument for `cycles`.
 //!
 //! [`AbsorbedDose`] and [`DoseEquivalent`] are twins as well:
 //! [`choose`](Quantity::choose) is the word for every such kind.
@@ -172,8 +186,8 @@
 //!
 //! An exact number comes from the context, `ctx.int(5) * KILOMETER`; an exact
 //! quantity is multiplied by integers, `2 * &q`, and by other exact numbers
-//! with [`scaled`](Quantity::scaled).  Comparisons of exact quantities have
-//! an answer that can be "unknown": [`lt`](Quantity::lt) is a condition, and
+//! with [`scaled`](Quantity::scaled), `q.scaled(&(2 * ctx.pi()))`.
+//! Comparisons of exact quantities have an answer that can be "unknown": [`lt`](Quantity::lt) is a condition, and
 //! [`is_less_than`](Quantity::is_less_than) a [`Truth`](crate::Truth).
 //!
 //! # Text
@@ -185,6 +199,19 @@
 //! | `{:#}` | `kg/m^2`, ASCII only |
 //! | [`to_latex`](Quantity::to_latex) | `5\,\mathrm{kg}/\mathrm{m}^{2}` |
 //! | [`show(unit, digits)`](Quantity::show) | an exact quantity in decimals, in the unit wanted |
+//!
+//! # What the compiler says first
+//!
+//! * `expected Quantity<Velocity, f64>, found Quantity<_, f64>`: a product has
+//!   no name yet, and a parameter or a field wants one.  Write
+//!   `Velocity::of(…)`.
+//! * `40.0 * NEWTON * METER`: units are multiplied in parentheses, `40.0 *
+//!   (NEWTON * METER)`; a constant as a factor is `1.0 * STANDARD_GRAVITY`.
+//! * `5 * METER`: a fast quantity is made from a float, `5.0 * METER`, an exact
+//!   one from the context, `ctx.int(5) * METER`.
+//! * `length > 0.0` and `a / b > 0.5`: compare with a quantity, `length >
+//!   Length::ZERO`, or with the number, `(a / b).number() > 0.5`.  The same
+//!   in `1.0 - (-t / tau).exp()`: `1.0 - (-t / tau).exp().number()`.
 //!
 //! # Kinds of one's own
 //!
@@ -203,7 +230,10 @@
 //!
 //! * **Radians count as a pure number.**  `h * w` with an angular velocity
 //!   passes as an energy although it is wrong by 2π: the right formula is
-//!   `ħ * w` or `h * f`.
+//!   `ħ * w` or `h * f`.  Hertz and radians per second are kept apart in sums,
+//!   in `of` and in `in_unit`, not in products.  With a frequency `f`,
+//!   `(f * t).sin()`, `Power::of(f * torque)` and `Velocity::of(f * radius)`
+//!   compile and are wrong by 2π: write `f.to_angular_velocity()` there.
 //! * **The context remembers the dimension of a symbol, not its kind.**  A
 //!   `T` declared as a time cannot become a temperature: that is an error.
 //!   But an energy `E` and a torque `E`, or an `f` in hertz and an `f` in

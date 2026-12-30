@@ -18,7 +18,9 @@ pub struct KindInfo {
     /// The coherent SI unit: symbols with their powers in half steps; empty
     /// if it has no special name.
     pub unit: &'static [(&'static str, i8)],
-    /// Does its dimension leave a choice (rad/s or Hz)?
+    /// Does its dimension leave a choice (rad/s or Hz), or belong to another
+    /// quantity too, for which the library has no kind (cd/m² is a
+    /// luminance and no illuminance)?  An unnamed product is not taken for it.
     pub is_choice: bool,
 }
 
@@ -85,8 +87,11 @@ macro_rules! kinds {
     };
     (@class plain) => { class::Plain };
     (@class twin) => { class::Twin };
+    // An ordinary kind whose name and unit an unnamed product does not get.
+    (@class only_named) => { class::Plain };
     (@class point) => { class::Absolute };
     (@choice twin) => { true };
+    (@choice only_named) => { true };
     (@choice $other:ident) => { false };
 }
 
@@ -215,10 +220,10 @@ kinds! {
     plain MolarMass [Z0 P1 Z0 Z0 Z0 N1 Z0] [];
     /// An amount of substance per volume.
     plain Concentration [N3 Z0 Z0 Z0 Z0 P1 Z0] [];
-    /// A catalytic activity.
-    plain CatalyticActivity [Z0 Z0 N1 Z0 Z0 P1 Z0] [("kat", 2)];
-    /// An illuminance.
-    plain Illuminance [N2 Z0 Z0 Z0 Z0 Z0 P1] [("lx", 2)];
+    /// A catalytic activity.  An unnamed mol/s is printed as such: it can be a molar flow.
+    only_named CatalyticActivity [Z0 Z0 N1 Z0 Z0 P1 Z0] [("kat", 2)];
+    /// An illuminance.  An unnamed cd/m² is printed as such: it can be a luminance.
+    only_named Illuminance [N2 Z0 Z0 Z0 Z0 Z0 P1] [("lx", 2)];
     /// An energy per mass.
     plain SpecificEnergy [P2 Z0 N2 Z0 Z0 Z0 Z0] [("J", 2), ("kg", -2)];
     /// An absorbed dose of radiation.  Not a [`DoseEquivalent`], although the dimensions agree.

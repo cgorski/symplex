@@ -115,3 +115,30 @@ fn a_spent_budget_decides_nothing() -> Result<(), symplex::errors::SymplexError>
     assert!(root.is_less_than(&one).is_false());
     Ok(())
 }
+
+/// `clamp` was `min` and then `max`, which both drop a NaN: a broken value
+/// came out as the upper bound, `2 m`.  Oracle: `f64::clamp`.
+#[test]
+fn clamp_keeps_nan() {
+    let (low, high) = (1.0 * METER, 2.0 * METER);
+    assert!((f64::NAN * METER).clamp(low, high).si().is_nan());
+    for x in [f64::NEG_INFINITY, -1.0, 1.0, 1.5, 2.0, 3.0, f64::INFINITY] {
+        assert_eq!(*(x * METER).clamp(low, high).si(), x.clamp(1.0, 2.0));
+    }
+}
+
+/// The ways out that the module page names under "What the compiler says
+/// first".
+#[test]
+fn what_the_page_advises_compiles() {
+    let torque = Torque::of(40.0 * (NEWTON * METER));
+    assert_eq!(torque.to_string(), "40 N·m");
+    let (t, tau) = (0.47 * SECOND, 0.47 * SECOND);
+    let charged = 5.0 * VOLT * (1.0 - (-t / tau).exp().number());
+    // 5(1 - 1/e), mpmath.
+    assert!(
+        charged.is_close(3.160_602_794_142_788_4 * VOLT, 1e-15),
+        "{charged}"
+    );
+    assert!(t > Time::ZERO && (t / tau).number() > 0.5);
+}

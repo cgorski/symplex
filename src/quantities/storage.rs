@@ -3,6 +3,7 @@
 use super::text;
 use super::units::Unit;
 use crate::api::expr::Ex;
+use crate::base::node::ExprNode;
 
 /// How the number of a quantity is kept: [`Ex`] exact and symbolic, `f64`
 /// fast.  Every rule is written once, for both.
@@ -37,6 +38,8 @@ pub trait Arithmetic: Clone + Sized + 'static {
     /// `self`, in SI units, counted in `unit`.
     fn count_in<K>(&self, unit: &Unit<K>) -> Self;
     fn latex(&self) -> String;
+    /// Is the number written as a sum, which needs parentheses before a unit?
+    fn is_sum(&self) -> bool;
 }
 
 impl Arithmetic for f64 {
@@ -121,6 +124,9 @@ impl Arithmetic for f64 {
     fn latex(&self) -> String {
         text::latex_number(*self)
     }
+    fn is_sum(&self) -> bool {
+        false
+    }
 }
 
 impl Arithmetic for Ex {
@@ -179,5 +185,11 @@ impl Arithmetic for Ex {
     }
     fn latex(&self) -> String {
         self.to_latex()
+    }
+    fn is_sum(&self) -> bool {
+        matches!(
+            self.inner.read().arena.node(self.raw_id()),
+            ExprNode::Add(..)
+        )
     }
 }
