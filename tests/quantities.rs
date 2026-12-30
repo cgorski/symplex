@@ -7,6 +7,8 @@
 
 #[path = "quantities/conveniences.rs"]
 mod conveniences;
+#[path = "quantities/first_programs.rs"]
+mod first_programs;
 #[path = "quantities/own_kinds.rs"]
 mod own_kinds;
 #[path = "quantities/printing.rs"]

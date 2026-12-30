@@ -2006,12 +2006,16 @@ impl     Add<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Add<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Add<Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Add<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     AddAssign<&Expr<Numeric>> for symplex::expr::Ex
@@ -2086,12 +2090,16 @@ impl     Sub<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Sub<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Sub<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     SubAssign<&Expr<Numeric>> for symplex::expr::Ex
@@ -5111,32 +5119,42 @@ type     symplex::quantities::Force<V = Ex> = Quantity<symplex::quantities::kind
 type     symplex::quantities::FractureToughness<V = Ex> = Quantity<FractureToughness, V>
 type     symplex::quantities::Frequency<V = Ex> = Quantity<symplex::quantities::kind::Frequency, V>
 type     symplex::quantities::HeatCapacity<V = Ex> = Quantity<HeatCapacity, V>
+type     symplex::quantities::HeatFlux<V = Ex> = Quantity<HeatFlux, V>
 type     symplex::quantities::HeatTransferCoefficient<V = Ex> = Quantity<HeatTransferCoefficient, V>
 type     symplex::quantities::Illuminance<V = Ex> = Quantity<Illuminance, V>
 type     symplex::quantities::Inductance<V = Ex> = Quantity<symplex::quantities::kind::Inductance, V>
 type     symplex::quantities::Jerk<V = Ex> = Quantity<Jerk, V>
 type     symplex::quantities::KinematicViscosity<V = Ex> = Quantity<KinematicViscosity, V>
 type     symplex::quantities::Length<V = Ex> = Quantity<symplex::quantities::kind::Length, V>
+type     symplex::quantities::Luminance<V = Ex> = Quantity<Luminance, V>
 type     symplex::quantities::LuminousFlux<V = Ex> = Quantity<LuminousFlux, V>
 type     symplex::quantities::LuminousIntensity<V = Ex> = Quantity<LuminousIntensity, V>
 type     symplex::quantities::MagneticFlux<V = Ex> = Quantity<symplex::quantities::kind::MagneticFlux, V>
 type     symplex::quantities::MagneticFluxDensity<V = Ex> = Quantity<MagneticFluxDensity, V>
 type     symplex::quantities::Mass<V = Ex> = Quantity<symplex::quantities::kind::Mass, V>
 type     symplex::quantities::MassFlow<V = Ex> = Quantity<MassFlow, V>
+type     symplex::quantities::MolarFlow<V = Ex> = Quantity<MolarFlow, V>
 type     symplex::quantities::MolarMass<V = Ex> = Quantity<MolarMass, V>
 type     symplex::quantities::MomentOfInertia<V = Ex> = Quantity<symplex::quantities::kind::MomentOfInertia, V>
 type     symplex::quantities::Momentum<V = Ex> = Quantity<symplex::quantities::kind::Momentum, V>
 type     symplex::quantities::Per<A, B> = Quantity<<DimOf<A> as DimDiv<DimOf<B>>>::Out, <A as IsQuantity>::Storage>
 type     symplex::quantities::Permeability<V = Ex> = Quantity<Permeability, V>
 type     symplex::quantities::Permittivity<V = Ex> = Quantity<Permittivity, V>
+trait    symplex::quantities::Point: QuantityKind<Class = Absolute>
+type     symplex::quantities::Point::AboveZero: QuantityKind  [required]
+type     symplex::quantities::Point::Difference: QuantityKind  [required]
 type     symplex::quantities::Pow<A, const N: i8> = Quantity<<DimOf<A> as DimPow<Exp<N>>>::Out, <A as IsQuantity>::Storage>
 type     symplex::quantities::Power<V = Ex> = Quantity<symplex::quantities::kind::Power, V>
 type     symplex::quantities::Pressure<V = Ex> = Quantity<symplex::quantities::kind::Pressure, V>
 struct   symplex::quantities::Quantity<K, V = Ex>  [private fields]
 const    <K> symplex::quantities::Quantity<K, f64>::ZERO: Self
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::above_zero<A>(q: Quantity<A, V>) -> Self where K: Point, A: Compatible<<K as Point>::Difference>
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::above_zero<A>(q: Quantity<A, V>) -> Self where K: Point, A: Compatible<<K as Point>::AboveZero>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::abs(&self) -> Self
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atan2<B>(&self, x: &Quantity<B, V>) -> Quantity<symplex::quantities::kind::Angle, V> where K: Compatible<B>
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::absolute<D: QuantityKind>(&self) -> Quantity<D, V> where K: Point<AboveZero = D>
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::acos(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::asin(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atan(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atan2<B>(&self, x: &Quantity<B, V>) -> Quantity<symplex::quantities::kind::Angle, V> where K: Factor + Compatible<B>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::choose(q: Quantity<<K as QuantityKind>::Dim, V>) -> Self where K: Choice
 method   <K> symplex::quantities::Quantity<K, f64>::clamp(self, low: Self, high: Self) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::compile<A: CompileArgs>(&self, args: A) -> Result<CompiledQuantity<<A as CompileArgs>::Values, K>, SymplexError>
@@ -5150,9 +5168,10 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::exp(
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::Ratio, V>::from_number(value: V) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::ge<B>(&self, other: &Quantity<B>) -> BoolEx where K: Compatible<B>  #[must_use]
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::gt<B>(&self, other: &Quantity<B>) -> BoolEx where K: Compatible<B>  #[must_use]
+method   <K: Factor> symplex::quantities::Quantity<K, f64>::hypot<B>(self, other: Quantity<B, f64>) -> Self where B: Compatible<K>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::in_unit<U>(&self, unit: Unit<U>) -> V where K: MeasuredIn<U>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::infinity(ctx: &Context) -> Self
-method   <K: QuantityKind> symplex::quantities::Quantity<K>::integrate_over<X, A, B>(&self, var: &Quantity<X>, from: &Quantity<A>, to: &Quantity<B>) -> Result<Quantity<<<K as QuantityKind>::Dim as DimMul<<X as QuantityKind>::Dim>>::Out>, SymplexError> where X: QuantityKind, A: Compatible<X>, B: Compatible<X>, <K as QuantityKind>::Dim: DimMul<<X as QuantityKind>::Dim>
+method   <K: QuantityKind> symplex::quantities::Quantity<K>::integrate_over<X, A, B>(&self, var: &Quantity<X>, from: &Quantity<A>, to: &Quantity<B>) -> Result<Quantity<<<K as QuantityKind>::Dim as DimMul<<X as QuantityKind>::Dim>>::Out>, SymplexError> where X: QuantityKind, A: Compatible<X>, B: Compatible<X>, K: Factor, <K as QuantityKind>::Dim: DimMul<<X as QuantityKind>::Dim>
 method   <K> symplex::quantities::Quantity<K, f64>::is_close<B>(self, other: Quantity<B, f64>, relative: f64) -> bool where K: Compatible<B>
 method   <K> symplex::quantities::Quantity<K, f64>::is_finite(self) -> bool
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::is_greater_than<B>(&self, other: &Quantity<B>) -> Truth where K: Compatible<B>
@@ -5166,19 +5185,20 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::name
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::number(&self) -> V where K: symplex::quantities::kinds::PureNumber
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::of<A: Compatible<K>>(q: Quantity<A, V>) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::piecewise(arms: &[(&Self, &BoolEx)]) -> Result<Self, SymplexError>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::pow<const N: i8>(&self) -> Quantity<<<K as QuantityKind>::Dim as DimPow<Exp<N>>>::Out, V> where <K as QuantityKind>::Dim: DimPow<Exp<N>>
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::pow<const N: i8>(&self) -> Quantity<<<K as QuantityKind>::Dim as DimPow<Exp<N>>>::Out, V> where K: Factor, <K as QuantityKind>::Dim: DimPow<Exp<N>>
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularAcceleration, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, V>) -> Self
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularVelocity, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, V>) -> Self
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::scaled(&self, by: &V) -> Self
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::scaled(&self, by: &V) -> Self where K: Factor
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::show<U>(&self, unit: Unit<U>, digits: u32) -> Result<String, SymplexError> where K: MeasuredIn<U>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::si(&self) -> &V
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::simplify(&self) -> Self  #[must_use]
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sin(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: symplex::quantities::kinds::PureNumber
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::solve_eq<B, X>(&self, rhs: &Quantity<B>, var: &Quantity<X>) -> Result<Vec<Quantity<X>>, SymplexError> where K: Compatible<B>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sqrt<O: QuantityKind>(&self) -> Quantity<O, V> where <K as QuantityKind>::Dim: DimRoot<Out = O>
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sqrt<O: QuantityKind>(&self) -> Quantity<O, V> where K: Factor, <K as QuantityKind>::Dim: DimRoot<Out = O>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::subs<X, B>(&self, var: &Quantity<X>, by: &Quantity<B>) -> Self where B: Compatible<X>  #[must_use]
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::symbol(ctx: &Context, name: &str) -> Result<Self, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::symbol_with(ctx: &Context, name: &str, assumptions: &[Assumption]) -> Result<Self, SymplexError>
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::tan(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: symplex::quantities::kinds::PureNumber
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::Frequency, V>::to_angular_velocity(&self) -> symplex::quantities::AngularVelocity<V>
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularVelocity, V>::to_frequency(&self) -> symplex::quantities::Frequency<V>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::to_latex(&self) -> String
@@ -5187,10 +5207,26 @@ method   <K: QuantityKind> symplex::quantities::Quantity<K>::total<'a>(ctx: &Con
 method   <K> symplex::quantities::Quantity<K, f64>::total_cmp(&self, other: &Self) -> Ordering
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::unnamed(self) -> Quantity<<K as QuantityKind>::Dim, V>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::zero(ctx: &Context) -> Self
+impl     <K: PlusNumber> Add<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Add<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Add<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
+impl     <K: PlusNumber> Add<&Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Add<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Add<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
+impl     <K: PlusNumber> Add<Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Add<Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Add<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Add<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B, V: Storage> AddAssign<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: AddKind<B, Out = A>
 impl     <K, V: Clone> Clone for symplex::quantities::Quantity<K, V>
 impl     <K> Copy for symplex::quantities::Quantity<K, f64>
@@ -5199,32 +5235,45 @@ impl     <K> Default for symplex::quantities::Quantity<K, f64>
 impl     <'de, K: QuantityKind> Deserialize<'de> for symplex::quantities::Quantity<K, f64>
 impl     <K: QuantityKind> Display for symplex::quantities::Quantity<K, f64>
 impl     <K: QuantityKind> Display for symplex::quantities::Quantity<K>
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <K: QuantityKind> Div<&Quantity<K, f64>> for f64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
-impl     <K: QuantityKind> Div<&Quantity<K>> for i64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <K: QuantityKind> Div<Quantity<K, f64>> for f64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
-impl     <K: QuantityKind> Div<Quantity<K>> for i64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
-impl     <K: QuantityKind> Div<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
-impl     <K: QuantityKind> Div<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
-impl     <K: QuantityKind> Div<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
-impl     <K: QuantityKind> Div<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
-impl     <K> DivAssign<f64> for symplex::quantities::Quantity<K, f64>
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <K: QuantityKind> Mul<&Quantity<K, f64>> for f64 { type Output = Quantity<K, f64> }
-impl     <K: QuantityKind> Mul<&Quantity<K>> for i64 { type Output = Quantity<K> }
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <K: QuantityKind> Mul<Quantity<K, f64>> for f64 { type Output = Quantity<K, f64> }
-impl     <K: QuantityKind> Mul<Quantity<K>> for i64 { type Output = Quantity<K> }
-impl     <K: QuantityKind> Mul<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
-impl     <K: QuantityKind> Mul<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
-impl     <K: QuantityKind> Mul<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
-impl     <K: QuantityKind> Mul<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
-impl     <K> MulAssign<f64> for symplex::quantities::Quantity<K, f64>
+impl     <A, B, V: Storage> Div<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <A, B, V: Storage> Div<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <K: QuantityKind + Factor> Div<&Quantity<K, f64>> for f64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
+impl     <K: QuantityKind + Factor> Div<&Quantity<K>> for i64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<&Unit<B>> for &symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<&Unit<B>> for symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <A, B, V: Storage> Div<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <A, B, V: Storage> Div<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <K: QuantityKind + Factor> Div<Quantity<K, f64>> for f64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
+impl     <K: QuantityKind + Factor> Div<Quantity<K>> for i64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<Unit<B>> for &symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<Unit<B>> for symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <K: QuantityKind + Factor> Div<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
+impl     <K: QuantityKind + Factor> Div<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
+impl     <K: QuantityKind + Factor> Div<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
+impl     <K: QuantityKind + Factor> Div<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
+impl     <K: Factor> DivAssign<f64> for symplex::quantities::Quantity<K, f64>
+impl     <K, V, L, M, T, I, H, N, J> From<Quantity<symplex::quantities::Dim<L, M, T, I, H, N, J>, V>> for symplex::quantities::Quantity<K, V> where K: QuantityKind<Class = Plain>, symplex::quantities::Dim<L, M, T, I, H, N, J>: NameByInto<K>  #[doc(hidden)]
+impl     <K: QuantityKind> Mul<&Expr<Numeric>> for &symplex::quantities::Quantity<K> where Quantity<K>: ExpressionAfterQuantity { type Output = Quantity<K> }  #[doc(hidden)]
+impl     <K: QuantityKind> Mul<&Expr<Numeric>> for symplex::quantities::Quantity<K> where Quantity<K>: ExpressionAfterQuantity { type Output = Quantity<K> }  #[doc(hidden)]
+impl     <A, B, V: Storage> Mul<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <A, B, V: Storage> Mul<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <K: QuantityKind + Factor> Mul<&Quantity<K, f64>> for f64 { type Output = Quantity<K, f64> }
+impl     <K: QuantityKind + Factor> Mul<&Quantity<K>> for i64 { type Output = Quantity<K> }
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<&Unit<B>> for &symplex::quantities::Quantity<A, V> where Unit<B>: UnitAfterQuantity, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<&Unit<B>> for symplex::quantities::Quantity<A, V> where Unit<B>: UnitAfterQuantity, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <K: QuantityKind> Mul<Expr<Numeric>> for &symplex::quantities::Quantity<K> where Quantity<K>: ExpressionAfterQuantity { type Output = Quantity<K> }  #[doc(hidden)]
+impl     <K: QuantityKind> Mul<Expr<Numeric>> for symplex::quantities::Quantity<K> where Quantity<K>: ExpressionAfterQuantity { type Output = Quantity<K> }  #[doc(hidden)]
+impl     <A, B, V: Storage> Mul<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <A, B, V: Storage> Mul<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
+impl     <K: QuantityKind + Factor> Mul<Quantity<K, f64>> for f64 { type Output = Quantity<K, f64> }
+impl     <K: QuantityKind + Factor> Mul<Quantity<K>> for i64 { type Output = Quantity<K> }
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<Unit<B>> for &symplex::quantities::Quantity<A, V> where Unit<B>: UnitAfterQuantity, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <A: QuantityKind, B: QuantityKind, V: Storage> Mul<Unit<B>> for symplex::quantities::Quantity<A, V> where Unit<B>: UnitAfterQuantity, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
+impl     <K: QuantityKind + Factor> Mul<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
+impl     <K: QuantityKind + Factor> Mul<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
+impl     <K: QuantityKind + Factor> Mul<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
+impl     <K: QuantityKind + Factor> Mul<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
+impl     <K: Factor> MulAssign<f64> for symplex::quantities::Quantity<K, f64>
 impl     <K: Opposite, V: Storage> Neg for &symplex::quantities::Quantity<K, V> { type Output = Quantity<K, V> }
 impl     <K: Opposite, V: Storage> Neg for symplex::quantities::Quantity<K, V> { type Output = Quantity<K, V> }
 impl     <A: Compatible<B>, B> PartialEq<Quantity<B, f64>> for symplex::quantities::Quantity<A, f64>
@@ -5232,10 +5281,26 @@ impl     <A: Compatible<B>, B> PartialOrd<Quantity<B, f64>> for symplex::quantit
 impl     <K, V> RefUnwindSafe for symplex::quantities::Quantity<K, V> where V: RefUnwindSafe, PhantomData<fn() -> K>: RefUnwindSafe
 impl     <K, V> Send for symplex::quantities::Quantity<K, V> where V: Send, PhantomData<fn() -> K>: Send
 impl     <K: QuantityKind> Serialize for symplex::quantities::Quantity<K, f64>
+impl     <K: PlusNumber> Sub<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Sub<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Sub<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
+impl     <K: PlusNumber> Sub<&Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Sub<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Sub<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
+impl     <K: PlusNumber> Sub<Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Sub<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
+impl     <K: PlusNumber> Sub<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B, V: Storage> SubAssign<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B, Out = A>
 impl     <K, V> Sync for symplex::quantities::Quantity<K, V> where V: Sync, PhantomData<fn() -> K>: Sync
 impl     TryFrom<Quantity<symplex::quantities::kind::Time, f64>> for Duration { type Error = SymplexError }
@@ -5264,6 +5329,7 @@ type     symplex::quantities::SurfaceTension<V = Ex> = Quantity<SurfaceTension, 
 type     symplex::quantities::Temperature<V = Ex> = Quantity<symplex::quantities::kind::Temperature, V>
 type     symplex::quantities::TemperatureDifference<V = Ex> = Quantity<TemperatureDifference, V>
 type     symplex::quantities::ThermalConductivity<V = Ex> = Quantity<ThermalConductivity, V>
+type     symplex::quantities::ThermodynamicTemperature<V = Ex> = Quantity<ThermodynamicTemperature, V>
 type     symplex::quantities::Time<V = Ex> = Quantity<symplex::quantities::kind::Time, V>
 type     symplex::quantities::Times<A, B> = Quantity<<DimOf<A> as DimMul<DimOf<B>>>::Out, <A as IsQuantity>::Storage>
 type     symplex::quantities::Torque<V = Ex> = Quantity<symplex::quantities::kind::Torque, V>
@@ -5290,6 +5356,7 @@ method   <K> symplex::quantities::Unit<K>::try_scaled(symbol: &'static str, num:
 impl     <A: QuantityKind, B: QuantityKind> Div<Unit<B>> for symplex::quantities::Unit<A> where <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Unit<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out> }
 impl     <A: QuantityKind, B: QuantityKind> Mul<Unit<B>> for symplex::quantities::Unit<A> where <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Unit<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out> }
 impl     <K> Mul<Unit<K>> for f64 { type Output = Quantity<K, f64> }
+impl     <K> Mul<Unit<K>> for i32 where Unit<K>: UnitAfterInteger { type Output = Quantity<K, f64> }  #[doc(hidden)]
 impl     <K> RefUnwindSafe for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: RefUnwindSafe
 impl     <K> Send for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: Send
 impl     <K> Sync for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: Sync
@@ -5343,6 +5410,7 @@ struct   symplex::quantities::class::Twin  [unit]
 impls    symplex::quantities::class::Twin: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 mod      symplex::quantities::kind
 struct   symplex::quantities::kind::AbsolutePressure  [unit]
+impl     Point for symplex::quantities::kind::AbsolutePressure { type AboveZero = symplex::quantities::kind::Pressure; type Difference = symplex::quantities::kind::Pressure }
 impl     QuantityKind for symplex::quantities::kind::AbsolutePressure { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Absolute; type Dim = symplex::quantities::Dim<symplex::quantities::num::N1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::AbsolutePressure: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::AbsorbedDose  [unit]
@@ -5432,6 +5500,9 @@ impls    symplex::quantities::kind::Frequency: RefUnwindSafe + Send + Sync + Unp
 struct   symplex::quantities::kind::HeatCapacity  [unit]
 impl     QuantityKind for symplex::quantities::kind::HeatCapacity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::HeatCapacity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::kind::HeatFlux  [unit]
+impl     QuantityKind for symplex::quantities::kind::HeatFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impls    symplex::quantities::kind::HeatFlux: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::HeatTransferCoefficient  [unit]
 impl     QuantityKind for symplex::quantities::kind::HeatTransferCoefficient { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::HeatTransferCoefficient: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
@@ -5450,6 +5521,9 @@ impls    symplex::quantities::kind::KinematicViscosity: RefUnwindSafe + Send + S
 struct   symplex::quantities::kind::Length  [unit]
 impl     QuantityKind for symplex::quantities::kind::Length { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::Length: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::kind::Luminance  [unit]
+impl     QuantityKind for symplex::quantities::kind::Luminance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1> }
+impls    symplex::quantities::kind::Luminance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::LuminousFlux  [unit]
 impl     QuantityKind for symplex::quantities::kind::LuminousFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1> }
 impls    symplex::quantities::kind::LuminousFlux: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
@@ -5468,6 +5542,9 @@ impls    symplex::quantities::kind::Mass: RefUnwindSafe + Send + Sync + Unpin + 
 struct   symplex::quantities::kind::MassFlow  [unit]
 impl     QuantityKind for symplex::quantities::kind::MassFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::MassFlow: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::kind::MolarFlow  [unit]
+impl     QuantityKind for symplex::quantities::kind::MolarFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0> }
+impls    symplex::quantities::kind::MolarFlow: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MolarMass  [unit]
 impl     QuantityKind for symplex::quantities::kind::MolarMass { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::MolarMass: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
@@ -5517,6 +5594,7 @@ struct   symplex::quantities::kind::SurfaceTension  [unit]
 impl     QuantityKind for symplex::quantities::kind::SurfaceTension { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::SurfaceTension: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Temperature  [unit]
+impl     Point for symplex::quantities::kind::Temperature { type AboveZero = ThermodynamicTemperature; type Difference = TemperatureDifference }
 impl     QuantityKind for symplex::quantities::kind::Temperature { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Absolute; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::Temperature: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::TemperatureDifference  [unit]
@@ -5525,6 +5603,9 @@ impls    symplex::quantities::kind::TemperatureDifference: RefUnwindSafe + Send 
 struct   symplex::quantities::kind::ThermalConductivity  [unit]
 impl     QuantityKind for symplex::quantities::kind::ThermalConductivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::ThermalConductivity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::kind::ThermodynamicTemperature  [unit]
+impl     QuantityKind for symplex::quantities::kind::ThermodynamicTemperature { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impls    symplex::quantities::kind::ThermodynamicTemperature: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Time  [unit]
 impl     QuantityKind for symplex::quantities::kind::Time { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
 impls    symplex::quantities::kind::Time: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
@@ -7763,6 +7844,8 @@ method   symplex::symbol::Symbol::name(&self) -> String  #[must_use]
 impl     Add for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Add<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for f64 { type Output = Expr<Numeric> }
@@ -7770,6 +7853,8 @@ impl     Add<&Symbol> for i64 { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Add<Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Add<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Add<Symbol> for f64 { type Output = Expr<Numeric> }
@@ -7829,6 +7914,8 @@ impl     !RefUnwindSafe for symplex::symbol::Symbol
 impl     Sub for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Sub<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for f64 { type Output = Expr<Numeric> }
@@ -7836,6 +7923,8 @@ impl     Sub<&Symbol> for i64 { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     Sub<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<Symbol> for f64 { type Output = Expr<Numeric> }
