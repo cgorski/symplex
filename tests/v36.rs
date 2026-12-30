@@ -180,6 +180,28 @@ mod v36_s19n_num;
 mod v36_s19q_quadrature;
 #[path = "v36/v36_s19r_f64_integrands.rs"]
 mod v36_s19r_f64_integrands;
+#[path = "v36/v36_s20s_slow.rs"]
+mod v36_s20s_slow;
+#[path = "v36/v36_s20e_symbols.rs"]
+mod v36_s20e_symbols;
+#[path = "v36/v36_s20u_units.rs"]
+mod v36_s20u_units;
+#[path = "v36/v36_s20t_truth.rs"]
+mod v36_s20t_truth;
+#[path = "v36/v36_s20v_symbol.rs"]
+mod v36_s20v_symbol;
+#[path = "v36/v36_s20r_errors.rs"]
+mod v36_s20r_errors;
+#[path = "v36/v36_s20b_checkpoints.rs"]
+mod v36_s20b_checkpoints;
+#[path = "v36/v36_s20a_region.rs"]
+mod v36_s20a_region;
+#[path = "v36/v36_s20x_textbook.rs"]
+mod v36_s20x_textbook;
+#[path = "v36/v36_s20h_zeros.rs"]
+mod v36_s20h_zeros;
+#[path = "v36/v36_s20p_proofs.rs"]
+mod v36_s20p_proofs;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]
