@@ -4,37 +4,12 @@ use super::dim::{DimDiv, DimMul};
 use super::kinds::{AddKind, Compatible, MeasuredIn, QuantityKind};
 use super::quantity::{Integral, Quantity};
 use super::units::Unit;
-use crate::api::context::{Context, ContextInner};
+use crate::api::context::Context;
 use crate::api::expr::{BoolEx, Ex};
-use crate::base::assumptions::{Assumption, Assumptions};
+use crate::base::assumptions::Assumption;
 use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
-use crate::base::node::ExprId;
 use crate::base::truth::Truth;
-
-/// Declares the symbol `name` with `facts`.  The symbol table does not know
-/// dimensions yet: `_dimension` is ignored.
-fn declare_with_dimension(
-    inner: &mut ContextInner,
-    name: &str,
-    facts: &[Assumption],
-    _dimension: Option<DimValue>,
-) -> Result<ExprId, SymplexError> {
-    if name.is_empty() {
-        return Err(SymplexError::invalid_argument(
-            "Quantity::symbol",
-            "symbol name cannot be empty",
-        ));
-    }
-    let known = inner
-        .arena
-        .symbols
-        .get(name)
-        .map(|id| inner.arena.symbol_assumptions(id))
-        .unwrap_or_default();
-    let declared = Assumptions::declare(name, known, facts)?;
-    Ok(inner.declare(name, declared))
-}
 
 /// The answer to a condition, as far as `eval` decides it.
 fn decide(condition: &BoolEx) -> Truth {
@@ -71,12 +46,39 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
-    /// In one context a name is one symbol: `T` for a temperature and `T`
-    /// for a period are the same `T` in a formula, so use two names.
+    /// In one context a name is one symbol, and the context remembers its
+    /// dimension: a `T` declared as a time cannot become a temperature.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Temperature, Time};
+    ///
+    /// let ctx = Context::new();
+    /// let period = Time::symbol(&ctx, "T")?;
+    /// assert_eq!(Time::symbol(&ctx, "T")?.si(), period.si()); // the same symbol
+    /// let e = Temperature::symbol(&ctx, "T").unwrap_err();
+    /// assert_eq!(
+    ///     e.to_string(),
+    ///     "symbol declaration: invalid argument: `T` is already declared as a time (s) \
+    ///      in this context; use another name"
+    /// );
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// It remembers the dimension and not the kind.  Two kinds of one
+    /// dimension, such as [`Energy`](super::Energy) and
+    /// [`Torque`](super::Torque), [`Frequency`](super::Frequency) and
+    /// [`AngularVelocity`](super::AngularVelocity), or
+    /// [`Temperature`](super::Temperature) and
+    /// [`TemperatureDifference`](super::TemperatureDifference), get **the
+    /// same symbol** for the same name, without an error: `f` in hertz and
+    /// `f` in radians per second are one unknown in a formula.  Give them
+    /// two names.
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`] if `name` is empty.
+    /// [`SymplexError::InvalidArgument`] if `name` is empty, or already
+    /// declared with another dimension.
     pub fn symbol(ctx: &Context, name: &str) -> Result<Self, SymplexError> {
         Self::symbol_with(ctx, name, &[])
     }
@@ -96,16 +98,18 @@ impl<K: QuantityKind> Quantity<K> {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`] if `name` is empty,
+    /// [`SymplexError::InvalidArgument`] if `name` is empty, or already
+    /// declared with another dimension,
     /// [`SymplexError::ContradictoryAssumptions`] if the assumptions
     /// contradict each other or what was declared for `name` before.
+    /// Nothing is declared then.
     pub fn symbol_with(
         ctx: &Context,
         name: &str,
         assumptions: &[Assumption],
     ) -> Result<Self, SymplexError> {
         let mut inner = ctx.inner.write();
-        let id = declare_with_dimension(&mut inner, name, assumptions, Some(K::DIM))?;
+        let id = inner.declare_with_dimension(name, assumptions, Some(K::DIM))?;
         drop(inner);
         Ok(Self::raw(ctx.make_ex(id)))
     }
@@ -406,8 +410,8 @@ impl<K: QuantityKind> Quantity<K> {
 /// Declares symbols with their kinds, each as a `let` binding.
 ///
 /// Assumptions stand in brackets behind the kind.  A declaration can fail
-/// (assumptions that contradict earlier ones), and the macro passes the
-/// error on with `?`: use it in a function that returns
+/// (assumptions that contradict earlier ones, a name that has another
+/// dimension already), and the macro passes the error on with `?`: use it in a function that returns
 /// `Result<_, E>` with `E: From<SymplexError>`.
 ///
 /// ```

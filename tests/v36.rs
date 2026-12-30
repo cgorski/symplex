@@ -202,6 +202,8 @@ mod v36_s20u_units;
 mod v36_s20v_symbol;
 #[path = "v36/v36_s20x_textbook.rs"]
 mod v36_s20x_textbook;
+#[path = "v36/v36_s21c_dimensions.rs"]
+mod v36_s21c_dimensions;
 #[path = "v36/v36_s21t_triage.rs"]
 mod v36_s21t_triage;
 #[path = "v36/v36_w10_poly.rs"]
@@ -248,5 +250,3 @@ mod v36_w8b_deciders;
 mod v36_w8c_truth;
 #[path = "v36/v36_w9_budgets.rs"]
 mod v36_w9_budgets;
-#[path = "v36/v36_s21c_dimensions.rs"]
-mod v36_s21c_dimensions;

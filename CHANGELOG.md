@@ -8,6 +8,64 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`Context::from_json` and `from_json_any` declare what the document says
+  about its symbols, and can fail on a conflict.**  Before: the JSON of an
+  expression had only the names of its symbols, and reading it declared
+  nothing.  After: the facts (and dimensions) in the document are added to
+  those of the context, as `symbol_with` does; if they contradict what the
+  context knows, the result is an error and nothing is declared.  JSON written
+  by 0.62 and before reads as it did.  What to do: read a document you do not
+  trust, or one whose names may clash with yours, into a context of its own.
+
+### Added
+
+- **`symplex::quantities`: typed physical quantities.**  A length plus a time
+  does not compile, and a product knows its dimension:
+
+  ```rust
+  use symplex::quantities::{unit::*, *};
+
+  fn braking_distance(v: Velocity<f64>, a: Acceleration<f64>) -> Length<f64> {
+      Length::of(v.pow::<2>() / (2.0 * a))
+  }
+  let v = Velocity::of(90.0 * (KILOMETER / HOUR));
+  let a = Acceleration::of(6.25 * (METER / SECOND.pow::<2>()));
+  let d = braking_distance(v, a);
+  assert_eq!(d.to_string(), "50 m");
+  assert_eq!(format!("{:.1}", d.in_unit(FOOT)), "164.0");
+  ```
+
+  One type, `Quantity<K, V>`, is exact and symbolic (`Force`) or fast
+  (`Force<f64>`, eight bytes).  There are 69 kinds and 143 units with exact
+  factors, among them the constants of CODATA 2022; derivatives, integrals,
+  equations and compiled functions keep the dimension; a temperature and a
+  difference of temperatures are two kinds, and so are hertz and radians per
+  second; `quantity!` declares kinds of one's own.
+
+  What it does not do: radians count as a pure number; units known only at run
+  time (`"9.81 m/s^2"` in a file), vectors of quantities, decibels and
+  uncertainties are not there; there is no `f32`.
+
+  It replaces `symplex::units`, which stays for now and goes away in a later
+  release.  The two do not mix.
+- **A symbol remembers the dimension it was declared with.**
+  `Time::symbol(&ctx, "T")?` and then `Temperature::symbol(&ctx, "T")` is an
+  error that says what `T` is; in `symplex::units` the two are silently one
+  symbol.  The context remembers the dimension and not the kind: an energy `E`
+  and a torque `E` are still one symbol.
+
+### Fixed
+
+- **The JSON of an expression keeps what is declared about its symbols.**
+  Before: `to_json` wrote only the names, so a formula in a positive `x`, read
+  by `from_json` in a new context, had a plain `x`, and `sqrt(x^2)` was no
+  longer `x`.  After: the outermost object has a field `declarations` when
+  there is something to say.  Without it the text is what it was, and earlier
+  versions skip the field.  `to_tree` and the JSON of the certificates do not
+  carry it yet.
+
 ## [0.62.0] - 2026-12-31
 
 A release about surprises in ordinary use, and it breaks programs on purpose

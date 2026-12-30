@@ -42,7 +42,8 @@
 - [Probability and Statistics](./guide/statistics.md)
 - [Analysing Rater and Response Data](./guide/response-analysis.md)
 - [Code Generation](./guide/code-generation.md)
-- [Dimensional Analysis](./guide/units.md)
+- [Physical Quantities](./guide/quantities.md)
+- [Dimensional Analysis (the older module)](./guide/units.md)
 
 ---
 

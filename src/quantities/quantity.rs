@@ -4,7 +4,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops;
 
-use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot, write_dim};
+use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
 use super::kinds::{
     AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Point, PureNumber, QuantityKind,
     SubKind,
@@ -17,7 +17,7 @@ use super::units::Unit;
 use super::{Activity, AngularAcceleration, AngularVelocity, Frequency};
 use crate::api::expr::Ex;
 use crate::api::symbol::Symbol;
-use crate::base::dimension::DimValue;
+use crate::base::dimension::{DimValue, write_dim};
 
 /// A physical quantity: a number together with what it measures.
 ///

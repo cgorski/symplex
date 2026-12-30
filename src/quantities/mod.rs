@@ -204,8 +204,11 @@
 //! * **Radians count as a pure number.**  `h * w` with an angular velocity
 //!   passes as an energy although it is wrong by 2π: the right formula is
 //!   `ħ * w` or `h * f`.
-//! * **One name is one symbol** in a context: `T` for a temperature and `T`
-//!   for a period cancel in a quotient.  Use two names.
+//! * **The context remembers the dimension of a symbol, not its kind.**  A
+//!   `T` declared as a time cannot become a temperature: that is an error.
+//!   But an energy `E` and a torque `E`, or an `f` in hertz and an `f` in
+//!   radians per second, are one symbol and cancel in a quotient.  Use two
+//!   names ([`Quantity::symbol`]).
 //! * **A logarithm takes a ratio**: write `(m0 / m1).ln()`; the difference of
 //!   two logarithms of masses does not compile, although it is the same.
 //! * **A bare expression is not checked.**  `x * METER` takes any [`Ex`](crate::prelude::Ex) `x`

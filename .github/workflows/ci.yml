@@ -24,11 +24,12 @@ env:
   # Line tables are enough for backtraces and keep the test binaries small.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
-  # The compile-fail UI snapshots (`tests/ui/*.stderr`, and those of the
-  # `Symbol` compile contract under `tests/ui_symbol/`) are tied to a specific
+  # The compile-fail UI snapshots (`tests/ui/*.stderr`, those of the `Symbol`
+  # compile contract under `tests/ui_symbol/` and those of
+  # `symplex::quantities` under `tests/ui_quantities/`) are tied to a specific
   # rustc's diagnostic wording.  They run on exactly this toolchain; bump it
   # together with `TRYBUILD=overwrite cargo test --test ui_tests` (and
-  # `--test ui_symbol_tests symbol_compile_fail`).
+  # `--test ui_symbol_tests symbol_compile_fail`, `--test ui_quantities_tests`).
   UI_TOOLCHAIN: "1.95.0"
   # rustfmt, clippy and rustdoc change what they accept from one release to
   # the next (1.100 failed three jobs on unchanged code).  Format, Clippy,
@@ -132,7 +133,7 @@ jobs:
       # after five minutes instead of holding the job.  UI snapshot tests are
       # toolchain-pinned; see the `ui` job.  nextest runs neither benches nor
       # doctests: they follow.
-      - run: cargo nextest run --profile ci --lib --bins --tests --examples -E 'not (test(units_compile_fail) | test(symbol_compile_fail))'
+      - run: cargo nextest run --profile ci --lib --bins --tests --examples -E 'not (test(units_compile_fail) | test(symbol_compile_fail) | test(quantities_compile_fail))'
       - run: cargo test --benches
       - run: cargo test --doc
 
@@ -148,6 +149,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --test ui_tests
       - run: cargo test --test ui_symbol_tests
+      - run: cargo test --test ui_quantities_tests
 
   subcrates:
     name: Sub-crates

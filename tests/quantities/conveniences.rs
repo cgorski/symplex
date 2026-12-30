@@ -78,3 +78,40 @@ fn round_values_stay_round() {
         90.0
     );
 }
+
+/// A comparison that is stopped says "unknown" or the truth, never the
+/// opposite: a budget that has run out is no answer.
+#[test]
+fn a_spent_budget_decides_nothing() -> Result<(), symplex::errors::SymplexError> {
+    use symplex::Budget;
+    use symplex::prelude::*;
+    let ctx = Context::new();
+    let one = ctx.int(1) * METER;
+    let root =
+        Length::of(ctx.int(3) * SQUARE_METER / (ctx.int(1) * METER)).scaled(&ctx.pi().sqrt());
+    for work in [0, 1, 10, 100, 1_000] {
+        let answers = Budget::unlimited()
+            .with_work(work)
+            .run(|| {
+                [
+                    one.is_less_than(&root),
+                    root.is_greater_than(&one),
+                    one.is_greater_than(&root),
+                    root.is_less_than(&one),
+                    one.equals(&root),
+                ]
+            })
+            .into_value();
+        assert!(
+            !answers[0].is_false() && !answers[1].is_false(),
+            "{work}: {answers:?}"
+        );
+        assert!(
+            answers[2..].iter().all(|a| !a.is_true()),
+            "{work}: {answers:?}"
+        );
+    }
+    assert!(one.is_less_than(&root).is_true());
+    assert!(root.is_less_than(&one).is_false());
+    Ok(())
+}

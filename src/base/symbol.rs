@@ -13,56 +13,41 @@ pub(crate) struct Declaration {
     pub(crate) dimension: Option<DimValue>,
 }
 
-/// A base quantity of the SI: its key in a JSON document, its name in a
-/// sentence and its unit.
+/// A base quantity of the SI: its key in a JSON document and its name in a
+/// sentence.
 pub(crate) struct BaseQuantity {
     pub(crate) key: &'static str,
     phrase: &'static str,
-    unit: &'static str,
 }
 
 /// The base quantities in the order of the exponents of a [`DimValue`].
 pub(crate) const BASE_QUANTITIES: [BaseQuantity; 7] = {
-    const fn base(key: &'static str, phrase: &'static str, unit: &'static str) -> BaseQuantity {
-        BaseQuantity { key, phrase, unit }
+    const fn base(key: &'static str, phrase: &'static str) -> BaseQuantity {
+        BaseQuantity { key, phrase }
     }
     [
-        base("length", "a length", "m"),
-        base("mass", "a mass", "kg"),
-        base("time", "a time", "s"),
-        base("current", "an electric current", "A"),
-        base("temperature", "a temperature", "K"),
-        base("amount", "an amount of substance", "mol"),
-        base("luminous_intensity", "a luminous intensity", "cd"),
+        base("length", "a length"),
+        base("mass", "a mass"),
+        base("time", "a time"),
+        base("current", "an electric current"),
+        base("temperature", "a temperature"),
+        base("amount", "an amount of substance"),
+        base("luminous_intensity", "a luminous intensity"),
     ]
 };
 
 /// A dimension in the words of an error message: `a time (s)`, `a pure
-/// number`, `a quantity in kg·m·s^-2`, `a quantity in m^(1/2)`.
+/// number`, `a quantity in kg·m/s²`.
 pub(crate) fn describe_dimension(dimension: DimValue) -> String {
-    let powers: Vec<(&BaseQuantity, i8)> = BASE_QUANTITIES
+    let mut bases = BASE_QUANTITIES
         .iter()
         .zip(dimension.0)
-        .filter(|&(_, halves)| halves != 0)
-        .collect();
-    match powers[..] {
-        [] => return "a pure number".to_owned(),
-        [(base, 2)] => return format!("{} ({})", base.phrase, base.unit),
-        _ => {}
+        .filter(|&(_, halves)| halves != 0);
+    match (bases.next(), bases.next()) {
+        (None, _) => "a pure number".to_owned(),
+        (Some((base, 2)), None) => format!("{} ({dimension})", base.phrase),
+        _ => format!("a quantity in {dimension}"),
     }
-    let mut factors: Vec<String> = powers
-        .iter()
-        .map(|&(base, halves)| match halves {
-            2 => base.unit.to_owned(),
-            h if h % 2 == 0 => format!("{}^{}", base.unit, h / 2),
-            h => format!("{}^({h}/2)", base.unit),
-        })
-        .collect();
-    // The SI writes the kilogram before the metre.
-    if dimension.0[0] != 0 && dimension.0[1] != 0 {
-        factors.swap(0, 1);
-    }
-    format!("a quantity in {}", factors.join("·"))
 }
 
 /// A table that interns symbol names and maps them to unique [`SymbolId`]s.
@@ -222,10 +207,10 @@ mod tests {
         assert_eq!(words([0; 7]), "a pure number");
         assert_eq!(words([0, 0, 2, 0, 0, 0, 0]), "a time (s)");
         assert_eq!(words([0, 0, 0, 2, 0, 0, 0]), "an electric current (A)");
-        assert_eq!(words([2, 2, -4, 0, 0, 0, 0]), "a quantity in kg·m·s^-2");
-        assert_eq!(words([1, 0, 0, 0, 0, 0, 0]), "a quantity in m^(1/2)");
-        assert_eq!(words([0, 0, -3, 0, 0, 0, 0]), "a quantity in s^(-3/2)");
-        assert_eq!(words([4, 0, 0, 0, 0, 0, 0]), "a quantity in m^2");
+        assert_eq!(words([2, 2, -4, 0, 0, 0, 0]), "a quantity in kg·m/s²");
+        assert_eq!(words([1, 0, 0, 0, 0, 0, 0]), "a quantity in √m");
+        assert_eq!(words([0, 0, -3, 0, 0, 0, 0]), "a quantity in 1/s^(3/2)");
+        assert_eq!(words([4, 0, 0, 0, 0, 0, 0]), "a quantity in m²");
     }
 
     /// The first dimension stays, and a name in one name space says nothing

@@ -1,11 +1,9 @@
 //! Dimensions as types, and their arithmetic.
 
-use std::fmt;
 use std::marker::PhantomData;
 
 use super::kinds::{QuantityKind, class};
 use super::num::{Num, NumAdd, NumPow, NumRoot, NumSub};
-use super::text::{self, Style};
 use crate::base::dimension::DimValue;
 
 /// The powers of m, kg, s, A, K, mol, cd: `P2` is 2, `N1` is −1, `P1_2` is
@@ -121,33 +119,4 @@ where
     J: NumRoot,
 {
     type Out = Dim<L::Out, M::Out, T::Out, I::Out, H::Out, N::Out, J::Out>;
-}
-
-/// The dimension in base units, in the order of the SI brochure:
-/// `kg·m²/s²`; nothing for a pure number.
-pub(crate) fn write_dim(dim: DimValue, style: Style) -> String {
-    let DimValue([length, mass, time, current, temperature, amount, luminous]) = dim;
-    let parts = [
-        ("kg", mass),
-        ("m", length),
-        ("s", time),
-        ("A", current),
-        ("K", temperature),
-        ("mol", amount),
-        ("cd", luminous),
-    ];
-    text::write(style, parts.into_iter())
-}
-
-/// In base units: `kg·m²/s²`; `{:#}` writes ASCII, `kg*m^2/s^2`.
-///
-/// ```
-/// use symplex::quantities::Energy;
-/// assert_eq!(Energy::dimension().to_string(), "kg·m²/s²");
-/// assert_eq!(format!("{:#}", Energy::dimension()), "kg*m^2/s^2");
-/// ```
-impl fmt::Display for DimValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.pad(&write_dim(*self, Style::of(f)))
-    }
 }

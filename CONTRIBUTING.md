@@ -267,6 +267,7 @@ src/
 │                 (shared level checks and exact tails) and numdist.rs (f64 reference
 │                 distributions: TOMS 708 incomplete beta, Temme incomplete gamma))
 ├── units/        Compile-time dimensional analysis, quantity types, conversions, constants
+├── quantities/   Typed physical quantities: kinds, units, exact and f64 storage; replaces units/
 └── api/          context.rs, expr.rs (Expr<S>), expr_funcs.rs (most methods), expr_ops.rs
                   (operators, Scalar/ToEx, Context ingestion), eq.rs (Equation), macros.rs,
                   expr_view.rs, expr_algebraic_ext.rs (0.9: minimal polynomials, multivariate
@@ -313,12 +314,12 @@ the algorithm layers are ordered, and `output` sits *below* `domains`
         ▼
   api::*_ext, api::poly_ex   the method surface; re-exports; `poly_ex` is used by
         ▼                    certificates/polytope/stats (an upward edge, allowlisted)
-  units                      dimensional analysis over the api
+  units, quantities          dimensional analysis over the api; neither names the other
 ```
 
 A file may depend on its own layer and anything below it in this order
 (`base → poly → transforms → simplify → calculus → output → plotting →
-domains → api → units`).  The upward edges that exist — the `Arena`
+domains → api → units, quantities`).  The upward edges that exist — the `Arena`
 façade, `eval` folding `Sum`/`Integral` through the summation and Risch
 engines, `polysys` falling back to the general solver, the certificate
 modules working on the public `Poly` view, … — are enumerated with their
@@ -517,6 +518,24 @@ The `units` module has no context of its own: a quantity wraps an expression
 of the caller's context (`Length::symbol(&ctx, "x")`), and the library has no
 hidden static context.  See `src/units/si.rs` for details.
 
+### Kinds, units and the dimension of a symbol
+
+A kind or a unit of `symplex::quantities` is one row of
+`src/quantities/tables.rs`.  A new unit needs its line in
+`scripts/gen_pint_factors.py`, and no symbol may stand for two factors.  A new
+kind can change how an unnamed product prints: the special unit is used only
+while exactly one kind has the dimension.  Units and dimensions are written by
+one function, `base::dimension::write`.
+
+The symbol table keeps the dimension of a symbol beside its facts, under the
+same rule: `ContextInner::declare_with_dimension` adds and never changes, and
+another dimension is an error.  It keeps the dimension, not the kind: `f` in
+hertz and `f` in radians per second are one symbol.  Code that copies symbols
+into another arena goes through `compact::transfer_subtree`, which takes facts
+and dimension along.  The words in the field `declarations` of the JSON of an
+expression are a format: a word keeps its meaning, and a new flag of `Props`
+needs a place in `WEAKEST_FIRST` (`src/base/assumptions.rs`).
+
 ---
 
 ## The Safety Model
@@ -564,8 +583,11 @@ table's `u32` index conversions (an `expect` beyond 4 billion nodes, numbers
 or symbols: a panic, not an error value), the arithmetic operators on
 matrices of mismatched shapes (`&a + &b`; `add`/`sub`/`matmul` return a
 `Result`), `Polytope::with_halfspace` with the wrong number of coefficients
-(`try_with_halfspace` returns a `Result`) and the compile-time
-`const_assert_dim!` macro.  Every other operation that can fail returns
+(`try_with_halfspace` returns a `Result`), the operators of
+`quantities::Unit` with more than eight different units in a product or a
+factor that is not positive (`try_mul`, `try_div`, `try_pow`, `try_scaled`
+return a `Result`; in a `const`, where units are written, it is a compile
+error) and the compile-time `const_assert_dim!` macro.  Every other operation that can fail returns
 `Result`, `Option`, or an unevaluated form.  Tests are free to unwrap;
 `debug_assert!` is acceptable for internal invariants, and only for what
 cannot fail: up to 0.60.1 one asserted that a determinant is never refused,
@@ -1115,6 +1137,8 @@ every group's modules:
 | `perf` | `tests/perf/{simplify_perf_test,perf_analysis}.rs` | `#[ignore]`d benchmarks (`--release -- --ignored --nocapture`) |
 | `ui_tests` | `tests/ui_tests.rs` + `tests/ui/*.rs` | trybuild compile-fail snapshots for the units type system (`Mass + Length` must not compile) and the shape errors of `matrix!` |
 | `ui_symbol_tests` | `tests/ui_symbol_tests.rs` + `tests/ui_symbol/{pass,fail,pending}/*.rs` | The compile contract for `Symbol` (`tests/ui_symbol/README.md`): programs that must compile (built into the test binary, one module per file), programs that must not (trybuild snapshots), and programs that must compile at 1.0 and do not yet |
+| `quantities` | `tests/quantities/*.rs` (8 modules) | `symplex::quantities`: user stories, the rules of the kinds, printing, symbols, and the factor of every unit against pint (`tests/quantities/pint_factors.tsv`, written by `scripts/gen_pint_factors.py`) |
+| `ui_quantities_tests` | `tests/ui_quantities_tests.rs` + `tests/ui_quantities/*.rs` | trybuild snapshots for `symplex::quantities`: programs that must not compile, one mistake each |
 
 Naming convention for new work: `tests/v36/v36_<batch>_<area>.rs` in the
 current group (`v36_s15r3_bounds.rs`; the batch tag keeps the files of one
@@ -1185,7 +1209,7 @@ string equality with SymPy's printer.
 ### UI compile-fail snapshots
 
 `tests/ui/*.stderr` (and `tests/ui_symbol/{fail,pending}/*.stderr`, the
-`Symbol` compile contract) are tied to a specific rustc's diagnostic wording, so
+`Symbol` compile contract, and `tests/ui_quantities/*.stderr`) are tied to a specific rustc's diagnostic wording, so
 they run only on the pinned toolchain (`UI_TOOLCHAIN` in `.github/workflows/ci.yml`,
 currently `1.95.0`). When bumping that toolchain, refresh the snapshots and
 review the diff:
@@ -1193,6 +1217,7 @@ review the diff:
 ```bash
 TRYBUILD=overwrite cargo +1.95.0 test --test ui_tests
 TRYBUILD=overwrite cargo +1.95.0 test --test ui_symbol_tests symbol_compile_fail
+TRYBUILD=overwrite cargo +1.95.0 test --test ui_quantities_tests
 ```
 
 ### Timeouts and granularity
@@ -1357,7 +1382,7 @@ hangs is cancelled and reported:
 | **Clippy** | `LINT_TOOLCHAIN` | 30 min | `cargo clippy --all-targets -- -D warnings` for all four crates; clippy must reject every call in `probes/clippy_canary` (see "The BigFloat boundary") |
 | **Dependency policy (cargo-deny)** | — | 10 min | `cargo deny check` (see "Dependency policy") |
 | **Test (stable)** | `stable` | 60 min | `cargo nextest run --profile ci --lib --bins --tests --examples -E 'not (test(units_compile_fail) | test(symbol_compile_fail))'`: every test in its own process, with the per-test limit of the `ci` profile in `.config/nextest.toml` (a test that hangs is killed and named after five minutes instead of holding the job).  nextest runs neither benches nor doctests, so `cargo test --benches` and `cargo test --doc` follow |
-| **UI compile-fail tests** | `UI_TOOLCHAIN` (1.95.0) | 30 min | `cargo test --test ui_tests`, then `cargo test --test ui_symbol_tests` |
+| **UI compile-fail tests** | `UI_TOOLCHAIN` (1.95.0) | 30 min | `cargo test --test ui_tests`, then `cargo test --test ui_symbol_tests` and `cargo test --test ui_quantities_tests` |
 | **Sub-crates** | `stable` | 45 min | `cargo test` for `symplex-macros`, `symplex-build`, `symplex-wasm` (native); `cargo check --target wasm32-unknown-unknown` for `symplex-wasm`; `cargo check` for `fuzz/` |
 | **Docs** | `LINT_TOOLCHAIN` | 30 min | `RUSTDOCFLAGS=-D warnings cargo doc --no-deps --document-private-items` (main crate and `symplex-build`), then `mdbook build book` |
 | **MSRV** | 1.93.0 | 30 min | `cargo check --all-targets` for all four crates |

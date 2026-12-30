@@ -1,5 +1,7 @@
 # Dimensional Analysis
 
+> This page describes `symplex::units`. For new code use [`symplex::quantities`](./quantities.md), which replaces it; `symplex::units` goes away in a later release.
+
 `symplex::units` provides **compile-time** dimensional analysis: a quantity's dimension is part of its Rust type, so adding a `Mass` to a `Length` does not compile, and differentiating a `Length` with respect to a `Time` yields a `Velocity`. Underneath, every quantity is an `Ex` in SI base units, so all the symbolic machinery still applies.
 
 ## Quantity types

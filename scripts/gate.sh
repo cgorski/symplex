@@ -67,7 +67,7 @@ for stage in $STAGES; do
         nextest)  run_stage nextest  900  cargo nextest run --no-fail-fast ;;
         doctest)  run_stage doctest  120  cargo test --doc -q ;;
         doc)      run_stage doc      300  env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items ;;
-        ui)       run_stage ui       240  sh -c 'cargo test --test ui_tests && cargo test --test ui_symbol_tests' ;;
+        ui)       run_stage ui       360  sh -c 'cargo test --test ui_tests && cargo test --test ui_symbol_tests && cargo test --test ui_quantities_tests' ;;
         # CI runs the criterion benches once each in test mode; a bench that is
         # slow in debug (0.14: qmatrix/hnf/40, two hours) shows up here first.
         benches)  run_stage benches  300  cargo test --benches ;;

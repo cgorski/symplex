@@ -44,6 +44,8 @@ mod guide_number_theory {}
 mod guide_numerical_optimization {}
 #[doc = include_str!("../book/src/guide/polynomials.md")]
 mod guide_polynomials {}
+#[doc = include_str!("../book/src/guide/quantities.md")]
+mod guide_quantities {}
 #[doc = include_str!("../book/src/guide/response-analysis.md")]
 mod guide_response_analysis {}
 #[doc = include_str!("../book/src/guide/rule-engine.md")]

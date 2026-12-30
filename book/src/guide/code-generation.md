@@ -177,7 +177,7 @@ The [`symplex-build`](https://github.com/cgorski/symplex/tree/main/symplex-build
 
 ## Other outputs
 
-`to_latex()`, `pretty()`/`pretty_ascii()`, `to_json()`/`Context::from_json`, and plotting (`textplot`, `to_svg`, `to_tikz`, `plot_data`, `eval_table` — all `Result`). See `cargo run --example latex_output`.
+`to_latex()`, `pretty()`/`pretty_ascii()`, `to_json()`/`Context::from_json` (with the facts declared about its symbols), and plotting (`textplot`, `to_svg`, `to_tikz`, `plot_data`, `eval_table` — all `Result`). See `cargo run --example latex_output`.
 
 ## More targets and interchange
 
