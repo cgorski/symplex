@@ -368,6 +368,9 @@ fn integrate_primitive(arena: &mut Arena, de: &mut DifferentialExtension) -> Ris
         } else {
             a_k
         };
+        // (`D ln⌊x⌋ = 0/⌊x⌋` is 0 with the condition `⌊x⌋ ≠ 0`, under which
+        // alone the integrand has a value)
+        let rhs = crate::base::canon::without_zero_guards(arena, rhs);
 
         // B_k = ∫ rhs dx  (recursive integration on the sub-tower / base field)
         if rhs == arena.zero() {

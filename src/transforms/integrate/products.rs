@@ -259,6 +259,8 @@ fn by_parts_cycle(
 ) -> Cycle {
     let ratio = arena.div(v_du, u_dv);
     let c = crate::transforms::eval::eval(arena, ratio);
+    // (where a step in the integrand is 0, both integrands are)
+    let c = crate::base::canon::without_guards(arena, c);
     if contains_var(arena, c, var_sym)
         || contains_non_finite(arena, c)
         || arena.is_zero_structural(c)

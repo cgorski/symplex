@@ -143,6 +143,17 @@ impl NodeFacts {
     const HAS_BINDER: u16 = 1 << 2;
     /// Bit 63 of the mask may be set although no symbol owning it is free.
     const SHARED_BIT_INEXACT: u16 = 1 << 3;
+    /// The tree contains a power `0^e` of an exponent that is no number.
+    const HAS_ZERO_POWER: u16 = 1 << 4;
+    /// The tree contains a `Piecewise` with a piece `nan`, `zoo` or `±∞`.
+    const HAS_UNDEFINED_PIECE: u16 = 1 << 5;
+    /// The tree contains a function that can be constant on a region of its
+    /// symbols (`H`, `⌊·⌋`, `max`, `|·|`, a delta, a `Piecewise`), applied to an
+    /// argument with a symbol.
+    const HAS_STEP: u16 = 1 << 6;
+    /// The tree contains a power `bᵉ` of an exponent that is no number and a
+    /// base with a step in it.
+    const HAS_STEP_POWER: u16 = 1 << 7;
 
     /// The facts of an atom other than a symbol.
     const ATOM: NodeFacts = NodeFacts {
@@ -156,6 +167,38 @@ impl NodeFacts {
     #[inline]
     pub(crate) fn has_unevaluated(self) -> bool {
         self.flags & Self::HAS_UNEVALUATED != 0
+    }
+
+    /// Does the tree contain a power `0^e` whose exponent is no number?  The
+    /// constructors fold the others, so its sign is undecided: it is
+    /// infinite on a half plane of `e` and 0 on the other.
+    #[inline]
+    pub(crate) fn has_zero_power(self) -> bool {
+        self.flags & Self::HAS_ZERO_POWER != 0
+    }
+
+    /// Does the tree contain a step-like function of its symbols: `H`, `δ`,
+    /// `KroneckerDelta`, `⌊·⌋`, `⌈·⌉`, `min`, `max`, `sign`, `|·|`, `arg` or a
+    /// `Piecewise`?  Without one a quantity is analytic in its symbols, up to
+    /// powers of 0.
+    #[inline]
+    pub(crate) fn has_step(self) -> bool {
+        self.flags & Self::HAS_STEP != 0
+    }
+
+    /// Does the tree contain a power `H(y)^x`, infinite where the step is 0 and
+    /// `re x < 0`?
+    #[inline]
+    pub(crate) fn has_step_power(self) -> bool {
+        self.flags & Self::HAS_STEP_POWER != 0
+    }
+
+    /// Does the tree contain a part that has no finite value on a region of
+    /// its symbols: a power `0^e` ([`Self::has_zero_power`]) or a `Piecewise`
+    /// with a piece that is `nan` or infinite?
+    #[inline]
+    pub(crate) fn may_lack_value(self) -> bool {
+        self.flags & (Self::HAS_ZERO_POWER | Self::HAS_UNDEFINED_PIECE) != 0
     }
 
     /// Does the tree contain a `Symbol` node (free or bound)?
@@ -990,6 +1033,48 @@ impl Arena {
         });
         if is_unevaluated_node(node) {
             flags |= NodeFacts::HAS_UNEVALUATED;
+        }
+        match *node {
+            ExprNode::Pow(base, e) if self.is_zero_structural(base) && self.as_num(e).is_none() => {
+                flags |= NodeFacts::HAS_ZERO_POWER;
+            }
+            ExprNode::Pow(base, e)
+                if child(base).flags & NodeFacts::HAS_STEP != 0 && self.as_num(e).is_none() =>
+            {
+                flags |= NodeFacts::HAS_STEP_POWER;
+            }
+            ExprNode::Piecewise(ref pairs)
+                if pairs.iter().any(|&(v, _)| {
+                    matches!(
+                        self.nodes[v.0 as usize],
+                        ExprNode::NaN
+                            | ExprNode::ComplexInfinity
+                            | ExprNode::Infinity
+                            | ExprNode::NegInfinity
+                    )
+                }) =>
+            {
+                flags |= NodeFacts::HAS_UNDEFINED_PIECE;
+            }
+            _ => {}
+        }
+        if flags & NodeFacts::HAS_SYMBOL != 0
+            && matches!(
+                node,
+                ExprNode::Heaviside(_)
+                    | ExprNode::DiracDelta(_)
+                    | ExprNode::KroneckerDelta(..)
+                    | ExprNode::Floor(_)
+                    | ExprNode::Ceiling(_)
+                    | ExprNode::Min(_)
+                    | ExprNode::Max(_)
+                    | ExprNode::Sign(_)
+                    | ExprNode::Abs(_)
+                    | ExprNode::Arg(_)
+                    | ExprNode::Piecewise(_)
+            )
+        {
+            flags |= NodeFacts::HAS_STEP;
         }
         // A binder of a symbol (`walk::binder`): its variable is free in
         // the outer operands only, and the variable operand itself is not

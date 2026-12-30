@@ -5941,6 +5941,34 @@ fn constant_known_real(
         || eventually_real(arena, c, x, depth + 1, budget)
 }
 
+/// `e` with `re(g)` replaced by `g` for every `g` in `x` alone that is real
+/// for real `x`: `x` tends to infinity along the real line, and the
+/// condition of `0·0^x` is `re(x) > 0`.
+fn without_real_parts(arena: &mut Arena, e: ExprId, x: ExprId) -> ExprId {
+    let parts: Vec<(ExprId, ExprId)> = crate::base::walk::post_order_ids(arena, e)
+        .into_iter()
+        .filter_map(|id| match *arena.node(id) {
+            ExprNode::Re(g)
+                if crate::base::walk::free_symbols(arena, g)
+                    .iter()
+                    .all(|&s| s == x)
+                    && crate::calculus::limit::inner_known_real(arena, g) =>
+            {
+                Some((id, g))
+            }
+            _ => None,
+        })
+        .collect();
+    parts.into_iter().fold(e, |e, (part, g)| {
+        crate::transforms::subs::subs(arena, e, part, g)
+    })
+}
+
+/// [`eventually_true`] for `x → ∞` from outside the algorithm.
+pub(crate) fn holds_eventually(arena: &mut Arena, cond: ExprId, x: ExprId) -> Truth {
+    eventually_true(arena, cond, x, 0, &mut Budget::new())
+}
+
 /// Decide whether a boolean condition holds for all sufficiently large `x`.
 fn eventually_true(
     arena: &mut Arena,
@@ -5958,6 +5986,7 @@ fn eventually_true(
         ExprNode::BoolFalse => Truth::False,
         ExprNode::Gt(a, b) | ExprNode::Ge(a, b) | ExprNode::Eq_(a, b) | ExprNode::Ne(a, b) => {
             let diff = arena.sub(a, b);
+            let diff = without_real_parts(arena, diff, x);
             let Ok(s) = sign_at_inf(arena, diff, x, depth + 1, budget) else {
                 return Truth::Unknown;
             };

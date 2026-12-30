@@ -104,6 +104,8 @@ pub(crate) fn vanishes_identically_as_factor(arena: &mut Arena, f: ExprId) -> bo
 /// A base that vanishes by an identity of its functions
 /// ([`vanishes_by_function_identity`]) too: up to 0.52 `(sin²x + cos²x −
 /// 1)·(y + 1)/(sin²x + cos²x − 1)` was `y + 1` in every operation.
+/// So is a `δ(i)/δ(i)`, which has no value ([`distribution_without_value`]; up
+/// to 0.61 it was 1).
 /// Only a base whose exponents have both signs is tested (a symbol at no
 /// cost: it holds no sum; one declared zero is 0, so `z·z⁻¹` is `nan`).
 pub(super) fn cancels_vanishing_sum(
@@ -124,9 +126,11 @@ pub(super) fn cancels_vanishing_sum(
         })
         .map(|(&b, _)| b)
         .collect();
-    mixed
-        .into_iter()
-        .any(|b| factor_vanishes(arena, b) || vanishes_by_function_identity(arena, b))
+    mixed.into_iter().any(|b| {
+        factor_vanishes(arena, b)
+            || vanishes_by_function_identity(arena, b)
+            || distribution_without_value(arena, b)
+    })
 }
 
 /// Does `d` hold a function application or another non-rational generator

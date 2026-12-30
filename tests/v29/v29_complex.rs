@@ -286,9 +286,11 @@ fn atan2_of_the_origin_is_undefined() {
 fn zero_to_a_non_numeric_power() {
     // Before 0.30 these stayed as `0^π`, `0^I`, …, and `evalf` printed `0`
     // for `0^I` and `0^(−1 + I)` (and refused `0^π`).
-    // SymPy: `0**pi` → 0, `0**(-pi)` → zoo, `0**I` → nan, `0**(1+I)` → nan,
-    //   `0**(-1+I)` → nan; mpmath: `mpc(0)**mpc(1, 1)`, `mpc(0)**mpc(-1, 1)`,
-    //   `mpc(0)**mpc(0, 1)` → (nan + nanj).
+    // SymPy: `0**pi` → 0, `0**(-pi)` → zoo, `0**I` → nan.
+    // `0^(1+I)` and `0^(-1+I)` were pinned `nan` up to 0.61 (SymPy and
+    // mpmath); 0.62 reads a non-real exponent by its real part everywhere,
+    // as its case distinctions did (decision D-3 of the roadmap).
+    // Mathematica: `0^(1+I)` → 0, `0^(-1+I)` → ComplexInfinity.
     let ctx = Context::new();
     for (s, want) in [
         ("0^pi", "0"),
@@ -296,8 +298,8 @@ fn zero_to_a_non_numeric_power() {
         ("0^(-pi)", "zoo"),
         ("0^I", "nan"),
         ("0^(2*I)", "nan"),
-        ("0^(1+I)", "nan"),
-        ("0^(-1+I)", "nan"),
+        ("0^(1+I)", "0"),
+        ("0^(-1+I)", "zoo"),
     ] {
         assert_eq!(show(&p(&ctx, s)), want, "{s}");
     }

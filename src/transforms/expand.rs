@@ -329,7 +329,14 @@ pub(crate) fn expand_with(arena: &mut Arena, expr: ExprId, opts: &ExpandOpts) ->
         }
         cur = next;
     }
-    cur
+    // (multiplying out meets `u⁻²·u²` for a `u` that is 0 on a region, `u =
+    // sinh⌊y⌋` in `u⁻²·(u² + 1)`: its condition `u ≠ 0` says nothing beside the
+    // term `u⁻²`)
+    if crate::base::canon::may_lack_value(arena, expr) {
+        cur
+    } else {
+        crate::base::canon::without_idle_guards(arena, cur)
+    }
 }
 
 /// The base of `id` when it is a power with a negative rational exponent
@@ -679,11 +686,12 @@ fn has_unexpanded_node(arena: &Arena, root: ExprId, opts: &ExpandOpts) -> bool {
                 && ch
                     .iter()
                     .any(|&c| matches!(arena.node(c), ExprNode::Add(_)))
-                && !ch.iter().any(|&c| is_infinite_atom(arena, c))
+                && !distributes_an_infinity(arena, ch)
         }
         ExprNode::Pow(b, e) => {
             opts.multinomial
                 && matches!(arena.node(*b), ExprNode::Add(_))
+                && !is_infinite_somewhere(arena, *b)
                 && arena
                     .as_num(*e)
                     .is_some_and(|n| n.is_integer() && n.is_positive())
@@ -1098,8 +1106,10 @@ fn expand_mul(arena: &mut Arena, factors: &[ExprId]) -> ExprId {
     // `zoo` (canonical products take a generic `x`), `x·zoo + 3·zoo` is
     // `zoo + zoo = nan`; `(x + 1)·∞` is `∞` at `x = −1/2`, `x·∞ + ∞` is
     // `−∞ + ∞ = nan` there.  Up to 0.32 both were distributed (SymPy 1.14
-    // distributes too: `zoo*x + zoo`, `oo*x + oo`).
-    let has_infinity = symbolic_factors.iter().any(|&f| is_infinite_atom(arena, f));
+    // distributes too: `zoo*x + zoo`, `oo*x + oo`).  A power `0^y` is `zoo`
+    // for `re y < 0`: up to 0.61 `(x + 1)·0^y` became `x·0^y + 0^y`, which has
+    // no value there (`zoo + zoo`).
+    let has_infinity = distributes_an_infinity(arena, &symbolic_factors);
 
     if !has_add || has_infinity {
         // No Add factors — nothing to distribute.  Just rebuild.
@@ -1162,6 +1172,26 @@ fn expand_mul(arena: &mut Arena, factors: &[ExprId]) -> ExprId {
     }
 }
 
+/// Would multiplying `factors` out turn one infinite term into several (`zoo +
+/// zoo = nan`)?  A factor that is infinite somewhere beside a sum does,
+/// `(x + 1)·0^y`, and a sum with such a term beside another sum, `(x + 1)·(0^y +
+/// 2)`; a single sum with such a term does not: `x·(0^y + 1)` is `x·0^y + x`.
+fn distributes_an_infinity(arena: &Arena, factors: &[ExprId]) -> bool {
+    let is_sum = |f: ExprId| matches!(arena.node(f), ExprNode::Add(_));
+    let several_sums = factors.iter().filter(|&&f| is_sum(f)).count() > 1;
+    factors
+        .iter()
+        .any(|&f| is_infinite_somewhere(arena, f) && (several_sums || !is_sum(f)))
+}
+
+/// Is the factor `id` infinite, everywhere (`∞`, `−∞`, `zoo`; also `nan`) or on
+/// a region of its symbols (a power `0^y` in it:
+/// [`holds_zero_power`](crate::base::canon::holds_zero_power))?  Such a
+/// factor or base is not multiplied out.
+fn is_infinite_somewhere(arena: &Arena, id: ExprId) -> bool {
+    is_infinite_atom(arena, id) || crate::base::canon::holds_zero_power(arena, id)
+}
+
 /// Is `id` one of `∞`, `−∞`, `zoo`, `nan` (the factor of a directed or
 /// complex infinity)?
 fn is_infinite_atom(arena: &Arena, id: ExprId) -> bool {
@@ -1189,6 +1219,7 @@ fn expand_pow(
 ) -> ExprId {
     // ── Step 1: Multinomial expansion for Add^positive_int ──
     if opts.multinomial
+        && !is_infinite_somewhere(arena, base)
         && let Some(result) = try_multinomial_expand(arena, base, exp)
     {
         return result;

@@ -515,7 +515,8 @@ pub(crate) fn series(
         cut_widened: false,
         last_resort: false,
     };
-    series_with_pole_retry(arena, expr, var, point, order, mode)
+    let s = series_with_pole_retry(arena, expr, var, point, order, mode)?;
+    Ok(crate::base::canon::without_idle_guards(arena, s))
 }
 
 /// The evaluation work ([`EvaluationScope`] units: 64 distinct nodes of a

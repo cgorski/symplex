@@ -84,12 +84,15 @@ use crate::base::value_class::{self, ValueClass};
 mod assumed;
 mod infinite_args;
 mod mul_vanishing;
+mod region;
 mod sets;
 mod special_values;
 mod verify;
 use assumed::*;
 use infinite_args::*;
 pub(crate) use mul_vanishing::*;
+use region::vanishes_at_step_values;
+pub(crate) use region::without_idle_guards;
 pub(crate) use sets::*;
 pub(crate) use special_values::*;
 pub(crate) use verify::*;
@@ -222,6 +225,31 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
         return arena.nan;
     }
 
+    // Like terms that cancel, but have no value on a region (`0^y − 0^y`).
+    let cancelled: SmallVec<[ExprId; 2]> = merged
+        .iter()
+        .copied()
+        .filter(|k| {
+            terms.get(k).is_some_and(Zero::is_zero)
+                && (may_lack_value(arena, *k)
+                    || arena.facts(*k).has_step_power()
+                    || is_over_a_step(arena, *k))
+        })
+        .collect();
+    for key in cancelled {
+        let Some(rest) = cancelled_term(arena, key) else {
+            continue;
+        };
+        if matches!(arena.node(rest), ExprNode::NaN) {
+            return arena.nan;
+        }
+        tracing::debug!("canon_add: like terms without a value on a region cancel → Piecewise");
+        let slot = terms.entry(rest).or_insert_with(Q::zero);
+        if slot.is_zero() {
+            *slot = Q::one();
+        }
+    }
+
     // A directed infinity `x·∞` is an infinite term too.
     if terms.keys().any(|&k| is_directed_infinity(arena, k)) {
         let infinities = Infinities {
@@ -233,9 +261,19 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
     }
 
     // `zoo` absorbs every finite term; `±∞` the real ones only (see
-    // `infinity_plus_terms`).
+    // `infinity_plus_terms`).  A term `0^e` is finite on a part of its
+    // parameters only: `zoo + 0^y` is `zoo + zoo = nan` for `re y < 0`.
     if has_zoo {
-        return arena.complex_infinity;
+        let mut conditions: SmallVec<[ExprId; 2]> = SmallVec::new();
+        let keys: SmallVec<[ExprId; 6]> = terms
+            .iter()
+            .filter(|&(&k, c)| !c.is_zero() && holds_zero_power(arena, k))
+            .map(|(&k, _)| k)
+            .collect();
+        for key in keys {
+            push_finite_conditions(arena, key, &mut conditions);
+        }
+        return where_defined(arena, arena.complex_infinity, conditions);
     }
     if has_pos_inf || has_neg_inf {
         let inf = if has_pos_inf {
@@ -250,6 +288,8 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
         tracing::debug!("canon_add: like terms undefined at every point collected → nan");
         return arena.nan;
     }
+
+    merge_zero_guards(arena, &mut terms);
 
     // Collect non-zero terms.
     let non_zero_terms: SmallVec<[(ExprId, Q); 8]> =
@@ -338,7 +378,7 @@ fn term_infinite_or_undefined(arena: &mut Arena, memo: &mut EverywhereMemo, t: E
         ExprNode::Pow(base, e)
             if !arena.node(base).is_atom() && arena.as_num(e).is_some_and(Signed::is_negative) =>
         {
-            memo.zero_or_undefined(arena, base)
+            memo.zero_or_undefined(arena, base) || distribution_without_value(arena, base)
         }
         ExprNode::Pow(base, e)
             if matches!(arena.node(base), ExprNode::Add(_))
@@ -571,15 +611,13 @@ fn cancels_infinite_terms(arena: &Arena, terms: &FxHashMap<ExprId, Q>, merged: &
 /// * `0 × δ(c) → nan`, `0 × H(c) → nan` (also over them) for a constant `c`
 ///   proved non-real, where they have no value
 ///   ([`distribution_without_value`]);
-/// * a denominator `0^e` whose exponent's sign the constructors cannot
-///   decide (`0^y`; also a factor `0^(−y)`, its reciprocal) is not a
-///   generic nonzero value: it is 0 on the half plane `re e > 0`.  The
-///   quotient is `0` only where every such denominator is nonzero, and `nan`
-///   elsewhere ([`zero_power_is_nonzero`]): `0/0^y` is `Piecewise((0, (0 >
-///   `re(y)) | Eq(y, 0)), (nan, True))`.  Up to 0.57 it was 0, right only for
-///   `re y < 0` (and `y = 0`).  (Any other factor `0^e` keeps the canonical
-///   `0·f = 0` of a finite-looking factor: the exact zero coefficients of an
-///   expansion at `0^e` rely on it.)
+/// * a factor or term `0^e` whose exponent's sign the constructors cannot
+///   decide is not a generic finite value: it is `zoo` on the half plane `re
+///   e < 0`.  The product is `0` only where every such power is finite, and
+///   `nan` elsewhere ([`push_finite_conditions`]): `0·0^y` is `Piecewise((0,
+///   (re(y) > 0) | Eq(y, 0)), (nan, True))`, and `0/0^y`, which is
+///   `0·0^(−y)`, is `Piecewise((0, (0 > re(y)) | Eq(y, 0)), (nan, True))`.
+///   Up to 0.57 both were 0, and `0·0^y` up to 0.61;
 /// * any other denominator that may vanish on a region of its symbols
 ///   ([`may_vanish_on_a_region`]: a step `H(y)`, `⌊y⌋`, `max(y, 0)`, a delta,
 ///   a sum with a power `0^y` in it) is not a generic nonzero value either:
@@ -595,6 +633,7 @@ fn cancels_infinite_terms(arena: &Arena, terms: &FxHashMap<ExprId, Q>, merged: &
 /// other factors (bases with a positive exponent among them), `denominators`
 /// the bases collected with a negative exponent, `zero_exponents` the
 /// exponents of the factors `0^e` collected (under the base 0).
+/// [`cancelled_term`] is the same rule for like terms that cancel.
 fn zero_times_rest<'a>(
     arena: &mut Arena,
     saw_infinity: bool,
@@ -607,16 +646,15 @@ fn zero_times_rest<'a>(
     }
     let mut denominators: SmallVec<[ExprId; 4]> = denominators.into_iter().collect();
     let mut applications: SmallVec<[ExprId; 4]> = SmallVec::new();
-    // The exponents `e` of the denominators `0^e` met, also as a factor
-    // `0^(−e)` ([`reciprocal_zero_power`]).
-    let mut zero_powers: SmallVec<[ExprId; 2]> = SmallVec::new();
-    for e in zero_exponents {
-        if let Some(d) = reciprocal_zero_power(arena, e) {
-            zero_powers.push(d);
-        }
-    }
+    // The exponents of the factors and terms `0^e` met, and the functions
+    // and powers with a part inside that lacks a value on a region.
+    let mut zero_powers: SmallVec<[ExprId; 2]> = zero_exponents.into_iter().collect();
+    let mut valueless: SmallVec<[ExprId; 2]> = SmallVec::new();
     // The `Piecewise` factors (`true`) and denominators (`false`) met.
     let mut piecewise: SmallVec<[(ExprId, bool); 2]> = SmallVec::new();
+    // The conditions under which the denominators that may vanish on a
+    // region are nonzero, and the powers of 0 finite.
+    let mut conditions: SmallVec<[ExprId; 2]> = SmallVec::new();
     // (node, outside every negative power?): only there is a negative
     // power a denominator of the product (`(1/d + 2)⁻¹` is finite).
     let mut stack: SmallVec<[(ExprId, bool); 16]> =
@@ -644,12 +682,20 @@ fn zero_times_rest<'a>(
                 stack.push((*base, outside));
             }
             ExprNode::Pow(base, e) if outside && arena.is_zero_structural(*base) => {
-                let e = *e;
-                if let Some(d) = reciprocal_zero_power(arena, e) {
-                    zero_powers.push(d);
+                zero_powers.push(*e);
+            }
+            // (infinite exactly where `f` is)
+            ExprNode::Abs(f) | ExprNode::Conjugate(f) if outside && may_lack_value(arena, *f) => {
+                stack.push((*f, outside));
+            }
+            ExprNode::Piecewise(_) if outside => {
+                let guard = condition_of_guard(arena, id, arena.zero)
+                    .or_else(|| condition_of_guard(arena, id, arena.one));
+                match guard {
+                    Some(c) => conditions.push(c),
+                    None => piecewise.push((id, true)),
                 }
             }
-            ExprNode::Piecewise(_) if outside => piecewise.push((id, true)),
             ExprNode::DiracDelta(_) | ExprNode::Heaviside(_)
                 if outside && distribution_without_value(arena, id) =>
             {
@@ -658,19 +704,20 @@ fn zero_times_rest<'a>(
             }
             node if outside && application_arguments(arena, node).is_some() => {
                 applications.push(id);
+                if may_lack_value(arena, id) || arena.facts(id).has_step_power() {
+                    valueless.push(id);
+                }
             }
             // `0·s = nan` for a symbol declared infinite (SymPy:
             // `Symbol('s', infinite=True)*0` → nan).
             ExprNode::Symbol(_) if outside && symbol_is_infinite(arena, id) => {
                 return arena.nan;
             }
+            _ if outside && may_lack_value(arena, id) => valueless.push(id),
             _ => {}
         }
     }
     let mut memo = EverywhereMemo::default();
-    // The conditions under which the denominators that may vanish on a
-    // region are nonzero.
-    let mut conditions: SmallVec<[ExprId; 2]> = SmallVec::new();
     for d in denominators {
         if library_value_unknown_at_infinity(arena, d)
             || distribution_without_value(arena, d)
@@ -684,7 +731,7 @@ fn zero_times_rest<'a>(
         if matches!(arena.node(d), ExprNode::Piecewise(_)) {
             piecewise.push((d, false));
         } else {
-            push_nonzero_conditions(arena, d, &mut conditions);
+            push_nonzero_conditions(arena, d, false, &mut conditions);
         }
     }
     for f in applications {
@@ -697,8 +744,10 @@ fn zero_times_rest<'a>(
         }
     }
     for e in zero_powers {
-        let condition = zero_power_is_nonzero(arena, e);
-        conditions.push(condition);
+        push_zero_power_is_finite(arena, e, &mut conditions);
+    }
+    for f in valueless {
+        push_finite_conditions(arena, f, &mut conditions);
     }
     let zero = where_defined(arena, arena.zero, conditions);
     times_piecewise(arena, arena.zero, zero, &piecewise)
@@ -772,15 +821,109 @@ fn negative_terms(arena: &Arena, e: ExprId) -> (usize, usize) {
     }
 }
 
-/// `−e` when a term of the exponent `e` of a factor `0^e` has a negative
-/// numeric coefficient: `0^(−y)` is the reciprocal of `0^y` (`zoo` for a
-/// positive `re y`, 0 for a negative one, 1 at `y = 0`), and `0·0^(−y)` is
-/// `0/0^y` (the form [`canon_pow`] gives `1/0^y`; so are `1/0^(y + 1)`, which
-/// is `0^(−y − 1)`, and `1/0^(y − z)`, which is `0^(z − y)`).  Any other
-/// factor `0^e` keeps the generic reading of a factor (`0·0^y = 0`; the exact
-/// zero coefficients of an expansion at `0^y` rely on it).
-fn reciprocal_zero_power(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
-    (negative_terms(arena, e).0 > 0).then(|| canon_neg(arena, e))
+/// The condition under which the power `0^e` (an `e` whose sign the
+/// constructors cannot decide) is finite and has a value, pushed onto
+/// `conditions`; nothing for an `e` the assumptions know nonnegative (`0^n`
+/// for a natural `n` is 0 or 1).  `0^e` is finite where its reciprocal
+/// `0^(−e)` is nonzero: for `re e > 0` or `e = 0` ([`zero_power_is_nonzero`]).
+fn push_zero_power_is_finite(arena: &mut Arena, e: ExprId, conditions: &mut SmallVec<[ExprId; 2]>) {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    use crate::base::truth::Truth;
+    if Truth::from(AssumptionCache::new().query(arena, e, Props::NONNEGATIVE)).is_true() {
+        return;
+    }
+    let opposite = canon_neg(arena, e);
+    let condition = zero_power_is_nonzero(arena, opposite);
+    conditions.push(condition);
+}
+
+/// The conditions under which `f` is finite and has a value as far as its
+/// parts without one on a region decide it ([`may_lack_value`]: powers `0^e`,
+/// pieces `nan`), pushed onto `conditions`; nothing for an `f` without such a
+/// part.  A product, a sum, a positive power, `|g|` and `ḡ` are finite where
+/// their parts are ([`push_zero_power_is_finite`]); any other `f` (a function
+/// or a denominator with such a part inside) where `|1/f| > 0`: `1/f` is 0
+/// where `f` is infinite, and `|nan| > 0` has no truth value.  (Not `|f| <
+/// ∞`, which is folded to true: a modulus is taken for finite there.)
+fn push_finite_conditions(arena: &mut Arena, f: ExprId, conditions: &mut SmallVec<[ExprId; 2]>) {
+    let mut stack: SmallVec<[ExprId; 8]> = smallvec![f];
+    while let Some(g) = stack.pop() {
+        if !may_lack_value(arena, g) && !infinite_at_a_step(arena, g) {
+            continue;
+        }
+        match *arena.node(g) {
+            ExprNode::Mul(ref children) | ExprNode::Add(ref children) => {
+                stack.extend(children.iter().copied());
+            }
+            ExprNode::Neg(h) | ExprNode::Abs(h) | ExprNode::Conjugate(h) => stack.push(h),
+            ExprNode::Pow(base, e) if arena.is_zero_structural(base) => {
+                push_zero_power_is_finite(arena, e, conditions);
+            }
+            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Signed::is_positive) => {
+                stack.push(base);
+            }
+            _ => {
+                let reciprocal = match *arena.node(g) {
+                    ExprNode::Pow(base, e) if arena.as_num(e).is_none() => {
+                        let opposite = canon_neg(arena, e);
+                        canon_pow(arena, base, opposite)
+                    }
+                    _ => canon_pow(arena, g, arena.neg_one),
+                };
+                let modulus = arena.abs(reciprocal);
+                let condition = arena.gt(modulus, arena.zero);
+                conditions.push(condition);
+            }
+        }
+    }
+}
+
+/// Has `g` a power `bᵉ` of a symbolic exponent and a base that is 0 on a region
+/// (`H(y)^x`, infinite for `y < 0` and `re x < 0`)?
+fn infinite_at_a_step(arena: &mut Arena, g: ExprId) -> bool {
+    if !arena.facts(g).has_step_power() {
+        return false;
+    }
+    let mut bases: SmallVec<[ExprId; 2]> = SmallVec::new();
+    for id in crate::base::walk::post_order_ids(arena, g) {
+        if let ExprNode::Pow(b, e) = *arena.node(id)
+            && arena.as_num(e).is_none()
+            && arena.facts(b).has_step()
+        {
+            bases.push(b);
+        }
+    }
+    bases
+        .into_iter()
+        .any(|b| may_vanish_on_a_region(arena, b) || vanishes_at_step_values(arena, b))
+}
+
+/// `0·key` for a `key` whose like terms cancelled in [`canon_add`], when a
+/// part of it has no finite value on a region ([`may_lack_value`],
+/// [`is_over_a_step`]; the generic value of any other key is finite); `None`
+/// where the product is 0.  `0^y − 0^y` is `zoo − zoo = nan` for `re y < 0`, like `0·0^y`
+/// ([`zero_times_rest`]), and `p − p` is `p` for the `Piecewise` `p` these
+/// products are; so is `1/H(y) − 1/H(y)` (`zoo − zoo` for `y < 0`).  Up to 0.61
+/// all were 0.
+fn cancelled_term(arena: &mut Arena, key: ExprId) -> Option<ExprId> {
+    let product = canon_mul(arena, &[arena.zero, key]);
+    (!arena.is_zero_structural(product)).then_some(product)
+}
+
+/// Has the term `t` a denominator with a step function in it (`x/H(y)`, also
+/// to a symbolic power)?
+fn is_over_a_step(arena: &mut Arena, t: ExprId) -> bool {
+    if !arena.facts(t).has_step() {
+        return false;
+    }
+    let factors: SmallVec<[ExprId; 6]> = match arena.node(t) {
+        ExprNode::Mul(children) => children.clone(),
+        _ => smallvec![t],
+    };
+    factors.into_iter().any(|f| match *arena.node(f) {
+        ExprNode::Pow(b, e) => arena.facts(b).has_step() && arena.as_coeff_term(e).0.is_negative(),
+        _ => false,
+    })
 }
 
 /// The condition under which the power `0^e` (an `e` whose sign the
@@ -791,12 +934,16 @@ fn reciprocal_zero_power(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
 /// coefficient, `e = −d`, in terms of `d`: `(re(d) > 0) | Eq(d, 0)`.
 fn zero_power_is_nonzero(arena: &mut Arena, e: ExprId) -> ExprId {
     let zero = arena.zero;
+    // (a positive rational coefficient of the exponent changes nothing)
+    let single = !matches!(arena.node(e), ExprNode::Add(_));
     let (negative, terms) = negative_terms(arena, e);
     let mut either = if negative == terms {
         let d = canon_neg(arena, e);
+        let d = if single { arena.as_coeff_term(d).1 } else { d };
         let re = arena.re(d);
         [arena.gt(re, zero), arena.eq_(d, zero)]
     } else {
+        let e = if single { arena.as_coeff_term(e).1 } else { e };
         let re = arena.re(e);
         [arena.gt(zero, re), arena.eq_(e, zero)]
     };
@@ -814,18 +961,30 @@ fn zero_power_is_nonzero(arena: &mut Arena, e: ExprId) -> ExprId {
 /// * `KroneckerDelta(a, b)`: `Eq(a, b)`; `δ(a)`: `Eq(a, 0)` (the generic
 ///   value of both is 0); `H(a)`: `a >= 0` (`H(0) = 1/2`);
 /// * any other (`⌊y⌋`, `max(y, 0)`, `arg y`, a sum or a function with a
-///   power `0^y` or a delta in it), unless the assumptions know it nonzero:
+///   power `0^y` or a delta in it, or one whose steps cancel it on a region,
+///   `H(y) − 1`: [`vanishes_at_step_values`]), unless the assumptions know it nonzero:
 ///   `|f| > 0`.  Not `f != 0`: `eval` decides
 ///   `Ne(nan, 0)` true, and at a point where `f` has no value (`max(i, 0)`,
 ///   `0^i − 1`) the quotient has none either; `|nan| > 0` is undecided there.
 ///
 /// The generic convention does not cover such factors (they are never
 /// divided by: CONTRIBUTING, "Piecewise parameters").
-fn push_nonzero_conditions(arena: &mut Arena, d: ExprId, conditions: &mut SmallVec<[ExprId; 2]>) {
-    if !may_vanish_on_a_region(arena, d) {
+///
+/// `exactly` asks for the quotient `d/d` and for terms that cancel: a sum or a
+/// function counts only when its steps make it 0 on a region, not because a
+/// delta or a power `0^y` occurs in it (`sin(x + KroneckerDelta(x, 1))` is `sin x`
+/// almost everywhere).
+fn push_nonzero_conditions(
+    arena: &mut Arena,
+    d: ExprId,
+    exactly: bool,
+    conditions: &mut SmallVec<[ExprId; 2]>,
+) {
+    if !arena.facts(d).has_step() && !may_vanish_on_a_region(arena, d) {
         return;
     }
     let mut steps: SmallVec<[ExprId; 2]> = SmallVec::new();
+    let mut others: SmallVec<[ExprId; 2]> = SmallVec::new();
     let mut stack: SmallVec<[ExprId; 8]> = smallvec![d];
     while let Some(f) = stack.pop() {
         match *arena.node(f) {
@@ -846,8 +1005,20 @@ fn push_nonzero_conditions(arena: &mut Arena, d: ExprId, conditions: &mut SmallV
                     steps.push(f);
                 }
             }
+            ref node
+                if exactly
+                    && (matches!(node, ExprNode::Add(_)) || node.func_head().is_some())
+                    && !is_step(node) =>
+            {
+                others.push(f);
+            }
             _ if may_vanish_on_a_region(arena, f) => steps.push(f),
-            _ => {}
+            _ => others.push(f),
+        }
+    }
+    for f in others {
+        if vanishes_at_step_values(arena, f) {
+            steps.push(f);
         }
     }
     let zero = arena.zero;
@@ -878,34 +1049,224 @@ fn push_nonzero_conditions(arena: &mut Arena, d: ExprId, conditions: &mut SmallV
     }
 }
 
+/// Is `node` itself a function that can be 0 on a region while its argument
+/// is not?
+fn is_step(node: &ExprNode) -> bool {
+    matches!(
+        node,
+        ExprNode::Heaviside(_)
+            | ExprNode::DiracDelta(_)
+            | ExprNode::KroneckerDelta(..)
+            | ExprNode::Floor(_)
+            | ExprNode::Ceiling(_)
+            | ExprNode::Min(_)
+            | ExprNode::Max(_)
+            | ExprNode::Arg(_)
+            | ExprNode::Piecewise(_)
+    )
+}
+
+/// The conditions under which a `base` that a product collects with
+/// `exponents` of both signs is finite and nonzero, pushed onto `conditions`:
+/// `d/d` is 1 for generic values of the symbols of `d`, and `0/0` (`zoo/zoo`)
+/// on the region where a step function in it is 0 (a power `0^y` in it
+/// infinite).  Up to 0.61 `H(y)/H(y)` was 1 and `⌊y⌋²/⌊y⌋` was `⌊y⌋`.
+fn push_quotient_conditions(
+    arena: &mut Arena,
+    base: ExprId,
+    exponents: &[ExprId],
+    conditions: &mut SmallVec<[ExprId; 2]>,
+) {
+    let facts = arena.facts(base);
+    if !facts.has_step() && !facts.may_lack_value() {
+        return;
+    }
+    let (mut positive, mut negative) = (false, false);
+    for &e in exponents {
+        if arena.as_coeff_term(e).0.is_negative() {
+            negative = true;
+        } else {
+            positive = true;
+        }
+    }
+    if positive && negative {
+        push_nonzero_conditions(arena, base, true, conditions);
+        push_finite_conditions(arena, base, conditions);
+    }
+}
+
 /// Does `e` hold a power `0^x` (of an exponent whose sign the constructors
 /// could not decide)?  Such a power is infinite on a half plane of its
 /// exponent, so an expression with one may be infinite on a region.
-fn holds_zero_power(arena: &Arena, e: ExprId) -> bool {
-    crate::base::walk::contains(arena, e, arena.zero)
-        && crate::base::walk::post_order_ids(arena, e)
-            .into_iter()
-            .any(|id| matches!(*arena.node(id), ExprNode::Pow(base, _) if base == arena.zero))
+/// O(1): a flag of the node's facts.
+pub(crate) fn holds_zero_power(arena: &Arena, e: ExprId) -> bool {
+    arena.facts(e).has_zero_power()
 }
 
-/// `value` (0 or `zoo`) where every one of the `conditions` holds, `nan`
+/// Has a part of `e` no finite value on a region of its symbols: a power
+/// `0^x` ([`holds_zero_power`]) or a `Piecewise` with a piece `nan`, `zoo` or
+/// `±∞` (`0/0^y`, `0/H(y)` when built)?  O(1): flags of the node's facts.
+pub(crate) fn may_lack_value(arena: &Arena, e: ExprId) -> bool {
+    arena.facts(e).may_lack_value()
+}
+
+/// `value` (0, 1 or `zoo`) where every one of the `conditions` holds, `nan`
 /// elsewhere: `Piecewise((value, c₁ ∧ … ∧ cₙ), (nan, True))`; `value` itself
 /// without conditions.  A value right on a part of the parameter space only
 /// is not folded to.
-fn where_defined(
-    arena: &mut Arena,
-    value: ExprId,
-    mut conditions: SmallVec<[ExprId; 2]>,
-) -> ExprId {
+fn where_defined(arena: &mut Arena, value: ExprId, conditions: SmallVec<[ExprId; 2]>) -> ExprId {
     if conditions.is_empty() {
         return value;
     }
-    tracing::debug!("canon_mul: 0 or zoo times a factor 0 on a region → Piecewise");
-    conditions.sort_by(|a, b| arena.sort_key(*a).cmp(arena.sort_key(*b)));
-    conditions.dedup();
-    let condition = arena.and(&conditions);
+    tracing::debug!("canon: a value on a region only → Piecewise");
+    // (a condition can be the conjunction of another such value)
+    let mut parts: SmallVec<[ExprId; 4]> = SmallVec::new();
+    for c in conditions {
+        match arena.node(c) {
+            ExprNode::And(children) => parts.extend(children.iter().copied()),
+            _ => parts.push(c),
+        }
+    }
+    parts.sort_by(|a, b| arena.sort_key(*a).cmp(arena.sort_key(*b)));
+    parts.dedup();
+    let condition = arena.and(&parts);
     let (nan, otherwise) = (arena.nan, arena.bool_true);
     arena.piecewise(&[(value, condition), (nan, otherwise)])
+}
+
+/// The condition `c` of a `value` (0 or 1) that holds on a region only,
+/// `Piecewise((value, c), (nan, True))` as [`where_defined`] builds it.
+/// Such factors and terms combine: `0` where `c` times a finite `f` is
+/// itself, two of them are one with both conditions, and so are two factors
+/// `1` where `cᵢ`.
+fn condition_of_guard(arena: &Arena, id: ExprId, value: ExprId) -> Option<ExprId> {
+    defined_on_a_region(arena, id)
+        .filter(|p| p.value == value)
+        .map(|p| p.condition)
+}
+
+/// A `Piecewise((value, condition), (nan, True))`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OnRegion {
+    pub(crate) value: ExprId,
+    pub(crate) condition: ExprId,
+}
+
+/// The parts of a `Piecewise((v, c), (nan, True))`, the form
+/// [`where_defined`] builds.
+pub(crate) fn defined_on_a_region(arena: &Arena, id: ExprId) -> Option<OnRegion> {
+    let ExprNode::Piecewise(pairs) = arena.node(id) else {
+        return None;
+    };
+    match pairs.as_slice() {
+        &[(v, c), (otherwise, always)]
+            if matches!(arena.node(otherwise), ExprNode::NaN) && always == arena.bool_true =>
+        {
+            Some(OnRegion {
+                value: v,
+                condition: c,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The sum `e` without its terms that are `0` on a region and `nan` elsewhere
+/// ([`condition_of_guard`]): for a constant of integration, which may be any
+/// finite number where the antiderivative has no value anyway.
+pub(crate) fn without_zero_guards(arena: &mut Arena, e: ExprId) -> ExprId {
+    if !may_lack_value(arena, e) {
+        return e;
+    }
+    let terms: SmallVec<[ExprId; 6]> = match arena.node(e) {
+        ExprNode::Add(children) => children.clone(),
+        _ => smallvec![e],
+    };
+    let kept: SmallVec<[ExprId; 6]> = terms
+        .into_iter()
+        .filter(|&t| condition_of_guard(arena, t, arena.zero).is_none())
+        .collect();
+    canon_add(arena, &kept)
+}
+
+/// `e` without the conditions of its factors and terms that hold on a region
+/// only: factors `1` where `c` become 1, terms `0` where `c` go
+/// ([`condition_of_guard`]).  For an engine whose result is right there
+/// without them, or carries the condition itself.
+pub(crate) fn without_guards(arena: &mut Arena, e: ExprId) -> ExprId {
+    if !may_lack_value(arena, e) {
+        return e;
+    }
+    let e = without_zero_guards(arena, e);
+    let terms: SmallVec<[ExprId; 6]> = match arena.node(e) {
+        ExprNode::Add(children) => children.clone(),
+        _ => smallvec![e],
+    };
+    let mut result: SmallVec<[ExprId; 6]> = SmallVec::new();
+    for t in terms {
+        let factors: SmallVec<[ExprId; 6]> = match arena.node(t) {
+            ExprNode::Mul(children) => children.clone(),
+            _ => smallvec![t],
+        };
+        let kept: SmallVec<[ExprId; 6]> = factors
+            .into_iter()
+            .filter(|&f| condition_of_guard(arena, f, arena.one).is_none())
+            .collect();
+        result.push(canon_mul(arena, &kept));
+    }
+    canon_add(arena, &result)
+}
+
+/// The terms of a sum that are `0` on a region and `nan` elsewhere
+/// ([`condition_of_guard`]) become one with all their conditions, without
+/// the conditions another term has as a factor `1` on a region: `x·p₁ + p₀`
+/// is `x·p₁` for `pᵢ = Piecewise((i, c), (nan, True))`.
+fn merge_zero_guards(arena: &mut Arena, terms: &mut FxHashMap<ExprId, Q>) {
+    let mut guards: SmallVec<[(ExprId, ExprId); 2]> = SmallVec::new();
+    for (&k, coefficient) in terms.iter() {
+        if !coefficient.is_zero()
+            && let Some(c) = condition_of_guard(arena, k, arena.zero)
+        {
+            guards.push((k, c));
+        }
+    }
+    if guards.is_empty() {
+        return;
+    }
+    let parts = |arena: &Arena, c: ExprId| -> SmallVec<[ExprId; 4]> {
+        match arena.node(c) {
+            ExprNode::And(children) => children.iter().copied().collect(),
+            _ => smallvec![c],
+        }
+    };
+    let mut covered: SmallVec<[ExprId; 4]> = SmallVec::new();
+    for (k, coefficient) in terms.iter() {
+        if coefficient.is_zero() || !may_lack_value(arena, *k) {
+            continue;
+        }
+        let factors: &[ExprId] = match arena.node(*k) {
+            ExprNode::Mul(children) => children,
+            _ => std::slice::from_ref(k),
+        };
+        for &f in factors {
+            if let Some(c) = condition_of_guard(arena, f, arena.one) {
+                covered.extend(parts(arena, c));
+            }
+        }
+    }
+    if guards.len() == 1 && covered.is_empty() {
+        return;
+    }
+    let mut conditions: SmallVec<[ExprId; 2]> = SmallVec::new();
+    for &(k, c) in &guards {
+        terms.remove(&k);
+        conditions.extend(parts(arena, c));
+    }
+    conditions.retain(|c| !covered.contains(c));
+    if !conditions.is_empty() {
+        let guard = where_defined(arena, arena.zero, conditions);
+        terms.insert(guard, Q::one());
+    }
 }
 
 /// May `e`, a quantity with symbols, be 0 on a set of values of its
@@ -927,8 +1288,8 @@ fn where_defined(
 /// Kronecker delta (0 on a half plane or almost everywhere) occurs in it.
 /// A product of symbols, numbers and analytic functions of them may not.
 /// (A sum whose step functions cancel a constant on a region, `H(y) − 1`,
-/// `⌊y⌋ − 1`, or whose parts do for a real argument, `|y| − y`, is not
-/// detected: it keeps the generic reading.)  Up to 0.56 the series engine
+/// `⌊y⌋ − 1`, or whose parts do for a real argument, `|y| − y`, is found by
+/// [`vanishes_at_step_values`], which the constructors ask too.)  Up to 0.56 the series engine
 /// and the limits took `0^y` and `δ(1/2, y)` for nonzero parameters
 /// (`series(sin(x)/(x + 0^y), x)` was `x/0^y + …`, wrong for `y > 0`), and
 /// `cancel` divided them out; up to 0.58 the constructors folded `0/d` and
@@ -971,6 +1332,10 @@ pub(crate) fn may_vanish_on_a_region(arena: &Arena, e: ExprId) -> bool {
                 stack.push(g);
             }
             ExprNode::Pow(b, n) if arena.as_num(n).is_some() => stack.push(b),
+            // (`H(y)^x` is `0^x` for `y < 0`)
+            ExprNode::Pow(b, _) if !arena.is_zero_structural(b) && arena.facts(b).has_step() => {
+                stack.push(b);
+            }
             ExprNode::Min(ref args) | ExprNode::Max(ref args) => {
                 if args.iter().any(|&a| arena.is_zero_structural(a)) {
                     return true;
@@ -1854,13 +2219,22 @@ struct SplitBases {
 
 /// The bases collected in `canon_mul`: those without and those with a
 /// negative numeric exponent, and the exponents of the factors `0^e`.
-fn split_bases(arena: &Arena, bases: &FxHashMap<ExprId, SmallVec<[ExprId; 4]>>) -> SplitBases {
+/// A power of a step with a symbolic exponent is a factor of its own.
+fn split_bases(arena: &mut Arena, bases: &FxHashMap<ExprId, SmallVec<[ExprId; 4]>>) -> SplitBases {
     let mut split = SplitBases {
         positive: SmallVec::new(),
         negative: SmallVec::new(),
         zero_exponents: SmallVec::new(),
     };
     for (&b, exps) in bases {
+        if arena.facts(b).has_step() {
+            for &e in exps {
+                if arena.as_num(e).is_none() {
+                    let power = canon_pow(arena, b, e);
+                    split.positive.push(power);
+                }
+            }
+        }
         if arena.is_zero_structural(b) {
             split.zero_exponents.extend(exps.iter().copied());
         } else if exps
@@ -2065,6 +2439,8 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
 
     // Track special values.
     let mut saw_infinity = false; // any kind of infinity (oo, -oo, zoo)
+    // The conditions of the factors that are 1 on a region.
+    let mut units: SmallVec<[ExprId; 2]> = SmallVec::new();
 
     // Explicit stack for iterative flattening.
     let mut stack: SmallVec<[ExprId; 16]> = SmallVec::from_slice(args);
@@ -2089,6 +2465,10 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
                     }
                     ExprNode::ComplexInfinity => {
                         // zoo absorbs sign information.
+                        if !units.is_empty() {
+                            let unit = where_defined(arena, arena.one, units);
+                            stack.push(unit);
+                        }
                         return handle_mul_with_zoo(arena, &mut stack, &bases, &coeff);
                     }
                     _ => {} // Infinity — no sign change.
@@ -2101,6 +2481,10 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
                     // 0 × rest: `nan` if any infinity/NaN is involved
                     // (already seen, still on the stack, or hidden in a
                     // collected base), otherwise `0`.
+                    if !units.is_empty() {
+                        let unit = where_defined(arena, arena.one, units);
+                        stack.push(unit);
+                    }
                     let split = split_bases(arena, &bases);
                     return zero_times_rest(
                         arena,
@@ -2119,6 +2503,28 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
                 stack.push(inner);
             }
 
+            // `0` where `c` (`nan` elsewhere) is a coefficient 0 with a
+            // condition.
+            ExprNode::Piecewise(_) if condition_of_guard(arena, id, arena.zero).is_some() => {
+                stack.push(id);
+                if !units.is_empty() {
+                    let unit = where_defined(arena, arena.one, units);
+                    stack.push(unit);
+                }
+                let split = split_bases(arena, &bases);
+                return zero_times_rest(
+                    arena,
+                    saw_infinity,
+                    stack.iter().chain(split.positive.iter()),
+                    split.negative,
+                    split.zero_exponents,
+                );
+            }
+
+            ExprNode::Piecewise(_) if condition_of_guard(arena, id, arena.one).is_some() => {
+                units.extend(condition_of_guard(arena, id, arena.one));
+            }
+
             _ => {
                 let (base, exp) = arena.as_base_exp(id);
                 bases.entry(base).or_default().push(exp);
@@ -2128,7 +2534,11 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
 
     // If coefficient became zero during processing.
     if coeff.is_zero() {
-        let split = split_bases(arena, &bases);
+        let mut split = split_bases(arena, &bases);
+        if !units.is_empty() {
+            let unit = where_defined(arena, arena.one, units);
+            split.positive.push(unit);
+        }
         return zero_times_rest(
             arena,
             saw_infinity,
@@ -2156,12 +2566,18 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             push_zero_power_factors(arena, exponents, &mut factors);
             continue;
         } else {
+            push_quotient_conditions(arena, *base, exponents, &mut units);
             canon_add(arena, exponents)
         };
         factors.push((*base, combined_exp));
     }
 
     merge_constant_e_powers(arena, &mut factors);
+
+    if !units.is_empty() {
+        let unit = where_defined(arena, arena.one, units);
+        factors.push((unit, arena.one));
+    }
 
     // ── Exponent-grouping pass for positive numeric bases ──────────
     //
@@ -2626,6 +3042,7 @@ fn handle_mul_with_zoo(
     let mut denominators: SmallVec<[ExprId; 4]> = SmallVec::new();
     // The exponents of the factors `0^e`.
     let mut zero_exponents: SmallVec<[ExprId; 2]> = SmallVec::new();
+    let mut symbolic_powers: SmallVec<[(ExprId, ExprId); 2]> = SmallVec::new();
     for (&b, exps) in bases {
         if arena.is_zero_structural(b) {
             zero_exponents.extend(exps.iter().copied());
@@ -2638,6 +3055,17 @@ fn handle_mul_with_zoo(
         if numeric.iter().any(|q| q.is_negative()) {
             denominators.push(b);
         }
+        if arena.facts(b).has_step() {
+            symbolic_powers.extend(
+                exps.iter()
+                    .filter(|&&e| arena.as_num(e).is_none())
+                    .map(|&e| (b, e)),
+            );
+        }
+    }
+    for (b, e) in symbolic_powers {
+        let power = canon_pow(arena, b, e);
+        factors.push(power);
     }
     // Drain remaining to check for zeros or NaN.
     while let Some(id) = remaining.pop() {
@@ -2655,6 +3083,10 @@ fn handle_mul_with_zoo(
                 denominators.push(base);
             }
             ExprNode::Pow(base, e) if arena.is_zero_structural(base) => zero_exponents.push(e),
+            // (0, or without a value, exactly where its base is: `H(i)²`)
+            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Signed::is_positive) => {
+                factors.push(base);
+            }
             _ => factors.push(id),
         }
     }
@@ -2663,15 +3095,16 @@ fn handle_mul_with_zoo(
     let mut piecewise: SmallVec<[(ExprId, bool); 2]> = SmallVec::new();
     for f in factors {
         // A sum undefined at every point (`0/d + 1/d` with `d` vanishing)
-        // makes `zoo·nan = nan` too.
-        if memo.zero_or_undefined(arena, f) {
+        // makes `zoo·nan = nan` too, and so does `δ(i)` or `H(i)` (up to 0.61
+        // `zoo·δ(i)` was `zoo`, while `zoo·δ(y)` at `y = i` is `nan`).
+        if memo.zero_or_undefined(arena, f) || distribution_without_value(arena, f) {
             tracing::debug!("canon_mul: zoo times an identically zero or undefined factor → nan");
             return arena.nan;
         }
         if matches!(arena.node(f), ExprNode::Piecewise(_)) {
             piecewise.push((f, true));
         } else {
-            push_nonzero_conditions(arena, f, &mut conditions);
+            push_nonzero_conditions(arena, f, false, &mut conditions);
         }
     }
     for d in denominators {
@@ -2683,7 +3116,7 @@ fn handle_mul_with_zoo(
         // `zoo/d` is `zoo·0` there.
         if holds_zero_power(arena, d) {
             let reciprocal = canon_pow(arena, d, arena.neg_one);
-            push_nonzero_conditions(arena, reciprocal, &mut conditions);
+            push_nonzero_conditions(arena, reciprocal, false, &mut conditions);
         }
     }
     for e in zero_exponents {
@@ -2962,6 +3395,16 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         }
     }
 
+    // `1` where `c` (`nan` elsewhere) to a rational power is itself, and so is
+    // `0` where `c` to a positive one.
+    if let Some(q) = arena.as_num(exp)
+        && !q.is_zero()
+        && (condition_of_guard(arena, base, arena.one).is_some()
+            || (q.is_positive() && condition_of_guard(arena, base, arena.zero).is_some()))
+    {
+        return base;
+    }
+
     // The powers of `∞`, `−∞`, `zoo`.
     if let Some(class) = base_class
         && let Some(value) = special_atom_power(arena, class, exp, exp_class)
@@ -3077,6 +3520,14 @@ fn special_atom_power(
     }
 }
 
+/// Folds `0^exp` for a non-numeric `exp` whose real part has a known sign:
+/// `0` for `re exp > 0`, `zoo` for `re exp < 0`, and `nan` for a nonzero
+/// imaginary `exp` (`0^i`).  The reading by the real part is the one the
+/// conditions of [`zero_power_is_nonzero`] have (and Mathematica's:
+/// `0^(1 + i) = 0`, `0^(−1 + i) = ComplexInfinity`; SymPy and mpmath give
+/// `nan` for every non-real exponent).  Up to 0.61 `0^(−1 + i)` was `nan`
+/// when built and `zoo` in those conditions: `0/0^(−1 + i)` was `nan`, and
+/// `0/0^y` at `y = −1 + i` was 0.
 fn zero_power(arena: &mut Arena, exp: ExprId) -> Option<ExprId> {
     use crate::base::assumptions::{AssumptionCache, Props};
     if arena.as_num(exp).is_some() {
@@ -3098,12 +3549,9 @@ fn zero_power(arena: &mut Arena, exp: ExprId) -> Option<ExprId> {
     let re = canon_add(arena, &real);
     let mut cache = AssumptionCache::new();
     if re == arena.zero || cache.query(arena, re, Props::REAL) != Some(true) {
-        // `re + q·i` with a real `re` and a non-zero `q` (canonical terms
-        // have non-zero coefficients) is not real.
+        // `q·i` with a non-zero `q` (canonical terms have non-zero
+        // coefficients): a nonzero exponent with the real part 0.
         return (has_imaginary && re == arena.zero).then_some(arena.nan);
-    }
-    if has_imaginary {
-        return Some(arena.nan);
     }
     if cache.query(arena, re, Props::POSITIVE) == Some(true) {
         Some(arena.zero)

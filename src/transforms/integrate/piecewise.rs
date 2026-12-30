@@ -590,6 +590,9 @@ pub(super) fn try_piecewise_split(
             let diff = arena.sub(prev, cur);
             k = arena.add(&[k, diff]);
             k = crate::transforms::eval::eval(arena, k);
+            // (`x·0^y` at 0 is 0 where it has a value, and elsewhere any
+            // constant will do)
+            k = crate::base::canon::without_zero_guards(arena, k);
             if contains_non_finite(arena, k) {
                 return None;
             }
@@ -655,6 +658,9 @@ pub(super) fn integrate_piecewise(
             let prev_at_c = crate::transforms::subs::subs(arena, antis[i - 1], var, c);
             let cur_at_c = crate::transforms::subs::subs(arena, antis[i], var, c);
             let diff = arena.sub(prev_at_c, cur_at_c);
+            // (`x·0^y` at 0 is 0 where it has a value, and elsewhere any
+            // constant will do)
+            let diff = crate::base::canon::without_zero_guards(arena, diff);
             k = arena.add(&[k, diff]);
             k = crate::transforms::eval::eval(arena, k);
             let branch = arena.add(&[antis[i], k]);

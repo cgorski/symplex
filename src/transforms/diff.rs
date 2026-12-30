@@ -60,7 +60,8 @@ pub(crate) fn diff(arena: &mut Arena, expr: ExprId, var: ExprId) -> ExprId {
         cache.insert(id, deriv);
     }
 
-    cache.get(&expr).copied().unwrap_or(arena.zero)
+    let result = cache.get(&expr).copied().unwrap_or(arena.zero);
+    crate::base::canon::without_idle_guards(arena, result)
 }
 
 /// Differentiate `expr` with respect to `var`, treating symbols in `deps`
@@ -214,7 +215,13 @@ fn diff_node(
             let pairs = pairs.clone();
             let mut new_pairs = SmallVec::new();
             for &(val, cond) in &pairs {
-                let dval = get_deriv(cache, val, arena);
+                // (no value, no derivative: up to 0.61 the derivative of
+                // `Piecewise((0, c), (nan, True))` was 0 everywhere)
+                let dval = if matches!(arena.node(val), ExprNode::NaN) {
+                    val
+                } else {
+                    get_deriv(cache, val, arena)
+                };
                 new_pairs.push((dval, cond));
             }
             arena.make(ExprNode::Piecewise(new_pairs))
@@ -677,7 +684,10 @@ fn diff_node(
             }
             let sin_f = arena.sin(inner);
             let ratio = arena.div(sin_f, inner);
-            arena.mul(&[ratio, df])
+            let d = arena.mul(&[ratio, df]);
+            // (0 where `f` is 0 on a region, as the product without a
+            // condition: `sin f/f` is entire; the same for `Shi`, `E`, `K`, `Lₙ`)
+            crate::base::canon::without_guards(arena, d)
         }
 
         // ── Ci: d/dx Ci(f) = cos(f)/f · f' ─────────────────────────────
@@ -1289,7 +1299,11 @@ fn diff_known_apply(
         _ => return None,
     };
 
-    Some(arena.mul(&[outer, dx]))
+    let d = arena.mul(&[outer, dx]);
+    if f == LibFn::Laguerre {
+        return Some(crate::base::canon::without_guards(arena, d));
+    }
+    Some(d)
 }
 
 /// `2/√π`.
@@ -1434,7 +1448,11 @@ fn diff_special_09(
                 return Some(arena.zero);
             }
             let outer = unary_rule(arena, f)?;
-            Some(arena.mul(&[outer, df]))
+            let d = arena.mul(&[outer, df]);
+            if matches!(name, LibFn::Shi | LibFn::EllipticK | LibFn::EllipticE) {
+                return Some(crate::base::canon::without_guards(arena, d));
+            }
+            Some(d)
         }
         (LibFn::DirichletEta, 1) => {
             let df = get_deriv(cache, args[0], arena);
@@ -1601,7 +1619,12 @@ fn diff_special_09(
                     let m = params[1];
                     let pn = apply_named(arena, LibFn::AssocLegendre, &[n, m, x]);
                     let pn1 = apply_named(arena, LibFn::AssocLegendre, &[n_minus_1, m, x]);
-                    let t1 = arena.mul(&[n, x, pn]);
+                    // (the degree 0 has no such term, whatever `x` is)
+                    let t1 = if arena.is_zero_structural(n) {
+                        n
+                    } else {
+                        arena.mul(&[n, x, pn])
+                    };
                     let n_plus_m = arena.add(&[n, m]);
                     let t2 = arena.mul(&[n_plus_m, pn1]);
                     let numer = arena.sub(t1, t2);
@@ -1643,6 +1666,11 @@ fn diff_special_09(
                 let v = arena.mul(&[p1, p2]);
                 if name == LibFn::BetaIncRegularized {
                     let beta = arena.beta(a, b);
+                    // (`1/B(a, 0)` is 0 whatever the powers beside it are)
+                    let reciprocal = arena.pow(beta, arena.neg_one);
+                    if arena.is_zero_structural(reciprocal) {
+                        return arena.zero;
+                    }
                     arena.div(v, beta)
                 } else {
                     v

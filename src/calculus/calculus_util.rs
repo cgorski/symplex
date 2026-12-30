@@ -3648,23 +3648,33 @@ pub(crate) enum StepValues {
 /// The first step-like part (in post order) of the constant `e` with
 /// parameters, and the values it takes on regions of them: `max(c, y)` and
 /// `min(c, y)` are one of their arguments, `H(y)` 0 or 1, `sign(y)` ±1 (for a
-/// real `y`), a `Piecewise` one of its pieces, `⌊y⌋` and `⌈y⌉` integers.
+/// real `y`), a `Piecewise` one of its pieces, `⌊y⌋` and `⌈y⌉` integers, and
+/// for a `y` known real `|y|` is `±y` and `arg y` 0 or `π` (up to 0.61 not
+/// looked at: `limit(1/(x + |r| − r), x, 0)` was `1/(|r| − r)`, which has no value
+/// for `r ≥ 0`).
 /// `k` numbers the integer symbol.
 pub(crate) fn step_part(arena: &mut Arena, e: ExprId, k: usize) -> Option<(ExprId, StepValues)> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let mut cache = AssumptionCache::new();
     let part = walk::post_order_ids(arena, e).into_iter().find(|&id| {
         !arena.is_symbol_free(id)
-            && matches!(
-                arena.node(id),
+            && match *arena.node(id) {
                 ExprNode::Min(_)
-                    | ExprNode::Max(_)
-                    | ExprNode::Heaviside(_)
-                    | ExprNode::Sign(_)
-                    | ExprNode::Piecewise(_)
-                    | ExprNode::Floor(_)
-                    | ExprNode::Ceiling(_)
-            )
+                | ExprNode::Max(_)
+                | ExprNode::Heaviside(_)
+                | ExprNode::Sign(_)
+                | ExprNode::Piecewise(_)
+                | ExprNode::Floor(_)
+                | ExprNode::Ceiling(_) => true,
+                ExprNode::Abs(u) | ExprNode::Arg(u) => {
+                    crate::base::truth::Truth::from(cache.query(arena, u, Props::REAL)).is_true()
+                }
+                _ => false,
+            }
     })?;
     let values = match arena.node(part).clone() {
+        ExprNode::Abs(u) => vec![u, arena.neg(u)],
+        ExprNode::Arg(_) => vec![arena.zero(), arena.pi()],
         ExprNode::Heaviside(_) => vec![arena.zero(), arena.one()],
         ExprNode::Sign(_) => vec![arena.one(), arena.neg_one()],
         // (a piece at isolated points, or without a value, is no region)
@@ -4323,9 +4333,15 @@ impl NonzeroExpr {
     }
 }
 
-/// `n/d` (`n·d⁻¹`, as `Arena::div` builds it) for a divisor shown nonzero.
+/// `n/d` (`n·d⁻¹`, as `Arena::div` builds it) for a divisor shown nonzero:
+/// without the condition `d ≠ 0` the constructors give a quotient `d/d` with a
+/// step function in it.
 pub(crate) fn div_by(arena: &mut Arena, n: ExprId, d: NonzeroExpr) -> ExprId {
-    arena.div(n, d.0)
+    let q = arena.div(n, d.0);
+    if crate::base::canon::may_lack_value(arena, n) {
+        return q;
+    }
+    crate::base::canon::without_guards(arena, q)
 }
 
 /// `1/d` (`d⁻¹`) for a divisor shown nonzero.

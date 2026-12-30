@@ -721,7 +721,7 @@ pub(crate) fn limit_dir(
     point: ExprId,
     dir: Direction,
 ) -> Result<ExprId, SymplexError> {
-    let generic = limit_dir_generic(arena, expr, var, point, dir);
+    let generic = generic_limit(arena, expr, var, point, dir);
     // A constant power `0^e` of undecided sign is no generic constant: the
     // cases of `re e` confirm the generic limit or replace it.
     let confirmed = generic.as_ref().ok().copied();
@@ -780,19 +780,7 @@ fn generic_step_value(
         let directional = has_directional_nodes(arena, expr, var);
         let value =
             substitute_continuous(arena, expr, var, point, StepArguments::Generic, &mut steps)
-                .filter(|&v| {
-                    // `min`/`max` have no value at an argument that is not
-                    // real (`min(x + ln i, H(x − y), 1)` is undefined for
-                    // every `x`).
-                    !crate::base::walk::post_order_ids(arena, v)
-                        .into_iter()
-                        .any(|id| match arena.node(id) {
-                            ExprNode::Min(args) | ExprNode::Max(args) => {
-                                args.iter().any(|&a| !inner_known_real(arena, a))
-                            }
-                            _ => false,
-                        })
-                })
+                .filter(|&v| !min_max_off_the_real_line(arena, v))
                 .filter(|&v| is_finite_limit_value(arena, v, var));
         // (without a condition the value is one the generic engines refused)
         if let Some(v) = value
@@ -854,6 +842,69 @@ fn generic_step_value(
     }
     let v = crate::transforms::eval::eval(arena, v.value);
     is_valid_limit_value(arena, v, var).then_some((v, steps))
+}
+
+/// Has `v` a `min` or `max` with an argument that is not real?  They have no
+/// value there (`min(x + ln i, H(x − y), 1)` is undefined for every `x`).
+fn min_max_off_the_real_line(arena: &Arena, v: ExprId) -> bool {
+    crate::base::walk::post_order_ids(arena, v)
+        .into_iter()
+        .any(|id| match arena.node(id) {
+            ExprNode::Min(args) | ExprNode::Max(args) => {
+                args.iter().any(|&a| !inner_known_real(arena, a))
+            }
+            _ => false,
+        })
+}
+
+/// The value `v` without the conditions of its factors and terms that hold on
+/// a region of the parameters only, those added to `steps`: the canonical
+/// `0/sin(max(0, y))` is `Piecewise((0, |sin(max(0, y))| > 0), (nan, True))`, and
+/// the limit is 0 where `sin(max(0, y)) ≠ 0`.  `None` for a condition of
+/// another form (a step itself: `x/max(x, y)`) or deeper inside `v`.
+fn guards_as_conditions(
+    arena: &mut Arena,
+    v: ExprId,
+    steps: &mut Vec<PoleCondition>,
+) -> Option<ExprId> {
+    use crate::base::canon::{defined_on_a_region, may_lack_value, without_guards};
+    if !may_lack_value(arena, v) {
+        return Some(v);
+    }
+    let plain = without_guards(arena, v);
+    if may_lack_value(arena, plain) {
+        return None;
+    }
+    for id in crate::base::walk::post_order_ids(arena, v) {
+        let Some(p) = defined_on_a_region(arena, id) else {
+            continue;
+        };
+        let parts: Vec<ExprId> = match arena.node(p.condition) {
+            ExprNode::And(parts) => parts.to_vec(),
+            _ => vec![p.condition],
+        };
+        for part in parts {
+            let nonzero = match *arena.node(part) {
+                ExprNode::Gt(m, zero) if arena.is_zero_structural(zero) => match *arena.node(m) {
+                    ExprNode::Abs(u) => u,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            // A step itself as a divisor stays refused: `x/min(y, x)` is 1 for
+            // `y > 0`, and `min(y, 0) ≠ 0` may hold nowhere (`y > 1`).
+            if crate::base::canon::may_vanish_on_a_region(arena, nonzero)
+                || min_max_off_the_real_line(arena, nonzero)
+            {
+                return None;
+            }
+            let step = PoleCondition::Nonzero(nonzero);
+            if !steps.contains(&step) {
+                steps.push(step);
+            }
+        }
+    }
+    Some(plain)
 }
 
 /// `guarded` (the limit `value` after [`guard_degenerate_parameters`]) with
@@ -934,8 +985,30 @@ fn with_step_conditions(
 /// [`limit_dir`] for a generic value of every other symbol: a symbolic
 /// coefficient is taken to be non-zero (`x²/(a + x²) → 0`), as the
 /// definite integrator, the residue and transform code and the series
-/// engine expect.
+/// engine expect.  A power `0^e` of undecided sign is no such coefficient
+/// (0, 1 or `zoo` by the sign of `re e`): the limit is refused unless every
+/// case of it confirms the generic one ([`limit_by_zero_power_cases`]).  Up
+/// to 0.61 the internal limit of `x·0^y` at 0 was 0, which holds for `re y >
+/// 0` only.
 pub(crate) fn limit_dir_generic(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    point: ExprId,
+    dir: Direction,
+) -> Result<ExprId, SymplexError> {
+    let value = generic_limit(arena, expr, var, point, dir)?;
+    if crate::base::canon::holds_zero_power(arena, expr)
+        && limit_by_zero_power_cases(arena, expr, var, point, dir, Some(value)).is_some()
+    {
+        return Err(fail("the limit depends on the sign of an exponent of 0"));
+    }
+    Ok(value)
+}
+
+/// [`limit_dir_generic`] with a constant power `0^e` read as a nonzero
+/// coefficient too.
+fn generic_limit(
     arena: &mut Arena,
     expr: ExprId,
     var: ExprId,
@@ -1132,6 +1205,53 @@ fn limit_val_parts(
     Ok(v)
 }
 
+/// `expr` with each `Piecewise((v, c), (nan, True))` whose condition holds
+/// all the way to the point replaced by `v`: `0·0^x`, `Piecewise((0, re(x) > 0 |
+/// x = 0), (nan, True))`, is 0 on its way to `∞` and to 0 from the right.
+/// Without it such a part has no value for the engines (a piece `nan`).
+fn without_decided_guards(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    point: ExprId,
+    dir: Direction,
+) -> ExprId {
+    if !crate::base::canon::may_lack_value(arena, expr) {
+        return expr;
+    }
+    let guards: Vec<(ExprId, ExprId, ExprId)> = crate::base::walk::post_order_ids(arena, expr)
+        .into_iter()
+        .filter_map(|id| {
+            crate::base::canon::defined_on_a_region(arena, id).map(|p| (id, p.value, p.condition))
+        })
+        .filter(|&(_, _, c)| crate::base::walk::contains(arena, c, var))
+        .collect();
+    let mut result = expr;
+    for (id, value, condition) in guards {
+        let w = arena.positive_symbol("__lim_guard");
+        let Some(divisor) = NonzeroExpr::variable(arena, w) else {
+            continue;
+        };
+        let small = recip(arena, divisor);
+        let along: Vec<ExprId> = match (arena.node(point), dir) {
+            (ExprNode::Infinity, _) => vec![w],
+            (ExprNode::NegInfinity, _) => vec![arena.neg(w)],
+            (_, Direction::Right) => vec![arena.add(&[point, small])],
+            (_, Direction::Left) => vec![arena.sub(point, small)],
+            (_, Direction::Both) => vec![arena.add(&[point, small]), arena.sub(point, small)],
+        };
+        let holds = along.into_iter().all(|at| {
+            let c = crate::transforms::subs::subs(arena, condition, var, at);
+            let c = crate::transforms::eval::eval(arena, c);
+            crate::calculus::gruntz::holds_eventually(arena, c, w).is_true()
+        });
+        if holds {
+            result = arena.subs_structural(result, id, value);
+        }
+    }
+    result
+}
+
 /// [`limit_val_parts`] before the check of its value.
 fn limit_val_unchecked(
     arena: &mut Arena,
@@ -1142,6 +1262,7 @@ fn limit_val_unchecked(
     depth: usize,
     perpendicular: bool,
 ) -> Result<LimVal, SymplexError> {
+    let expr = without_decided_guards(arena, expr, var, point, dir);
     // ── Constant expression ─────────────────────────────────────────
     if !crate::base::walk::contains(arena, expr, var) {
         let v = crate::transforms::eval::eval(arena, expr);
@@ -2219,6 +2340,10 @@ fn substitute_continuous(
 
         let subst = crate::transforms::subs::subs(arena, id, var, point);
         let v = crate::transforms::eval::eval(arena, subst);
+        let v = match steps {
+            StepArguments::Generic => guards_as_conditions(arena, v, generic)?,
+            StepArguments::Numbers => v,
+        };
         if is_singular(arena, v) {
             return None;
         }
@@ -3484,7 +3609,8 @@ fn unit_and_perpendicular(arena: &mut Arena, inf: Infinite) -> Option<(ExprId, E
 }
 
 /// `sign(c·unit)·∞ + c·perp`: `c` times an infinity on the axis of `unit` with
-/// the perpendicular part `perp`, for a constant `c ≠ 0`.
+/// the perpendicular part `perp`, for a constant `c ≠ 0` (its condition on the
+/// parameters is the caller's: a quotient `c/|c|` carries none here).
 fn scaled_direction(arena: &mut Arena, unit: ExprId, perp: ExprId, c: ExprId) -> ExprId {
     let d = arena.mul(&[c, unit]);
     let d = crate::transforms::eval::eval(arena, d);
@@ -3493,7 +3619,8 @@ fn scaled_direction(arena: &mut Arena, unit: ExprId, perp: ExprId, c: ExprId) ->
     let base = arena.mul(&[s, oo]);
     let shift = arena.mul(&[c, perp]);
     let v = arena.add(&[base, shift]);
-    crate::transforms::eval::eval(arena, v)
+    let v = crate::transforms::eval::eval(arena, v);
+    crate::base::canon::without_guards(arena, v)
 }
 
 /// The parameters of a limit read as real: a real symbol for each symbol

@@ -1425,6 +1425,11 @@ fn eval_gegenbauer(arena: &mut Arena, n: ExprId, a: ExprId, x: ExprId) -> Option
         if deg == 0 {
             return Some(arena.one);
         }
+        // `C_n^{(0)}` is the zero polynomial for `n ≥ 1`, also at an `x` that
+        // is infinite on a region (`0^y`), where the term `2a·x` is `0·zoo`.
+        if arena.is_zero_structural(a) {
+            return Some(arena.zero);
+        }
         let two = arena.int(2);
         let c1 = arena.mul(&[two, a, x]);
         if deg == 1 {

@@ -1114,17 +1114,27 @@ impl ParamAlgField {
 // cancel
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Does the tree hold `±∞`, `zoo`, `nan` or an unevaluated node?
+/// Does the tree hold `±∞`, `zoo`, `nan`, an unevaluated node, or a denominator
+/// with a power `0^y` in it?  That one is infinite on a region: `1/(x + 1/(0^y +
+/// 1))` is `1/x` for `re y < 0`, where the combined `(0^y + 1)/(x·(0^y + 1) + 1)` is
+/// `zoo/zoo`.
 fn inadmissible(arena: &Arena, expr: ExprId) -> bool {
     if walk::has_unevaluated(arena, expr) {
         return true;
     }
-    walk::post_order_ids(arena, expr).into_iter().any(|id| {
-        matches!(
-            arena.node(id),
-            ExprNode::Infinity | ExprNode::NegInfinity | ExprNode::ComplexInfinity | ExprNode::NaN
-        )
-    })
+    walk::post_order_ids(arena, expr)
+        .into_iter()
+        .any(|id| match *arena.node(id) {
+            ExprNode::Infinity
+            | ExprNode::NegInfinity
+            | ExprNode::ComplexInfinity
+            | ExprNode::NaN => true,
+            ExprNode::Pow(base, e) => {
+                crate::base::canon::holds_zero_power(arena, base)
+                    && arena.as_num(e).is_some_and(num_traits::Signed::is_negative)
+            }
+            _ => false,
+        })
 }
 
 /// The polynomial part of `Ex::cancel` (which then decides the
