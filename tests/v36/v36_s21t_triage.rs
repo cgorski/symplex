@@ -373,7 +373,6 @@ fn a_shift_beyond_an_i64_is_not_wrapped() {
 /// Oracle: at `x = 3/2` the first matrix is a Jordan block, corner `e^(3/2)` = 4.4816890703380648
 /// (mpmath 1.3); `Γ(x + 1) = x·Γ(x)` (DLMF 5.5.1).
 #[test]
-#[ignore = "B-C11-15: an eigenvalue written in two forms counts as two, and a matrix exponential is wrong"]
 fn an_eigenvalue_in_two_forms_is_one_eigenvalue() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
@@ -388,6 +387,43 @@ fn an_eigenvalue_in_two_forms_is_one_eigenvalue() {
     let m = matrix(&ctx, [["gamma(x + 1)", "1"], ["0", "x*gamma(x)"]]);
     if let Ok(v) = m.eigenvals_with_multiplicity() {
         assert_eq!(v.iter().map(|(_, k)| *k).collect::<Vec<_>>(), [2], "{v:?}");
+    }
+}
+
+/// B-C11-15, the class: the exponential of `[[a, 1], [0, b]]` with `a = b` on a part of the real line.
+/// Before: the corner was 0 for the first three pairs at `x = 3/2`; the last three are different and
+/// keep their value.
+/// Oracle: the corner is `e^a` where `a = b` and `(e^a − e^b)/(a − b)` elsewhere, in `f64`.
+#[test]
+fn the_exponential_of_a_block_with_one_eigenvalue_in_two_forms() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let at = |e: &Ex| {
+        let v = e.subs(&x, &ctx.rational(3, 2)).eval();
+        v.eval_complex64().unwrap()
+    };
+    for (a, b, answers) in [
+        ("x", "ln(exp(x))", false),
+        ("ln(x^2)", "2*ln(x)", false),
+        ("ln(x^2 + 2*x + 1)", "2*ln(x + 1)", false),
+        ("ln(x)", "x", true),
+        ("sqrt(x)", "x", true),
+        ("sqrt(x^2 + 1)", "x", true),
+    ] {
+        let e = matrix(&ctx, [[a, "1"], ["0", b]]).matrix_exp();
+        assert!(e.is_ok() || !answers, "{a}, {b}: {:?}", e.err());
+        let Ok(e) = e else { continue };
+        let (u, v) = (at(&ctx.parse(a).unwrap()), at(&ctx.parse(b).unwrap()));
+        let want = if (u - v).norm() < 1e-9 {
+            u.exp()
+        } else {
+            (u.exp() - v.exp()) / (u - v)
+        };
+        let corner = at(e.get(0, 1));
+        assert!(
+            near(corner, want.re, want.im),
+            "{a}, {b}: {corner}, not {want}"
+        );
     }
 }
 

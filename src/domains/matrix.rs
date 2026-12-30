@@ -1842,7 +1842,20 @@ impl Matrix {
     ///   coefficients are not rational numbers), or a multiplicity was not
     ///   established.  The message names the eigenvalues that were found.
     pub fn eigenvals_with_multiplicity(&self) -> Result<Vec<(Ex, usize)>, SymplexError> {
-        self.spectrum()?.all("eigenvals")
+        let pairs = self.spectrum()?.all("eigenvals")?;
+        // One eigenvalue in two forms (`Γ(x + 1)` and `x·Γ(x)`) is one, as in
+        // `eigenvects`; the factorization sees it for rational functions.
+        if pairs.len() < 2 || self.entries_are_rational_functions() {
+            return Ok(pairs);
+        }
+        let _work = PivotWork::enter();
+        Ok(merged_eigen_pairs(pairs).0)
+    }
+
+    /// Is every entry a rational function of the symbols over
+    /// `ℚ(radicals, i)`?
+    fn entries_are_rational_functions(&self) -> bool {
+        self.iter().all(|e| rational_function_is_zero(e).is_known())
     }
 
     /// The eigenvalues found, with their algebraic multiplicities, and
@@ -2152,7 +2165,7 @@ impl Matrix {
         // function, a constant such as `sin 1`): two roots of the
         // characteristic polynomial can be one eigenvalue written twice,
         // which the factorization does not see.
-        let eigen_pairs = if self.iter().all(|e| rational_function_is_zero(e).is_known()) {
+        let eigen_pairs = if self.entries_are_rational_functions() {
             eigen_pairs
         } else {
             self.distinct_eigen_pairs(eigen_pairs, "eigenvects")?
@@ -2403,7 +2416,9 @@ impl Matrix {
     /// not identically zero (a difference of eigenvalues in radicals is
     /// analytic only piece by piece: `x − (x + 2 − √((x − 2)²))/2` is 0 for
     /// `x < 2` and not for `x > 2`, and one sample point says nothing of the
-    /// other piece).  An error (under `operation`) otherwise: the
+    /// other piece; nor does it for the discriminant when an entry is such a
+    /// function: `(x − ln eˣ)²` is 0 for every real `x` and `−4π²` at `x = 7i`,
+    /// see [`nonzero_on_every_piece`]).  An error (under `operation`) otherwise: the
     /// multiplicities are not known, and neither is the dimension an
     /// eigenspace should have.
     fn distinct_eigen_pairs(
@@ -2421,7 +2436,7 @@ impl Matrix {
         if simple
             && self
                 .char_poly_discriminant(EVERYWHERE_PROOF_NODES)
-                .is_some_and(|d| pivot_truth(&d).is_false())
+                .is_some_and(|d| pivot_truth(&d).is_false() && nonzero_on_every_piece(&d))
         {
             return Ok(merged);
         }

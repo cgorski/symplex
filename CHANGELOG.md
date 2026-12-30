@@ -217,6 +217,10 @@ program.
   `y'(0) = (1 - i)/sqrt(2)`, where the equation gives `(-1 + i)/sqrt(2)`.  The
   solution is checked at the initial point with the given values, and the branch
   that solves the equation is returned.
+- `matrix_exp` of `[[x, 1], [0, ln(exp(x))]]` had the corner 0, where it is
+  `exp(x)`.  Two eigenvalues that agree on a part of the real line no longer count
+  as different, and the call is refused; `eigenvals_with_multiplicity` lists
+  `gamma(x + 1)` and `x*gamma(x)` as one eigenvalue.
 - **Numeric integrals that 0.61.0 refused have their values again**: with a
   logarithm or a square root inside a function at an end of the range
   (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel

@@ -2569,6 +2569,52 @@ fn analytic_by_form(e: &Ex, entire: bool) -> bool {
     true
 }
 
+/// Is `e`, known to be nonzero somewhere, nonzero on each of its pieces?  A
+/// meromorphic `e` has one ([`analytic_by_form`]).  Another is asked at real
+/// sample points of every sign of the first [`PIECE_SIGNS`] symbols, near 0
+/// and away from it: `(ln x² − 2·ln x)²` is 0 for `x > 0`, `(√x² − x)²` too,
+/// and `(x − ln eˣ)²` for every real `x`.  `false` where it is 0 at one of
+/// them, or not decided there.  Up to 0.61 one nonzero value was enough, and
+/// `exp [[x, 1], [0, ln eˣ]]` had the corner 0 (`(eˣ − eˣ)/(x − ln eˣ)`) for
+/// `eˣ`.
+pub(super) fn nonzero_on_every_piece(e: &Ex) -> bool {
+    if analytic_by_form(e, false) {
+        return true;
+    }
+    let ctx = e.context();
+    let symbols = e.free_symbols();
+    let signs = 1usize << symbols.len().min(PIECE_SIGNS);
+    [(5, 17), (31, 7)].into_iter().all(|(num, den)| {
+        (0..signs).all(|pattern| {
+            let point: Vec<Ex> = symbols
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let k = i as i64;
+                    let size = if Truth::from(s.is_integer()).is_true() {
+                        ctx.int(num + 2 * k)
+                    } else {
+                        ctx.rational(num + 2 * k, den + 3 * k)
+                    };
+                    let negative = if Truth::from(s.is_nonnegative()).is_true() {
+                        false
+                    } else {
+                        Truth::from(s.is_negative()).is_true()
+                            || pattern >> (i % PIECE_SIGNS) & 1 == 1
+                    };
+                    if negative { -size } else { size }
+                })
+                .collect();
+            let at: Vec<(&Ex, &Ex)> = symbols.iter().zip(&point).collect();
+            constant_is_zero(&e.subs_map(&at).eval()).is_false()
+        })
+    })
+}
+
+/// Most symbols whose signs [`nonzero_on_every_piece`] combines: 2·2³ sample
+/// points; the signs of further symbols repeat those of the first.
+const PIECE_SIGNS: usize = 3;
+
 /// Polynomials (their coefficients, ascending) with their multiplicities.
 type Factors = Vec<(Vec<Ex>, usize)>;
 
