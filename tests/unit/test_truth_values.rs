@@ -8,7 +8,7 @@
 //! refuted; `!is_false()`: not refuted), and a sign is a
 //! [`SignSet`](symplex::base::truth::SignSet).  `Option<bool>` stays only
 //! at the public boundary (CONTRIBUTING.md, "The API Model", Pattern 4),
-//! converted there with `Truth::from` / `Truth::to_option`.  This test
+//! converted there with `Truth::from` / `Truth::known`.  This test
 //! counts, per file, the constructs that hide a reading or a sign encoding:
 //!
 //! | column | construct |

@@ -1333,7 +1333,7 @@ impl Ex {
     pub fn is_increasing(&self, var: &Ex, domain: &SetEx) -> Option<bool> {
         self.checked_id(var);
         self.checked_id(domain);
-        monotone_on(self, var, domain, false).to_option()
+        monotone_on(self, var, domain, false).known()
     }
 
     /// Is `self` non-increasing in `var` on `domain` (`f' ≤ 0` there)?
@@ -1359,7 +1359,7 @@ impl Ex {
     pub fn is_decreasing(&self, var: &Ex, domain: &SetEx) -> Option<bool> {
         self.checked_id(var);
         self.checked_id(domain);
-        monotone_on(&-self, var, domain, false).to_option()
+        monotone_on(&-self, var, domain, false).known()
     }
 
     /// Is `self` strictly increasing in `var` on `domain`?  SymPy's
@@ -1391,7 +1391,7 @@ impl Ex {
     pub fn is_strictly_increasing(&self, var: &Ex, domain: &SetEx) -> Option<bool> {
         self.checked_id(var);
         self.checked_id(domain);
-        monotone_on(self, var, domain, true).to_option()
+        monotone_on(self, var, domain, true).known()
     }
 
     /// Is `self` strictly decreasing in `var` on `domain`?  SymPy's
@@ -1413,7 +1413,7 @@ impl Ex {
     pub fn is_strictly_decreasing(&self, var: &Ex, domain: &SetEx) -> Option<bool> {
         self.checked_id(var);
         self.checked_id(domain);
-        monotone_on(&-self, var, domain, true).to_option()
+        monotone_on(&-self, var, domain, true).known()
     }
 
     /// Is `self` monotonic (non-decreasing or non-increasing) in `var` on
@@ -1441,7 +1441,7 @@ impl Ex {
         use crate::base::truth::Truth;
         Truth::from(self.is_increasing(var, domain))
             .or(Truth::from(self.is_decreasing(var, domain)))
-            .to_option()
+            .known()
     }
 
     /// Is `self` convex in `var` on `domain` (`f'' ≥ 0` there)?  SymPy's
@@ -1469,7 +1469,7 @@ impl Ex {
     pub fn is_convex(&self, var: &Ex, domain: &SetEx) -> Option<bool> {
         self.checked_id(var);
         self.checked_id(domain);
-        monotone_on(&self.diff(var), var, domain, false).to_option()
+        monotone_on(&self.diff(var), var, domain, false).known()
     }
 
     /// A period of `self` in `var` — SymPy's `periodicity`.  Like

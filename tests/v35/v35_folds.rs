@@ -212,14 +212,14 @@ fn constant_relations_decided_by_their_difference() {
     assert_eq!(e.eval().to_string(), "0");
 }
 
-/// An order between non-real values has no meaning and stays a relation;
-/// equality of them is still decided.  Before, `BoolEx::eval`, `simplify`
-/// and `is_tautology` folded the order of the real difference: `i·π >
-/// ln(−1)` was `False`, `i·π ≥ ln(−1)` and `i·π < ln(−1) + 1` `True`,
-/// `e^i < e^i` `False`.  SymPy 1.14: `I*pi > log(-1)` raises "Invalid
-/// comparison of non-real I*pi"; `Eq(I*pi, log(-1))` → `True`.
+/// An order between non-real values is false, both ways (decision 27; it
+/// stayed a relation from 0.41 to 0.61); equality of them is decided by
+/// value.  Before 0.41, `BoolEx::eval`, `simplify` and `is_tautology` folded
+/// the order of the real difference: `i·π ≥ ln(−1)` and `i·π < ln(−1) + 1`
+/// were `True`.  SymPy 1.14: `I*pi > log(-1)` raises "Invalid comparison of
+/// non-real I*pi"; `Eq(I*pi, log(-1))` → `True`.
 #[test]
-fn orders_of_non_real_values_stay() {
+fn orders_of_non_real_values_are_false() {
     let ctx = Context::new();
     for s in [
         "I*pi > log(-1)",
@@ -230,10 +230,10 @@ fn orders_of_non_real_values_stay() {
     ] {
         let b = ctx.parse_bool(s).unwrap();
         for r in [b.eval(), b.simplify()] {
-            let shown = r.to_string();
-            assert!(shown != "True" && shown != "False", "{s}: {shown}");
+            assert_eq!(r.to_string(), "False", "{s}");
         }
-        assert_eq!(b.is_tautology(), None, "{s}");
+        assert_eq!(b.is_tautology(), Some(false), "{s}");
+        assert_eq!(b.is_contradiction(), Some(true), "{s}");
     }
     for (s, want) in [
         ("Eq(I*pi, log(-1))", "True"),

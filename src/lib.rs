@@ -170,6 +170,8 @@ pub use base::errors;
 pub use base::extended::Extended;
 /// Intervals (`[a, b]`, `(a, b)`, …) and possibly-unbounded closed bounds with named endpoints — the types behind every pair of bounds in the API.
 pub use base::interval::{Bounds, Interval, IntervalKind};
+/// The answer to a mathematical yes/no question: proved true, proved false, or not decided.
+pub use base::truth::Truth;
 
 // base
 /// Exact `f64` ↔ rational conversions (dyadic exact, and best bounded-denominator approximations).
@@ -294,6 +296,8 @@ pub use api::expr_solve_ext as solvers;
 pub use api::expr_transforms_ext as transforms_api;
 /// A non-locking, read-only view of an expression node for use in `replace()`.
 pub use api::expr_view;
+/// A list that says whether it is complete, and what it leaves out.
+pub use api::found::{Found, Missing};
 /// Convenience macros for building expressions.
 pub use api::macros;
 /// Public sparse polynomial view (`Poly`) over explicit generators.
@@ -402,6 +406,7 @@ pub mod prelude {
     pub use crate::base::errors::SymplexError;
     pub use crate::base::extended::Extended;
     pub use crate::base::interval::{Bounds, Interval, IntervalKind};
+    pub use crate::base::truth::Truth;
     pub use crate::calculus::definite::{QuadOpts, QuadResult};
     pub use crate::calculus::formal_series::FormalPowerSeries;
     pub use crate::domains::control::{StateSpace, TransferFunction};

@@ -2504,7 +2504,7 @@ fn alike_values(
             {
                 continue;
             }
-            let equal = Truth::from((vi - vj).is_zero()).or_else(|| Truth::from(vi.equals(vj)));
+            let equal = Truth::from((vi - vj).is_zero()).if_unknown(|| Truth::from(vi.equals(vj)));
             match equal {
                 Truth::True => {
                     // A rational is the form of the value.

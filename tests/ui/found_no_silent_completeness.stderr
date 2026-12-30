@@ -1,0 +1,59 @@
+error[E0277]: `Found<{integer}>` is not an iterator
+ --> tests/ui/found_no_silent_completeness.rs:8:14
+  |
+8 |     for _ in f.clone() {}
+  |              ^^^^^^^^^ `Found<{integer}>` is not an iterator
+  |
+  = help: the trait `Iterator` is not implemented for `Found<{integer}>`
+  = note: required for `Found<{integer}>` to implement `IntoIterator`
+
+error[E0599]: no method named `len` found for struct `Found<T>` in the current scope
+ --> tests/ui/found_no_silent_completeness.rs:9:15
+  |
+9 |     let _ = f.len();
+  |               ^^^ method not found in `Found<{integer}>`
+
+error[E0599]: no method named `is_empty` found for struct `Found<T>` in the current scope
+  --> tests/ui/found_no_silent_completeness.rs:10:15
+   |
+10 |     let _ = f.is_empty();
+   |               ^^^^^^^^
+   |
+help: there is a method `is_proved_empty` with a similar name
+   |
+10 |     let _ = f.is_proved_empty();
+   |                  +++++++
+
+error[E0608]: cannot index into a value of type `Found<{integer}>`
+  --> tests/ui/found_no_silent_completeness.rs:11:14
+   |
+11 |     let _ = f[0];
+   |              ^^^
+
+error[E0614]: type `Found<{integer}>` cannot be dereferenced
+  --> tests/ui/found_no_silent_completeness.rs:12:22
+   |
+12 |     let _: &[i32] = &*f;
+   |                      ^^ can't be dereferenced
+
+error[E0277]: the trait bound `Found<i32>: From<Vec<{integer}>>` is not satisfied
+  --> tests/ui/found_no_silent_completeness.rs:13:25
+   |
+13 |     let _: Found<i32> = vec![1].into();
+   |                         ^^^^^^^ ---- required by a bound introduced by this call
+   |                         |
+   |                         the trait `From<Vec<{integer}>>` is not implemented for `Found<i32>`
+   |
+   = note: required for `Vec<{integer}>` to implement `Into<Found<i32>>`
+
+error[E0277]: the trait bound `Found<i32>: Default` is not satisfied
+  --> tests/ui/found_no_silent_completeness.rs:14:21
+   |
+14 |     needs_default::<Found<i32>>();
+   |                     ^^^^^^^^^^ the trait `Default` is not implemented for `Found<i32>`
+   |
+note: required by a bound in `needs_default`
+  --> tests/ui/found_no_silent_completeness.rs:3:21
+   |
+ 3 | fn needs_default<T: Default>() {}
+   |                     ^^^^^^^ required by this bound in `needs_default`

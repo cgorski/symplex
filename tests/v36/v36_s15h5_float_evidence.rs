@@ -24,13 +24,15 @@ fn check_solution_needs_a_proof_of_zero() {
 /// `(2 + i·e⁻³⁰).compare_numeric(1)` was `Some(Greater)` (and
 /// `is_greater_than` `Some(true)`): an imaginary part below `10⁻⁹` of the
 /// value was ignored.  Oracle: the imaginary part `e⁻³⁰ ≈ 9.36·10⁻¹⁴` is not 0,
-/// and complex numbers are unordered.
+/// and complex numbers are unordered: no order relation holds (`is_greater_than`
+/// was `None` up to 0.61).
 #[test]
 fn complex_constants_are_not_ordered() {
     let ctx = Context::new();
     let a = ctx.parse("2 + I*exp(-30)").unwrap();
     assert_eq!(a.compare_numeric(&ctx.int(1)), None);
-    assert_eq!(a.is_greater_than(&ctx.int(1)), None);
+    assert_eq!(a.is_greater_than(&ctx.int(1)), Some(false));
+    assert_eq!(a.is_less_than(&ctx.int(1)), Some(false));
     assert_eq!(
         ctx.pi().compare_numeric(&ctx.int(3)),
         Some(std::cmp::Ordering::Greater)

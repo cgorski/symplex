@@ -73,9 +73,7 @@ impl Convergence {
 /// `Some(false)` if divergent, `None` if inconclusive.  (`Option<bool>`
 /// because `Arena::is_convergent_expr` returns it as such.)
 pub(crate) fn is_convergent(arena: &mut Arena, body: ExprId, var: ExprId) -> Option<bool> {
-    test_convergence(arena, body, var, false)
-        .truth()
-        .to_option()
+    test_convergence(arena, body, var, false).truth().known()
 }
 
 /// Determine whether `Σ_{k≥1} |body(var)|` converges.

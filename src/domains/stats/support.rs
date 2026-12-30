@@ -356,9 +356,9 @@ impl Support {
                 Piece::Interval(iv) => {
                     let in_interval = interval_contains(iv, v);
                     if self.kind == Kind::Discrete {
-                        in_interval.and(is_lattice_point(v)).to_option()
+                        in_interval.and(is_lattice_point(v)).known()
                     } else {
-                        in_interval.to_option()
+                        in_interval.known()
                     }
                 }
             };

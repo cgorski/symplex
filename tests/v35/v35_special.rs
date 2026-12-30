@@ -145,14 +145,12 @@ fn order_of_real_constants_with_a_rational_difference_is_decided() {
     }
     let pw = parse(&ctx, "Piecewise(pi if tanh(1) < tanh(1), 0 if True)");
     assert_eq!(pw.eval_decimal(20).unwrap(), "0");
-    // Not real, or not a number apart: left alone.
-    for s in [
-        "Piecewise(pi if I + 1 > I, 0 if True)",
-        "Piecewise(pi if x + 1 > x, 0 if True)",
-    ] {
-        let e = parse(&ctx, s);
-        assert_eq!(e.eval(), e, "{s}");
-    }
+    // Not a number apart: left alone.
+    let e = parse(&ctx, "Piecewise(pi if x + 1 > x, 0 if True)");
+    assert_eq!(e.eval(), e);
+    // Not real: no order holds (left alone up to 0.61).
+    let e = parse(&ctx, "Piecewise(pi if I + 1 > I, 0 if True)");
+    assert_eq!(e.eval(), ctx.int(0));
 }
 
 /// `W(−1/e + 13/400000000)` evaluated to 16 and 30 digits but not to 60:

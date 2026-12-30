@@ -1591,6 +1591,14 @@ impl Ex {
     ///    `10⁻⁹` of the value was ignored: `2 + i·e⁻³⁰` was greater than
     ///    1).
     ///
+    /// Steps 2 and 3 order the sides by their difference, which says
+    /// nothing about two values that are not real: with a side proved not
+    /// real, or one with a part that is not real (`y*I`), the answer is
+    /// `Equal` or `None`, never an order (up to 0.61 `1 + i` was greater than
+    /// `i`).  `None` is then both "unordered" and
+    /// "undecided"; [`is_less_than`](Self::is_less_than) and
+    /// [`is_greater_than`](Self::is_greater_than) tell the two apart.
+    ///
     /// # Examples
     ///
     /// ```
@@ -1611,9 +1619,22 @@ impl Ex {
     /// ```
     #[must_use]
     pub fn compare_numeric(&self, other: &Ex) -> Option<Ordering> {
+        match self.compare_as_real(other)? {
+            (Ordering::Equal, _) => Some(Ordering::Equal),
+            (o, both_real) => both_real.then_some(o),
+        }
+    }
+
+    /// The order `self` and `other` have if both are real, and whether both
+    /// are taken for real: `false` with a side that is proved not real, or
+    /// may be so (`logic::ordered_by_difference`).  `(1 + i) − i` is 1, and
+    /// `1 + i` is not greater than `i`.
+    fn compare_as_real(&self, other: &Ex) -> Option<(Ordering, bool)> {
         let other_id = self.checked_id(other);
         if self.raw_id() == other_id {
-            return Some(Ordering::Equal);
+            // `nan` equals nothing, itself included.
+            let nan = matches!(self.inner.read().arena.node(other_id), ExprNode::NaN);
+            return (!nan).then_some((Ordering::Equal, true));
         }
         // 1. Both literals.
         {
@@ -1622,33 +1643,39 @@ impl Ex {
                 inner.arena.as_num(self.raw_id()),
                 inner.arena.as_num(other_id),
             ) {
-                return Some(a.cmp(b));
+                return Some((a.cmp(b), true));
             }
         }
         // 2. Sign of the evaluated difference.
         let d = (self - other).eval();
+        let mut by_difference = None;
         {
             let inner = d.inner.read();
             match inner.arena.node(d.raw_id()) {
                 ExprNode::Num(nid) => {
                     let zero = Ratio::zero();
-                    return Some(inner.arena.num(*nid).cmp(&zero));
+                    by_difference = Some(inner.arena.num(*nid).cmp(&zero));
                 }
-                ExprNode::Infinity => return Some(Ordering::Greater),
-                ExprNode::NegInfinity => return Some(Ordering::Less),
+                ExprNode::Infinity => by_difference = Some(Ordering::Greater),
+                ExprNode::NegInfinity => by_difference = Some(Ordering::Less),
                 ExprNode::NaN | ExprNode::ComplexInfinity => return None,
                 _ => {}
             }
         }
         // 3. Assumption system.
-        if Truth::from(d.is_zero()).is_true() {
-            return Some(Ordering::Equal);
+        if by_difference.is_none() {
+            if Truth::from(d.is_zero()).is_true() {
+                by_difference = Some(Ordering::Equal);
+            } else if Truth::from(d.is_positive()).is_true() {
+                by_difference = Some(Ordering::Greater);
+            } else if Truth::from(d.is_negative()).is_true() {
+                by_difference = Some(Ordering::Less);
+            }
         }
-        if Truth::from(d.is_positive()).is_true() {
-            return Some(Ordering::Greater);
-        }
-        if Truth::from(d.is_negative()).is_true() {
-            return Some(Ordering::Less);
+        if let Some(o) = by_difference {
+            let both_real = o == Ordering::Equal
+                || self.ask_of_sides(other, crate::transforms::logic::ordered_by_difference);
+            return Some((o, both_real));
         }
         // 4. Numeric fallback for constants proved real (complex values are
         // unordered).
@@ -1661,18 +1688,45 @@ impl Ex {
             let diff = a.re - b.re;
             // certified 16-digit values: a margin far above their errors
             if diff.abs() > NUMERIC_REL_TOL * scale {
-                return Some(if diff > 0.0 {
+                let o = if diff > 0.0 {
                     Ordering::Greater
                 } else {
                     Ordering::Less
-                });
+                };
+                return Some((o, true));
             }
         }
         None
     }
 
+    /// `question` of the evaluated sides `self` and `other`, as `eval` asks
+    /// it of a relation.
+    fn ask_of_sides(
+        &self,
+        other: &Ex,
+        question: impl FnOnce(&mut Arena, ExprId, ExprId) -> bool,
+    ) -> bool {
+        let other_id = self.checked_id(other);
+        let mut inner = self.inner.write();
+        let arena = &mut inner.arena;
+        let a = crate::transforms::eval::eval(arena, self.raw_id());
+        let b = crate::transforms::eval::eval(arena, other_id);
+        question(arena, a, b)
+    }
+
+    /// Is every order relation between `self` and `other` false because a
+    /// side is proved not to be a real number?
+    fn order_side_not_real(&self, other: &Ex) -> bool {
+        self.ask_of_sides(other, crate::transforms::logic::order_side_not_real)
+    }
+
     /// Is `self < other`?  Three-valued; see
     /// [`compare_numeric`](Self::compare_numeric) for the decision procedure.
+    ///
+    /// An order relation holds only between real numbers (and `±∞`): with a
+    /// side that is proved not real the answer is `Some(false)`, as the
+    /// relation [`lt`](Self::lt) evaluates to `False`.  "Not known to be
+    /// real" is not a proof, and `nan` has no order: `None`.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -1685,26 +1739,29 @@ impl Ex {
     /// // Assumptions help: x² ≥ 0 for real x, so x² < -1 is false.
     /// let r = ctx.symbol_with("r", &[Assumption::Real]).unwrap();
     /// assert_eq!(r.powi(2).is_less_than(&ctx.int(-1)), Some(false));
+    /// // No order with a value that is not real.
+    /// assert_eq!(ctx.i_unit().is_less_than(&ctx.int(1)), Some(false));
+    /// assert_eq!(ctx.int(1).is_less_than(&ctx.i_unit()), Some(false));
     /// ```
     #[must_use]
     pub fn is_less_than(&self, other: &Ex) -> Option<bool> {
-        match self.compare_numeric(other) {
-            Some(Ordering::Less) => Some(true),
+        match self.compare_as_real(other) {
+            Some((Ordering::Less, true)) => Some(true),
+            Some((Ordering::Less, false)) => self.order_side_not_real(other).then_some(false),
+            // False for real sides, hence for any.
             Some(_) => Some(false),
             None => {
                 // The assumption system may know "≥ 0" without knowing the sign.
                 let d = self - other;
-                if Truth::from(d.is_nonnegative()).is_true() {
-                    Some(false)
-                } else {
-                    None
-                }
+                (Truth::from(d.is_nonnegative()).is_true() || self.order_side_not_real(other))
+                    .then_some(false)
             }
         }
     }
 
     /// Is `self > other`?  Three-valued; see
-    /// [`compare_numeric`](Self::compare_numeric).
+    /// [`compare_numeric`](Self::compare_numeric), and
+    /// [`is_less_than`](Self::is_less_than) for a side that is not real.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -1716,16 +1773,14 @@ impl Ex {
     /// ```
     #[must_use]
     pub fn is_greater_than(&self, other: &Ex) -> Option<bool> {
-        match self.compare_numeric(other) {
-            Some(Ordering::Greater) => Some(true),
+        match self.compare_as_real(other) {
+            Some((Ordering::Greater, true)) => Some(true),
+            Some((Ordering::Greater, false)) => self.order_side_not_real(other).then_some(false),
             Some(_) => Some(false),
             None => {
                 let d = self - other;
-                if Truth::from(d.is_nonpositive()).is_true() {
-                    Some(false)
-                } else {
-                    None
-                }
+                (Truth::from(d.is_nonpositive()).is_true() || self.order_side_not_real(other))
+                    .then_some(false)
             }
         }
     }

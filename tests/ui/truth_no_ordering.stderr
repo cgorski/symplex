@@ -1,0 +1,32 @@
+error[E0369]: binary operation `<` cannot be applied to type `Truth`
+ --> tests/ui/truth_no_ordering.rs:6:15
+  |
+6 |     let _ = t < Truth::True;
+  |             - ^ ----------- Truth
+  |             |
+  |             Truth
+  |
+note: `Truth` does not implement `PartialOrd`
+ --> src/base/truth.rs
+  |
+  | pub enum Truth {
+  | ^^^^^^^^^^^^^^ `Truth` is defined in another crate
+
+error[E0599]: the method `max` exists for enum `Truth`, but its trait bounds were not satisfied
+ --> tests/ui/truth_no_ordering.rs:7:15
+  |
+7 |     let _ = t.max(Truth::False);
+  |               ^^^ method cannot be called on `Truth` due to unsatisfied trait bounds
+  |
+ ::: src/base/truth.rs
+  |
+  | pub enum Truth {
+  | -------------- doesn't satisfy `Truth: Iterator` or `Truth: Ord`
+  |
+  = note: the following trait bounds were not satisfied:
+          `Truth: Ord`
+          which is required by `&Truth: Ord`
+          `Truth: Ord`
+          which is required by `&mut Truth: Ord`
+          `Truth: Iterator`
+          which is required by `&mut Truth: Iterator`

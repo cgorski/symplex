@@ -867,7 +867,7 @@ impl Matrix {
                 .zip(other.iter())
                 .map(|(a, b)| ex_is_zero(&(a - b))),
         )
-        .to_option()
+        .known()
     }
 
     // ── Context-aware helpers ──────────────────────────────────────────

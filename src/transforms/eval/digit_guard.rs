@@ -293,6 +293,10 @@ impl RelationKind {
 /// [`equal_by_difference`]).  `None` when undecided.  `orig` are the
 /// operands before evaluation, whose difference the exact zero tests also
 /// try ([`Difference`]).
+///
+/// An order holds only between (extended) real numbers: with a side proved
+/// not real it is false, whatever the other side is
+/// (`logic::order_side_not_real`).  Up to 0.61 it stayed, `I < 1` as `1 > I`.
 pub(super) fn relation_truth(
     arena: &mut Arena,
     kind: RelationKind,
@@ -317,6 +321,9 @@ pub(super) fn relation_truth(
             }
             order_against_zero(arena, a, b, strict)
                 .or_else(|| order_by_difference(arena, d, strict))
+                .or_else(|| {
+                    crate::transforms::logic::order_side_not_real(arena, a, b).then_some(false)
+                })
         }
         RelationKind::Eq | RelationKind::Ne => {
             let equal = gaussian_equal(arena, a, b).or_else(|| equal_by_difference(arena, d))?;

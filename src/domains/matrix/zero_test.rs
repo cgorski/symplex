@@ -242,7 +242,7 @@ fn rootof_field_residue(e: &Ex) -> Option<crate::poly::dense::Poly> {
 /// `[[√2 − 3, −2], [3√3 − √6, 2√3]]` was 2).
 pub(crate) fn rational_function_is_zero(e: &Ex) -> Truth {
     rational_function_is_zero_q(e)
-        .or_else(|| Truth::from(crate::domains::linalg::algebraic_function_is_zero(e)))
+        .if_unknown(|| Truth::from(crate::domains::linalg::algebraic_function_is_zero(e)))
 }
 
 /// [`rational_function_is_zero`] for rational functions over ℚ (no
@@ -901,13 +901,13 @@ pub(crate) fn simplify_function_entry(e: &Ex) -> Ex {
 /// positive definite" and `[[e^{−10⁻⁵⁰⁰⁰} − 1]]` (negative) positive
 /// semidefinite ([`ex_is_nonnegative`]).
 pub(crate) fn ex_is_positive(e: &Ex) -> Truth {
-    Truth::from(e.is_positive()).or_else(|| Truth::from(e.eval().simplify().is_positive()))
+    Truth::from(e.is_positive()).if_unknown(|| Truth::from(e.eval().simplify().is_positive()))
 }
 
 /// Three-valued "is non-negative" test for a scalar expression, as
 /// [`ex_is_positive`] (no `f64` sign either).
 pub(crate) fn ex_is_nonnegative(e: &Ex) -> Truth {
-    Truth::from(e.is_nonnegative()).or_else(|| Truth::from(e.eval().simplify().is_nonnegative()))
+    Truth::from(e.is_nonnegative()).if_unknown(|| Truth::from(e.eval().simplify().is_nonnegative()))
 }
 
 /// Square root of `e` with rational radicands rationalised: for a positive

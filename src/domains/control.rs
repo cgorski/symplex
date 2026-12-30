@@ -1612,7 +1612,7 @@ fn routh_by_enclosures(coeffs: &[Ex], digits: u32) -> Truth {
 /// assert_eq!(is_routh_stable(&[ctx.int(1), ctx.int(1), k]), None);
 /// ```
 pub fn is_routh_stable(coeffs: &[Ex]) -> Option<bool> {
-    routh_verdict(coeffs, true).to_option()
+    routh_verdict(coeffs, true).known()
 }
 
 /// [`is_routh_stable`]; with `complex`, a polynomial with constant
@@ -1702,9 +1702,9 @@ fn routh_verdict(coeffs: &[Ex], complex: bool) -> Truth {
         .cloned()
         .collect();
     routh_by_enclosures(&p, 40)
-        .or_else(|| routh_by_enclosures(&p, 400))
-        .or_else(|| routh_by_enclosures(&p, 1_600))
-        .or_else(by_table)
+        .if_unknown(|| routh_by_enclosures(&p, 400))
+        .if_unknown(|| routh_by_enclosures(&p, 1_600))
+        .if_unknown(by_table)
 }
 
 /// The verdict read off the Routh table over expressions, for a leading

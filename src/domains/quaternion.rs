@@ -248,7 +248,7 @@ impl Quaternion {
     /// ```
     pub fn is_unit(&self) -> Option<bool> {
         let one = self.context().one();
-        ex_is_zero(&(&self.norm_squared() - &one)).to_option()
+        ex_is_zero(&(&self.norm_squared() - &one)).known()
     }
 
     /// Inverse `q⁻¹ = q* / |q|²`.
@@ -273,7 +273,7 @@ impl Quaternion {
                 .zip(other.components().iter())
                 .map(|(a, b)| ex_is_zero(&(*a - *b))),
         )
-        .to_option()
+        .known()
     }
 
     // ── Rotations ──────────────────────────────────────────────────────

@@ -14,5 +14,6 @@ pub mod expr_sets_ext;
 pub mod expr_solve_ext;
 pub mod expr_transforms_ext;
 pub mod expr_view;
+pub mod found;
 pub mod macros;
 pub mod poly_ex;

@@ -581,7 +581,7 @@ impl Matrix {
             let diag = (self.get(j, j) - &sum_sq).simplify();
             // Over one denominator a pivot such as `2 − x²/(x² + 1)` (real `x`)
             // is `(x² + 2)/(x² + 1)`, whose sign the assumptions decide.
-            match ex_is_positive(&diag).or_else(|| ex_is_positive(&diag.together())) {
+            match ex_is_positive(&diag).if_unknown(|| ex_is_positive(&diag.together())) {
                 Truth::True => {}
                 Truth::False => {
                     return Err(failed(
@@ -765,7 +765,7 @@ impl Matrix {
         Truth::all((0..n).flat_map(|i| {
             ((i + 1)..n).map(move |j| ex_is_zero(&(self.get(i, j) - self.get(j, i))))
         }))
-        .to_option()
+        .known()
     }
 
     /// Is `A = −Aᵀ`?  Three-valued; `Some(false)` for non-square.
@@ -778,7 +778,7 @@ impl Matrix {
             (0..n)
                 .flat_map(|i| (i..n).map(move |j| ex_is_zero(&(self.get(i, j) + self.get(j, i))))),
         )
-        .to_option()
+        .known()
     }
 
     /// Is `A = Aᴴ` (conjugate transpose)?  Three-valued.
@@ -814,7 +814,7 @@ impl Matrix {
             (0..self.nrows())
                 .flat_map(|i| (0..i.min(self.ncols())).map(move |j| ex_is_zero(self.get(i, j)))),
         )
-        .to_option()
+        .known()
     }
 
     /// Are all entries above the main diagonal zero?  Three-valued.
@@ -823,7 +823,7 @@ impl Matrix {
             (0..self.nrows())
                 .flat_map(|i| ((i + 1)..self.ncols()).map(move |j| ex_is_zero(self.get(i, j)))),
         )
-        .to_option()
+        .known()
     }
 
     /// Are all off-diagonal entries zero?  Three-valued (works for
@@ -834,7 +834,7 @@ impl Matrix {
                 .filter(move |&j| j != i)
                 .map(move |j| ex_is_zero(self.get(i, j)))
         }))
-        .to_option()
+        .known()
     }
 
     /// Is this the identity matrix?  Three-valued; `Some(false)` for
@@ -854,12 +854,12 @@ impl Matrix {
                 }
             })
         }))
-        .to_option()
+        .known()
     }
 
     /// Are all entries zero?  Three-valued.
     pub fn is_zero(&self) -> Option<bool> {
-        Truth::all(self.iter().map(ex_is_zero)).to_option()
+        Truth::all(self.iter().map(ex_is_zero)).known()
     }
 
     /// Is `Aⁿ = 0` (n = dimension)?  Three-valued; `Some(false)` for
@@ -907,7 +907,7 @@ impl Matrix {
                 Err(_) => Truth::Unknown,
             }),
         )
-        .to_option()
+        .known()
     }
 
     /// Positive-semidefiniteness: symmetric and **all** principal minors
@@ -943,7 +943,7 @@ impl Matrix {
                 Err(_) => Truth::Unknown,
             }
         }))
-        .to_option()
+        .known()
     }
 
     // ── Norms ──────────────────────────────────────────────────────────

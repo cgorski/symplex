@@ -1,0 +1,5 @@
+error[E0599]: no method named `unwrap_or` found for enum `Truth` in the current scope
+ --> tests/ui/truth_no_unwrap_or.rs:6:15
+  |
+6 |     let _ = t.unwrap_or(false);
+  |               ^^^^^^^^^ method not found in `Truth`

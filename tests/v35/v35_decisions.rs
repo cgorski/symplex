@@ -49,7 +49,8 @@ fn evalf_decides_a_strict_relation_of_equal_operands_false() {
 /// SymPy 1.14: `Piecewise((1, exp(1000) < oo), (0, True))` → `1`, `(1,
 /// -oo >= -exp(1000))` → `0`, `Eq(oo, exp(1000))` → `False`, `Ne(1, zoo)`
 /// → `True`, `Eq(nan, nan)` → `False`, `oo >= oo` → `True`, `oo > oo` →
-/// `False`; `oo > zoo` raises (undecided here).
+/// `False`.  `oo > zoo` raises there; here it is false, since `zoo` is not
+/// real (undecided up to 0.61), and an order with `nan` is undecided.
 #[test]
 fn evalf_decides_conditions_with_infinities() {
     let ctx = Context::new();
@@ -62,11 +63,12 @@ fn evalf_decides_conditions_with_infinities() {
         ("oo >= oo", "1"),
         ("oo > oo", "0"),
         ("besselj(1, 2) > -oo", "1"),
+        ("oo > zoo", "0"),
     ] {
         let s = format!("Piecewise(1 if {cond}, 0 if True)");
         assert_eq!(parse(&ctx, &s).eval_decimal(30).unwrap(), want, "{s}");
     }
-    let s = "Piecewise(1 if oo > zoo, 0 if True)";
+    let s = "Piecewise(1 if oo > nan, 0 if True)";
     assert!(parse(&ctx, s).eval_decimal(30).is_err());
 }
 

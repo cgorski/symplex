@@ -359,9 +359,11 @@ struct Decision {
 /// real).  `And`/`Or`/`Not` combine decisions; a certain `false`
 /// operand decides an `And` (a certain `true` an `Or`) whatever the others.
 /// An operand `±∞`, `zoo` or `nan` is compared by kind (`−∞ < x < +∞`
-/// for a finite real `x`; `nan` equals nothing; orders with `zoo` or `nan`
-/// are undecided, as SymPy raises).  `None` when an operand is missing from
-/// the cache (free symbol, complex value in an order, unsupported node).
+/// for a finite real `x`; `nan` equals nothing and an order with it is
+/// undecided, as SymPy raises).  An order with an operand that is certainly
+/// not real (`zoo`, an imaginary part outside its error) is false.  `None`
+/// when an operand is missing from the cache (free symbol, unsupported node)
+/// or may or may not be real.
 fn decide_condition(
     arena: &Arena,
     cond: ExprId,
@@ -417,9 +419,22 @@ fn decide_condition(
         value,
         certain: true,
     };
+    // Is the value certainly not real: `zoo`, or an imaginary part beyond the
+    // error of the value?  An order with such a side is false
+    // (`logic::order_side_not_real`); up to 0.61 it was undecided and
+    // `Piecewise((1, 1 < i), (2, True))` was refused.
+    let not_real = |a: &ExprId| -> bool {
+        match special(a) {
+            Some(s) => s == Special::ComplexInfinity,
+            None => cache.get(a).is_some_and(|v| {
+                let finite = !(v.0.is_inf() || v.0.is_nan() || v.1.is_inf() || v.1.is_nan());
+                let bound = bound_of(a);
+                finite && !bound.is_unknown() && !accuracy::part_contains_zero(&v.1, bound.im)
+            }),
+        }
+    };
     let order_special = |a: &ExprId, b: &ExprId, strict: bool| -> Option<Decision> {
-        // `−∞ < finite real < +∞`; `zoo`, `nan` and complex values have no
-        // order (SymPy raises).
+        // `−∞ < finite real < +∞`; `nan` has no order (SymPy raises).
         let tier = |x: &ExprId| -> Option<i8> {
             match special(x) {
                 Some(Special::Infinity(s)) => Some(s),
@@ -449,6 +464,10 @@ fn decide_condition(
         }
     };
     let order = |a: &ExprId, b: &ExprId, strict: bool| -> Option<Decision> {
+        let nan = |x: &ExprId| special(x) == Some(Special::NaN);
+        if !nan(a) && !nan(b) && (not_real(a) || not_real(b)) {
+            return Some(certainly(false));
+        }
         if special(a).is_some() || special(b).is_some() {
             return order_special(a, b, strict);
         }

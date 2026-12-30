@@ -111,6 +111,27 @@ impl     <T> Send for symplex::Extended<T> where T: Send
 impl     <T> Sync for symplex::Extended<T> where T: Sync
 impl     <T> Unpin for symplex::Extended<T> where T: Unpin
 impl     <T> UnwindSafe for symplex::Extended<T> where T: UnwindSafe
+struct   symplex::Found<T>  [private fields] #[must_use]
+method   <T> symplex::Found<T>::all(self) -> Result<Vec<T>, SymplexError> where T: Display
+method   <T> symplex::Found<T>::complete(items: Vec<T>) -> Self
+method   <T> symplex::Found<T>::found(&self) -> &[T]  #[must_use]
+method   <T> symplex::Found<T>::into_found(self) -> Vec<T>  #[must_use]
+method   <T> symplex::Found<T>::is_complete(&self) -> bool  #[must_use]
+method   <T> symplex::Found<T>::is_proved_empty(&self) -> bool  #[must_use]
+method   <T> symplex::Found<T>::map<U>(self, f: impl FnMut(T) -> U) -> Found<U>
+method   <T> symplex::Found<T>::missing(&self) -> Option<Missing>  #[must_use]
+method   <T> symplex::Found<T>::partial(items: Vec<T>, missing: Missing) -> Self
+impl     <T: Clone> Clone for symplex::Found<T>
+impl     <T: Debug> Debug for symplex::Found<T>
+impl     <T: Display> Display for symplex::Found<T>
+impl     <T: Eq> Eq for symplex::Found<T>
+impl     <T: Hash> Hash for symplex::Found<T>
+impl     <T: PartialEq> PartialEq for symplex::Found<T>
+impl     <T> RefUnwindSafe for symplex::Found<T> where Vec<T>: RefUnwindSafe
+impl     <T> Send for symplex::Found<T> where Vec<T>: Send
+impl     <T> Sync for symplex::Found<T> where Vec<T>: Sync
+impl     <T> Unpin for symplex::Found<T> where Vec<T>: Unpin
+impl     <T> UnwindSafe for symplex::Found<T> where Vec<T>: UnwindSafe
 struct   symplex::Interval<T>
 field    symplex::Interval::kind: IntervalKind
 field    symplex::Interval::lower: T
@@ -169,6 +190,11 @@ method   symplex::IntervalKind::upper_open(self) -> bool  [const]
 method   symplex::IntervalKind::with_lower_open(self, open: bool) -> Self  [const]
 method   symplex::IntervalKind::with_upper_open(self, open: bool) -> Self  [const]
 impls    symplex::IntervalKind: Clone + Copy + Debug + Default + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+enum     symplex::Missing  #[non_exhaustive]
+variant  symplex::Missing::Count(usize)
+variant  symplex::Missing::Infinite
+variant  symplex::Missing::Unknown
+impls    symplex::Missing: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::SplitMix64(_)
 method   symplex::SplitMix64::below(&mut self, n: usize) -> usize
 method   symplex::SplitMix64::below_excluding(&mut self, n: usize, excluded: &mut [usize]) -> usize
@@ -177,6 +203,31 @@ method   symplex::SplitMix64::next_f64(&mut self) -> f64
 method   symplex::SplitMix64::next_u64(&mut self) -> u64
 method   symplex::SplitMix64::shuffle<T>(&mut self, items: &mut [T])
 impls    symplex::SplitMix64: Clone + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+enum     symplex::Truth  #[must_use]
+variant  symplex::Truth::False
+variant  symplex::Truth::True
+variant  symplex::Truth::Unknown
+method   symplex::Truth::all(items: impl IntoIterator<Item = Truth>) -> Truth
+method   symplex::Truth::and(self, other: Truth) -> Truth  [const]
+method   symplex::Truth::any(items: impl IntoIterator<Item = Truth>) -> Truth
+method   symplex::Truth::from_bool(b: bool) -> Truth  [const]
+method   symplex::Truth::if_unknown(self, f: impl FnOnce() -> Truth) -> Truth
+method   symplex::Truth::iff(self, other: Truth) -> Truth  [const]
+method   symplex::Truth::implies(self, other: Truth) -> Truth  [const]
+method   symplex::Truth::is_false(self) -> bool  [const] #[must_use]
+method   symplex::Truth::is_known(self) -> bool  [const] #[must_use]
+method   symplex::Truth::is_true(self) -> bool  [const] #[must_use]
+method   symplex::Truth::is_unknown(self) -> bool  [const] #[must_use]
+method   symplex::Truth::known(self) -> Option<bool>  [const] #[must_use]
+method   symplex::Truth::not(self) -> Truth  [const]
+method   symplex::Truth::or(self, other: Truth) -> Truth  [const]
+impl     BitAnd for symplex::Truth { type Output = Truth }
+impl     BitOr for symplex::Truth { type Output = Truth }
+impl     From<Option<bool>> for symplex::Truth
+impl     From<Truth> for Option<bool>
+impl     From<bool> for symplex::Truth
+impl     Not for symplex::Truth { type Output = Truth }
+impls    symplex::Truth: Clone + Copy + Debug + Default + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::XorShift64Star(_)
 method   symplex::XorShift64Star::new(seed: u64) -> Self  [const]
 method   symplex::XorShift64Star::next_big_below(&mut self, n: &BigInt) -> BigInt
@@ -566,30 +617,7 @@ method   symplex::base::truth::SignSet::square(self) -> SignSet  [const]
 method   symplex::base::truth::SignSet::to_ordering(self) -> Option<Ordering>  [const] #[must_use]
 method   symplex::base::truth::SignSet::union(self, other: SignSet) -> SignSet  [const]
 impls    symplex::base::truth::SignSet: Clone + Copy + Debug + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-enum     symplex::base::truth::Truth  #[must_use]
-variant  symplex::base::truth::Truth::False
-variant  symplex::base::truth::Truth::True
-variant  symplex::base::truth::Truth::Unknown
-method   symplex::base::truth::Truth::all(items: impl IntoIterator<Item = Truth>) -> Truth
-method   symplex::base::truth::Truth::and(self, other: Truth) -> Truth  [const]
-method   symplex::base::truth::Truth::any(items: impl IntoIterator<Item = Truth>) -> Truth
-method   symplex::base::truth::Truth::from_bool(b: bool) -> Truth  [const]
-method   symplex::base::truth::Truth::iff(self, other: Truth) -> Truth  [const]
-method   symplex::base::truth::Truth::implies(self, other: Truth) -> Truth  [const]
-method   symplex::base::truth::Truth::is_false(self) -> bool  [const] #[must_use]
-method   symplex::base::truth::Truth::is_known(self) -> bool  [const] #[must_use]
-method   symplex::base::truth::Truth::is_true(self) -> bool  [const] #[must_use]
-method   symplex::base::truth::Truth::not(self) -> Truth  [const]
-method   symplex::base::truth::Truth::or(self, other: Truth) -> Truth  [const]
-method   symplex::base::truth::Truth::or_else(self, f: impl FnOnce() -> Truth) -> Truth
-method   symplex::base::truth::Truth::to_option(self) -> Option<bool>  [const] #[must_use]
-impl     BitAnd for symplex::base::truth::Truth { type Output = Truth }
-impl     BitOr for symplex::base::truth::Truth { type Output = Truth }
-impl     From<Option<bool>> for symplex::base::truth::Truth
-impl     From<Truth> for Option<bool>
-impl     From<bool> for symplex::base::truth::Truth
-impl     Not for symplex::base::truth::Truth { type Output = Truth }
-impls    symplex::base::truth::Truth: Clone + Copy + Debug + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+use      symplex::base::truth::Truth = symplex::Truth
 struct   symplex::base::truth::Verdict<T>  #[must_use]
 field    symplex::base::truth::Verdict::evidence: Evidence
 field    symplex::base::truth::Verdict::value: T
@@ -4917,6 +4945,7 @@ use      symplex::prelude::Step = symplex::macros::Step
 use      symplex::prelude::SymplexError = symplex::errors::SymplexError
 use      symplex::prelude::ToEx = symplex::eq::ToEx
 use      symplex::prelude::TransferFunction = symplex::control::TransferFunction
+use      symplex::prelude::Truth = symplex::Truth
 use      symplex::prelude::ZMatrix = symplex::matrix::ZMatrix
 use      symplex::prelude::ZeroForm = symplex::polysys::ZeroForm
 use      symplex::prelude::dim! = ::symplex_macros::dim!  [extern macro]

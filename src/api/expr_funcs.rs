@@ -1057,6 +1057,22 @@ impl Expr<Numeric> {
     // ── Relational operators (return BoolEx) ───────────────────────
 
     /// Greater than: `self > other`.
+    ///
+    /// The relation is kept as written; [`eval`](BoolEx::eval) and
+    /// [`simplify`](BoolEx::simplify) decide it.  An order relation (`gt`,
+    /// [`ge`](Self::ge), [`lt`](Self::lt), [`le`](Self::le)) holds only
+    /// between real numbers and `±∞`: with a side that is proved not real it
+    /// is false, so `I > 1` and `I <= 1` are both false.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    ///
+    /// let ctx = Context::new();
+    /// let (i, one) = (ctx.i_unit(), ctx.int(1));
+    /// assert_eq!(i.gt(&one).eval(), ctx.bool_false());
+    /// assert_eq!(i.le(&one).eval(), ctx.bool_false());
+    /// assert_eq!(i.gt(&one).not().eval(), ctx.bool_true());
+    /// ```
     #[must_use = "returns a new expression; does not modify in place"]
     pub fn gt(&self, other: &Ex) -> BoolEx {
         let other_id = self.checked_id(other);
@@ -1312,7 +1328,7 @@ impl Expr<Numeric> {
                 });
             }
         }
-        all.to_option()
+        all.known()
     }
 
     /// The properties [`query`](Self::query) decides for a constant from
@@ -1638,7 +1654,7 @@ impl Expr<Numeric> {
         let diff = self - other;
         let known = Self::equals_from_difference(&diff);
         if known.is_known() {
-            return known.to_option();
+            return known.known();
         }
 
         // Layer 2b: constants are decided as `eval` decides `Eq(self,
@@ -1647,21 +1663,21 @@ impl Expr<Numeric> {
         // costlier rewriting below.
         let known = self.equals_by_eval(other, &diff);
         if known.is_known() {
-            return known.to_option();
+            return known.known();
         }
 
         // Layer 3: expand the difference and check again.
         let expanded = diff.expand();
         let known = Self::equals_from_difference(&expanded);
         if known.is_known() {
-            return known.to_option();
+            return known.known();
         }
 
         // Layer 4: simplify the difference (catches trig identities, etc.)
         let simplified = diff.simplify();
         let known = Self::equals_from_difference(&simplified);
         if known.is_known() {
-            return known.to_option();
+            return known.known();
         }
 
         // Layer 5: assumption system on the simplified difference.

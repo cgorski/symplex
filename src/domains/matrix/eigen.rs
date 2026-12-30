@@ -1500,7 +1500,7 @@ pub(crate) fn pivot_truth(e: &Ex) -> Truth {
     if e.expr_type() == ExprType::Number {
         return Truth::False;
     }
-    let exact = rootof_field_is_zero(e).or_else(|| rational_function_is_zero(e));
+    let exact = rootof_field_is_zero(e).if_unknown(|| rational_function_is_zero(e));
     if exact.is_known() {
         return exact;
     }
@@ -1609,7 +1609,7 @@ fn pivot_truth_within(e: &Ex, work: &mut EliminationWork) -> Truth {
     if e.expr_type() == ExprType::Number {
         return Truth::False;
     }
-    let exactly = || rootof_field_is_zero(e).or_else(|| rational_function_is_zero(e));
+    let exactly = || rootof_field_is_zero(e).if_unknown(|| rational_function_is_zero(e));
     let size = tree_size_capped(e, ELIMINATION_WORK as usize);
     if size <= SOLVE_TEST_NODES {
         let exact = exactly();
@@ -1739,8 +1739,8 @@ fn constant_core(e: &Ex) -> Truth {
     // `A − λI`) at once, where the minimal polynomial of the unsimplified
     // entry (`constant_is_zero`) takes a hundred times as long.
     let known = rootof_field_is_zero(e)
-        .or_else(|| Truth::from(e.is_zero()))
-        .or_else(|| constant_is_zero(e));
+        .if_unknown(|| Truth::from(e.is_zero()))
+        .if_unknown(|| constant_is_zero(e));
     if known.is_known() {
         return known;
     }
@@ -2090,7 +2090,7 @@ pub(super) fn pivot_is_zero(e: &Ex) -> bool {
         return false;
     }
     rational_function_is_zero(e)
-        .or_else(|| constant_is_zero(e))
+        .if_unknown(|| constant_is_zero(e))
         .is_true()
 }
 
@@ -2119,7 +2119,7 @@ fn constant_is_zero(e: &Ex) -> Truth {
     if !e.free_symbols().is_empty() {
         return Truth::Unknown;
     }
-    rootof_field_is_zero(e).or_else(|| {
+    rootof_field_is_zero(e).if_unknown(|| {
         let mut inner = e.inner.write();
         Truth::from(crate::poly::algebraic::is_zero_checked(
             &mut inner.arena,

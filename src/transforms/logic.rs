@@ -17,6 +17,8 @@
 //! `(x > 0) ∨ (x ≤ 0) = true` for free.  The trichotomy assumes the
 //! operands are real-valued, which is the domain of symplex's relational
 //! nodes and inequality solver.
+//! An order atom with a side proved not real is false, and its negation true,
+//! before any of this applies (`order_side_not_real`, `negated_rel`).
 //!
 //! Atoms whose two sides can be ordered (both numeric, exact difference,
 //! or well-separated constants) are folded to `true`/`false`.
@@ -128,8 +130,22 @@ fn rel_of(arena: &Arena, id: ExprId) -> Option<Rel> {
     })
 }
 
+/// The trichotomy bit of the outcome `o`.
+fn outcome_bit(o: std::cmp::Ordering) -> u8 {
+    match o {
+        std::cmp::Ordering::Less => LT,
+        std::cmp::Ordering::Equal => EQ,
+        std::cmp::Ordering::Greater => GT,
+    }
+}
+
 /// Emit a relational atom, folding it to a constant when the order of
 /// the operands is known.
+///
+/// `rel` may be the complement of a negated atom, which is its negation for
+/// real sides only.  So with a side that may be not real nothing is read off
+/// the order the sides would have as real numbers, not even "false" (which
+/// is right for an atom that is not negated: [`order_fails_for_any_sides`]).
 fn fold_rel(arena: &mut Arena, rel: Rel) -> ExprId {
     let Rel { a, b, mask } = rel;
     if mask == 0 {
@@ -151,19 +167,16 @@ fn fold_rel(arena: &mut Arena, rel: Rel) -> ExprId {
             _ => arena.ge(b, a),
         };
     }
+    let order = mask != EQ && mask != LT | GT;
+    if order && order_side_not_real(arena, a, b) {
+        return arena.bool_false;
+    }
     if let Some(o) = crate::transforms::sets::cmp_exprs(arena, a, b) {
-        let bit = match o {
-            std::cmp::Ordering::Less => LT,
-            std::cmp::Ordering::Equal => EQ,
-            std::cmp::Ordering::Greater => GT,
-        };
-        let order = mask != EQ && mask != LT | GT;
         let mut cache = AssumptionCache::new();
-        let not_real = |cache: &mut AssumptionCache, side: ExprId| {
-            known_nonreal(arena, cache, side) || may_be_nonreal(arena, cache, side)
-        };
-        if !(order && (not_real(&mut cache, a) || not_real(&mut cache, b))) {
-            return if mask & bit != 0 {
+        if !(order
+            && (may_be_nonreal(arena, &mut cache, a) || may_be_nonreal(arena, &mut cache, b)))
+        {
+            return if mask & outcome_bit(o) != 0 {
                 arena.bool_true
             } else {
                 arena.bool_false
@@ -182,13 +195,11 @@ fn fold_rel(arena: &mut Arena, rel: Rel) -> ExprId {
 
 /// Is `e` known not to be an extended real number: by the assumptions
 /// (`i·π`, `ln(−1)`), or for a constant by a certified evaluation whose
-/// imaginary part is not 0 (`e^i`)?  An order between such values has no
-/// meaning (SymPy 1.14 raises "Invalid comparison of non-real"), so a
-/// relation between them stays: up to 0.41 `i·π > ln(−1)` was folded to
-/// `False`, `i·π ≥ ln(−1)` and `i·π < ln(−1) + 1` to `True`, from the
-/// order of their real difference.  Asked only of a relation about to be
-/// decided (here, and by the inequality solvers of a side or a bound they
-/// are about to place on the real line).
+/// imaginary part is not 0 (`e^i`)?  `true` for `zoo`; `false` for `nan`,
+/// which is no value.  An order relation with such a side is false
+/// ([`order_side_not_real`]).  Asked only of a relation about to be decided
+/// (here, and by the inequality solvers of a side or a bound they are about
+/// to place on the real line).
 pub(crate) fn known_nonreal(arena: &Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
     use crate::transforms::evalf::{Settled, ZeroSearch, evalf_settled};
     if Truth::from(cache.query(arena, e, Props::EXTENDED_REAL)).is_false()
@@ -198,9 +209,13 @@ pub(crate) fn known_nonreal(arena: &Arena, cache: &mut AssumptionCache, e: ExprI
     {
         return true;
     }
-    if Truth::from(cache.query(arena, e, Props::REAL)).is_true()
-        || !crate::base::walk::free_symbols(arena, e).is_empty()
-    {
+    if Truth::from(cache.query(arena, e, Props::REAL)).is_true() {
+        return false;
+    }
+    if one_nonreal_operand(arena, cache, e) {
+        return true;
+    }
+    if !crate::base::walk::free_symbols(arena, e).is_empty() {
         return false;
     }
     matches!(
@@ -209,13 +224,143 @@ pub(crate) fn known_nonreal(arena: &Arena, cache: &mut AssumptionCache, e: ExprI
     )
 }
 
-/// Has `e` a constant that is not real next to its symbols, without being
-/// proved real itself (`t + acos(2)`; not `|t + i|`)?  Its order against
-/// another value is no matter of their difference: up to 0.60 `t + acos(2) <
-/// ∞` was `True` for `satisfiable` (it holds for no real `t`).
-fn may_be_nonreal(arena: &Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
-    crate::transforms::inequalities::has_nonreal_constant(arena, e)
+/// Is `e` a sum or a product with exactly one operand that is not real
+/// (finite, by its assumptions) and every other one real (and not 0, in a
+/// product)?  Its value is then not real: `t + i` for a declared real `t`,
+/// `2n` and `n + 1` for a declared non-real `n`.  Two such operands may
+/// cancel (`n + n̄`, `i·i`) and prove nothing.
+fn one_nonreal_operand(arena: &Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
+    let (operands, product) = match arena.node(e) {
+        ExprNode::Add(ch) => (ch, false),
+        ExprNode::Mul(ch) => (ch, true),
+        _ => return false,
+    };
+    let mut nonreal = 0;
+    for &c in operands {
+        let mut truth = |p: Props| Truth::from(cache.query(arena, c, p));
+        if truth(Props::REAL).is_false() && truth(Props::FINITE).is_true() {
+            nonreal += 1;
+        } else if !truth(Props::REAL).is_true() || (product && !truth(Props::NONZERO).is_true()) {
+            return false;
+        }
+    }
+    nonreal == 1
+}
+
+/// Is an order relation (`<`, `≤`, `>`, `≥`) between `a` and `b` false
+/// because a side is proved not to be a real number ([`known_nonreal`])?
+///
+/// The comparison rule: an order relation holds only where both sides are
+/// (extended) real.  `±∞` have a place in the order; a relation with `nan`
+/// has no truth value and is not decided here; "not known to be real" is no
+/// proof.  `=` and `≠` are not order relations.  (SymPy 1.14 raises "Invalid
+/// comparison of non-real".)
+///
+/// Up to 0.41 `i·π > ln(−1)` was read off the real difference of its sides:
+/// `False`, and `i·π ≥ ln(−1)`, `i·π < ln(−1) + 1` were `True`.  From then
+/// to 0.61 such a relation stayed as it was.
+///
+/// The negation of a false order is true, and is not the opposite order
+/// (`¬(i > 1)` holds, `i ≤ 1` does not): decide an atom before negating it
+/// ([`negated_rel`]).
+pub(crate) fn order_side_not_real(arena: &mut Arena, a: ExprId, b: ExprId) -> bool {
+    if [a, b]
+        .iter()
+        .any(|&side| matches!(arena.node(side), ExprNode::NaN))
+    {
+        return false;
+    }
+    let mut cache = AssumptionCache::new();
+    [a, b].into_iter().any(|side| {
+        known_nonreal(arena, &mut cache, side) || imaginary_part_not_zero(arena, &mut cache, side)
+    })
+}
+
+/// Is the imaginary part of `e`, a function of declared real symbols, proved
+/// not 0: `√(−p)` and `ln(−p)` for a positive `p` (`√p`, `π`)?  Asked of real
+/// symbols only: of others the parts are `re x`, `im x`, which prove nothing
+/// and grow.  Up to 0.61 `√(−p) + 1 > √(−p)` was `True`.
+fn imaginary_part_not_zero(arena: &mut Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
+    if Truth::from(cache.query(arena, e, Props::REAL)).is_true() {
+        return false;
+    }
+    let symbols = crate::base::walk::free_symbols(arena, e);
+    if symbols.is_empty()
+        || !symbols
+            .into_iter()
+            .all(|s| Truth::from(cache.query(arena, s, Props::REAL)).is_true())
+    {
+        return false;
+    }
+    let im = arena.im(e);
+    Truth::from(cache.query(arena, im, Props::NONZERO)).is_true()
+}
+
+/// The negation of the relational atom `rel`: the complementary relation of
+/// the same pair (`¬(a > b)` is `a ≤ b`), but `true` for an order with a side
+/// proved not real, which is false both ways ([`order_side_not_real`]).
+fn negated_rel(arena: &mut Arena, rel: Rel) -> ExprId {
+    let order = !matches!(rel.mask, 0 | ALL | EQ) && rel.mask != LT | GT;
+    if order && order_side_not_real(arena, rel.a, rel.b) {
+        return arena.bool_true;
+    }
+    fold_rel(
+        arena,
+        Rel {
+            mask: ALL & !rel.mask,
+            ..rel
+        },
+    )
+}
+
+/// Is `atom`, as it stands (not the complement of a negated atom), an order
+/// relation that fails for the order its sides have as real numbers?  It is
+/// then false for sides that are not real as well: `exp(w) < −∞` for an
+/// imaginary `w`.
+fn order_fails_for_any_sides(arena: &mut Arena, atom: ExprId) -> bool {
+    if !matches!(arena.node(atom), ExprNode::Gt(..) | ExprNode::Ge(..)) {
+        return false;
+    }
+    let Some(rel) = rel_of(arena, atom) else {
+        return false;
+    };
+    let is_nan = |side: ExprId| matches!(arena.node(side), ExprNode::NaN);
+    if is_nan(rel.a) || is_nan(rel.b) {
+        return false;
+    }
+    crate::transforms::sets::cmp_exprs(arena, rel.a, rel.b)
+        .is_some_and(|o| rel.mask & outcome_bit(o) == 0)
+}
+
+/// Has `e` a constant that is not real next to its symbols, or a symbol
+/// declared not real, without being proved real itself (`t + acos(2)`,
+/// `exp(w)` for an imaginary `w`; not `|t + i|`)?  Its order against another
+/// value is no matter of their difference: up to 0.60 `t + acos(2) < ∞` was
+/// `True` for `satisfiable` (it holds for no real `t`), and up to 0.61
+/// `exp(w) > −∞` simplified to `True` (it fails at `w = i`).  Real is also
+/// what equals its own conjugate or has the imaginary part 0: `w²`, `n + n̄`,
+/// `(t + i)(t − i)`, `cos w`.
+fn may_be_nonreal(arena: &mut Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
+    let declared = |cache: &mut AssumptionCache| {
+        crate::base::walk::free_symbols(arena, e)
+            .into_iter()
+            .any(|s| Truth::from(cache.query(arena, s, Props::REAL)).is_false())
+    };
+    (declared(cache) || crate::transforms::inequalities::has_nonreal_constant(arena, e))
         && !Truth::from(cache.query(arena, e, Props::REAL)).is_true()
+        && arena.conjugate(e) != e
+        && arena.im(e) != arena.zero
+}
+
+/// Does the sign of `a − b` say how `a` and `b` are ordered?  Not when a side
+/// is proved not real or may be so ([`may_be_nonreal`]): `(1 + i) − i` is 1
+/// and orders nothing.
+pub(crate) fn ordered_by_difference(arena: &mut Arena, a: ExprId, b: ExprId) -> bool {
+    let mut cache = AssumptionCache::new();
+    !order_side_not_real(arena, a, b)
+        && ![a, b]
+            .into_iter()
+            .any(|side| may_be_nonreal(arena, &mut cache, side))
 }
 
 /// Negate a literal (an atom or the negation of an atom).
@@ -227,13 +372,7 @@ fn neg_lit(arena: &mut Arena, lit: ExprId) -> ExprId {
         return arena.bool_true;
     }
     if let Some(r) = rel_of(arena, lit) {
-        return fold_rel(
-            arena,
-            Rel {
-                mask: ALL & !r.mask,
-                ..r
-            },
-        );
+        return negated_rel(arena, r);
     }
     arena.not(lit)
 }
@@ -322,8 +461,11 @@ pub(crate) fn to_nnf(arena: &mut Arena, root: ExprId) -> ExprId {
                     b: id,
                     mask: ALL,
                 });
-                let mask = if pol { r.mask } else { ALL & !r.mask };
-                fold_rel(arena, Rel { mask, ..r })
+                if pol {
+                    fold_rel(arena, r)
+                } else {
+                    negated_rel(arena, r)
+                }
             }
             ExprNode::And(ch) => {
                 let kids: SmallVec<[ExprId; 6]> = ch
@@ -859,6 +1001,10 @@ pub(crate) fn simplify_bool_full(arena: &mut Arena, root: ExprId) -> ExprId {
             pairs.push((atom, truth(arena, t)));
             continue;
         }
+        if order_fails_for_any_sides(arena, atom) {
+            pairs.push((atom, truth(arena, false)));
+            continue;
+        }
         let mut simp = |arena: &mut Arena, e: ExprId| -> ExprId {
             if let Some(&s) = operand_memo.get(&e) {
                 return s;
@@ -1202,8 +1348,8 @@ impl Formula {
                     }
                 }
                 FNode::Atom(a, pos) => atoms[*a].map(|v| v == *pos),
-                FNode::And(ch) => Truth::all(ch.iter().map(|&c| Truth::from(vals[c]))).to_option(),
-                FNode::Or(ch) => Truth::any(ch.iter().map(|&c| Truth::from(vals[c]))).to_option(),
+                FNode::And(ch) => Truth::all(ch.iter().map(|&c| Truth::from(vals[c]))).known(),
+                FNode::Or(ch) => Truth::any(ch.iter().map(|&c| Truth::from(vals[c]))).known(),
             };
             vals.push(v);
         }
@@ -1745,8 +1891,8 @@ fn univariate_status(arena: &mut Arena, root: ExprId) -> Option<(bool, bool)> {
     }
     if let Some(var) = single_variable(arena, root) {
         let set = sets::reduce_inequalities(arena, &[root], var).ok()?;
-        let empty = sets::is_empty(arena, set).to_option()?;
-        let full = sets::is_full(arena, set).to_option()?;
+        let empty = sets::is_empty(arena, set).known()?;
+        let full = sets::is_full(arena, set).known()?;
         // Only trust the answer when the set is exactly known (intervals,
         // or the universal set of a formula that holds for every value).
         if !sets::is_exact(arena, set) {
@@ -1771,12 +1917,12 @@ fn univariate_status(arena: &mut Arena, root: ExprId) -> Option<(bool, bool)> {
     sets::as_intervals(arena, outside)?;
     match domain {
         Domain::Reals(_) => Some((
-            sets::is_empty(arena, inside).to_option()?,
-            sets::is_empty(arena, outside).to_option()?,
+            sets::is_empty(arena, inside).known()?,
+            sets::is_empty(arena, outside).known()?,
         )),
         Domain::Integers(_, a) => {
-            let some_inside = holds_admissible_integer(arena, inside, &a).to_option()?;
-            let some_outside = holds_admissible_integer(arena, outside, &a).to_option()?;
+            let some_inside = holds_admissible_integer(arena, inside, &a).known()?;
+            let some_outside = holds_admissible_integer(arena, outside, &a).known()?;
             Some((!some_inside, !some_outside))
         }
     }
@@ -1960,13 +2106,16 @@ pub(crate) fn eval_bool(
                     None
                 };
                 match decided {
-                    // No order between non-real values (see `known_nonreal`).
-                    Some(_)
+                    // The sign of the difference is no order of the sides
+                    // unless both are real; an order that fails for real
+                    // sides fails for others too.  (A side proved not real:
+                    // `eval` above has made the relation false.)
+                    Some(v)
                         if order
-                            && [a, b].into_iter().any(|side| {
-                                known_nonreal(arena, assumptions, side)
-                                    || may_be_nonreal(arena, assumptions, side)
-                            }) =>
+                            && v == t
+                            && [a, b]
+                                .into_iter()
+                                .any(|side| may_be_nonreal(arena, assumptions, side)) =>
                     {
                         id
                     }

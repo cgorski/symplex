@@ -736,7 +736,7 @@ impl Expr<Numeric> {
     /// ```
     #[must_use]
     pub fn poly_is_nonnegative_on(&self, var: &Ex, lo: &Ex, hi: &Ex) -> Option<bool> {
-        self.poly_sign_on(var, lo, hi, false).to_option()
+        self.poly_sign_on(var, lo, hi, false).known()
     }
 
     /// Is `self`, a univariate polynomial in `var` with rational
@@ -764,7 +764,7 @@ impl Expr<Numeric> {
     /// ```
     #[must_use]
     pub fn poly_is_positive_on(&self, var: &Ex, lo: &Ex, hi: &Ex) -> Option<bool> {
-        self.poly_sign_on(var, lo, hi, true).to_option()
+        self.poly_sign_on(var, lo, hi, true).known()
     }
 
     /// Shared implementation of the interval sign tests.

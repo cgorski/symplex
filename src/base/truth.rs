@@ -18,8 +18,8 @@
 //!
 //! | Need | Type |
 //! |---|---|
-//! | a yes / no / undecided answer inside the crate | [`Truth`] |
-//! | the same answer from a public query | `Option<bool>`, for now (CONTRIBUTING.md, "The API Model", Pattern 4); convert at the boundary with `From` or [`Truth::to_option`] |
+//! | a yes / no / undecided answer | [`Truth`] |
+//! | the same answer from a query that still returns `Option<bool>` (CONTRIBUTING.md, "The API Model", Pattern 4) | convert with `Truth::from`; in the other direction with [`Truth::known`] |
 //! | the signs a finite real or complex value may have; a comparison as `sign(a − b)` | [`SignSet`] |
 //! | the sign of something that may be `±∞`, `zoo` or NaN | decide finiteness first (see "Infinities"), then [`SignSet`] |
 //! | a value or bound that may be `±∞` | [`Extended<T>`](crate::base::extended::Extended) |
@@ -27,9 +27,10 @@
 //! | how an answer was established | [`Evidence`], carried with the answer as [`Verdict<T>`] |
 //! | a `bool` for one branch | [`Truth::is_true`], [`Truth::is_false`] or their negations — the method names the reading |
 //!
-//! `Truth` is for internal decisions.  It is reachable as
-//! `symplex::base::truth::Truth`, like the other foundation types, but no
-//! public query returns it yet; that may change at a breaking release.
+//! `Truth` is public as [`symplex::Truth`](crate::Truth) and in the prelude.
+//! The queries of the library (`is_positive`, `equals`, `contains`, …) still
+//! return `Option<bool>`; `Truth::from` reads their answers.  [`SignSet`],
+//! [`Evidence`] and [`Verdict<T>`] are the crate's own tools.
 //!
 //! # Reading a `Truth`
 //!
@@ -44,6 +45,7 @@
 //! | proved true | `t.is_true()` |
 //! | proved false | `t.is_false()` |
 //! | decided either way | `t.is_known()` |
+//! | not decided | `t.is_unknown()` |
 //! | not refuted (true or unknown) | `!t.is_false()` |
 //! | not proved (false or unknown) — a policy; say which in a comment | `!t.is_true()` |
 //! | the three cases differ | `match t { Truth::True => …, Truth::False => …, Truth::Unknown => … }` |
@@ -57,7 +59,7 @@
 //!
 //! - **Empty iterators.**  [`Truth::all`] of nothing is `True`,
 //!   [`Truth::any`] of nothing is `False`, as for `Iterator::all`/`any`.
-//! - **`or_else` is not `or`.**  [`Truth::or_else`] asks a second decider the
+//! - **`if_unknown` is not `or`.**  [`Truth::if_unknown`] asks a second decider the
 //!   *same* question when the first said `Unknown` (the cost ladder:
 //!   structural test, then exact algebra, then certified numerics).
 //!   [`Truth::or`] is the disjunction of two *different* statements.
@@ -115,7 +117,7 @@
 //! | `x == Some(false)` | `t.is_false()` |
 //! | `x != Some(true)` | `!t.is_true()` |
 //! | `x != Some(false)`, `x.unwrap_or(true)` | `!t.is_false()` |
-//! | `x.is_some()` / `x.is_none()` | `t.is_known()` / `!t.is_known()` |
+//! | `x.is_some()` / `x.is_none()` | `t.is_known()` / `t.is_unknown()` |
 //!
 //! There is no `From<Option<Ordering>>` for `SignSet`: its `None` meant "real,
 //! sign unknown" ([`SignSet::REAL`]) at some sites and "maybe not real"
@@ -130,7 +132,8 @@
 //! the system inconsistent:
 //!
 //! ```
-//! use symplex::base::truth::{SignSet, Truth};
+//! use symplex::Truth;
+//! use symplex::base::truth::SignSet;
 //! # fn is_zero_checked() -> Option<bool> { None }
 //! // Before: `None` is silently folded into "nonzero" …
 //! let rhs_is_zero = is_zero_checked() == Some(true);
@@ -166,30 +169,38 @@ use std::ops::{BitAnd, BitOr, Not};
 /// are the boolean operators lifted to the sets of values each side may
 /// have (`Unknown` standing for `{false, true}`), which the tests check.
 ///
-/// Deliberately absent: `PartialEq<bool>`, `From<Truth> for bool`,
-/// `Deref<Target = bool>`, `unwrap_or` and `PartialOrd` (the truth order
-/// `False < Unknown < True` exists, but `t >= Truth::Unknown` hides the
-/// reading as surely as `!= Some(false)`).  See the module documentation,
-/// "Reading a `Truth`".
+/// Deliberately absent: any conversion to `bool` (`From<Truth> for bool`,
+/// `Deref<Target = bool>`, `unwrap_or`), `PartialEq<bool>` and
+/// `PartialEq<Option<bool>>`, `&` and `|` with a `bool`, and `PartialOrd`
+/// (the truth order `False < Unknown < True` exists, but `t >=
+/// Truth::Unknown` hides the reading as surely as `!= Some(false)`).  Each
+/// would turn `Unknown` into a yes or a no without saying which.  Read the
+/// answer with [`is_true`](Truth::is_true), [`is_false`](Truth::is_false) or
+/// a `match`; the module documentation, "Reading a `Truth`", has the table.
+///
+/// The default is `Unknown`: nothing has been decided.
 ///
 /// ```
-/// use symplex::base::truth::Truth;
+/// use symplex::Truth;
 /// let t = Truth::True.and(Truth::Unknown);
 /// assert_eq!(t, Truth::Unknown);
 /// assert!(!t.is_true() && !t.is_false());
 /// assert_eq!(Truth::False & Truth::Unknown, Truth::False);
 /// assert_eq!(Truth::from(Some(true)), Truth::True);
-/// assert_eq!(Truth::Unknown.to_option(), None);
+/// assert_eq!(Truth::Unknown.known(), None);
+/// assert_eq!(Truth::default(), Truth::Unknown);
+/// assert_eq!(Truth::False.to_string(), "False");
 /// ```
-#[must_use]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[must_use = "a three-valued answer: read it with `is_true()`, `is_false()` or a `match`"]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Truth {
+    /// Proved true.
+    True,
     /// Proved false.
     False,
     /// Not decided: no claim either way.
+    #[default]
     Unknown,
-    /// Proved true.
-    True,
 }
 
 impl Truth {
@@ -216,6 +227,12 @@ impl Truth {
     #[must_use]
     pub const fn is_known(self) -> bool {
         !matches!(self, Truth::Unknown)
+    }
+
+    /// Not decided.  The same as `!self.is_known()`.
+    #[must_use]
+    pub const fn is_unknown(self) -> bool {
+        matches!(self, Truth::Unknown)
     }
 
     /// Kleene negation: `True` and `False` swap, `Unknown` stays.  Also `!t`.
@@ -302,27 +319,28 @@ impl Truth {
     /// second, usually more expensive, decider of the **same** question.
     /// `f` runs only when `self` is `Unknown`.
     ///
-    /// This is not the disjunction [`or`](Truth::or): `False.or_else(f)` is
+    /// This is not the disjunction [`or`](Truth::or): `False.if_unknown(f)` is
     /// `False` without calling `f`.
     ///
     /// ```
-    /// use symplex::base::truth::Truth;
+    /// use symplex::Truth;
     /// let structural = Truth::Unknown;
     /// let exact_algebra = || Truth::False;
-    /// assert_eq!(structural.or_else(exact_algebra), Truth::False);
-    /// assert_eq!(Truth::True.or_else(|| unreachable!("not asked")), Truth::True);
+    /// assert_eq!(structural.if_unknown(exact_algebra), Truth::False);
+    /// assert_eq!(Truth::True.if_unknown(|| unreachable!("not asked")), Truth::True);
     /// ```
-    pub fn or_else(self, f: impl FnOnce() -> Truth) -> Truth {
+    pub fn if_unknown(self, f: impl FnOnce() -> Truth) -> Truth {
         match self {
             Truth::Unknown => f(),
             known => known,
         }
     }
 
-    /// `Some(true)`, `Some(false)` or `None`: the public-API encoding
-    /// (CONTRIBUTING.md, "The API Model", Pattern 4).
+    /// The answer when there is one: `Some(true)`, `Some(false)`, or `None`
+    /// for `Unknown`.  For code that propagates an undecided answer
+    /// (`t.known()?`) and for the queries that return `Option<bool>`.
     #[must_use]
-    pub const fn to_option(self) -> Option<bool> {
+    pub const fn known(self) -> Option<bool> {
         match self {
             Truth::False => Some(false),
             Truth::Unknown => None,
@@ -372,16 +390,16 @@ impl From<Option<bool>> for Truth {
 
 impl From<Truth> for Option<bool> {
     fn from(t: Truth) -> Option<bool> {
-        t.to_option()
+        t.known()
     }
 }
 
 impl fmt::Display for Truth {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Truth::False => "false",
-            Truth::Unknown => "unknown",
-            Truth::True => "true",
+            Truth::True => "True",
+            Truth::False => "False",
+            Truth::Unknown => "Unknown",
         })
     }
 }
@@ -1092,24 +1110,25 @@ mod tests {
         for b in [false, true] {
             assert_eq!(Truth::from(b), Truth::from_bool(b));
             assert_eq!(Truth::from(Some(b)), Truth::from_bool(b));
-            assert_eq!(Truth::from_bool(b).to_option(), Some(b));
+            assert_eq!(Truth::from_bool(b).known(), Some(b));
         }
         assert_eq!(Truth::from(None::<bool>), Truth::Unknown);
         for t in TRUTHS {
-            assert_eq!(Truth::from(t.to_option()), t);
-            assert_eq!(Option::<bool>::from(t), t.to_option());
+            assert_eq!(Truth::from(t.known()), t);
+            assert_eq!(Option::<bool>::from(t), t.known());
             // "Not proved" and "refuted" differ exactly at `Unknown`.
             let not_proved = !t.is_true();
             let refuted = t.not().is_true();
             assert_eq!(not_proved == refuted, t.is_known(), "{t}");
         }
-        let readings = |t: Truth| [t.is_true(), t.is_false(), t.is_known()];
-        assert_eq!(readings(Truth::True), [true, false, true]);
-        assert_eq!(readings(Truth::False), [false, true, true]);
-        assert_eq!(readings(Truth::Unknown), [false, false, false]);
-        assert_eq!(Truth::True.to_string(), "true");
-        assert_eq!(Truth::False.to_string(), "false");
-        assert_eq!(Truth::Unknown.to_string(), "unknown");
+        let readings = |t: Truth| [t.is_true(), t.is_false(), t.is_known(), t.is_unknown()];
+        assert_eq!(readings(Truth::True), [true, false, true, false]);
+        assert_eq!(readings(Truth::False), [false, true, true, false]);
+        assert_eq!(readings(Truth::Unknown), [false, false, false, true]);
+        assert_eq!(Truth::True.to_string(), "True");
+        assert_eq!(Truth::False.to_string(), "False");
+        assert_eq!(Truth::Unknown.to_string(), "Unknown");
+        assert_eq!(Truth::default(), Truth::Unknown);
     }
 
     /// Every sequence over `TRUTHS` of length `0..=max_len`.
@@ -1167,23 +1186,31 @@ mod tests {
     }
 
     #[test]
-    fn or_else_asks_only_when_unknown() {
+    fn if_unknown_asks_only_when_unknown() {
         for first in TRUTHS {
             for second in TRUTHS {
                 let calls = Cell::new(0);
-                let got = first.or_else(|| {
+                let got = first.if_unknown(|| {
                     calls.set(calls.get() + 1);
                     second
                 });
                 if first.is_known() {
-                    assert_eq!((got, calls.get()), (first, 0), "{first} or_else {second}");
+                    assert_eq!(
+                        (got, calls.get()),
+                        (first, 0),
+                        "{first} if_unknown {second}"
+                    );
                 } else {
-                    assert_eq!((got, calls.get()), (second, 1), "{first} or_else {second}");
+                    assert_eq!(
+                        (got, calls.get()),
+                        (second, 1),
+                        "{first} if_unknown {second}"
+                    );
                 }
             }
         }
         // Not `or`: a decided `False` is final.
-        assert_eq!(Truth::False.or_else(|| Truth::True), Truth::False);
+        assert_eq!(Truth::False.if_unknown(|| Truth::True), Truth::False);
         assert_eq!(Truth::False.or(Truth::True), Truth::True);
     }
 

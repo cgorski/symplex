@@ -1,0 +1,25 @@
+error[E0308]: mismatched types
+ --> tests/ui/truth_no_mixed_connectives.rs:6:17
+  |
+6 |     let _ = t & true;
+  |             -   ^^^^ expected `Truth`, found `bool`
+  |             |
+  |             expected because this is `Truth`
+  |
+help: call `Into::into` on this expression to convert `bool` into `Truth`
+  |
+6 |     let _ = t & true.into();
+  |                     +++++++
+
+error[E0308]: mismatched types
+ --> tests/ui/truth_no_mixed_connectives.rs:7:17
+  |
+7 |     let _ = t | false;
+  |             -   ^^^^^ expected `Truth`, found `bool`
+  |             |
+  |             expected because this is `Truth`
+  |
+help: call `Into::into` on this expression to convert `bool` into `Truth`
+  |
+7 |     let _ = t | false.into();
+  |                      +++++++

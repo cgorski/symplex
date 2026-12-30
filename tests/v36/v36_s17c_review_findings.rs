@@ -631,13 +631,12 @@ fn a_query_of_two_properties_with_a_false_one_is_false() {
     assert_eq!(half.query(Props::POSITIVE | Props::INTEGER), Some(false));
 }
 
-/// W16 (review B §1.3, §7-1e; stable).  Today `I.is_less_than(1)` and `(1 + I).is_less_than(2)`
-/// are `None`.  That is sound; convention D-3 of the 1.0 design ("an order relation holds
-/// only where both sides are real") makes them `Some(false)`.
+/// W16 (review B §1.3, §7-1e; stable).  Up to 0.61 `I.is_less_than(1)` and `(1 +
+/// I).is_less_than(2)` were `None`.  That was sound; convention D-3 of the 1.0 design ("an
+/// order relation holds only where both sides are real") makes them `Some(false)`.
 ///
 /// Oracle: the convention.
 #[test]
-#[ignore = "convention D-3 is not implemented: an order relation with a non-real side is None, not Some(false)"]
 fn is_less_than_with_a_non_real_side_is_false() {
     let ctx = Context::new();
     let i = ctx.i_unit();

@@ -42,7 +42,7 @@
 //! `(Aᶜ)ᶜ = A`, flattening, deduplication, deterministic ordering).
 //!
 //! All queries are three-valued ([`Truth`]; `Option<bool>` at the public
-//! API, converted with [`Truth::to_option`]): `Unknown` means "cannot be
+//! API, converted with [`Truth::known`]): `Unknown` means "cannot be
 //! decided", never "false".
 //!
 //! # Image sets
@@ -1720,7 +1720,7 @@ fn members_real(arena: &mut Arena, set: ExprId) -> Truth {
             // a step or an offset that is certainly not real gives a member
             // that is not (at index 0 or 1); otherwise a body that is real
             // for every index (`n²`, `eⁿ` for the integer `n`)
-            ExprNode::ImageSet(v, b) => image_set_is_real(arena, v, b).or_else(|| {
+            ExprNode::ImageSet(v, b) => image_set_is_real(arena, v, b).if_unknown(|| {
                 let mut cache = crate::base::assumptions::AssumptionCache::new();
                 let real = cache.query(arena, b, crate::base::assumptions::Props::REAL);
                 if Truth::from(real).is_true() {

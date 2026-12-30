@@ -382,7 +382,7 @@ pub fn is_conservative(field: &Matrix, vars: &[&Ex]) -> Option<bool> {
     let Ok(c) = curl(field, vars) else {
         return Some(false);
     };
-    Truth::all(c.iter().map(|e| identically_zero(e, vars))).to_option()
+    Truth::all(c.iter().map(|e| identically_zero(e, vars))).known()
 }
 
 /// Is the field component `e` identically zero as a function of `vars`?
@@ -438,7 +438,7 @@ pub fn is_irrotational(field: &Matrix, vars: &[&Ex]) -> Option<bool> {
 /// [`is_conservative`]: `Some(false)` for a field that is not an `n×1`
 /// column with `n == vars.len()`.
 pub fn is_solenoidal(field: &Matrix, vars: &[&Ex]) -> Option<bool> {
-    divergence(field, vars).map_or(Some(false), |d| identically_zero(&d, vars).to_option())
+    divergence(field, vars).map_or(Some(false), |d| identically_zero(&d, vars).known())
 }
 
 /// Scalar potential `φ` with `∇φ = F` for a conservative Cartesian field.

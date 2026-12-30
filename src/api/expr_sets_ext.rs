@@ -164,7 +164,7 @@ impl Expr<SetValued> {
     pub fn contains(&self, elem: &Ex) -> Option<bool> {
         let elem_id = self.checked_id(elem);
         let mut inner = self.inner.write();
-        crate::transforms::sets::set_contains(&mut inner.arena, self.raw_id(), elem_id).to_option()
+        crate::transforms::sets::set_contains(&mut inner.arena, self.raw_id(), elem_id).known()
     }
 
     /// Is `self ⊆ other`?  Three-valued.
@@ -184,7 +184,7 @@ impl Expr<SetValued> {
     pub fn is_subset(&self, other: &SetEx) -> Option<bool> {
         let other_id = self.checked_id(other);
         let mut inner = self.inner.write();
-        crate::transforms::sets::is_subset(&mut inner.arena, self.raw_id(), other_id).to_option()
+        crate::transforms::sets::is_subset(&mut inner.arena, self.raw_id(), other_id).known()
     }
 
     /// Is `self ⊇ other`?  Three-valued.
@@ -209,7 +209,7 @@ impl Expr<SetValued> {
     pub fn is_disjoint(&self, other: &SetEx) -> Option<bool> {
         let other_id = self.checked_id(other);
         let mut inner = self.inner.write();
-        crate::transforms::sets::is_disjoint(&mut inner.arena, self.raw_id(), other_id).to_option()
+        crate::transforms::sets::is_disjoint(&mut inner.arena, self.raw_id(), other_id).known()
     }
 
     /// Is the set empty?  Three-valued.
@@ -228,7 +228,7 @@ impl Expr<SetValued> {
     #[must_use]
     pub fn is_empty(&self) -> Option<bool> {
         let mut inner = self.inner.write();
-        crate::transforms::sets::is_empty(&mut inner.arena, self.raw_id()).to_option()
+        crate::transforms::sets::is_empty(&mut inner.arena, self.raw_id()).known()
     }
 
     /// Greatest lower bound (`-oo` when unbounded below).
@@ -351,14 +351,14 @@ impl Expr<SetValued> {
     #[must_use]
     pub fn is_open(&self) -> Option<bool> {
         let mut inner = self.inner.write();
-        crate::transforms::sets::is_open(&mut inner.arena, self.raw_id()).to_option()
+        crate::transforms::sets::is_open(&mut inner.arena, self.raw_id()).known()
     }
 
     /// Is the set closed in ℝ?  Three-valued.
     #[must_use]
     pub fn is_closed(&self) -> Option<bool> {
         let mut inner = self.inner.write();
-        crate::transforms::sets::is_closed(&mut inner.arena, self.raw_id()).to_option()
+        crate::transforms::sets::is_closed(&mut inner.arena, self.raw_id()).known()
     }
 
     /// Normal-form accessor: the pieces of the set as [`Interval<Ex>`]s in
@@ -776,7 +776,7 @@ impl Expr<Boolean> {
     pub fn is_tautology(&self) -> Option<bool> {
         let mut inner = self.inner.write();
         let folded = Self::fold_with_assumptions(&mut inner, self.raw_id());
-        crate::transforms::logic::is_tautology(&mut inner.arena, folded).to_option()
+        crate::transforms::logic::is_tautology(&mut inner.arena, folded).known()
     }
 
     /// Fold relationals decided by the assumption system (the first step
@@ -810,7 +810,7 @@ impl Expr<Boolean> {
     pub fn is_contradiction(&self) -> Option<bool> {
         let mut inner = self.inner.write();
         let folded = Self::fold_with_assumptions(&mut inner, self.raw_id());
-        crate::transforms::logic::is_contradiction(&mut inner.arena, folded).to_option()
+        crate::transforms::logic::is_contradiction(&mut inner.arena, folded).known()
     }
 
     /// Does some assignment make this formula true?  Three-valued
@@ -836,7 +836,7 @@ impl Expr<Boolean> {
     pub fn satisfiable(&self) -> Option<bool> {
         let mut inner = self.inner.write();
         let folded = Self::fold_with_assumptions(&mut inner, self.raw_id());
-        crate::transforms::logic::satisfiable(&mut inner.arena, folded).to_option()
+        crate::transforms::logic::satisfiable(&mut inner.arena, folded).known()
     }
 
     /// The distinct atomic sub-formulas (relationals and opaque

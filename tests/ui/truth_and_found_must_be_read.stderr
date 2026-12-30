@@ -1,0 +1,28 @@
+error: unused `Truth` that must be used
+  --> tests/ui/truth_and_found_must_be_read.rs:13:5
+   |
+13 |     is_it();
+   |     ^^^^^^^
+   |
+   = note: a three-valued answer: read it with `is_true()`, `is_false()` or a `match`
+note: the lint level is defined here
+  --> tests/ui/truth_and_found_must_be_read.rs:1:9
+   |
+ 1 | #![deny(unused_must_use)]
+   |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+   |
+13 |     let _ = is_it();
+   |     +++++++
+
+error: unused `Found` that must be used
+  --> tests/ui/truth_and_found_must_be_read.rs:14:5
+   |
+14 |     some_roots();
+   |     ^^^^^^^^^^^^
+   |
+   = note: this list may be incomplete: take `.all()` (every item, or an error) or `.found()` (a part is enough)
+help: use `let _ = ...` to ignore the resulting value
+   |
+14 |     let _ = some_roots();
+   |     +++++++

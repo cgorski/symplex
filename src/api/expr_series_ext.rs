@@ -415,7 +415,7 @@ impl Expr<Numeric> {
             self.raw_id(),
             var_id,
         )
-        .to_option()
+        .known()
     }
 
     // ── Asymptotic expansions ──────────────────────────────────────
