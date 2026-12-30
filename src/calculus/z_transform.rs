@@ -131,10 +131,10 @@ fn do_forward(
         return Ok(result);
     }
 
-    Err(SymplexError::ComputationFailed {
-        operation: "z_transform",
-        reason: format!("cannot transform {}", arena.display(expr)),
-    })
+    Err(SymplexError::computation_failed(
+        "z_transform",
+        format!("cannot transform {}", arena.display(expr)),
+    ))
 }
 
 /// A set of integers `n ≥ 0`: disjoint ascending intervals `[a, b]`
@@ -1221,10 +1221,10 @@ fn do_inverse_rules(
     depth: u32,
 ) -> Result<ExprId, SymplexError> {
     if depth > 20 {
-        return Err(SymplexError::ComputationFailed {
-            operation: "inverse_z_transform",
-            reason: "recursion limit reached".to_string(),
-        });
+        return Err(SymplexError::computation_failed(
+            "inverse_z_transform",
+            "recursion limit reached",
+        ));
     }
 
     // ── Linearity: handle Add ──
@@ -1287,10 +1287,10 @@ fn do_inverse_rules(
         return do_inverse(arena, decomposed, z_var, n_var, depth + 1);
     }
 
-    Err(SymplexError::ComputationFailed {
-        operation: "inverse_z_transform",
-        reason: format!("cannot invert {}", arena.display(expr)),
-    })
+    Err(SymplexError::computation_failed(
+        "inverse_z_transform",
+        format!("cannot invert {}", arena.display(expr)),
+    ))
 }
 
 /// `(αz² + βz)/(z² − 2az·cosω + a²)` → `α·aⁿcos(ωn) + (β + αa·cosω)/(a·sinω)·aⁿsin(ωn)`,
@@ -1471,10 +1471,7 @@ fn try_extended_inverse(
                     && r.is_integer()
                 {
                     z_power += i64::try_from(r.to_integer()).map_err(|_| {
-                        SymplexError::ComputationFailed {
-                            operation: "inverse_z_transform",
-                            reason: "power too large".into(),
-                        }
+                        SymplexError::computation_failed("inverse_z_transform", "power too large")
                     })?;
                     continue;
                 }
@@ -1492,13 +1489,12 @@ fn try_extended_inverse(
                     Some(Linear { a: c1, b: c0 }) if c1 == one => {
                         let a = arena.neg(c0);
                         let a = crate::transforms::eval::eval(arena, a);
-                        let m: u64 =
-                            (-neg_m)
-                                .try_into()
-                                .map_err(|_| SymplexError::ComputationFailed {
-                                    operation: "inverse_z_transform",
-                                    reason: "power too large".into(),
-                                })?;
+                        let m: u64 = (-neg_m).try_into().map_err(|_| {
+                            SymplexError::computation_failed(
+                                "inverse_z_transform",
+                                "power too large",
+                            )
+                        })?;
                         pole = Some((a, m));
                     }
                     _ => others.push(k),
@@ -1522,10 +1518,10 @@ fn try_extended_inverse(
         if z_power <= 0 {
             return Ok(Some(kronecker(arena, n_var, -z_power)));
         }
-        return Err(SymplexError::ComputationFailed {
-            operation: "inverse_z_transform",
-            reason: "positive powers of z correspond to non-causal sequences".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "inverse_z_transform",
+            "positive powers of z correspond to non-causal sequences",
+        ));
     }
 
     // z^{1−m}·… with a pole: z/(z − a)^m → C(n, m−1) a^{n−m+1}
@@ -1539,10 +1535,10 @@ fn try_extended_inverse(
         }
         // The falling factorial below has `m − 1` factors.
         let Some(order) = crate::base::cast::bounded_len(m, MAX_POLE_ORDER) else {
-            return Err(SymplexError::ComputationFailed {
-                operation: "inverse_z_transform",
-                reason: format!("pole of order {m}: at most {MAX_POLE_ORDER} are inverted"),
-            });
+            return Err(SymplexError::computation_failed(
+                "inverse_z_transform",
+                format!("pole of order {m}: at most {MAX_POLE_ORDER} are inverted"),
+            ));
         };
         // C(n, m−1) written as the falling factorial n(n−1)…(n−m+2)/(m−1)!,
         // which evaluates to 0 for 0 ≤ n < m−1 (a `Binomial` node with

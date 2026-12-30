@@ -557,10 +557,7 @@ impl BudgetHit {
     pub(crate) fn refusal(self, operation: &'static str) -> SymplexError {
         let reason = match self {
             BudgetHit::Work => {
-                return SymplexError::BudgetExhausted {
-                    operation,
-                    kind: BudgetKind::Work,
-                };
+                return SymplexError::budget_exhausted(operation, BudgetKind::Work);
             }
             BudgetHit::Deadline => "the deadline of the caller's budget passed",
             BudgetHit::MaxPivots => "the step cap of the caller's budget was reached",
@@ -708,10 +705,7 @@ impl Work {
         operation: &'static str,
     ) -> Result<(), SymplexError> {
         if units > self.left() {
-            return Err(SymplexError::BudgetExhausted {
-                operation,
-                kind: self.kind,
-            });
+            return Err(SymplexError::budget_exhausted(operation, self.kind));
         }
         self.spent += units;
         Ok(())

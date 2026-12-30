@@ -237,17 +237,17 @@ pub(super) fn rational_sum(
 }
 
 fn divergent(arena: &Arena, body: ExprId, why: &str) -> SymplexError {
-    SymplexError::Divergent {
-        operation: "evalf",
-        reason: format!(
+    SymplexError::divergent(
+        "evalf",
+        format!(
             "the infinite sum of `{}` diverges: {why}",
             arena.display(body)
         ),
-    }
+    )
 }
 
 fn unevaluable(reason: String) -> SymplexError {
-    SymplexError::Unevaluable { reason }
+    SymplexError::unevaluable(reason)
 }
 
 /// `2^e` as a 64-bit float with an exponent of any size.
@@ -521,12 +521,14 @@ fn product_rational(
     prec: usize,
 ) -> Result<CBall, SymplexError> {
     let wp = prec + 64;
-    let diverges = |why: &str| SymplexError::Divergent {
-        operation: "evalf",
-        reason: format!(
-            "the infinite product of `{}` diverges: {why}",
-            arena.display(body)
-        ),
+    let diverges = |why: &str| {
+        SymplexError::divergent(
+            "evalf",
+            format!(
+                "the infinite product of `{}` diverges: {why}",
+                arena.display(body)
+            ),
+        )
     };
     let (a, b) = (&r.num, &r.den);
     if a.is_zero() {

@@ -105,10 +105,10 @@ pub(super) fn carlson_rf(
         y = y.add(&lambda, wp, RM).div(&four, wp, RM);
         z = z.add(&lambda, wp, RM).div(&four, wp, RM);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "Carlson R_F did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "Carlson R_F did not converge",
+    ))
 }
 
 /// Carlson `R_D(x, y, z) = R_J(x, y, z, z)` (`z > 0`) by duplication:
@@ -153,10 +153,10 @@ pub(super) fn carlson_rd(
         y = y.add(&lambda, wp, RM).div(&four, wp, RM);
         z = z.add(&lambda, wp, RM).div(&four, wp, RM);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "Carlson R_D did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "Carlson R_D did not converge",
+    ))
 }
 
 /// Carlson `R_J(x, y, z, p)` for `p > 0` by duplication:
@@ -222,10 +222,10 @@ fn carlson_rj(
         z = z.add(&lambda, wp, RM).div(&four, wp, RM);
         p = p.add(&lambda, wp, RM).div(&four, wp, RM);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "Carlson R_J did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "Carlson R_J did not converge",
+    ))
 }
 
 /// `1 − m` with a domain check (`m < 1` required for a real `K`, `E`, `Π`).

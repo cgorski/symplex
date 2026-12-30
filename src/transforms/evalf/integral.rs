@@ -38,17 +38,14 @@ fn definite_bound_f64(
         _ => {
             let v = get_cached(cache, id)?;
             if !v.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "integration bounds of a definite integral must be real".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "integration bounds of a definite integral must be real",
+                ));
             }
             let x = f64_of(&v.0)?;
             let bound = cache.err(&id);
             if bound.is_unknown() || !x.is_finite() {
-                return Err(SymplexError::PrecisionExhausted {
-                    requested: F64_DIGITS,
-                    achieved: 0,
-                });
+                return Err(SymplexError::precision_exhausted(F64_DIGITS, 0));
             }
             let exp2 = |e: accuracy::ErrExp| {
                 if accuracy::is_exact(e) {
@@ -500,20 +497,19 @@ fn eval_definite_integral_numeric(
 ) -> Result<CBall, SymplexError> {
     let prec = w.bits();
     if !matches!(arena.node(var), ExprNode::Symbol(_)) {
-        return Err(SymplexError::Unevaluable {
-            reason: "integration variable of a definite integral must be a symbol".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "integration variable of a definite integral must be a symbol",
+        ));
     }
     // `DiracDelta` is 0 at every node a quadrature can sample: its integral
     // is not a sum of values.
     if walk::post_order_ids(arena, body).iter().any(|&id| {
         matches!(arena.node(id), ExprNode::DiracDelta(inner) if walk::contains(arena, *inner, var))
     }) {
-        return Err(SymplexError::Unevaluable {
-            reason: "a definite integral of DiracDelta of the integration variable has no \
-                     numerical value (integrate it symbolically)"
-                .into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "a definite integral of DiracDelta of the integration variable has no \
+                     numerical value (integrate it symbolically)",
+        ));
     }
     if prec > QUADRATURE_F64_MAX_PREC {
         return eval_definite_integral_bigfloat(arena, body, var, lo, hi, cache, w, false)
@@ -586,9 +582,9 @@ fn quadrature_end(
     let v = get_cached(cache, id)?;
     let b = cache.err(&id);
     if b.is_unknown() || !accuracy::exact_zero(&v.1, b.im) || v.0.is_inf() || v.0.is_nan() {
-        return Err(SymplexError::Unevaluable {
-            reason: "integration bounds of a definite integral must be real".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "integration bounds of a definite integral must be real",
+        ));
     }
     Ok(Ok(quad::End::Value(v.0.clone(), b.re)))
 }
@@ -678,9 +674,9 @@ fn eval_definite_integral_by_rule(
         if let Ok(quad::End::Expr(id)) = e
             && contains_definite_integral(&pa, *id)
         {
-            return Err(SymplexError::Unevaluable {
-                reason: "a bound of the definite integral holds a definite integral".into(),
-            }
+            return Err(SymplexError::unevaluable(
+                "a bound of the definite integral holds a definite integral",
+            )
             .into());
         }
     }
@@ -841,10 +837,10 @@ fn eval_definite_integral_by_rule(
                 match crate::base::budget::symbolic(|| {
                     improper::divergence(&mut pa, body_p, var_p, &approaches)
                 }) {
-                    Some(reason) => quad::QuadError::Failed(SymplexError::Divergent {
-                        operation: "evalf",
-                        reason: format!("the definite integral diverges: {reason}"),
-                    }),
+                    Some(reason) => quad::QuadError::Failed(SymplexError::divergent(
+                        "evalf",
+                        format!("the definite integral diverges: {reason}"),
+                    )),
                     None => e,
                 }
             } else {

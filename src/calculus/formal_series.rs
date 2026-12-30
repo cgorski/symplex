@@ -1132,16 +1132,16 @@ impl FormalPowerSeries {
 
     fn ensure_usable(&self, op: &'static str, logs_ok: bool) -> Result<(), SymplexError> {
         if let Source::Refused { reason, .. } = &self.source {
-            return Err(SymplexError::ComputationFailed {
-                operation: op,
-                reason: format!("the series does not exist: {reason}"),
-            });
+            return Err(SymplexError::computation_failed(
+                op,
+                format!("the series does not exist: {reason}"),
+            ));
         }
         if !logs_ok && !self.log_terms.is_empty() {
-            return Err(SymplexError::InvalidArgument {
-                operation: op,
-                reason: "series has a logarithmic term".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                op,
+                "series has a logarithmic term",
+            ));
         }
         Ok(())
     }
@@ -1267,10 +1267,10 @@ impl FormalPowerSeries {
         // Cross-context is a logic error, like for `Ex` (panics with the same message).
         let _ = self.variable().checked_id(&other.variable());
         if self.var != other.var || self.point != other.point {
-            return Err(SymplexError::InvalidArgument {
-                operation: op,
-                reason: "series must share the expansion variable and point".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                op,
+                "series must share the expansion variable and point",
+            ));
         }
         Ok(())
     }
@@ -1316,10 +1316,10 @@ impl FormalPowerSeries {
         if c.exact {
             Ok(self.wrap(c.id))
         } else {
-            Err(SymplexError::ComputationFailed {
-                operation: "fps_coefficient",
-                reason: "the expansion failed at this order".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "fps_coefficient",
+                "the expansion failed at this order",
+            ))
         }
     }
 
@@ -1387,10 +1387,10 @@ impl FormalPowerSeries {
     pub fn try_coefficients(&self, n: usize) -> Result<Vec<Ex>, SymplexError> {
         self.ensure_usable("fps_coefficients", true)?;
         let Some(n) = self.listed_len(n) else {
-            return Err(SymplexError::ComputationFailed {
-                operation: "fps_coefficients",
-                reason: format!("{n} coefficients are too many to list"),
-            });
+            return Err(SymplexError::computation_failed(
+                "fps_coefficients",
+                format!("{n} coefficients are too many to list"),
+            ));
         };
         (0..n).map(|k| self.try_coefficient(k)).collect()
     }
@@ -1904,10 +1904,10 @@ impl FormalPowerSeries {
                 .iter()
                 .any(|c| !c.exact)
         {
-            return Err(SymplexError::ComputationFailed {
-                operation: "fps_truncate",
-                reason: "the expansion failed at this order".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "fps_truncate",
+                "the expansion failed at this order",
+            ));
         }
         Ok(self.truncate(n))
     }
@@ -1988,9 +1988,11 @@ impl FormalPowerSeries {
         self.check_compatible(other, op)?;
         self.ensure_usable(op, true)?;
         other.ensure_usable(op, true)?;
-        let mismatch = || SymplexError::InvalidArgument {
-            operation: op,
-            reason: "the exponents of the two series differ by a non-rational amount".into(),
+        let mismatch = || {
+            SymplexError::invalid_argument(
+                op,
+                "the exponents of the two series differ by a non-rational amount",
+            )
         };
         let (offset, ram) = self.common_frame(other).ok_or_else(mismatch)?;
         let a = self.aligned(offset, ram).ok_or_else(mismatch)?;
@@ -2023,10 +2025,7 @@ impl FormalPowerSeries {
         self.check_compatible(other, "fps_mul")?;
         self.ensure_usable("fps_mul", false)?;
         other.ensure_usable("fps_mul", false)?;
-        let too_fine = || SymplexError::InvalidArgument {
-            operation: "fps_mul",
-            reason: "ramification too large".into(),
-        };
+        let too_fine = || SymplexError::invalid_argument("fps_mul", "ramification too large");
         let ram = lcm_u32(self.ram, other.ram).ok_or_else(too_fine)?;
         let a = self.aligned(self.offset, ram).ok_or_else(too_fine)?;
         let b = other.aligned(other.offset, ram).ok_or_else(too_fine)?;
@@ -2088,17 +2087,19 @@ impl FormalPowerSeries {
         self.ensure_usable("fps_compose", false)?;
         other.ensure_usable("fps_compose", false)?;
         if !self.is_taylor_frame() || !self.vanishes_up_to(-1) {
-            return Err(SymplexError::InvalidArgument {
-                operation: "fps_compose",
-                reason: "outer series must be a power series".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "fps_compose",
+                "outer series must be a power series",
+            ));
         }
         let g = other
             .with_zero_offset()
             .filter(|g| g.vanishes_up_to(0))
-            .ok_or_else(|| SymplexError::InvalidArgument {
-                operation: "fps_compose",
-                reason: "inner series must have zero constant term".into(),
+            .ok_or_else(|| {
+                SymplexError::invalid_argument(
+                    "fps_compose",
+                    "inner series must have zero constant term",
+                )
             })?;
         let mut s = g.derived(
             Source::Compose(Box::new(self.clone()), Box::new(g.clone())),
@@ -2203,9 +2204,11 @@ impl FormalPowerSeries {
     /// ```
     pub fn inverse(&self) -> Result<Self, SymplexError> {
         self.ensure_usable("fps_inverse", false)?;
-        let not_invertible = || SymplexError::InvalidArgument {
-            operation: "fps_inverse",
-            reason: "series has zero constant term (not invertible as a power series)".into(),
+        let not_invertible = || {
+            SymplexError::invalid_argument(
+                "fps_inverse",
+                "series has zero constant term (not invertible as a power series)",
+            )
         };
         if self.valuation < -4096 {
             return Err(not_invertible());
@@ -2251,10 +2254,10 @@ impl FormalPowerSeries {
             a1.exact && !self.is_zero_coeff(a1)
         };
         if !ok {
-            return Err(SymplexError::InvalidArgument {
-                operation: "fps_reversion",
-                reason: "reversion needs a_0 = 0 and a_1 ≠ 0".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "fps_reversion",
+                "reversion needs a_0 = 0 and a_1 ≠ 0",
+            ));
         }
         Ok(self.derived(Source::Reversion(Box::new(self.clone())), 0))
     }

@@ -302,10 +302,10 @@ fn swell_check(exprs: &[&Ex]) -> Result<(), SymplexError> {
     for e in exprs {
         total += tree_size_capped(e, RSOLVE_BUDGET - total.min(RSOLVE_BUDGET));
         if total > RSOLVE_BUDGET {
-            return Err(SymplexError::ExpressionSwell {
-                operation: "rsolve_linear",
-                nodes: RSOLVE_BUDGET,
-            });
+            return Err(SymplexError::expression_swell(
+                "rsolve_linear",
+                RSOLVE_BUDGET,
+            ));
         }
     }
     Ok(())
@@ -353,10 +353,10 @@ fn characteristic_roots(coeffs: &[Ex], n: &Ex) -> Result<Vec<RootGroup>, Symplex
         match as_rational(&c.eval()) {
             Some(v) => rat_coeffs.push(v),
             None => {
-                return Err(SymplexError::InvalidArgument {
-                    operation: "rsolve_linear",
-                    reason: format!("coefficient {c} is not a rational number"),
-                });
+                return Err(SymplexError::invalid_argument(
+                    "rsolve_linear",
+                    format!("coefficient {c} is not a rational number"),
+                ));
             }
         }
     }
@@ -401,19 +401,19 @@ fn characteristic_roots(coeffs: &[Ex], n: &Ex) -> Result<Vec<RootGroup>, Symplex
         let sols = match sols {
             Some(sols) if sols.len() == degree => sols,
             _ => {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "rsolve_linear",
-                    reason: "could not find the characteristic roots".into(),
-                });
+                return Err(SymplexError::computation_failed(
+                    "rsolve_linear",
+                    "could not find the characteristic roots",
+                ));
             }
         };
         for s in sols {
             let root = r.wrap(s).eval();
             if root.has_unevaluated() {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "rsolve_linear",
-                    reason: format!("characteristic root is not in closed form: {root}"),
-                });
+                return Err(SymplexError::computation_failed(
+                    "rsolve_linear",
+                    format!("characteristic root is not in closed form: {root}"),
+                ));
             }
             roots.push(root);
         }
@@ -1105,9 +1105,11 @@ fn particular_solution(
             residual.raw_id(),
             n.raw_id(),
         )
-        .ok_or_else(|| SymplexError::ComputationFailed {
-            operation: "rsolve_linear",
-            reason: "forcing residual is not polynomial in n".into(),
+        .ok_or_else(|| {
+            SymplexError::computation_failed(
+                "rsolve_linear",
+                "forcing residual is not polynomial in n",
+            )
         })?;
         coeffs.into_iter().map(|id| residual.wrap(id)).collect()
     };
@@ -1152,10 +1154,10 @@ fn particular_solution(
             };
             Ok(sol.eval().simplify())
         }
-        LinearSolution::Inconsistent => Err(SymplexError::ComputationFailed {
-            operation: "rsolve_linear",
-            reason: "undetermined coefficients failed for the forcing term".into(),
-        }),
+        LinearSolution::Inconsistent => Err(SymplexError::computation_failed(
+            "rsolve_linear",
+            "undetermined coefficients failed for the forcing term",
+        )),
     }
 }
 
@@ -1219,9 +1221,11 @@ fn particular_solution_wave(
             let mut inner = ctx.inner.write();
             crate::transforms::solve::symbolic_poly_coeffs(&mut inner.arena, e.raw_id(), n.raw_id())
         }
-        .ok_or_else(|| SymplexError::ComputationFailed {
-            operation: "rsolve_linear",
-            reason: "forcing residual is not polynomial in n".into(),
+        .ok_or_else(|| {
+            SymplexError::computation_failed(
+                "rsolve_linear",
+                "forcing residual is not polynomial in n",
+            )
         })?;
         Ok(ids
             .into_iter()
@@ -1277,10 +1281,10 @@ fn particular_solution_wave(
         }
         return Ok(sol.eval().simplify());
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "rsolve_linear",
-        reason: "undetermined coefficients failed for the trigonometric forcing term".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "rsolve_linear",
+        "undetermined coefficients failed for the trigonometric forcing term",
+    ))
 }
 
 /// Solve the linear constant-coefficient recurrence
@@ -1327,10 +1331,10 @@ pub fn rsolve_linear(
     ics: &[Ex],
 ) -> Result<Ex, SymplexError> {
     if coeffs.len() < 2 {
-        return Err(SymplexError::InvalidArgument {
-            operation: "rsolve_linear",
-            reason: "need at least two coefficients (order ≥ 1)".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "rsolve_linear",
+            "need at least two coefficients (order ≥ 1)",
+        ));
     }
     for c in coeffs {
         let _ = n.checked_id(c);
@@ -1340,16 +1344,16 @@ pub fn rsolve_linear(
     }
     let order = coeffs.len() - 1;
     if coeffs[order].eval().is_zero_structural() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "rsolve_linear",
-            reason: "leading coefficient must be nonzero".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "rsolve_linear",
+            "leading coefficient must be nonzero",
+        ));
     }
     if ics.len() > order {
-        return Err(SymplexError::InvalidArgument {
-            operation: "rsolve_linear",
-            reason: format!("at most {order} initial values allowed, got {}", ics.len()),
-        });
+        return Err(SymplexError::invalid_argument(
+            "rsolve_linear",
+            format!("at most {order} initial values allowed, got {}", ics.len()),
+        ));
     }
     let ctx = n.context();
     let coeffs: Vec<Ex> = coeffs.iter().map(|c| c.eval()).collect();
@@ -1376,11 +1380,12 @@ pub fn rsolve_linear(
             };
             let mut groups: Vec<ForcingGroup> = Vec::new();
             for t in &terms {
-                let ft =
-                    parse_forcing_term(t, n).ok_or_else(|| SymplexError::ComputationFailed {
-                        operation: "rsolve_linear",
-                        reason: format!("unsupported forcing term: {t}"),
-                    })?;
+                let ft = parse_forcing_term(t, n).ok_or_else(|| {
+                    SymplexError::computation_failed(
+                        "rsolve_linear",
+                        format!("unsupported forcing term: {t}"),
+                    )
+                })?;
                 let angle = ft.wave.angle().cloned();
                 let index = match groups
                     .iter()
@@ -1556,10 +1561,10 @@ pub(crate) fn solve_constant_coefficient_ivp(
     };
     let order = coeffs.len().saturating_sub(1);
     if order == 0 || num_traits::Zero::is_zero(&coeffs[order]) || initial.len() != order {
-        return Err(SymplexError::InvalidArgument {
-            operation: "solve_constant_coefficient_ivp",
-            reason: format!("{op}: need a nonzero leading coefficient and one datum per order"),
-        });
+        return Err(SymplexError::invalid_argument(
+            "solve_constant_coefficient_ivp",
+            format!("{op}: need a nonzero leading coefficient and one datum per order"),
+        ));
     }
     let ctx = var.context();
     let coeff_ex: Vec<Ex> = coeffs.iter().map(|c| ctx.from_ratio(c.clone())).collect();
@@ -1570,10 +1575,10 @@ pub(crate) fn solve_constant_coefficient_ivp(
         .collect();
     let pairs =
         fit_by_components(coeffs, &groups, &basis, &constants, initial, &ctx).ok_or_else(|| {
-            SymplexError::ComputationFailed {
-                operation: "solve_constant_coefficient_ivp",
-                reason: format!("{op}: could not fit the initial data"),
-            }
+            SymplexError::computation_failed(
+                "solve_constant_coefficient_ivp",
+                format!("{op}: could not fit the initial data"),
+            )
         })?;
     let mut sol = ctx.zero();
     for (c, b) in constants.iter().zip(&basis) {
@@ -1581,9 +1586,11 @@ pub(crate) fn solve_constant_coefficient_ivp(
             .iter()
             .find(|(k, _)| k == c)
             .map(|(_, v)| v.clone())
-            .ok_or_else(|| SymplexError::ComputationFailed {
-                operation: "solve_constant_coefficient_ivp",
-                reason: format!("{op}: a constant was not determined"),
+            .ok_or_else(|| {
+                SymplexError::computation_failed(
+                    "solve_constant_coefficient_ivp",
+                    format!("{op}: a constant was not determined"),
+                )
             })?;
         if !v.is_zero_structural() {
             sol = &sol + &(&v * &b.expr);
@@ -1837,10 +1844,10 @@ pub fn rsolve_first_order(p: &Ex, q: &Ex, n: &Ex, a0: Option<&Ex>) -> Result<Ex,
     let _ = n.checked_id(q);
     let ctx = n.context();
     if p.eval().is_zero_structural() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "rsolve_first_order",
-            reason: "p(n) must be nonzero".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "rsolve_first_order",
+            "p(n) must be nonzero",
+        ));
     }
     let start = match a0 {
         Some(v) => {
@@ -1856,21 +1863,19 @@ pub fn rsolve_first_order(p: &Ex, q: &Ex, n: &Ex, a0: Option<&Ex>) -> Result<Ex,
     // (p = n gave 3·Γ(n)/Γ(0)).
     if let Some((k0, is_pole)) = first_index_singularity(p, n) {
         if is_pole {
-            return Err(SymplexError::InvalidArgument {
-                operation: "rsolve_first_order",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "rsolve_first_order",
+                format!(
                     "p(n) = {p} has a pole at n = {k0}: a({}) is undefined",
                     k0 + 1
                 ),
-            });
+            ));
         }
         if !q_eval.is_zero_structural() {
-            return Err(SymplexError::ComputationFailed {
-                operation: "rsolve_first_order",
-                reason: format!(
-                    "p(n) = {p} vanishes at n = {k0}; the product formula does not apply"
-                ),
-            });
+            return Err(SymplexError::computation_failed(
+                "rsolve_first_order",
+                format!("p(n) = {p} vanishes at n = {k0}; the product formula does not apply"),
+            ));
         }
         // a(n) = a(0)·P(n) is supported on n ≤ k₀: a finite sum of deltas.
         let mut value = start.clone();

@@ -132,9 +132,57 @@ CASES = [
     case("errors.construct",  # shorthand fields, any order
          "fn f() -> SymplexError {\n    SymplexError::NoSolution { reason, operation }\n}\n",
          "fn f() -> SymplexError {\n    SymplexError::no_solution(operation, reason)\n}\n", corpus="src", src_code=True),
-    case("errors.construct",
-         "fn f() -> SymplexError {\n    SymplexError::Unevaluable { reason: r }\n}\n",
-         manual="no constructor is named", corpus="src", src_code=True),
+]
+
+
+def lib(src, want=None, **kw):
+    return case("errors.construct", src, want, corpus="src", src_code=True, **kw)
+
+
+CASES += [
+    # an `Err(..)` that builds is no pattern, although it names every field
+    lib("fn f() -> R {\n    return Err(SymplexError::Unevaluable { reason: format!(\"{x}\") });\n}\n",
+        "fn f() -> R {\n    return Err(SymplexError::unevaluable(format!(\"{x}\")));\n}\n"),
+    lib("fn f() -> R {\n    match n {\n        0 => Err(SymplexError::FreeSymbol { name }),\n        _ => Ok(1),\n    }\n}\n",
+        "fn f() -> R {\n    match n {\n        0 => Err(SymplexError::free_symbol(name)),\n        _ => Ok(1),\n    }\n}\n"),
+    lib("fn f() -> R { x.map_err(|e| SymplexError::NoSolution { operation: \"f\", reason: e.to_string() }) }\n",
+        "fn f() -> R { x.map_err(|e| SymplexError::no_solution(\"f\", e.to_string())) }\n"),
+    # patterns stay (E2a): an arm, an alternation, a guard, a binding, `if let`, `let .. else`, `matches!`
+    lib("fn f() {\n    match e {\n        SymplexError::Divergent { operation, reason } => g(operation, reason),\n"
+        "        SymplexError::Unevaluable { reason } | SymplexError::Infinite { reason } => h(reason),\n"
+        "        SymplexError::NotImplemented(m) if m.is_empty() => {}\n        _ => {}\n    }\n}\n", silent=True),
+    lib("fn f() {\n    match r {\n        Err(SymplexError::Unevaluable { reason }) | Err(SymplexError::Infinite { reason }) => h(reason),\n"
+        "        Err(e @ SymplexError::Divergent { .. }) => k(e),\n        (Some(Err(SymplexError::NotImplemented(m))), 1) => h(m),\n"
+        "        _ => {}\n    }\n}\n", silent=True),
+    lib("fn f() {\n    if let Err(SymplexError::Unevaluable { reason }) = &r { h(reason) }\n"
+        "    let SymplexError::Infinite { reason } = e else { return };\n"
+        "    let b = matches!(r, Err(SymplexError::BudgetExhausted { operation: \"f\", kind: BudgetKind::Work }));\n}\n",
+        silent=True),
+    # a tuple variant, and its path as a function
+    lib("fn f() -> R { Err(SymplexError::NotImplemented(format!(\"{x}\"))) }\n",
+        "fn f() -> R { Err(SymplexError::unsupported(format!(\"{x}\"))) }\n"),
+    lib("fn f() -> R { x.map_err(SymplexError::NotImplemented) }\n", "fn f() -> R { x.map_err(SymplexError::unsupported) }\n"),
+    # a conversion to `String` that the constructor makes itself is dropped; other calls stay
+    lib("fn f() -> R { Err(SymplexError::NotImplemented(\"no\".into())) }\n", "fn f() -> R { Err(SymplexError::unsupported(\"no\")) }\n"),
+    lib("fn f() -> E { SymplexError::InvalidArgument { operation: op, reason: \"no\".to_string() } }\n",
+        "fn f() -> E { SymplexError::invalid_argument(op, \"no\") }\n"),
+    lib("fn f() -> E { SymplexError::InvalidArgument { operation: op, reason: String::from(\"no\") } }\n",
+        "fn f() -> E { SymplexError::invalid_argument(op, \"no\") }\n"),
+    lib("fn f(r: impl Into<String>) -> E { SymplexError::Infinite { reason: r.into() } }\n",
+        "fn f(r: impl Into<String>) -> E { SymplexError::infinite(r) }\n"),
+    lib("fn f() -> E { SymplexError::Infinite { reason: a + &b.into() } }\n",
+        "fn f() -> E { SymplexError::infinite(a + &b.into()) }\n"),
+    lib("fn f() -> E { SymplexError::FreeSymbol { name: s.to_string() } }\n", "fn f() -> E { SymplexError::free_symbol(s.to_string()) }\n"),
+    # `kind` is no text: its conversion stays; the constructor's order; a full path
+    lib("fn f() -> E { crate::errors::SymplexError::DegenerateData { kind: k.into(), operation, reason: \"a\".into() } }\n",
+        "fn f() -> E { crate::errors::SymplexError::degenerate(operation, k.into(), \"a\") }\n"),
+    # comments and line breaks between the fields stay
+    lib("fn f() -> E {\n    SymplexError::ExpressionSwell {\n        operation: \"f\", // the caller's\n        // counted in the arena\n        nodes: n,\n    }\n}\n",
+        "fn f() -> E {\n    SymplexError::expression_swell(\n        \"f\", // the caller's\n        // counted in the arena\n        n,\n    )\n}\n"),
+    lib("fn f() -> E { SymplexError::ExpressionSwell { nodes: n, /* why */ operation: \"f\" } }\n", manual="comments between fields"),
+    # the file that defines the enum holds the literals
+    lib("pub enum SymplexError { NotImplemented(String) }\nfn f(s: String) -> SymplexError { SymplexError::NotImplemented(s) }\n",
+        silent=True),
 ]
 
 CASES += [

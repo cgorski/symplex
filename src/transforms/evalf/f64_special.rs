@@ -13,9 +13,8 @@ use super::*;
 ///
 /// [`SymplexError::Unevaluable`] for NaN.
 pub(super) fn f64_of(bf: &BigFloat) -> Result<f64, SymplexError> {
-    crate::base::bigfloat::to_f64_or_inf(bf).ok_or_else(|| SymplexError::Unevaluable {
-        reason: "NaN in BigFloat to f64 conversion".into(),
-    })
+    crate::base::bigfloat::to_f64_or_inf(bf)
+        .ok_or_else(|| SymplexError::unevaluable("NaN in BigFloat to f64 conversion"))
 }
 
 /// `erf x` by its Taylor series in `f64`, for the Newton start of
@@ -174,9 +173,7 @@ fn terms_bits(v: f64) -> i64 {
 pub(super) fn arb_digamma(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if x.is_nan() || x.is_inf_pos() || x.is_inf_neg() {
-        return Err(SymplexError::Unevaluable {
-            reason: "Digamma of special float value".into(),
-        });
+        return Err(SymplexError::unevaluable("Digamma of special float value"));
     }
     let cap = cancellation_cap(prec);
     let mut extra = 20;

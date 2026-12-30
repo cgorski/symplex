@@ -139,8 +139,10 @@ Pairs (C counts every call of the name by regular expression; user side):
 | doc mentions of a variant | 825 | 772 | 772 | the tool takes only the link form ``[`SymplexError::V`]``; the other 53 are prose |
 
 `errors.construct` (C item 5) finds nothing in a default run: it is for the library's own code and runs with
-`--src-code`. Its table (`tables/error_kinds.tsv`, column `ctor`) has constructors for six variants only — the
-design names no more — so E1 must fill it in.
+`--src-code`. Its table (`tables/error_kinds.tsv`, column `ctor`) had constructors for six variants only at the
+time of this run. Package E1 filled it in and corrected the rule, which took every `Err(SymplexError::V { a, b })`
+for a pattern: on 0.61.0 it had found 133 of the 554 literals in the library's code, and rewrote 79. Now it finds
+and rewrites all 554, in 88 files, and lists none.
 
 **Needs:** `tables/error_kinds.tsv`; `tables/try_pairs.tsv` regenerated from C's `try_pairs_census.py` on the
 0.60 listing (`StateSpace::try_poles` is in it already). `ErrorKind` is not in the prelude (Part 4, C-12): the

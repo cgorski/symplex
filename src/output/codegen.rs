@@ -149,7 +149,7 @@ pub(crate) fn fold_constants_for_emission(
             // Float evidence: a certified nonzero imaginary part only refuses.
             Err(_) => match crate::transforms::evalf::evalf_complex64(arena, id) {
                 Ok(z) if z.im != 0.0 && z.re.is_finite() && z.im.is_finite() => {
-                    return Err(SymplexError::NotImplemented(format!(
+                    return Err(SymplexError::unsupported(format!(
                         "{operation}: the constant `{}` is not real ({} {} {}i); \
                          a real-valued function cannot represent it",
                         arena.display(id),
@@ -189,9 +189,10 @@ fn refuse_valueless_deltas(
             && !has_symbol.get(&x).copied().unwrap_or(true)
             && let Err(e) = crate::transforms::evalf::evalf_f64(arena, id)
         {
-            return Err(SymplexError::Unevaluable {
-                reason: format!("{operation}: `{}`: {e}", arena.display(id)),
-            });
+            return Err(SymplexError::unevaluable(format!(
+                "{operation}: `{}`: {e}",
+                arena.display(id)
+            )));
         }
     }
     Ok(())
@@ -349,7 +350,7 @@ pub(crate) fn refuse_bound_variable_nodes(
         let node = arena.node(id);
         if binds_variable(node) {
             if !crate::base::walk::free_symbols(arena, id).is_empty() {
-                return Err(SymplexError::NotImplemented(format!(
+                return Err(SymplexError::unsupported(format!(
                     "{operation}: cannot generate code for `{}` (a {} depending on the arguments)",
                     arena.display(id),
                     crate::output::common::describe(node)
@@ -1275,7 +1276,7 @@ fn expr_to_rust_cse(
                 Ok(sym_name.to_string())
             } else if let Some(idx_str) = sym_name.strip_prefix("__cse_") {
                 let idx: usize = idx_str.parse().map_err(|_| {
-                    SymplexError::NotImplemented(format!("invalid CSE variable name: {sym_name}"))
+                    SymplexError::unsupported(format!("invalid CSE variable name: {sym_name}"))
                 })?;
                 // Check if this CSE variable was resolved to a constant
                 if let Some(&val) = cse_constants.get(&idx) {
@@ -1284,9 +1285,7 @@ fn expr_to_rust_cse(
                     Ok(format!("t{idx}"))
                 }
             } else {
-                Err(SymplexError::FreeSymbol {
-                    name: sym_name.to_string(),
-                })
+                Err(SymplexError::free_symbol(sym_name.to_string()))
             }
         }
         ExprNode::Pi => Ok(format!("{}::PI", consts_mod(options))),
@@ -1597,13 +1596,13 @@ fn expr_to_rust_cse(
             options,
             cse_constants,
         ),
-        ExprNode::Apply(sid, _) => Err(SymplexError::NotImplemented(format!(
+        ExprNode::Apply(sid, _) => Err(SymplexError::unsupported(format!(
             "cannot generate Rust code for user-defined Apply node `{}`",
             arena.symbols.name(sid)
         ))),
         // Unsupported nodes
-        ExprNode::ImaginaryUnit => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for imaginary unit".to_string(),
+        ExprNode::ImaginaryUnit => Err(SymplexError::unsupported(
+            "cannot generate Rust code for imaginary unit",
         )),
         // Every value is real (NaN standing for one that is not): `re` is
         // the value, `im` is 0 — as in `compile()` (`real_root` of a symbol
@@ -1628,56 +1627,55 @@ fn expr_to_rust_cse(
         | ExprNode::Polygamma(_, _)
         | ExprNode::KroneckerDelta(_, _) => match arena.node(id).func(arena) {
             Some((f, args)) => emit_rt_func(arena, f, &args, var_names, options, cse_constants),
-            None => Err(SymplexError::NotImplemented(format!(
+            None => Err(SymplexError::unsupported(format!(
                 "cannot generate Rust code for `{}`",
                 arena.display(id)
             ))),
         },
-        ExprNode::Derivative(_, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated Derivative".to_string(),
+        ExprNode::Derivative(_, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated Derivative",
         )),
-        ExprNode::Integral(_, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated Integral".to_string(),
+        ExprNode::Integral(_, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated Integral",
         )),
-        ExprNode::DefiniteIntegral(_, _, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated DefiniteIntegral".to_string(),
+        ExprNode::DefiniteIntegral(_, _, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated DefiniteIntegral",
         )),
-        ExprNode::Sum(_, _, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for symbolic Sum".to_string(),
+        ExprNode::Sum(_, _, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for symbolic Sum",
         )),
-        ExprNode::Product_(_, _, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for symbolic Product".to_string(),
+        ExprNode::Product_(_, _, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for symbolic Product",
         )),
-        ExprNode::Limit(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated Limit".to_string(),
+        ExprNode::Limit(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated Limit",
         )),
-        ExprNode::Series(_, _, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated Series".to_string(),
+        ExprNode::Series(_, _, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated Series",
         )),
-        ExprNode::LaplaceTransform(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated LaplaceTransform".to_string(),
+        ExprNode::LaplaceTransform(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated LaplaceTransform",
         )),
-        ExprNode::InverseLaplaceTransform(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated InverseLaplaceTransform".to_string(),
+        ExprNode::InverseLaplaceTransform(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated InverseLaplaceTransform",
         )),
-        ExprNode::Residue(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated Residue".to_string(),
+        ExprNode::Residue(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated Residue",
         )),
-        ExprNode::RootOf(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for RootOf".to_string(),
+        ExprNode::RootOf(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for RootOf",
         )),
-        ExprNode::DSolve(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated DSolve".to_string(),
+        ExprNode::DSolve(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated DSolve",
         )),
-        ExprNode::RootSum(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for RootSum (implicit sum over polynomial roots)"
-                .to_string(),
+        ExprNode::RootSum(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for RootSum (implicit sum over polynomial roots)",
         )),
-        ExprNode::ConditionSet(_, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for ConditionSet".to_string(),
+        ExprNode::ConditionSet(_, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for ConditionSet",
         )),
-        ExprNode::Subs(_, _, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for unevaluated Subs".to_string(),
+        ExprNode::Subs(_, _, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for unevaluated Subs",
         )),
         ExprNode::Piecewise(ref branches) => {
             codegen_piecewise(arena, branches, var_names, options, cse_constants)
@@ -1704,8 +1702,8 @@ fn expr_to_rust_cse(
         | ExprNode::SetUnion(_)
         | ExprNode::SetIntersection(_)
         | ExprNode::SetComplement(_, _)
-        | ExprNode::ImageSet(_, _) => Err(SymplexError::NotImplemented(
-            "cannot generate Rust code for set-valued expressions".to_string(),
+        | ExprNode::ImageSet(_, _) => Err(SymplexError::unsupported(
+            "cannot generate Rust code for set-valued expressions",
         )),
     }
 }
@@ -2546,10 +2544,7 @@ fn strip_outer_parens(s: &str) -> &str {
 /// Internal-invariant violation in the code generator (see the no-panics
 /// policy in CONTRIBUTING.md): names the invariant instead of panicking.
 fn codegen_invariant(reason: &str) -> SymplexError {
-    SymplexError::ComputationFailed {
-        operation: "codegen",
-        reason: format!("internal invariant violated: {reason}"),
-    }
+    SymplexError::computation_failed("codegen", format!("internal invariant violated: {reason}"))
 }
 
 /// `code` as the receiver of a method call.
@@ -2761,7 +2756,7 @@ fn const_order(arena: &Arena, id: ExprId, what: &str) -> Result<i32, SymplexErro
     {
         return Ok(-n);
     }
-    Err(SymplexError::NotImplemented(format!(
+    Err(SymplexError::unsupported(format!(
         "{what} requires a constant integer order/degree, got `{}`",
         arena.display(id)
     )))
@@ -2787,7 +2782,7 @@ pub(crate) fn lambert_rt_helper(
     match k {
         Some(0) => Ok("lambert_w0"),
         Some(-1) => Ok("lambert_wm1"),
-        _ => Err(SymplexError::NotImplemented(match args.get(1) {
+        _ => Err(SymplexError::unsupported(match args.get(1) {
             Some(&k) => format!(
                 "cannot generate real (f64) code for the Lambert W branch k = {}: only W₀ and W₋₁ \
                  are real on part of the real axis",
@@ -2812,7 +2807,7 @@ pub(crate) fn rt_kernel(f: Func, b: Backend, what: &str) -> Result<Kernel, Sympl
         {
             Ok(rt.kernel)
         }
-        _ => Err(SymplexError::NotImplemented(format!(
+        _ => Err(SymplexError::unsupported(format!(
             "{what} `{}`{}",
             f.spec().name,
             rt.elsewhere(b)
@@ -2834,7 +2829,7 @@ fn emit_rt_func(
 ) -> Result<String, SymplexError> {
     let fname = f.spec().name;
     let arity_err = |n: usize| {
-        SymplexError::NotImplemented(format!(
+        SymplexError::unsupported(format!(
             "cannot generate code for `{fname}` with {} argument(s) (expected {n})",
             args.len()
         ))
@@ -2873,7 +2868,7 @@ fn emit_rt_func(
             Ok(rt_call(helper, None, &[a, b], options))
         }
         // `rt_kernel` returns helper kernels only.
-        Kernel::Own | Kernel::None => Err(SymplexError::NotImplemented(format!(
+        Kernel::Own | Kernel::None => Err(SymplexError::unsupported(format!(
             "cannot generate Rust code for the special function `{fname}`"
         ))),
     }
@@ -3070,7 +3065,7 @@ fn bool_to_rust(
             let code = bool_to_rust(arena, inner, var_names, options, cse_constants)?;
             Ok(format!("(!{code})"))
         }
-        _ => Err(SymplexError::NotImplemented(format!(
+        _ => Err(SymplexError::unsupported(format!(
             "cannot generate Rust boolean code for node: {:?}",
             arena.node(id)
         ))),

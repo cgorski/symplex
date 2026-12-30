@@ -142,7 +142,7 @@ thread_local! {
 /// 4/13)` minutes.  Refused beyond [`MAX_NONPOSITIVE_ORDER`]` + 1`.
 pub(super) fn stirling2_row(m: u64) -> Result<std::rc::Rc<Vec<BigInt>>, SymplexError> {
     if m > MAX_NONPOSITIVE_ORDER + 1 {
-        return Err(SymplexError::NotImplemented(format!(
+        return Err(SymplexError::unsupported(format!(
             "polylog of an order below -{MAX_NONPOSITIVE_ORDER} (a finite sum of {m} terms with \
              Stirling numbers)"
         )));

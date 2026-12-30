@@ -252,14 +252,14 @@ pub fn linsolve_matrix(a: &Matrix, b: &Matrix) -> Result<LinearSolution, Symplex
     let m = a.nrows();
     let n = a.ncols();
     if b.ncols() != 1 || b.nrows() != m {
-        return Err(SymplexError::InvalidArgument {
-            operation: "linsolve_matrix",
-            reason: format!(
+        return Err(SymplexError::invalid_argument(
+            "linsolve_matrix",
+            format!(
                 "right-hand side must be {m}×1, got {}×{}",
                 b.nrows(),
                 b.ncols()
             ),
-        });
+        ));
     }
     let ctx = a.get(0, 0).context();
     let unknowns: Vec<Ex> = (1..=n).map(|i| ctx.symbol(&format!("x{i}"))).collect();
@@ -468,10 +468,10 @@ impl Ex {
                             .is_some()
                     };
                     if !is_poly {
-                        return Err(SymplexError::ComputationFailed {
-                            operation: "solve_general",
-                            reason: "expression is not polynomial in the given variable and transcendental solver could not find solutions".into(),
-                        });
+                        return Err(SymplexError::computation_failed(
+                            "solve_general",
+                            "expression is not polynomial in the given variable and transcendental solver could not find solutions",
+                        ));
                     }
                     return Ok(GeneralSolution {
                         solutions: Vec::new(),
@@ -494,24 +494,16 @@ impl Ex {
                 })
             }
             Err(crate::transforms::solve::Refusal::Identity) => {
-                Err(SymplexError::InfiniteSolutions {
-                    operation: "solve_general",
-                    reason: format!(
-                        "equation is an identity (0 = 0): every value of {var} is a solution"
-                    ),
-                })
+                Err(SymplexError::infinite_solutions(
+                    "solve_general",
+                    format!("equation is an identity (0 = 0): every value of {var} is a solution"),
+                ))
             }
             Err(crate::transforms::solve::Refusal::NoSolution(reason)) => {
-                Err(SymplexError::NoSolution {
-                    operation: "solve_general",
-                    reason,
-                })
+                Err(SymplexError::no_solution("solve_general", reason))
             }
             Err(crate::transforms::solve::Refusal::Failed(reason)) => {
-                Err(SymplexError::ComputationFailed {
-                    operation: "solve_general",
-                    reason,
-                })
+                Err(SymplexError::computation_failed("solve_general", reason))
             }
         }
     }
@@ -567,13 +559,13 @@ impl Ex {
                         FamilyInDomain::Undecided => {
                             let shown = arena.display(id).to_string();
                             let name = arena.display(var_id).to_string();
-                            return Err(SymplexError::ComputationFailed {
-                                operation: "solve_general",
-                                reason: format!(
+                            return Err(SymplexError::computation_failed(
+                                "solve_general",
+                                format!(
                                     "the members of the family {shown} in the declared domain of \
                                      {name} are not decided"
                                 ),
-                            });
+                            ));
                         }
                     },
                     // As `solve` does: a member that is exactly 0 is 0, and
@@ -595,10 +587,10 @@ impl Ex {
                         match admissible {
                             Ok(admissible) => kept.extend(admissible),
                             Err(reason) => {
-                                return Err(SymplexError::ComputationFailed {
-                                    operation: "solve_general",
+                                return Err(SymplexError::computation_failed(
+                                    "solve_general",
                                     reason,
-                                });
+                                ));
                             }
                         }
                     }
@@ -689,10 +681,10 @@ impl Evaluator {
 /// Exact rational literal for an `f64` (dyadic), in the context of `like`.
 fn float_to_ex(like: &Ex, x: f64) -> Result<Ex, SymplexError> {
     let r = num_rational::Ratio::<num_bigint::BigInt>::from_float(x).ok_or_else(|| {
-        SymplexError::ComputationFailed {
-            operation: "solve_numeric_system",
-            reason: format!("non-finite value {x} encountered"),
-        }
+        SymplexError::computation_failed(
+            "solve_numeric_system",
+            format!("non-finite value {x} encountered"),
+        )
     })?;
     let mut inner = like.inner.write();
     let nid = inner.arena.intern_num(r);
@@ -774,13 +766,13 @@ pub fn solve_numeric_system_with(
             crate::transforms::solve::declared_domain(&inner.arena, v.raw_id())
         };
         if let Some(why) = declared.and_then(|a| numeric_violation(&a, value)) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "solve_numeric_system",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "solve_numeric_system",
+                format!(
                     "Newton's method converged to {v} = {value}, which is not {why} as \
                      declared; try another starting point"
                 ),
-            });
+            ));
         }
     }
     Ok(x)
@@ -831,20 +823,20 @@ fn newton_system(
 ) -> Result<Vec<f64>, SymplexError> {
     let n = vars.len();
     if n == 0 || eqs.len() != n {
-        return Err(SymplexError::InvalidArgument {
-            operation: "solve_numeric_system",
-            reason: format!(
+        return Err(SymplexError::invalid_argument(
+            "solve_numeric_system",
+            format!(
                 "system must be square and non-empty: {} equations, {} unknowns",
                 eqs.len(),
                 n
             ),
-        });
+        ));
     }
     if x0.len() != n {
-        return Err(SymplexError::InvalidArgument {
-            operation: "solve_numeric_system",
-            reason: format!("initial guess has {} entries, expected {n}", x0.len()),
-        });
+        return Err(SymplexError::invalid_argument(
+            "solve_numeric_system",
+            format!("initial guess has {} entries, expected {n}", x0.len()),
+        ));
     }
     for v in vars {
         let _ = eqs[0].checked_id(v);
@@ -897,10 +889,10 @@ fn newton_system(
         let dx = match gauss_solve(jm, neg_f) {
             Some(d) => d,
             None => {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "solve_numeric_system",
-                    reason: format!("Jacobian is singular at x = {x:?} (residual norm {norm:.3e})"),
-                });
+                return Err(SymplexError::computation_failed(
+                    "solve_numeric_system",
+                    format!("Jacobian is singular at x = {x:?} (residual norm {norm:.3e})"),
+                ));
             }
         };
 
@@ -923,13 +915,13 @@ fn newton_system(
     if norm < opts.tol {
         return Ok(x);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "solve_numeric_system",
-        reason: format!(
+    Err(SymplexError::computation_failed(
+        "solve_numeric_system",
+        format!(
             "did not converge within {} iterations: residual norm {norm:.3e} at x = {x:?}",
             opts.max_iter
         ),
-    })
+    ))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1063,18 +1055,18 @@ impl Ex {
                 return Ok(sol);
             }
             if general.has_unevaluated() {
-                last_error = Some(SymplexError::ComputationFailed {
-                    operation: "solve_ode_ivp",
-                    reason: format!("general solution contains unevaluated forms: {general}"),
-                });
+                last_error = Some(SymplexError::computation_failed(
+                    "solve_ode_ivp",
+                    format!("general solution contains unevaluated forms: {general}"),
+                ));
                 continue;
             }
             // Implicit solutions (still mentioning `func`) cannot be fitted.
             if general.contains(func) {
-                last_error = Some(SymplexError::ComputationFailed {
-                    operation: "solve_ode_ivp",
-                    reason: format!("general solution is implicit in {func}: {general}"),
-                });
+                last_error = Some(SymplexError::computation_failed(
+                    "solve_ode_ivp",
+                    format!("general solution is implicit in {func}: {general}"),
+                ));
                 continue;
             }
             match apply_initial_conditions(general, &constants, var, ics, "solve_ode_ivp", &accept)
@@ -1083,12 +1075,12 @@ impl Ex {
                 Err(e) => last_error = Some(e),
             }
         }
-        Err(
-            last_error.unwrap_or_else(|| SymplexError::ComputationFailed {
-                operation: "solve_ode_ivp",
-                reason: "could not find the general solution of the ODE".into(),
-            }),
-        )
+        Err(last_error.unwrap_or_else(|| {
+            SymplexError::computation_failed(
+                "solve_ode_ivp",
+                "could not find the general solution of the ODE",
+            )
+        }))
     }
 
     /// Every family of the general solution of the ODE `self = 0` for
@@ -1120,10 +1112,10 @@ impl Ex {
     pub fn solve_ode_all(&self, func: &Ex, var: &Ex) -> Result<Vec<Ex>, SymplexError> {
         let (families, _) = self.ode_families(func, var, "solve_ode_all")?;
         if let Some(bad) = families.iter().find(|f| f.has_unevaluated()) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "solve_ode_all",
-                reason: format!("general solution contains unevaluated forms: {bad}"),
-            });
+            return Err(SymplexError::computation_failed(
+                "solve_ode_all",
+                format!("general solution contains unevaluated forms: {bad}"),
+            ));
         }
         Ok(families)
     }
@@ -1142,10 +1134,10 @@ impl Ex {
         let Some(res) =
             crate::calculus::ode::dsolve(&mut inner.arena, self.raw_id(), func_id, var_id)
         else {
-            return Err(SymplexError::ComputationFailed {
+            return Err(SymplexError::computation_failed(
                 operation,
-                reason: "could not find the general solution of the ODE".into(),
-            });
+                "could not find the general solution of the ODE",
+            ));
         };
         drop(inner);
         let families = std::iter::once(res.solution)
@@ -1392,23 +1384,23 @@ impl Ex {
                 drop(inner);
                 let sol = self.wrap(sol);
                 if sol.has_unevaluated() {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "solve_riccati",
-                        reason: format!(
+                    return Err(SymplexError::computation_failed(
+                        "solve_riccati",
+                        format!(
                             "linear equation for the substitution could not be solved in closed form: {sol}"
                         ),
-                    });
+                    ));
                 }
                 Ok(sol)
             }
             None => {
                 drop(inner);
-                Err(SymplexError::InvalidArgument {
-                    operation: "solve_riccati",
-                    reason: format!(
+                Err(SymplexError::invalid_argument(
+                    "solve_riccati",
+                    format!(
                         "not a Riccati equation in {func}, or {particular} is not a particular solution"
                     ),
-                })
+                ))
             }
         }
     }
@@ -1453,21 +1445,21 @@ pub(crate) fn fit_constants(
 
 /// The error for a fitted solution that `accept` rejected.
 fn fit_rejected(sol: &Ex, operation: &'static str) -> SymplexError {
-    SymplexError::NoSolution {
+    SymplexError::no_solution(
         operation,
-        reason: format!("the fitted solution {sol} does not satisfy the equation"),
-    }
+        format!("the fitted solution {sol} does not satisfy the equation"),
+    )
 }
 
 /// The error for a fitted solution that `accept` did not decide.
 fn fit_undecided(sol: &Ex, operation: &'static str) -> SymplexError {
-    SymplexError::ComputationFailed {
+    SymplexError::computation_failed(
         operation,
-        reason: format!(
+        format!(
             "cannot prove that the fitted solution {sol} satisfies the equation at the initial \
              point (its residual is not shown to be 0)"
         ),
-    }
+    )
 }
 
 /// [`fit_constants`], keeping only a fit that `accept` approves (the
@@ -1493,10 +1485,10 @@ pub(crate) fn fit_constants_with(
         return Ok(general.clone());
     }
     match linsolve(eqs, &present) {
-        Ok(LinearSolution::Inconsistent) => Err(SymplexError::NoSolution {
+        Ok(LinearSolution::Inconsistent) => Err(SymplexError::no_solution(
             operation,
-            reason: "initial conditions are contradictory".into(),
-        }),
+            "initial conditions are contradictory",
+        )),
         Ok(LinearSolution::Unique(pairs)) => {
             let mut sol = general.clone();
             for (c, v) in &pairs {
@@ -1622,19 +1614,19 @@ fn fit_nonlinear(
             match residual_is_zero(eq) {
                 Truth::True => {}
                 Truth::False => {
-                    last_error = Some(SymplexError::NoSolution {
+                    last_error = Some(SymplexError::no_solution(
                         operation,
-                        reason: format!("initial conditions are contradictory: {eq} = 0"),
-                    });
+                        format!("initial conditions are contradictory: {eq} = 0"),
+                    ));
                     continue 'states;
                 }
                 // Not proved zero is not proved contradictory: refuse the
                 // branch without claiming there is no solution.
                 Truth::Unknown => {
-                    last_error = Some(SymplexError::ComputationFailed {
+                    last_error = Some(SymplexError::computation_failed(
                         operation,
-                        reason: format!("cannot decide whether the condition {eq} = 0 holds"),
-                    });
+                        format!("cannot decide whether the condition {eq} = 0 holds"),
+                    ));
                     continue 'states;
                 }
             }
@@ -1654,19 +1646,19 @@ fn fit_nonlinear(
                 let roots = match eq.solve(c) {
                     Ok(r) => r,
                     Err(e) => {
-                        last_error = Some(SymplexError::ComputationFailed {
+                        last_error = Some(SymplexError::computation_failed(
                             operation,
-                            reason: format!("could not solve {eq} = 0 for {c}: {e}"),
-                        });
+                            format!("could not solve {eq} = 0 for {c}: {e}"),
+                        ));
                         continue;
                     }
                 };
                 let roots: Vec<Ex> = roots.into_iter().filter(|r| !r.contains(c)).collect();
                 if roots.is_empty() {
-                    last_error = Some(SymplexError::ComputationFailed {
+                    last_error = Some(SymplexError::computation_failed(
                         operation,
-                        reason: format!("no value of {c} satisfies {eq} = 0"),
-                    });
+                        format!("no value of {c} satisfies {eq} = 0"),
+                    ));
                     continue;
                 }
                 let unsolved: Vec<Ex> =
@@ -1690,12 +1682,9 @@ fn fit_nonlinear(
         }
         // No open equation could be solved for any of its constants.
     }
-    Err(
-        last_error.unwrap_or_else(|| SymplexError::ComputationFailed {
-            operation,
-            reason: "could not solve for the integration constants".into(),
-        }),
-    )
+    Err(last_error.unwrap_or_else(|| {
+        SymplexError::computation_failed(operation, "could not solve for the integration constants")
+    }))
 }
 
 #[cfg(test)]

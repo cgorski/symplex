@@ -318,14 +318,14 @@ pub fn skew3(a: &Ex, b: &Ex, c: &Ex) -> Matrix {
 /// Returns [`SymplexError::InvalidArgument`] if `rotation` is not 3×3.
 pub fn homogeneous(rotation: &Matrix, position: &[Ex; 3]) -> Result<Matrix, SymplexError> {
     if rotation.shape() != (3, 3) {
-        return Err(SymplexError::InvalidArgument {
-            operation: "robotics::homogeneous",
-            reason: format!(
+        return Err(SymplexError::invalid_argument(
+            "robotics::homogeneous",
+            format!(
                 "rotation must be 3×3, got {}×{}",
                 rotation.nrows(),
                 rotation.ncols()
             ),
-        });
+        ));
     }
     let zero = position[0].context().int(0);
     let one = position[0].context().int(1);

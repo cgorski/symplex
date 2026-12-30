@@ -420,12 +420,12 @@ impl Expr<Numeric> {
             // every pole, whatever the declared domain of `s`
             let poles = den.solve_over_all_values(s).unwrap_or_default();
             if poles.is_empty() {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "laplace_final_value",
-                    reason: format!(
+                return Err(SymplexError::computation_failed(
+                    "laplace_final_value",
+                    format!(
                         "cannot locate the poles of s·F(s) (denominator {den}) to verify the final value theorem"
                     ),
-                });
+                ));
             }
             for p in &poles {
                 let re = match crate::base::budget::aside(|| p.eval_complex64()) {
@@ -434,22 +434,20 @@ impl Expr<Numeric> {
                         Some(true) => -1.0,
                         Some(false) => 0.0,
                         None => {
-                            return Err(SymplexError::ComputationFailed {
-                                operation: "laplace_final_value",
-                                reason: format!(
-                                    "cannot determine the sign of Re({p}) (a pole of s·F(s))"
-                                ),
-                            });
+                            return Err(SymplexError::computation_failed(
+                                "laplace_final_value",
+                                format!("cannot determine the sign of Re({p}) (a pole of s·F(s))"),
+                            ));
                         }
                     },
                 };
                 if re >= 0.0 {
-                    return Err(SymplexError::Divergent {
-                        operation: "laplace_final_value",
-                        reason: format!(
+                    return Err(SymplexError::divergent(
+                        "laplace_final_value",
+                        format!(
                             "s·F(s) has a pole at s = {p} with non-negative real part, so f(t) has no finite limit"
                         ),
-                    });
+                    ));
                 }
             }
         }
@@ -645,38 +643,38 @@ impl Expr<Numeric> {
                 inner.arena.node(var_id),
                 crate::base::node::ExprNode::Symbol(_)
             ) {
-                return Err(SymplexError::InvalidArgument {
-                    operation: "fourier_series_on",
-                    reason: "the expansion variable must be a symbol".into(),
-                });
+                return Err(SymplexError::invalid_argument(
+                    "fourier_series_on",
+                    "the expansion variable must be a symbol",
+                ));
             }
         }
         let period = (upper - lower).eval();
         if period.is_zero_structural() || Truth::from(period.is_positive()).is_false() {
-            return Err(SymplexError::InvalidArgument {
-                operation: "fourier_series_on",
-                reason: format!("the interval [{lower}, {upper}] must have positive length"),
-            });
+            return Err(SymplexError::invalid_argument(
+                "fourier_series_on",
+                format!("the interval [{lower}, {upper}] must have positive length"),
+            ));
         }
         let Some(n_len) = crate::base::cast::bounded_len(n_terms, crate::base::cast::MAX_TERMS)
         else {
-            return Err(SymplexError::InvalidArgument {
-                operation: "fourier_series_on",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "fourier_series_on",
+                format!(
                     "{n_terms} harmonics requested; at most {} are computed",
                     crate::base::cast::MAX_TERMS
                 ),
-            });
+            ));
         };
         let _span =
             debug_span!("fourier_series_on", expr = ?self.raw_id(), var = ?var_id).entered();
 
         let check = |c: Ex, what: String| -> Result<Ex, SymplexError> {
             if c.has_unevaluated() {
-                Err(SymplexError::ComputationFailed {
-                    operation: "fourier_series_on",
-                    reason: format!("the coefficient integral for {what} has no closed form: {c}"),
-                })
+                Err(SymplexError::computation_failed(
+                    "fourier_series_on",
+                    format!("the coefficient integral for {what} has no closed form: {c}"),
+                ))
             } else {
                 Ok(c)
             }

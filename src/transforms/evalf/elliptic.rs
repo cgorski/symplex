@@ -508,10 +508,10 @@ fn rf(x: &Complex, y: &Complex, z: &Complex, wp: usize) -> Result<Complex, Sympl
         y = step(&y, &l, wp);
         z = step(&z, &l, wp);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "Carlson R_F did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "Carlson R_F did not converge",
+    ))
 }
 
 /// Carlson's `R_D(x, y, z)` over ℂ: `R_D = R_D(x′, y′, z′)/4 + 3/(√z (z + λ))`.
@@ -550,10 +550,10 @@ fn rd(x: &Complex, y: &Complex, z: &Complex, wp: usize) -> Result<Complex, Sympl
         y = step(&y, &l, wp);
         z = step(&z, &l, wp);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "Carlson R_D did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "Carlson R_D did not converge",
+    ))
 }
 
 /// `1 − m`, refusing `m = 1` (where `K` is infinite).
@@ -1249,10 +1249,10 @@ fn rj(
         p = step(&p, &l, wp);
         scale = scale.div(&BigFloat::from_i32(4, wp), wp, RM);
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "Carlson R_J did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "Carlson R_J did not converge",
+    ))
 }
 
 /// `R_C(1, 1 + e) = atan(√e)/√e` for `|e| < 1` (an even function of `√e`,
@@ -1281,10 +1281,10 @@ fn rc_one(e: &Complex, w: &mut Wp<'_>) -> Result<Complex, SymplexError> {
                 return Ok(acc);
             }
         }
-        return Err(SymplexError::ComputationFailed {
-            operation: "evalf",
-            reason: "Carlson R_C series did not converge".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "evalf",
+            "Carlson R_C series did not converge",
+        ));
     }
     if k >= 1 {
         return Err(super::unevaluable(

@@ -521,12 +521,9 @@ impl Assumptions {
         let Some(conflict) = full.declared_conflict() else {
             return Ok(full);
         };
-        let contradiction =
-            |a: String, b: String| crate::base::errors::SymplexError::ContradictoryAssumptions {
-                symbol: symbol.to_string(),
-                a,
-                b,
-            };
+        let contradiction = |a: String, b: String| {
+            crate::base::errors::SymplexError::contradictory_assumptions(symbol.to_string(), a, b)
+        };
         // The whole set decided (normalisation adds `finite` only while
         // finiteness is undetermined, so a prefix is not the test); this
         // only names the culprit.  The last prefix is the whole set.

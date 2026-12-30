@@ -245,12 +245,9 @@ fn emit_expr(
             Some(plan) => em.combine(plan)?,
         }
     }
-    em.values
-        .pop()
-        .ok_or_else(|| SymplexError::ComputationFailed {
-            operation: "to_c_fn",
-            reason: "internal error: empty value stack".to_string(),
-        })
+    em.values.pop().ok_or_else(|| {
+        SymplexError::computation_failed("to_c_fn", "internal error: empty value stack")
+    })
 }
 
 impl<'a> CEmitter<'a> {
@@ -285,7 +282,7 @@ impl<'a> CEmitter<'a> {
     }
 
     fn unsupported(&self, what: &str) -> SymplexError {
-        SymplexError::NotImplemented(format!("cannot generate C code for `{what}`"))
+        SymplexError::unsupported(format!("cannot generate C code for `{what}`"))
     }
 
     fn visit(&mut self, id: ExprId, kind: Kind) -> Result<(), SymplexError> {
@@ -330,9 +327,7 @@ impl<'a> CEmitter<'a> {
                     if self.args.contains(&name) {
                         self.values.push(name.to_string());
                     } else {
-                        return Err(SymplexError::FreeSymbol {
-                            name: name.to_string(),
-                        });
+                        return Err(SymplexError::free_symbol(name.to_string()));
                     }
                 }
             }
@@ -653,7 +648,7 @@ impl<'a> CEmitter<'a> {
             ExprNode::Lib(f, apply_args) => self.visit_rt(id, Func::from(f), &apply_args)?,
             ExprNode::Internal(f, apply_args) => self.visit_rt(id, Func::from(f), &apply_args)?,
             ExprNode::Apply(sid, _) => {
-                return Err(SymplexError::NotImplemented(format!(
+                return Err(SymplexError::unsupported(format!(
                     "cannot generate C code for user-defined Apply node `{}`",
                     arena.symbol_name(sid)
                 )));
@@ -699,7 +694,7 @@ impl<'a> CEmitter<'a> {
         let fname = f.spec().name;
         let v = Kind::Value;
         let arity_err = |n: usize| {
-            SymplexError::NotImplemented(format!(
+            SymplexError::unsupported(format!(
                 "cannot generate C code for `{fname}` with {} argument(s) (expected {n})",
                 args.len()
             ))
@@ -1042,7 +1037,7 @@ fn const_order(arena: &Arena, id: ExprId, what: &str) -> Result<i32, SymplexErro
     {
         return Ok(-n);
     }
-    Err(SymplexError::NotImplemented(format!(
+    Err(SymplexError::unsupported(format!(
         "{what} requires a constant integer order/degree, got `{}`",
         arena.display(id)
     )))

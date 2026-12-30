@@ -871,7 +871,7 @@ pub(crate) fn swell_or(
 ) -> SymplexError {
     match e {
         SymplexError::ExpressionSwell { nodes, .. } => {
-            SymplexError::ExpressionSwell { operation, nodes }
+            SymplexError::expression_swell(operation, nodes)
         }
         e => otherwise(e),
     }

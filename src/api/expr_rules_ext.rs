@@ -367,11 +367,10 @@ impl Rule {
     pub fn try_new(name: impl Into<String>, lhs: &Ex, rhs: &Ex) -> Result<Rule, SymplexError> {
         let rule = Rule::new(name, lhs, rhs);
         if rule.pattern.wilds.contains_key(&rule.pattern.root) {
-            return Err(SymplexError::InvalidArgument {
-                operation: "Rule::try_new",
-                reason: "left-hand side is a bare wildcard and would match every expression"
-                    .to_string(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "Rule::try_new",
+                "left-hand side is a bare wildcard and would match every expression",
+            ));
         }
         let lhs_names: Vec<&String> = rule.wild_names.values().collect();
         let unbound = {
@@ -387,12 +386,12 @@ impl Rule {
                 .find(|n| !lhs_names.contains(&n))
         };
         if let Some(n) = unbound {
-            return Err(SymplexError::InvalidArgument {
-                operation: "Rule::try_new",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "Rule::try_new",
+                format!(
                     "wildcard `{n}` appears in the right-hand side but not in the left-hand side"
                 ),
-            });
+            ));
         }
         Ok(rule)
     }

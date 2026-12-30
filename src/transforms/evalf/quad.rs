@@ -370,12 +370,9 @@ impl<'a> Integrand<'a> {
                 }
             }
         }
-        let value = cache
-            .get(&self.root)
-            .cloned()
-            .ok_or_else(|| SymplexError::Unevaluable {
-                reason: "the integrand has no value at a quadrature node".into(),
-            })?;
+        let value = cache.get(&self.root).cloned().ok_or_else(|| {
+            SymplexError::unevaluable("the integrand has no value at a quadrature node")
+        })?;
         let bound = errs.get(&self.root).copied().unwrap_or(Bound::UNKNOWN);
         Ok(CBall::new(value, bound))
     }
@@ -781,10 +778,7 @@ pub(crate) fn nonzero_on(
 }
 
 fn internal(what: &str) -> SymplexError {
-    SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: format!("quadrature: missing {what}"),
-    }
+    SymplexError::computation_failed("evalf", format!("quadrature: missing {what}"))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1285,9 +1279,9 @@ impl<'a> Quad<'a> {
                 let CBall { mid: v, err: b } =
                     super::integral::constant_ball(self.f.arena, *id, w)?;
                 if !accuracy::exact_zero(&v.1, b.im) || b.is_unknown() {
-                    return Err(SymplexError::Unevaluable {
-                        reason: "integration bounds of a definite integral must be real".into(),
-                    });
+                    return Err(SymplexError::unevaluable(
+                        "integration bounds of a definite integral must be real",
+                    ));
                 }
                 let out = (v.0, b.re);
                 self.ends.insert((*id, p), out.clone());
@@ -2640,10 +2634,10 @@ const NOT_DECAYING: &str = "the integrand does not decay towards an end of the i
                             integral may diverge, or oscillate without decaying)";
 
 fn not_converged(why: &str) -> SymplexError {
-    SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: format!("quadrature of the definite integral did not converge: {why}"),
-    }
+    SymplexError::computation_failed(
+        "evalf",
+        format!("quadrature of the definite integral did not converge: {why}"),
+    )
 }
 
 /// The refusal of an integrand a term of which keeps a part of its mass
@@ -2671,10 +2665,7 @@ pub(super) fn unresolved_wave(share: f64) -> QuadError {
 /// No digit of the integral is known (the caller knows how many were
 /// asked): the documented refusal is `PrecisionExhausted`.
 fn no_digit() -> QuadError {
-    QuadError::Failed(SymplexError::PrecisionExhausted {
-        requested: 0,
-        achieved: 0,
-    })
+    QuadError::Failed(SymplexError::precision_exhausted(0, 0))
 }
 
 /// Split the range from `lo` to `hi` (`None`: infinite in its direction)

@@ -63,10 +63,10 @@ fn try_roots_with_multiplicity(
     if n == 0 {
         // A nonzero constant has no roots, the zero polynomial every value.
         if c.first().is_none_or(is_exact_zero) {
-            return Err(SymplexError::InfiniteSolutions {
+            return Err(SymplexError::infinite_solutions(
                 operation,
-                reason: format!("the zero polynomial vanishes at every {var}"),
-            });
+                format!("the zero polynomial vanishes at every {var}"),
+            ));
         }
         return Ok(Vec::new());
     }
@@ -458,14 +458,14 @@ impl StateSpace {
     /// ```
     pub fn to_transfer_function(&self, s: &Ex) -> Result<TransferFunction, SymplexError> {
         if self.num_inputs() != 1 || self.num_outputs() != 1 {
-            return Err(SymplexError::InvalidArgument {
-                operation: "StateSpace::to_transfer_function",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "StateSpace::to_transfer_function",
+                format!(
                     "requires a SISO system, got {} input(s) and {} output(s)",
                     self.num_inputs(),
                     self.num_outputs()
                 ),
-            });
+            ));
         }
         let n = self.num_states();
         let si_minus_a = Matrix::identity(&self.ctx(), n)?.scale(s).sub(&self.a)?;
@@ -714,28 +714,28 @@ impl StateSpace {
     /// [`SymplexError::ComputationFailed`] if the system is not controllable.
     pub fn ackermann(&self, desired_poles: &[Ex]) -> Result<Matrix, SymplexError> {
         if self.num_inputs() != 1 {
-            return Err(SymplexError::InvalidArgument {
-                operation: "StateSpace::ackermann",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "StateSpace::ackermann",
+                format!(
                     "requires a single-input system, got {} inputs",
                     self.num_inputs()
                 ),
-            });
+            ));
         }
         let n = self.num_states();
         if desired_poles.len() != n {
-            return Err(SymplexError::InvalidArgument {
-                operation: "StateSpace::ackermann",
-                reason: format!("need {n} desired poles, got {}", desired_poles.len()),
-            });
+            return Err(SymplexError::invalid_argument(
+                "StateSpace::ackermann",
+                format!("need {n} desired poles, got {}", desired_poles.len()),
+            ));
         }
 
         let ctrb = self.controllability_matrix()?;
         if ctrb.rank_decided("StateSpace::ackermann")? != n {
-            return Err(SymplexError::ComputationFailed {
-                operation: "StateSpace::ackermann",
-                reason: "system is not controllable".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "StateSpace::ackermann",
+                "system is not controllable",
+            ));
         }
         let ctrb_inv = ctrb.inv()?;
 
@@ -1115,9 +1115,8 @@ impl TransferFunction {
     /// ```
     pub fn to_state_space(&self) -> Result<StateSpace, SymplexError> {
         let ctx = self.ctx();
-        let inv = |reason: String| SymplexError::InvalidArgument {
-            operation: "TransferFunction::to_state_space",
-            reason,
+        let inv = |reason: String| {
+            SymplexError::invalid_argument("TransferFunction::to_state_space", reason)
         };
         let den = poly_coeffs_symbolic(&self.den, &self.var)
             .ok_or_else(|| inv("denominator is not a polynomial in the Laplace variable".into()))?;

@@ -7,7 +7,8 @@
 #   2  errors.try-rename   x::try_name(..) / .try_name(..)            -> x::name(..) / .name(..)   (classes b, cV, cP)
 #   3  errors.plain-unwrap name(..) that now returns Result           -> name(..).unwrap()  or  name(..)?
 #   4  errors.doc-link     [`SymplexError::V`] in doc comments        -> [`ErrorKind::V'`]
-#   5  errors.construct    SymplexError::V { operation: a, reason: b } -> SymplexError::v(a, b)   (library code)
+#   5  errors.construct    SymplexError::V { operation: a, reason: b } -> SymplexError::v(a, b)   (library code;
+#                          not in the file that defines the enum, whose constructors hold the literals)
 #
 # Only patterns that TEST a variant are rewritten; a pattern that binds a field
 # (`{ reason, .. }`, `(msg)`) is listed: its body reads something that moves to an
@@ -161,6 +162,10 @@ def classify(view, cx):
             continue
         pos = lx.start[o.first]
         name = o.variant
+        if library and _is_construction(lx, o):
+            if not DEFINES_ENUM.search(view.text):
+                sites.append(_construct(view, o, kinds[name]))
+            continue
         g = lx.up[o.first]
         wrapped = g >= 0 and lx.is_open(g, "(") and lx.is_id(g - 1, "Err") and not lx.is_p(g - 2, ".")
         if wrapped:
@@ -255,16 +260,59 @@ def classify(view, cx):
                               "`e if e.kind() == ErrorKind::..` after checking that the value may be bound",
                               (), "pattern-bare", name))
             continue
-        # a construction
-        row = kinds[o.variant]
-        if library:
-            sites.append(_construct(view, o, row))
-        else:
-            sites.append(Site("errors.other", view, pos, MANUAL,
-                              "constructs a variant: at 1.0 use a constructor (`SymplexError::new(kind, operation, "
-                              "reason)`, `invalid_argument`, ..)", (), "construction", name))
+        sites.append(Site("errors.other", view, pos, MANUAL,
+                          "constructs a variant: at 1.0 use a constructor (`SymplexError::new(kind, operation, "
+                          "reason)`, `invalid_argument`, ..)", (), "construction", name))
     view._err_sites = sites
     return sites
+
+
+DEFINES_ENUM = re.compile(r"\benum\s+SymplexError\b")
+
+
+def _is_construction(lx, o):
+    """Is the occurrence an expression that builds the error (rather than a pattern)?
+
+    `Err(SymplexError::V { operation, reason })` is either, by itself: what surrounds it decides.  Climb
+    out of `Err( .. )`, `Some( .. )` and tuples while the text could still be a pattern, and look at the
+    neighbours of each level: `=>`, `|`, `if` after it, `let` or an alternation's `|` before it, or a place
+    in `matches!` after the first argument make it a pattern.  Without such evidence it is an expression (a
+    pattern missed here becomes a call in pattern position, which does not compile)."""
+    inner = lx.text[o.var + 2:o.last] if o.payload else []
+    if inner == ["_"] or ".." in inner[-1:] or ".." in inner[-2:-1]:
+        return False
+    a, b = o.first, o.last
+    while True:
+        if lx.is_p(b + 1, "=>") or lx.is_p(b + 1, "|") or lx.is_id(b + 1, "if") or lx.is_id(a - 1, "let"):
+            return False
+        if lx.is_p(a - 1, "|") and not _bar_ends_closure_params(lx, a - 1):
+            return False
+        g = lx.up[a]
+        if g < 0 or not lx.is_open(g, "("):
+            return True
+        mac = macro_at(lx, g)
+        if mac is not None:
+            return not (mac.name in ("matches", "assert_matches") and mac.args is not None
+                        and any(k > 0 and x <= a and b <= y for k, (x, y) in enumerate(mac.args)))
+        if lx.is_id(g - 1) and lx.text[g - 1][:1].isupper():
+            a, b = path_start(lx, g - 1), lx.mate[g]
+        elif lx.is_id(g - 1) or lx.is_close(g - 1) or lx.is_p(g - 1, ">"):
+            return True  # the argument of a call
+        else:
+            a, b = g, lx.mate[g]
+
+
+def _bar_ends_closure_params(lx, bar):
+    """Is the `|` at `bar` the second one of `|a, b|` (rather than that of `A | B`)?"""
+    n = 1
+    j = bar - 1
+    while j >= 0 and not lx.is_p(j, ";") and not lx.is_p(j, "=>") and lx.kind[j] != OPEN:
+        if lx.kind[j] == CLOSE:
+            j = lx.mate[j]
+        elif lx.is_p(j, "|"):
+            n += 1
+        j -= 1
+    return n % 2 == 0
 
 
 def _looks_like_pattern(lx, o):
@@ -346,40 +394,95 @@ def _bare_matches(view, kinds, o, occs, mac, name):
 
 
 def _construct(view, o, row):
-    """Library code: `SymplexError::V { operation: a, reason: b }` -> `SymplexError::v(a, b)`"""
+    """Library code: `SymplexError::V { operation: a, reason: b }` -> `SymplexError::v(a, b)`.
+
+    The edits touch the names of the variant and of the fields only, so that comments and line breaks between
+    the fields stay.  Fields in another order than the constructor's are rewritten as a whole."""
     lx = view.lx
     pos = lx.start[o.first]
     name = o.variant
+
+    def manual(why):
+        return Site("errors.construct", view, pos, MANUAL, why, (), "construction", name)
+
     if not row["ctor"]:
-        return Site("errors.construct", view, pos, MANUAL,
-                    "no constructor is named for `%s` in tables/error_kinds.tsv (package E1 fills it in)" % name,
-                    (), "construction", name)
-    if o.payload != "{":
-        return Site("errors.construct", view, pos, MANUAL, "not a struct literal", (), "construction", name)
+        return manual("no constructor is named for `%s` in tables/error_kinds.tsv" % name)
     want = row["ctor_fields"].split(",")
+    text_fields = row["text"].split(",")
+    done = lambda edits: Site("errors.construct", view, pos, REWRITE, "", edits, "construction", name)
+    ctor = (lx.start[o.var], lx.end[o.var], row["ctor"])
+    if want == ["0"]:
+        if not o.payload:
+            return done([ctor])  # `.map_err(SymplexError::NotImplemented)`: the path of a function
+        args = lx.split_args(o.var + 1) if o.payload == "(" else None
+        if args is None or len(args) != 1:
+            return manual("the fields were not understood")
+        return done([ctor] + _drop_conversion(lx, args[0][0], args[0][1]))
+    if o.payload != "{":
+        return manual("not a struct literal")
     args = lx.split_args(o.var + 1)
     if args is None:
-        return Site("errors.construct", view, pos, MANUAL, "the fields were not understood", (), "construction", name)
+        return manual("the fields were not understood")
     got = {}
     for (a, b) in args:
-        if lx.is_p(a, ".."):
-            return Site("errors.construct", view, pos, MANUAL, "struct update syntax (`..`)", (), "construction", name)
-        if not lx.is_id(a):
-            return Site("errors.construct", view, pos, MANUAL, "the fields were not understood", (), "construction",
-                        name)
-        if a == b:
-            got[lx.text[a]] = lx.text[a]
-        elif lx.is_p(a + 1, ":"):
-            got[lx.text[a]] = lx.span(a + 2, b)
-        else:
-            return Site("errors.construct", view, pos, MANUAL, "the fields were not understood", (), "construction",
-                        name)
+        if not lx.is_id(a) or not (a == b or lx.is_p(a + 1, ":")):
+            return manual("the fields were not understood")
+        got[lx.text[a]] = (a, b, a if a == b else a + 2)
     if sorted(got) != sorted(want):
-        return Site("errors.construct", view, pos, MANUAL,
-                    "fields %s, expected %s" % (sorted(got), sorted(want)), (), "construction", name)
-    text = "%s(%s)" % (row["ctor"], ", ".join(got[f] for f in want))
-    return Site("errors.construct", view, pos, REWRITE, "", [(lx.start[o.var], lx.end[o.last], text)],
-                "construction", name)
+        return manual("fields %s, expected %s" % (sorted(got), sorted(want)))
+    edits = []
+    for f, (a, b, v) in got.items():
+        if v > a:
+            if _comment_between(view, lx.start[a], lx.start[v]):
+                return manual("a comment between the name of a field and its value")
+            edits.append((lx.start[a], lx.start[v], ""))
+        if f in text_fields:
+            edits += _drop_conversion(lx, v, b)
+    if list(got) != want:
+        if _comment_between(view, lx.end[o.var], lx.end[o.last]):
+            return manual("comments between fields that change their order")
+        lo = lx.start[o.var]
+        inside = lambda x, y: [(p, q, t) for (p, q, t) in edits if x <= p and q <= y]
+        values = []
+        for f in want:
+            _a, b, v = got[f]
+            x, y = lx.start[v], lx.end[b]
+            out, at = "", x
+            for (p, q, t) in sorted(inside(x, y)):
+                out += view.text[at:p] + t
+                at = q
+            values.append(out + view.text[at:y])
+        return done([(lo, lx.end[o.last], "%s(%s)" % (row["ctor"], ", ".join(values)))])
+    brace = o.var + 1
+    # `{ a }` -> `(a)`: without the spaces inside the brackets, line breaks stay
+    text, x, y = view.text, lx.end[brace], lx.start[o.last]
+    while text[x] == " " and text[x:].lstrip(" ")[:1] not in ("\n", "/"):
+        x += 1
+    while text[y - 1] == " " and text[:y].rstrip(" ")[-1:] != "\n":
+        y -= 1
+    edits += [ctor, (lx.start[brace], x, "("), (y, lx.end[o.last], ")")]
+    # `v {` -> `v(`: no space before the bracket
+    if view.text[lx.end[o.var]:lx.start[brace]].isspace():
+        edits.append((lx.end[o.var], lx.start[brace], ""))
+    return done(sorted(edits))
+
+
+def _comment_between(view, a, b):
+    return any(a <= c.start < b for c in view.lx.comments)
+
+
+def _drop_conversion(lx, v, b):
+    """The edits that take the conversion to `String` off the value v..b, for an `impl Into<String>` parameter:
+    `".."` of `"..".to_string()`, `"..".to_owned()`, `String::from("..")`; `x` of `x.into()`, whatever `x` is
+    (the call would leave the target of `into` open).  Anything else stays as it is."""
+    literal = lx.kind[v] == "str"
+    if b == v + 4 and literal and lx.text[v + 2] in ("to_string", "to_owned") and lx.is_p(v + 1, "."):
+        return [(lx.end[v], lx.end[b], "")]
+    if b == v + 5 and lx.text[v:v + 4] == ["String", "::", "from", "("] and lx.kind[v + 4] == "str":
+        return [(lx.start[v], lx.start[v + 4], ""), (lx.end[v + 4], lx.end[b], "")]
+    if b >= v + 4 and lx.text[b - 3:b + 1] == [".", "into", "(", ")"] and chain_start(lx, b) == v:
+        return [(lx.end[b - 4], lx.end[b], "")]
+    return []
 
 
 class _Pattern(Rule):
@@ -705,8 +808,7 @@ RULESET = RuleSet(
     "errors",
     "error patterns, the plain/try_ pairs, doc links, constructors (review C §3.2)",
     RULES,
-    needs=("tables/error_kinds.tsv — variant -> kind, and for rule 5 the constructor per variant (E1 must fill in "
-           "the `ctor` column: the design names only six constructors); tables/try_pairs.tsv — C's pairs "
+    needs=("tables/error_kinds.tsv — variant -> kind, and for rule 5 the constructor per variant; tables/try_pairs.tsv — C's pairs "
            "(regenerate from try_pairs_census.py on the 0.60 listing).  E1 uses errors.construct (--src-code); "
            "E2a uses errors.matches, errors.match-arm, errors.doc-link; R1 uses errors.try-rename and "
            "errors.plain-unwrap (in ONE run: see the comment at the top of rules_errors.py)."),

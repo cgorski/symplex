@@ -798,18 +798,14 @@ impl<S: Sort> Expr<S> {
     /// assert!(json.contains("\"type\":\"Pow\""));
     /// ```
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_tree()).map_err(|e| SymplexError::ComputationFailed {
-            operation: "to_json",
-            reason: e.to_string(),
-        })
+        serde_json::to_string(&self.to_tree())
+            .map_err(|e| SymplexError::computation_failed("to_json", e.to_string()))
     }
 
     /// Serialize this expression to a pretty-printed JSON string.
     pub fn to_json_pretty(&self) -> Result<String, SymplexError> {
-        serde_json::to_string_pretty(&self.to_tree()).map_err(|e| SymplexError::ComputationFailed {
-            operation: "to_json_pretty",
-            reason: e.to_string(),
-        })
+        serde_json::to_string_pretty(&self.to_tree())
+            .map_err(|e| SymplexError::computation_failed("to_json_pretty", e.to_string()))
     }
 
     /// Apply a transformation repeatedly until the expression stops changing,

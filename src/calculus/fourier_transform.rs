@@ -126,10 +126,10 @@ pub(crate) fn fourier_transform_with(
     require_symbol(arena, t, "fourier_transform", "the time variable")?;
     require_symbol(arena, omega, "fourier_transform", "the frequency variable")?;
     if t == omega {
-        return Err(SymplexError::InvalidArgument {
-            operation: "fourier_transform",
-            reason: "time and frequency variables must be distinct".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "fourier_transform",
+            "time and frequency variables must be distinct",
+        ));
     }
     // `Piecewise` must be eliminated *before* any `eval`: `eval` currently
     // selects the first branch whose condition is literally `true` even when
@@ -188,10 +188,10 @@ pub(crate) fn inverse_fourier_transform_with(
     )?;
     require_symbol(arena, t, "inverse_fourier_transform", "the time variable")?;
     if t == omega {
-        return Err(SymplexError::InvalidArgument {
-            operation: "inverse_fourier_transform",
-            reason: "time and frequency variables must be distinct".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "inverse_fourier_transform",
+            "time and frequency variables must be distinct",
+        ));
     }
     let g = match convention {
         FourierConvention::NonUnitaryAngular => expr,

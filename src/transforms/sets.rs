@@ -2090,31 +2090,31 @@ pub(crate) fn to_condition(
                     arena.eq_(s, zero)
                 }
                 None => {
-                    return Err(SymplexError::InvalidArgument {
-                        operation: "to_condition",
-                        reason: format!(
+                    return Err(SymplexError::invalid_argument(
+                        "to_condition",
+                        format!(
                             "membership in the image set {} has no closed condition (the family is not linear in {})",
                             arena.display(id),
                             arena.display(n)
                         ),
-                    });
+                    ));
                 }
             },
             other => {
-                return Err(SymplexError::InvalidArgument {
-                    operation: "to_condition",
-                    reason: format!("not a set expression: {other:?}"),
-                });
+                return Err(SymplexError::invalid_argument(
+                    "to_condition",
+                    format!("not a set expression: {other:?}"),
+                ));
             }
         };
         memo.insert(id, c);
     }
     memo.get(&set)
         .copied()
-        .ok_or(SymplexError::InvalidArgument {
-            operation: "to_condition",
-            reason: "empty set expression".into(),
-        })
+        .ok_or(SymplexError::invalid_argument(
+            "to_condition",
+            "empty set expression",
+        ))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4232,10 +4232,10 @@ fn atom_to_set(
                 Some(Ok(set)) if set == arena.empty_set => return Ok(set),
                 Some(Ok(set)) => real_at.push(set),
                 Some(Err(e)) => {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "reduce_inequalities",
-                        reason: format!("could not find where a side is real: {e}"),
-                    });
+                    return Err(SymplexError::computation_failed(
+                        "reduce_inequalities",
+                        format!("could not find where a side is real: {e}"),
+                    ));
                 }
             }
         }
@@ -4283,10 +4283,10 @@ fn atom_to_set(
                     let line = arena.interval(ninf, pinf, IntervalKind::Open);
                     Ok(where_real(arena, line))
                 }
-                Err(e) => Err(SymplexError::ComputationFailed {
-                    operation: "reduce_inequalities",
-                    reason: format!("could not find where the side is defined: {e}"),
-                }),
+                Err(e) => Err(SymplexError::computation_failed(
+                    "reduce_inequalities",
+                    format!("could not find where the side is defined: {e}"),
+                )),
             };
         }
     }
@@ -4300,10 +4300,10 @@ fn atom_to_set(
         }
         Ok(None) => set,
         Err(e) => {
-            return Err(SymplexError::ComputationFailed {
-                operation: "reduce_inequalities",
-                reason: format!("could not find where both sides are defined: {e}"),
-            });
+            return Err(SymplexError::computation_failed(
+                "reduce_inequalities",
+                format!("could not find where both sides are defined: {e}"),
+            ));
         }
     };
     // One side real everywhere: `lhs − rhs` is real where the other one is, and
@@ -4371,10 +4371,10 @@ fn atom_to_set_of_difference(
         return match holds {
             Truth::True => Ok(arena.universal_set),
             Truth::False => Ok(arena.empty_set),
-            Truth::Unknown => Err(SymplexError::InvalidArgument {
-                operation: "reduce_inequalities",
-                reason: "condition does not involve the variable and cannot be decided".into(),
-            }),
+            Truth::Unknown => Err(SymplexError::invalid_argument(
+                "reduce_inequalities",
+                "condition does not involve the variable and cannot be decided",
+            )),
         };
     }
 
@@ -4426,9 +4426,11 @@ fn atom_to_set_of_difference(
                 var,
                 Relation::Ge,
             )
-            .map_err(|e| SymplexError::ComputationFailed {
-                operation: "reduce_inequalities",
-                reason: format!("could not find the domain of an identity: {e}"),
+            .map_err(|e| {
+                SymplexError::computation_failed(
+                    "reduce_inequalities",
+                    format!("could not find the domain of an identity: {e}"),
+                )
             })
         };
         // A provable contradiction (`cos x = −2`, `x/sin x = 0`: every root a
@@ -4442,11 +4444,10 @@ fn atom_to_set_of_difference(
                 Solutions::Complete(RootSet::Empty(_)) => return Ok(arena.empty_set),
                 Solutions::Complete(RootSet::All) => return identity(arena),
                 Solutions::Partial(..) => {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "reduce_inequalities",
-                        reason: "could not solve the equation (some of its roots were not found)"
-                            .into(),
-                    });
+                    return Err(SymplexError::computation_failed(
+                        "reduce_inequalities",
+                        "could not solve the equation (some of its roots were not found)",
+                    ));
                 }
                 outcome => outcome.claimed_points(),
             };
@@ -4469,19 +4470,19 @@ fn atom_to_set_of_difference(
             return identity(arena);
         }
         if roots.is_empty() && matches!(rational, RationalForm::NotRational) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "reduce_inequalities",
-                reason: "could not solve the equation".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "reduce_inequalities",
+                "could not solve the equation",
+            ));
         }
         return Ok(real_roots_set(arena, &roots));
     }
 
     crate::transforms::inequalities::solve_inequality_over_reals(arena, d, var, rel).map_err(|e| {
-        SymplexError::ComputationFailed {
-            operation: "reduce_inequalities",
-            reason: format!("could not solve inequality: {e}"),
-        }
+        SymplexError::computation_failed(
+            "reduce_inequalities",
+            format!("could not solve inequality: {e}"),
+        )
     })
 }
 
@@ -4504,10 +4505,10 @@ pub(crate) fn reduce_inequalities(
     use crate::transforms::inequalities::Relation;
 
     if !matches!(arena.node(var), ExprNode::Symbol(_)) {
-        return Err(SymplexError::InvalidArgument {
-            operation: "reduce_inequalities",
-            reason: "variable must be a symbol".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "reduce_inequalities",
+            "variable must be a symbol",
+        ));
     }
 
     // Top-level conjunctions are split into their conjuncts (the same
@@ -4598,10 +4599,10 @@ pub(crate) fn reduce_inequalities(
                     memo.get(&(x, !negated)).copied().unwrap_or(arena.empty_set)
                 }
                 (other, _) => {
-                    return Err(SymplexError::InvalidArgument {
-                        operation: "reduce_inequalities",
-                        reason: format!("not a relational condition: {other:?}"),
-                    });
+                    return Err(SymplexError::invalid_argument(
+                        "reduce_inequalities",
+                        format!("not a relational condition: {other:?}"),
+                    ));
                 }
             };
             memo.insert((id, negated), s);

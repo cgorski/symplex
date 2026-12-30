@@ -44,9 +44,9 @@ pub(crate) fn even(k: usize) -> Q {
 pub(super) fn bernoulli_function(s: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if s.is_nan() || s.is_inf() {
-        return Err(SymplexError::Unevaluable {
-            reason: "bernoulli of a non-finite argument".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "bernoulli of a non-finite argument",
+        ));
     }
     if s.is_zero() {
         return Ok(BigFloat::from_i32(1, prec));
@@ -92,9 +92,7 @@ const MAX_EULER_ORDER: f64 = 1.0e6;
 /// `euler_number`: `euler_number(1/2)` was refused.)
 pub(super) fn euler_function(s: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
-    let unevaluable = |reason: &str| SymplexError::Unevaluable {
-        reason: reason.into(),
-    };
+    let unevaluable = |reason: &str| SymplexError::unevaluable(reason);
     if s.is_nan() || s.is_inf() {
         return Err(unevaluable("euler_number of a non-finite argument"));
     }

@@ -140,10 +140,10 @@ pub(crate) fn reop(e: SymplexError, operation: &'static str) -> SymplexError {
         SymplexError::ComputationFailed { reason, .. } => failed(operation, reason),
         SymplexError::InvalidArgument { reason, .. } => invalid(operation, reason),
         SymplexError::ExpressionSwell { nodes, .. } => {
-            SymplexError::ExpressionSwell { operation, nodes }
+            SymplexError::expression_swell(operation, nodes)
         }
         SymplexError::NotDiagonalizable { reason, .. } => {
-            SymplexError::NotDiagonalizable { operation, reason }
+            SymplexError::not_diagonalizable(operation, reason)
         }
         other => other,
     }
@@ -177,10 +177,7 @@ pub(crate) fn budget_check<'a>(
     for e in entries {
         total += tree_size_capped(e, EXPRESSION_BUDGET - total);
         if total > EXPRESSION_BUDGET {
-            return Err(SymplexError::ExpressionSwell {
-                operation,
-                nodes: EXPRESSION_BUDGET,
-            });
+            return Err(SymplexError::expression_swell(operation, EXPRESSION_BUDGET));
         }
     }
     Ok(())
@@ -2519,20 +2516,19 @@ impl Matrix {
         let mut total_vecs = 0usize;
         for (_, alg_mult, vecs) in &eigvs {
             if vecs.len() != *alg_mult {
-                return Err(SymplexError::NotDiagonalizable {
-                    operation: "diagonalize",
-                    reason: "geometric multiplicity does not equal algebraic multiplicity for \
-                             all eigenvalues"
-                        .into(),
-                });
+                return Err(SymplexError::not_diagonalizable(
+                    "diagonalize",
+                    "geometric multiplicity does not equal algebraic multiplicity for \
+                             all eigenvalues",
+                ));
             }
             total_vecs += vecs.len();
         }
         if total_vecs != n {
-            return Err(SymplexError::NotDiagonalizable {
-                operation: "diagonalize",
-                reason: "insufficient eigenvectors found".into(),
-            });
+            return Err(SymplexError::not_diagonalizable(
+                "diagonalize",
+                "insufficient eigenvectors found",
+            ));
         }
 
         let mut p_cols: Vec<&Matrix> = Vec::new();

@@ -80,7 +80,7 @@ fn constant(event: &BoolEx) -> Truth {
 }
 
 fn unsupported(event: &BoolEx) -> SymplexError {
-    SymplexError::NotImplemented(format!(
+    SymplexError::unsupported(format!(
         "the event `{event}`: supported are relations `X < a`, `X ≤ a`, `X > a`, `X ≥ a`, \
          `X = a` in the random variable and their conjunctions (any bounds), and any \
          boolean combination of relations in `X` with numeric bounds (`X² < 1`, \
@@ -107,7 +107,7 @@ pub(crate) fn event_region(x: &Ex, event: &BoolEx) -> Result<Support, SymplexErr
         return Err(unsupported(event));
     }
     let set = SetEx::reduce_inequalities(std::slice::from_ref(event), x).map_err(|e| {
-        SymplexError::NotImplemented(format!(
+        SymplexError::unsupported(format!(
             "the event `{event}` could not be reduced to a set: {e}"
         ))
     })?;

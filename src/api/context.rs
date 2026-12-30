@@ -396,10 +396,7 @@ impl Context {
         input: &str,
     ) -> Result<crate::api::expr::Ex, crate::base::errors::SymplexError> {
         crate::output::parse::parse(self, input).map_err(|e| {
-            crate::base::errors::SymplexError::ComputationFailed {
-                operation: "parse",
-                reason: e.to_string(),
-            }
+            crate::base::errors::SymplexError::computation_failed("parse", e.to_string())
         })
     }
 
@@ -1018,10 +1015,7 @@ impl Context {
         use crate::api::expr::{AnyExpr, BoolEx, Ex, SetEx};
         use crate::base::node::ExprNode;
         let tree = crate::output::tree::tree_from_json(json).map_err(|e| {
-            crate::base::errors::SymplexError::InvalidArgument {
-                operation: "from_json_any",
-                reason: e.to_string(),
-            }
+            crate::base::errors::SymplexError::invalid_argument("from_json_any", e.to_string())
         })?;
         let mut inner = self.inner.write();
         let id = crate::output::tree::tree_to_expr(&mut inner.arena, &tree);

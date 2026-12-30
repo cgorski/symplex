@@ -241,10 +241,10 @@ impl Rational {
     ) -> Result<Rational, SymplexError> {
         let (numer, denom) = (numer.into(), denom.into());
         if denom.is_zero() {
-            return Err(SymplexError::InvalidArgument {
-                operation: "Rational::new",
-                reason: "the denominator is zero".to_string(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "Rational::new",
+                "the denominator is zero",
+            ));
         }
         Ok(Self::reduced(numer.0, denom.0))
     }
@@ -1149,10 +1149,7 @@ impl FromStr for Rational {
     /// [`SymplexError::InvalidArgument`] for a part that is not an integer
     /// or a zero denominator.
     fn from_str(s: &str) -> Result<Rational, SymplexError> {
-        let bad = |reason: String| SymplexError::InvalidArgument {
-            operation: "Rational::from_str",
-            reason,
-        };
+        let bad = |reason: String| SymplexError::invalid_argument("Rational::from_str", reason);
         let (numer, denom) = match s.split_once('/') {
             Some((n, d)) => (n, Some(d)),
             None => (s, None),

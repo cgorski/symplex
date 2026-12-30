@@ -143,10 +143,10 @@ impl Expr<Numeric> {
         let unevaluated = crate::base::walk::has_unevaluated(&inner.arena, id);
         drop(inner);
         if unevaluated {
-            return Err(SymplexError::ComputationFailed {
-                operation: "integrate_definite",
-                reason: "result contains unevaluated forms".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "integrate_definite",
+                "result contains unevaluated forms",
+            ));
         }
         Ok(self.wrap(id))
     }
@@ -364,12 +364,12 @@ impl Expr<Numeric> {
         let QuadResult { value, error: err } = self.integrate_numeric_with(var, lo, hi, &opts)?;
         let tol = opts.abs_tol.max(opts.rel_tol * value.abs());
         if err > tol {
-            return Err(SymplexError::ComputationFailed {
-                operation: "integrate_numeric",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "integrate_numeric",
+                format!(
                     "quadrature did not converge: estimate {value} with error {err:e} (integral may diverge)"
                 ),
-            });
+            ));
         }
         Ok(value)
     }
@@ -484,10 +484,10 @@ impl Expr<Numeric> {
         let var_name = match arena.node(var_id) {
             ExprNode::Symbol(sid) => arena.symbol_name(*sid).to_string(),
             _ => {
-                return Err(SymplexError::InvalidArgument {
-                    operation: "integrate_numeric",
-                    reason: "integration variable must be a symbol".into(),
-                });
+                return Err(SymplexError::invalid_argument(
+                    "integrate_numeric",
+                    "integration variable must be a symbol",
+                ));
             }
         };
 
@@ -500,12 +500,10 @@ impl Expr<Numeric> {
                 return Ok(f64::NEG_INFINITY);
             }
             crate::transforms::evalf::eval_const_f64(arena, id).ok_or_else(|| {
-                SymplexError::Unevaluable {
-                    reason: format!(
-                        "integration bound {} is not a real number",
-                        arena.display(id)
-                    ),
-                }
+                SymplexError::unevaluable(format!(
+                    "integration bound {} is not a real number",
+                    arena.display(id)
+                ))
             })
         };
         let a = bound_f64(arena, lo_id)?;
@@ -517,9 +515,9 @@ impl Expr<Numeric> {
             if s != var_id
                 && let ExprNode::Symbol(sid) = arena.node(s)
             {
-                return Err(SymplexError::FreeSymbol {
-                    name: arena.symbol_name(*sid).to_string(),
-                });
+                return Err(SymplexError::free_symbol(
+                    arena.symbol_name(*sid).to_string(),
+                ));
             }
         }
 
@@ -539,7 +537,7 @@ impl Expr<Numeric> {
         }
 
         let func = crate::output::lambdify::compile(arena, evaled, &[&var_name]).map_err(|e| {
-            SymplexError::NotImplemented(format!(
+            SymplexError::unsupported(format!(
                 "integrand {} cannot be compiled for numeric quadrature: {e}",
                 arena.display(evaled)
             ))
@@ -870,15 +868,15 @@ impl Expr<Numeric> {
             Err(e) => e,
         };
         if let Some((value, bound)) = inexact {
-            return Err(SymplexError::ComputationFailed {
-                operation: "integrate_numeric",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "integrate_numeric",
+                format!(
                     "double precision does not hold the integrand (terms that absorb or cancel \
                      each other, or a condition decided by rounding): the f64 estimate {value:e} \
                      can be wrong by {bound:e}, and the arbitrary-precision quadrature failed: \
                      {certified}"
                 ),
-            });
+            ));
         }
         // Fewer digits than 17 do for the tolerance (an oscillating tail that
         // tanh-sinh does not resolve): 10, with four bits to spare, which that
@@ -892,39 +890,39 @@ impl Expr<Numeric> {
             return Ok(r);
         }
         match report {
-            Ok((r, _)) if !tail_seen(&r) => Err(SymplexError::ComputationFailed {
-                operation: "integrate_numeric",
-                reason: format!(
+            Ok((r, _)) if !tail_seen(&r) => Err(SymplexError::computation_failed(
+                "integrate_numeric",
+                format!(
                     "quadrature did not converge: the estimate {} misses the integrand's tail \
                      beyond |x| = 2^16, which does not decay fast enough (the integral may diverge)",
                     r.value
                 ),
-            }),
+            )),
             // The estimate has nothing of a piece of the range, and its
             // error estimate does not say so.
-            Ok(_) if unseen_piece => Err(SymplexError::ComputationFailed {
-                operation: "integrate_numeric",
-                reason: format!(
+            Ok(_) if unseen_piece => Err(SymplexError::computation_failed(
+                "integrate_numeric",
+                format!(
                     "every node of the f64 quadrature gave 0 on a piece of the range between \
                      two breakpoints of the integrand, which does not show that the integral \
                      is 0 there (its mass may lie between the nodes), and the \
                      arbitrary-precision quadrature failed: {certified}"
                 ),
-            }),
+            )),
             // An estimate that is all error and within the tolerance: no
             // value to return (a caller comparing the error with the
             // tolerance would take it).
             Ok((r, _)) if seen(&r) && !measured(&r) && r.error <= tolerance(&r) => {
-                Err(SymplexError::ComputationFailed {
-                    operation: "integrate_numeric",
-                    reason: format!(
+                Err(SymplexError::computation_failed(
+                    "integrate_numeric",
+                    format!(
                         "the f64 estimate {:e} is not larger than its error estimate {:e}, which \
                          does not show what the integral is (the integrand may live on a scale \
                          the nodes did not reach), and the arbitrary-precision quadrature \
                          failed: {certified}",
                         r.value, r.error
                     ),
-                })
+                ))
             }
             // `eval_f64`'s value then, certified to its 8 digits (`0.0` for
             // an integral it proves below the `f64` range), or its refusal.
@@ -933,26 +931,26 @@ impl Expr<Numeric> {
                     value,
                     error: (2e-8 * value.abs()).max(f64::MIN_POSITIVE),
                 }),
-                Err(_) => Err(SymplexError::ComputationFailed {
-                    operation: "integrate_numeric",
-                    reason: format!(
+                Err(_) => Err(SymplexError::computation_failed(
+                    "integrate_numeric",
+                    format!(
                         "every node of the f64 quadrature gave 0, which does not show that the \
                          integral is 0 (its values may lie below the f64 range), and the \
                          arbitrary-precision quadrature failed: {certified}"
                     ),
-                }),
+                )),
             },
             // An estimate from nodes that missed a term of the integrand:
             // its error estimate does not say so.
             Ok((r, _)) if !visited(&r, tolerance(&r).max(r.error)) => {
-                Err(SymplexError::ComputationFailed {
-                    operation: "integrate_numeric",
-                    reason: format!(
+                Err(SymplexError::computation_failed(
+                    "integrate_numeric",
+                    format!(
                         "the nodes of the f64 quadrature missed a place where a term of the \
                          integrand has mass by its formula, and the arbitrary-precision \
                          quadrature failed: {certified}"
                     ),
-                })
+                ))
             }
             // Short of the tolerance, and the arbitrary-precision route has
             // no value: the estimate of segments that are not resolved says
@@ -1081,19 +1079,16 @@ impl Expr<Numeric> {
             )
         }?;
         let Some(value) = certified.to_f64() else {
-            return Err(SymplexError::Unevaluable {
-                reason: "the integral is not a real number: its imaginary part is certified \
-                         nonzero"
-                    .into(),
-            });
+            return Err(SymplexError::unevaluable(
+                "the integral is not a real number: its imaginary part is certified \
+                         nonzero",
+            ));
         };
         if !value.is_finite() {
             let magnitude = certified.re_decimal().map_or(0, |d| d.magnitude());
-            return Err(SymplexError::Unevaluable {
-                reason: format!(
-                    "the integral (about 10^{magnitude} in magnitude) is beyond the f64 range"
-                ),
-            });
+            return Err(SymplexError::unevaluable(format!(
+                "the integral (about 10^{magnitude} in magnitude) is beyond the f64 range"
+            )));
         }
         Ok(QuadResult {
             value,
@@ -1163,19 +1158,19 @@ impl Expr<Numeric> {
         let _span =
             debug_span!("integrate_numeric_decimal", expr = ?self.raw_id(), digits).entered();
         if points.len() < 2 {
-            return Err(SymplexError::InvalidArgument {
-                operation: "integrate_numeric_decimal",
-                reason: "at least two points (the bounds) are required".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "integrate_numeric_decimal",
+                "at least two points (the bounds) are required",
+            ));
         }
         {
             let var_id = self.checked_id(var);
             let inner = self.inner.read();
             if !matches!(inner.arena.node(var_id), ExprNode::Symbol(_)) {
-                return Err(SymplexError::InvalidArgument {
-                    operation: "integrate_numeric_decimal",
-                    reason: "integration variable must be a symbol".into(),
-                });
+                return Err(SymplexError::invalid_argument(
+                    "integrate_numeric_decimal",
+                    "integration variable must be a symbol",
+                ));
             }
         }
         let mut total: Option<Ex> = None;
@@ -1187,10 +1182,10 @@ impl Expr<Numeric> {
             });
         }
         let Some(total) = total else {
-            return Err(SymplexError::InvalidArgument {
-                operation: "integrate_numeric_decimal",
-                reason: "at least two points (the bounds) are required".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "integrate_numeric_decimal",
+                "at least two points (the bounds) are required",
+            ));
         };
         let _call = self.inner.enter();
         budget::numeric("integrate_numeric_decimal", || {

@@ -203,14 +203,14 @@ impl CompiledFnVec {
     pub fn try_call(&self, args: &[f64], out: &mut [f64]) -> Result<(), SymplexError> {
         self.program.check_arity("CompiledFnVec::try_call", args)?;
         if out.len() != self.program.n_outputs {
-            return Err(SymplexError::InvalidArgument {
-                operation: "CompiledFnVec::try_call",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "CompiledFnVec::try_call",
+                format!(
                     "output slice has length {}, expected {}",
                     out.len(),
                     self.program.n_outputs
                 ),
-            });
+            ));
         }
         self.program.run(args, out);
         Ok(())
@@ -313,10 +313,10 @@ pub(crate) fn compile_many_empty(var_names: &[&str]) -> Result<CompiledFnVec, Sy
 fn check_params(var_names: &[&str]) -> Result<(), SymplexError> {
     for (i, a) in var_names.iter().enumerate() {
         if var_names[..i].contains(a) {
-            return Err(SymplexError::InvalidArgument {
-                operation: "compile",
-                reason: format!("duplicate parameter name '{a}'"),
-            });
+            return Err(SymplexError::invalid_argument(
+                "compile",
+                format!("duplicate parameter name '{a}'"),
+            ));
         }
     }
     Ok(())
@@ -520,7 +520,7 @@ fn fold_constants_before_cse(
         // dropped as 0 leaves the subtree to the compiled code (NaN where non-real).
         match crate::transforms::evalf::evalf_complex64(arena, id) {
             Ok(z) if z.im != 0.0 && z.re.is_finite() && z.im.is_finite() => {
-                return Err(SymplexError::NotImplemented(format!(
+                return Err(SymplexError::unsupported(format!(
                     "compile: the constant `{}` is not real ({} {} {}i); \
                      a real-valued function cannot represent it",
                     arena.display(id),
@@ -554,10 +554,10 @@ struct Program {
 impl Program {
     fn check_arity(&self, operation: &'static str, args: &[f64]) -> Result<(), SymplexError> {
         if args.len() != self.arity {
-            return Err(SymplexError::InvalidArgument {
+            return Err(SymplexError::invalid_argument(
                 operation,
-                reason: format!("expected {} argument(s), got {}", self.arity, args.len()),
-            });
+                format!("expected {} argument(s), got {}", self.arity, args.len()),
+            ));
         }
         Ok(())
     }
@@ -1040,9 +1040,8 @@ impl<'a> Emitter<'a> {
 
     fn finish(mut self) -> Result<Vec<Instruction>, SymplexError> {
         for (pos, label) in self.fixups.drain(..) {
-            let target = self.labels[label].ok_or_else(|| SymplexError::ComputationFailed {
-                operation: "compile",
-                reason: "internal error: unbound jump label".to_string(),
+            let target = self.labels[label].ok_or_else(|| {
+                SymplexError::computation_failed("compile", "internal error: unbound jump label")
             })?;
             match &mut self.code[pos] {
                 Instruction::JumpIfZero(t) | Instruction::Jump(t) => *t = target,
@@ -1053,7 +1052,7 @@ impl<'a> Emitter<'a> {
     }
 
     fn unsupported(&self, what: &str) -> SymplexError {
-        SymplexError::NotImplemented(format!("cannot compile `{what}` to a numerical function"))
+        SymplexError::unsupported(format!("cannot compile `{what}` to a numerical function"))
     }
 
     /// Resolve an expression to a compile-time integer (for orders of Bessel
@@ -1072,7 +1071,7 @@ impl<'a> Emitter<'a> {
         {
             return Ok(-n);
         }
-        Err(SymplexError::NotImplemented(format!(
+        Err(SymplexError::unsupported(format!(
             "{what} requires a constant integer order/degree, got `{}`",
             self.arena.display(id)
         )))
@@ -1129,9 +1128,7 @@ impl<'a> Emitter<'a> {
                     match self.vars.get(name) {
                         Some(&idx) => self.emit(Instruction::PushVar(idx)),
                         None => {
-                            return Err(SymplexError::FreeSymbol {
-                                name: name.to_string(),
-                            });
+                            return Err(SymplexError::free_symbol(name.to_string()));
                         }
                     }
                 }
@@ -1284,9 +1281,10 @@ impl<'a> Emitter<'a> {
                 let why = crate::transforms::evalf::evalf_f64(arena, id)
                     .err()
                     .map_or_else(|| "no value".to_string(), |e| e.to_string());
-                return Err(SymplexError::Unevaluable {
-                    reason: format!("compile: `{}`: {why}", arena.display(id)),
-                });
+                return Err(SymplexError::unevaluable(format!(
+                    "compile: `{}`: {why}",
+                    arena.display(id)
+                )));
             }
             ExprNode::DiracDelta(x) => self.unary(x, Instruction::DiracDelta),
 
@@ -1328,7 +1326,7 @@ impl<'a> Emitter<'a> {
 
             ExprNode::Lib(f, ref args) => self.lower_apply(f, args)?,
             ExprNode::Apply(sid, _) => {
-                return Err(SymplexError::NotImplemented(format!(
+                return Err(SymplexError::unsupported(format!(
                     "cannot compile `Apply({}, …)` to a numerical function",
                     arena.symbol_name(sid)
                 )));
@@ -1410,14 +1408,14 @@ impl<'a> Emitter<'a> {
     fn lower_apply(&mut self, f: LibFn, args: &[ExprId]) -> Result<(), SymplexError> {
         let name = f.name();
         let arity_err = |n: usize| {
-            SymplexError::NotImplemented(format!(
+            SymplexError::unsupported(format!(
                 "cannot compile `{name}` with {} argument(s) (expected {n})",
                 args.len()
             ))
         };
         let facet = Func::from(f).spec().rt;
         if !facet.on(Backend::Vm) {
-            return Err(SymplexError::NotImplemented(format!(
+            return Err(SymplexError::unsupported(format!(
                 "cannot compile `Apply({name}, …)` to a numerical function{}",
                 facet.elsewhere(Backend::Vm)
             )));
@@ -1452,7 +1450,7 @@ impl<'a> Emitter<'a> {
                 self.binary(*a, *b, inst);
             }
             VmLowering::Unsupported => {
-                return Err(SymplexError::NotImplemented(format!(
+                return Err(SymplexError::unsupported(format!(
                     "cannot compile `Apply({name}, …)` to a numerical function"
                 )));
             }

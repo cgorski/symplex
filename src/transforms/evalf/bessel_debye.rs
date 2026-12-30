@@ -305,11 +305,9 @@ fn overflow(kind: Kind, lg2: f64) -> SymplexError {
         Kind::I => "besseli",
         Kind::K => "besselk",
     };
-    SymplexError::Unevaluable {
-        reason: format!(
-            "{what}: the value (about 2^{lg2:.3e}) overflows the arbitrary-precision exponent range"
-        ),
-    }
+    SymplexError::unevaluable(format!(
+        "{what}: the value (about 2^{lg2:.3e}) overflows the arbitrary-precision exponent range"
+    ))
 }
 
 /// `ν^ν e^(−ν)/Γ(ν + 1)` as its logarithm `ν ln ν − ν − ln Γ(ν + 1)` at `lp` bits.

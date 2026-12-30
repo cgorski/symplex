@@ -114,9 +114,7 @@ pub(super) fn arb_si_ci(
 ) -> Result<(BigFloat, BigFloat), SymplexError> {
     let prec = w.bits();
     if x.is_nan() || x.is_inf_pos() || x.is_inf_neg() {
-        return Err(SymplexError::Unevaluable {
-            reason: "Si/Ci of special float value".into(),
-        });
+        return Err(SymplexError::unevaluable("Si/Ci of special float value"));
     }
     let x_f64 = f64_of(x)?;
     let x_abs = x_f64.abs();
@@ -130,9 +128,9 @@ pub(super) fn arb_si_ci(
         };
     }
     if !want_si && x.is_negative() {
-        return Err(SymplexError::Unevaluable {
-            reason: "Ci requires a positive argument here".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "Ci requires a positive argument here",
+        ));
     }
 
     // Far out `f`, `g` are below `2^−wp` next to π/2: `Si(x) = ±π/2`; `Ci(x)
@@ -284,9 +282,9 @@ pub(super) fn arb_si_ci(
 pub(super) fn arb_ei(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if x.is_nan() || x.is_inf_pos() || x.is_inf_neg() || x.is_zero() {
-        return Err(SymplexError::Unevaluable {
-            reason: "Ei of zero or special float value".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "Ei of zero or special float value",
+        ));
     }
     let x_f64 = f64_of(x)?;
     let x_abs = x_f64.abs();

@@ -58,10 +58,10 @@ pub(super) fn cancellation_cap(wp: usize) -> usize {
 /// `working_precision`).  The routines below `arb_*` raise it at their own
 /// working precision; [`requested_at`] restates it at the caller's.
 pub(super) fn special_exhausted(prec: usize) -> SymplexError {
-    SymplexError::PrecisionExhausted {
-        requested: u32::try_from(prec.saturating_sub(64) * 10 / 34).unwrap_or(u32::MAX),
-        achieved: 0,
-    }
+    SymplexError::precision_exhausted(
+        u32::try_from(prec.saturating_sub(64) * 10 / 34).unwrap_or(u32::MAX),
+        0,
+    )
 }
 
 /// A [`SymplexError::PrecisionExhausted`] from inside a special function,
@@ -174,13 +174,13 @@ fn uppergamma_cf_fraction(
         }
     }
     if !converged {
-        return Err(SymplexError::ComputationFailed {
-            operation: "evalf",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "evalf",
+            format!(
                 "continued fraction for the incomplete gamma function did not converge in \
                  {max_iter} steps"
             ),
-        });
+        ));
     }
     Ok((h, wp))
 }

@@ -892,13 +892,13 @@ impl<O: MonomialOrd> MultiPoly<O> {
             den_bits = den_bits.saturating_add(q.saturating_mul(d));
         }
         if bits > MAX_VALUE_BITS || den_bits > MAX_DENOMINATOR_BITS {
-            return Err(SymplexError::ComputationFailed {
-                operation: "MultiPoly::eval",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "MultiPoly::eval",
+                format!(
                     "the value has powers of about {bits} bits ({den_bits} in the denominator): \
                      at most 2^27 (2^22) are formed"
                 ),
-            });
+            ));
         }
         Ok(ZPoly::from_multipoly(self).eval(values))
     }

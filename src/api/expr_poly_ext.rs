@@ -1107,16 +1107,16 @@ impl Expr<Numeric> {
         let var_id = self.checked_id(var);
         let inner = self.inner.read();
         let f = expr_to_poly(&inner.arena, self.raw_id(), var_id).ok_or_else(|| {
-            SymplexError::InvalidArgument {
-                operation: "nroots",
-                reason: "expression is not a polynomial in the given variable".into(),
-            }
+            SymplexError::invalid_argument(
+                "nroots",
+                "expression is not a polynomial in the given variable",
+            )
         })?;
         if f.degree().unwrap_or(0) == 0 {
-            return Err(SymplexError::InvalidArgument {
-                operation: "nroots",
-                reason: "polynomial must have degree ≥ 1".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "nroots",
+                "polynomial must have degree ≥ 1",
+            ));
         }
         // ~3.33 bits per decimal digit, plus guard bits; never below 128.
         let prec_bits = ((digits.clamp(1, 200) as f64) * 3.33).ceil() as usize + 64;
@@ -1124,13 +1124,13 @@ impl Expr<Numeric> {
         let roots = crate::poly::roots::nroots_f64(&f, prec_bits);
         let degree = f.degree().unwrap_or(0);
         if roots.len() < degree {
-            return Err(SymplexError::ComputationFailed {
-                operation: "nroots",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "nroots",
+                format!(
                     "the roots of a polynomial of degree {degree} at {prec_bits} bits are beyond \
                      the work bound of the iteration"
                 ),
-            });
+            ));
         }
         Ok(roots)
     }

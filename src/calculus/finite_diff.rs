@@ -254,14 +254,14 @@ pub fn apply_finite_diff(
     x0: &Ex,
 ) -> Result<Ex, SymplexError> {
     if x_list.is_empty() || x_list.len() != y_list.len() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "apply_finite_diff",
-            reason: format!(
+        return Err(SymplexError::invalid_argument(
+            "apply_finite_diff",
+            format!(
                 "x_list ({}) and y_list ({}) must be non-empty and of equal length",
                 x_list.len(),
                 y_list.len()
             ),
-        });
+        ));
     }
     let ctx = ctx_of(x_list, x0);
     let xs: Vec<ExprId> = x_list.iter().map(|x| x0.checked_id(x)).collect();

@@ -862,10 +862,10 @@ impl Expr<Numeric> {
                 .into_iter()
                 .next()
             else {
-                return Err(SymplexError::ComputationFailed {
-                    operation: OP,
-                    reason: "to_multipolys returned no polynomial for one input".into(),
-                });
+                return Err(SymplexError::computation_failed(
+                    OP,
+                    "to_multipolys returned no polynomial for one input",
+                ));
             };
             (f, to_multipolys(arena, &basis_ids, &var_ids, OP)?)
         };
@@ -1086,10 +1086,10 @@ impl Expr<Numeric> {
         }
         let (lc, factors) =
             crate::poly::factor_zassenhaus::factor_mod_p(&f, p).ok_or_else(|| {
-                SymplexError::ComputationFailed {
-                    operation: OP,
-                    reason: "factor_mod_p rejected a valid modulus and polynomial".into(),
-                }
+                SymplexError::computation_failed(
+                    OP,
+                    "factor_mod_p rejected a valid modulus and polynomial",
+                )
             })?;
         let (lc_id, factor_ids) = {
             let mut inner = self.inner.write();

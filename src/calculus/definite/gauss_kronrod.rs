@@ -304,10 +304,10 @@ pub(crate) fn quadrature_report(
     opts: &QuadOpts,
 ) -> Result<(QuadResult, bool), SymplexError> {
     if a.is_nan() || b.is_nan() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "integrate_numeric",
-            reason: "integration bounds must not be NaN".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "integrate_numeric",
+            "integration bounds must not be NaN",
+        ));
     }
     if a == b {
         return Ok((
@@ -406,10 +406,10 @@ fn plain_report(
             };
             quadrature_finite_report(&g, 0.0, 1.0, opts, raw, floor)
         }
-        (false, false) => Err(SymplexError::ComputationFailed {
-            operation: "integrate_numeric",
-            reason: "the whole real line is split at 0 before the bisection".into(),
-        }),
+        (false, false) => Err(SymplexError::computation_failed(
+            "integrate_numeric",
+            "the whole real line is split at 0 before the bisection",
+        )),
     }
 }
 
@@ -521,10 +521,10 @@ pub(crate) fn quadrature_resolved(
     smoothing: bool,
 ) -> Result<Option<QuadResult>, SymplexError> {
     if a.is_nan() || b.is_nan() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "integrate_numeric",
-            reason: "integration bounds must not be NaN".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "integrate_numeric",
+            "integration bounds must not be NaN",
+        ));
     }
     if f64_narrow(a, b) {
         return Ok(None);
@@ -618,10 +618,10 @@ pub(crate) fn quadrature_breakpoints(
         if let (Some(lower), Some(upper)) = (lower, upper)
             && let Some(reason) = pole_divergence_in(arena, f, x, &lower, &upper)
         {
-            return Err(SymplexError::Divergent {
-                operation: "evalf",
-                reason: format!("the definite integral diverges: {reason}"),
-            });
+            return Err(SymplexError::divergent(
+                "evalf",
+                format!("the definite integral diverges: {reason}"),
+            ));
         }
     }
     let ends = match exact {
@@ -1666,9 +1666,11 @@ fn quadrature_finite_report(
     raw: bool,
     floor: Floor<'_>,
 ) -> Result<(QuadResult, bool), SymplexError> {
-    let nonfinite_err = |x: f64| SymplexError::ComputationFailed {
-        operation: "integrate_numeric",
-        reason: format!("integrand is not finite near x = {x:e}"),
+    let nonfinite_err = |x: f64| {
+        SymplexError::computation_failed(
+            "integrate_numeric",
+            format!("integrand is not finite near x = {x:e}"),
+        )
     };
     // Segments narrower than this cannot be bisected meaningfully: the
     // Kronrod nodes would round onto the endpoints in `f64`.
@@ -1706,9 +1708,8 @@ fn quadrature_finite_report(
             .iter()
             .enumerate()
             .max_by(|x, y| x.1.err.partial_cmp(&y.1.err).unwrap_or(Ordering::Equal))
-            .ok_or_else(|| SymplexError::ComputationFailed {
-                operation: "integrate_numeric",
-                reason: "empty work queue".into(),
+            .ok_or_else(|| {
+                SymplexError::computation_failed("integrate_numeric", "empty work queue")
             })?;
         // Two segments of 15 nodes each.
         crate::base::budget::check(2, "integrate_numeric")?;
@@ -1738,12 +1739,10 @@ fn quadrature_finite_report(
     }
 
     if !total_value.is_finite() || !total_err.is_finite() {
-        return Err(SymplexError::ComputationFailed {
-            operation: "integrate_numeric",
-            reason:
-                "quadrature did not produce a finite estimate (integrand non-finite or divergent)"
-                    .into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "integrate_numeric",
+            "quadrature did not produce a finite estimate (integrand non-finite or divergent)",
+        ));
     }
     let resolved = !floor_hit;
     Ok((

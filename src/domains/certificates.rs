@@ -151,9 +151,11 @@ pub(crate) mod serial {
     }
 
     pub(crate) fn q_from_str(s: &str, operation: &'static str) -> Result<Q, SymplexError> {
-        let bad = || SymplexError::InvalidArgument {
-            operation,
-            reason: format!("malformed rational `{s}` (expected `p/q`)"),
+        let bad = || {
+            SymplexError::invalid_argument(
+                operation,
+                format!("malformed rational `{s}` (expected `p/q`)"),
+            )
         };
         let (n, d) = s.split_once('/').unwrap_or((s, "1"));
         let n: BigInt = n.trim().parse().map_err(|_| bad())?;
@@ -555,10 +557,7 @@ impl BoxCertificate {
     /// verification.
     pub fn from_data(ctx: &Context, data: &BoxCertificateData) -> Result<Self, SymplexError> {
         const OP: &str = "BoxCertificate::from_data";
-        let bad = |reason: String| SymplexError::InvalidArgument {
-            operation: OP,
-            reason,
-        };
+        let bad = |reason: String| SymplexError::invalid_argument(OP, reason);
         let bounds: Vec<BoxBound> = data
             .bounds
             .iter()
@@ -637,10 +636,8 @@ impl BoxCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data()).map_err(|e| SymplexError::ComputationFailed {
-            operation: "BoxCertificate::to_json",
-            reason: e.to_string(),
-        })
+        serde_json::to_string(&self.to_data())
+            .map_err(|e| SymplexError::computation_failed("BoxCertificate::to_json", e.to_string()))
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
@@ -650,11 +647,12 @@ impl BoxCertificate {
     /// [`SymplexError::InvalidArgument`] for malformed JSON or data that
     /// does not verify.
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: BoxCertificateData =
-            serde_json::from_str(json).map_err(|e| SymplexError::InvalidArgument {
-                operation: "BoxCertificate::from_json",
-                reason: format!("malformed JSON: {e}"),
-            })?;
+        let data: BoxCertificateData = serde_json::from_str(json).map_err(|e| {
+            SymplexError::invalid_argument(
+                "BoxCertificate::from_json",
+                format!("malformed JSON: {e}"),
+            )
+        })?;
         Self::from_data(ctx, &data)
     }
 }
@@ -1043,12 +1041,10 @@ fn handelman_search(
                 square: square.cloned(),
             };
             if !cert.verify() {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "prove_nonnegative_on_box",
-                    reason:
-                        "the LP solution did not reproduce the goal under exact re-verification"
-                            .into(),
-                });
+                return Err(SymplexError::computation_failed(
+                    "prove_nonnegative_on_box",
+                    "the LP solution did not reproduce the goal under exact re-verification",
+                ));
             }
             Ok(Ok(cert))
         }
@@ -1119,10 +1115,7 @@ impl Poly {
         basis: &[&Poly],
     ) -> Result<Feasibility, SymplexError> {
         const OP: &str = "Poly::express_as_nonneg_combination";
-        let bad = |reason: &str| SymplexError::InvalidArgument {
-            operation: OP,
-            reason: reason.into(),
-        };
+        let bad = |reason: &str| SymplexError::invalid_argument(OP, reason);
         if basis.is_empty() {
             return Err(bad("basis must not be empty"));
         }
@@ -1269,10 +1262,7 @@ impl HalfLineCertificate {
     /// verification.
     pub fn from_data(ctx: &Context, data: &HalfLineCertificateData) -> Result<Self, SymplexError> {
         const OP: &str = "HalfLineCertificate::from_data";
-        let bad = |reason: String| SymplexError::InvalidArgument {
-            operation: OP,
-            reason,
-        };
+        let bad = |reason: String| SymplexError::invalid_argument(OP, reason);
         let var = ctx.from_tree(&data.var);
         let goal_ex = ctx.from_tree(&data.goal);
         let goal = Poly::new(&goal_ex, &[&var])
@@ -1335,9 +1325,8 @@ impl HalfLineCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data()).map_err(|e| SymplexError::ComputationFailed {
-            operation: "HalfLineCertificate::to_json",
-            reason: e.to_string(),
+        serde_json::to_string(&self.to_data()).map_err(|e| {
+            SymplexError::computation_failed("HalfLineCertificate::to_json", e.to_string())
         })
     }
 
@@ -1348,11 +1337,12 @@ impl HalfLineCertificate {
     /// [`SymplexError::InvalidArgument`] for malformed JSON or data that
     /// does not verify.
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: HalfLineCertificateData =
-            serde_json::from_str(json).map_err(|e| SymplexError::InvalidArgument {
-                operation: "HalfLineCertificate::from_json",
-                reason: format!("malformed JSON: {e}"),
-            })?;
+        let data: HalfLineCertificateData = serde_json::from_str(json).map_err(|e| {
+            SymplexError::invalid_argument(
+                "HalfLineCertificate::from_json",
+                format!("malformed JSON: {e}"),
+            )
+        })?;
         Self::from_data(ctx, &data)
     }
 
@@ -1676,10 +1666,8 @@ pub fn prove_nonnegative_on_halfline(
     ray: Ray,
     max_polya_power: u32,
 ) -> Result<HalfLineOutcome, SymplexError> {
-    let bad = |reason: &str| SymplexError::InvalidArgument {
-        operation: "prove_nonnegative_on_halfline",
-        reason: reason.into(),
-    };
+    let bad =
+        |reason: &str| SymplexError::invalid_argument("prove_nonnegative_on_halfline", reason);
     let a_ex = a.eval();
     let a_q = a_ex
         .as_rational()
@@ -1795,10 +1783,10 @@ impl RealLineCertificate {
             lower: HalfLineCertificate::from_data(ctx, &data.lower)?,
         };
         if !cert.verify() {
-            return Err(SymplexError::InvalidArgument {
-                operation: "RealLineCertificate::from_data",
-                reason: "the two halves do not verify as one certificate".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "RealLineCertificate::from_data",
+                "the two halves do not verify as one certificate",
+            ));
         }
         Ok(cert)
     }
@@ -1809,9 +1797,8 @@ impl RealLineCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string_pretty(&self.to_data()).map_err(|e| SymplexError::ComputationFailed {
-            operation: "RealLineCertificate::to_json",
-            reason: e.to_string(),
+        serde_json::to_string_pretty(&self.to_data()).map_err(|e| {
+            SymplexError::computation_failed("RealLineCertificate::to_json", e.to_string())
         })
     }
 
@@ -1821,11 +1808,9 @@ impl RealLineCertificate {
     ///
     /// As [`from_data`](Self::from_data); `InvalidArgument` for malformed JSON.
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: RealLineCertificateData =
-            serde_json::from_str(json).map_err(|e| SymplexError::InvalidArgument {
-                operation: "RealLineCertificate::from_json",
-                reason: e.to_string(),
-            })?;
+        let data: RealLineCertificateData = serde_json::from_str(json).map_err(|e| {
+            SymplexError::invalid_argument("RealLineCertificate::from_json", e.to_string())
+        })?;
         Self::from_data(ctx, &data)
     }
 

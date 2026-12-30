@@ -495,10 +495,8 @@ impl SosCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data()).map_err(|e| SymplexError::ComputationFailed {
-            operation: OP,
-            reason: e.to_string(),
-        })
+        serde_json::to_string(&self.to_data())
+            .map_err(|e| SymplexError::computation_failed(OP, e.to_string()))
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
@@ -878,10 +876,10 @@ impl SosProblem {
         let (r, pivots) = aug.rref_limited(w);
         let rank = pivots.len();
         if (rank..m).any(|i| !r[(i, w)].is_zero()) {
-            return Err(SymplexError::ComputationFailed {
-                operation: OP,
-                reason: "the reduced constraint system is inconsistent (the numerical kernel was not an exact face)".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                OP,
+                "the reduced constraint system is inconsistent (the numerical kernel was not an exact face)",
+            ));
         }
         // Keep the RREF rows: an equivalent, independent constraint set.
         self.constraints = (0..rank)

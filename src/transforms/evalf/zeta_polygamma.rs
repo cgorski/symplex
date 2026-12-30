@@ -18,9 +18,7 @@ use super::*;
 pub(super) fn arb_zeta(s: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if s.is_nan() || s.is_inf_neg() {
-        return Err(SymplexError::Unevaluable {
-            reason: "zeta of special float value".into(),
-        });
+        return Err(SymplexError::unevaluable("zeta of special float value"));
     }
     if s.is_inf_pos() {
         return Ok(BigFloat::from_i32(1, prec));
@@ -380,9 +378,9 @@ pub(super) fn arb_polygamma(
     _cc: &mut Consts,
 ) -> Result<BigFloat, SymplexError> {
     if x.is_nan() || x.is_inf_pos() || x.is_inf_neg() {
-        return Err(SymplexError::Unevaluable {
-            reason: "polygamma of special float value".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "polygamma of special float value",
+        ));
     }
     let cap = cancellation_cap(prec);
     let mut extra = 32;
@@ -446,10 +444,9 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
     // then `ComputationFailed` raised, for `polygamma(100, erfi(−5))`).
     let max_steps = 10 * wp + 1_000_000;
     if bf_lt(x, &BigFloat::from_i128(-(max_steps as i128), wp)) {
-        return Err(SymplexError::NotImplemented(
+        return Err(SymplexError::unsupported(
             "polygamma of an argument far left of 0 (the argument shift would take more \
-             than a million steps)"
-                .into(),
+             than a million steps)",
         ));
     }
     let mut xw = x.clone();
@@ -469,8 +466,8 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
         xw = xw.add(&one, exact, RM);
         steps += 1;
         if steps > max_steps {
-            return Err(SymplexError::NotImplemented(
-                "polygamma: the argument shift did not terminate".into(),
+            return Err(SymplexError::unsupported(
+                "polygamma: the argument shift did not terminate",
             ));
         }
     }

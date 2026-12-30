@@ -78,20 +78,16 @@ fn ln_gamma_f64(y: f64) -> f64 {
 }
 
 fn overflow(what: &str, lg: f64) -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: format!(
-            "{what}: the value (about 2^{lg:.3e}) overflows the arbitrary-precision exponent range"
-        ),
-    }
+    SymplexError::unevaluable(format!(
+        "{what}: the value (about 2^{lg:.3e}) overflows the arbitrary-precision exponent range"
+    ))
 }
 
 fn out_of_range(what: &str, lg: f64) -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: format!(
-            "{what} of large order: the factor (x/2)^nu/Gamma(nu + 1) (about 2^{lg:.3e}) is \
+    SymplexError::unevaluable(format!(
+        "{what} of large order: the factor (x/2)^nu/Gamma(nu + 1) (about 2^{lg:.3e}) is \
              beyond the arbitrary-precision exponent range"
-        ),
-    }
+    ))
 }
 
 /// `log₂` bounds of the magnitude of a series.
@@ -249,7 +245,7 @@ pub(super) fn refuse_long_i_series(nu: f64, x: f64) -> Result<(), SymplexError> 
     let nu = nu.abs();
     let peak = ((nu * nu + x * x).sqrt() - nu) / 2.0;
     if !peak.is_finite() || peak > MAX_TERMS {
-        return Err(SymplexError::NotImplemented(format!(
+        return Err(SymplexError::unsupported(format!(
             "besseli of order {nu:e} at {x:e}: the ascending series would take more than \
              {MAX_TERMS:e} terms (no uniform asymptotic expansion)"
         )));

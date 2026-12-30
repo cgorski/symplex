@@ -179,10 +179,10 @@ pub fn try_convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Result<Vec<Q>, Symp
     let linear = (a.len() - 1).saturating_add(b.len());
     let cap = linear.max(crate::base::cast::MAX_DENSE_LIST);
     let Some(n) = crate::base::cast::bounded_len(n, cap) else {
-        return Err(SymplexError::ComputationFailed {
-            operation: "convolution_cyclic",
-            reason: format!("a cyclic length of {n} entries is too long to lay out"),
-        });
+        return Err(SymplexError::computation_failed(
+            "convolution_cyclic",
+            format!("a cyclic length of {n} entries is too long to lay out"),
+        ));
     };
     let mut out = vec![Ratio::zero(); n];
     for (i, v) in convolution(a, b).into_iter().enumerate() {
@@ -292,7 +292,7 @@ struct NttPlan {
 impl NttPlan {
     /// A plan for sequences of length `len` (padded to a power of two).
     fn new(prime: BigInt, len: usize, operation: &'static str) -> Result<Self, SymplexError> {
-        let invalid = |reason: String| SymplexError::InvalidArgument { operation, reason };
+        let invalid = |reason: String| SymplexError::invalid_argument(operation, reason);
         if !isprime(prime.clone()) {
             return Err(invalid(format!("modulus {prime} is not prime")));
         }
@@ -313,9 +313,11 @@ impl NttPlan {
             )));
         }
         // p is prime, so (ℤ/pℤ)× is cyclic and a generator exists.
-        let g = primitive_root(prime.clone()).ok_or_else(|| SymplexError::ComputationFailed {
-            operation,
-            reason: format!("no primitive root modulo the prime {prime}"),
+        let g = primitive_root(prime.clone()).ok_or_else(|| {
+            SymplexError::computation_failed(
+                operation,
+                format!("no primitive root modulo the prime {prime}"),
+            )
         })?;
         let root = g.modpow(&(&p_minus_1 / n), &prime);
         Ok(NttPlan { prime, n, root })
@@ -324,10 +326,7 @@ impl NttPlan {
     /// The root for the inverse transform, `ω⁻¹`.
     fn inverse_root(&self, operation: &'static str) -> Result<BigInt, SymplexError> {
         mod_inverse(self.root.clone(), self.prime.clone()).ok_or_else(|| {
-            SymplexError::ComputationFailed {
-                operation,
-                reason: "root of unity not invertible".to_string(),
-            }
+            SymplexError::computation_failed(operation, "root of unity not invertible")
         })
     }
 }
@@ -394,10 +393,7 @@ fn ntt_with_plan(
     }
     if inverse {
         let inv_n = mod_inverse(BigInt::from(n), p.clone()).ok_or_else(|| {
-            SymplexError::ComputationFailed {
-                operation,
-                reason: "transform length not invertible modulo p".to_string(),
-            }
+            SymplexError::computation_failed(operation, "transform length not invertible modulo p")
         })?;
         for x in &mut v {
             *x = (&*x * &inv_n) % p;

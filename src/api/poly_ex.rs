@@ -1661,9 +1661,11 @@ impl Poly {
         let replacement = var + a;
         let shifted = self.to_ex().subs(var, &replacement);
         let gens: Vec<&Ex> = self.gens.iter().collect();
-        Poly::new(&shifted, &gens).ok_or_else(|| SymplexError::ComputationFailed {
-            operation: "Poly::shift",
-            reason: "shifted expression is not polynomial in the generators".into(),
+        Poly::new(&shifted, &gens).ok_or_else(|| {
+            SymplexError::computation_failed(
+                "Poly::shift",
+                "shifted expression is not polynomial in the generators",
+            )
         })
     }
 }

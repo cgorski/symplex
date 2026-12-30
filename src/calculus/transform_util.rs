@@ -443,10 +443,10 @@ pub(crate) fn require_symbol(
     if matches!(arena.node(id), ExprNode::Symbol(_)) {
         Ok(())
     } else {
-        Err(SymplexError::InvalidArgument {
+        Err(SymplexError::invalid_argument(
             operation,
-            reason: format!("{what} must be a symbol, got {}", arena.display(id)),
-        })
+            format!("{what} must be a symbol, got {}", arena.display(id)),
+        ))
     }
 }
 
@@ -633,11 +633,8 @@ mod tests {
         let err = require_symbol(&a, two, "op", "the variable").unwrap_err();
         assert_eq!(
             err.to_string(),
-            SymplexError::InvalidArgument {
-                operation: "op",
-                reason: "the variable must be a symbol, got 2".into()
-            }
-            .to_string()
+            SymplexError::invalid_argument("op", "the variable must be a symbol, got 2")
+                .to_string()
         );
         assert!(symbol_id(&a, t, "op", "t").is_ok());
         assert!(matches!(

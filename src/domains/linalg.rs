@@ -221,10 +221,10 @@ pub(crate) fn rref_solve(
     let n_vars = unknowns.len();
     let m = rows.len();
     if m == 0 || n_vars == 0 {
-        return Err(SymplexError::InvalidArgument {
-            operation: "linsolve",
-            reason: "need at least one equation and one unknown".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "linsolve",
+            "need at least one equation and one unknown",
+        ));
     }
     // Augmented matrix.
     let mut mat: Vec<Vec<Ex>> = rows
@@ -238,10 +238,10 @@ pub(crate) fn rref_solve(
     let ncols = n_vars + 1;
     for r in &mat {
         if r.len() != ncols {
-            return Err(SymplexError::InvalidArgument {
-                operation: "linsolve",
-                reason: "row length does not match number of unknowns".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "linsolve",
+                "row length does not match number of unknowns",
+            ));
         }
     }
 
@@ -366,13 +366,13 @@ pub(crate) fn rref_solve(
         }
     }
     if let Some(rhs) = undecided {
-        return Err(SymplexError::ComputationFailed {
-            operation: "linsolve",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "linsolve",
+            format!(
                 "cannot decide whether {rhs} is 0, so whether the system is consistent \
                  (a row of zero coefficients has it as right-hand side)"
             ),
-        });
+        ));
     }
 
     let pivot_set: std::collections::HashSet<usize> = pivots.iter().copied().collect();
@@ -458,10 +458,10 @@ pub(crate) fn linsolve_symbolic(
     vars: &[Ex],
 ) -> Result<SymbolicLinearResult, SymplexError> {
     if eqs.is_empty() || vars.is_empty() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "linsolve",
-            reason: "need at least one equation and one unknown".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "linsolve",
+            "need at least one equation and one unknown",
+        ));
     }
     let first = &eqs[0];
     let var_ids: Vec<ExprId> = vars.iter().map(|v| first.checked_id(v)).collect();
@@ -481,10 +481,10 @@ pub(crate) fn linsolve_symbolic(
                 None => {
                     let shown = arena.display(eq).to_string();
                     drop(guard);
-                    return Err(SymplexError::InvalidArgument {
-                        operation: "linsolve",
-                        reason: format!("equation {k} is not linear in the unknowns: {shown}"),
-                    });
+                    return Err(SymplexError::invalid_argument(
+                        "linsolve",
+                        format!("equation {k} is not linear in the unknowns: {shown}"),
+                    ));
                 }
             }
         }

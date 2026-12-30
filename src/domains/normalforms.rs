@@ -53,7 +53,7 @@ use crate::domains::matrix::Matrix;
 fn integer_matrix(m: &Matrix, operation: &'static str) -> Result<ZMatrix, SymplexError> {
     ZMatrix::try_from(m).map_err(|e| match e {
         SymplexError::InvalidArgument { reason, .. } => {
-            SymplexError::InvalidArgument { operation, reason }
+            SymplexError::invalid_argument(operation, reason)
         }
         other => other,
     })

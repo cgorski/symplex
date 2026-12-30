@@ -374,9 +374,9 @@ fn arb_bessel_j_classic(
             // J_n(0) = 0 for n > 0
             Ok(BigFloat::new(prec))
         } else {
-            Err(SymplexError::Unevaluable {
-                reason: "BesselJ at x=0 with negative order".into(),
-            })
+            Err(SymplexError::unevaluable(
+                "BesselJ at x=0 with negative order",
+            ))
         };
     }
 
@@ -385,9 +385,9 @@ fn arb_bessel_j_classic(
     // Before 0.30 the power series took `|x/2|^ν` and returned a real
     // number: `besselj(−1/2, −1)` was `0.431…`, truly `−0.431…·i`.
     if x.is_negative() && !order.is_int() {
-        return Err(SymplexError::Unevaluable {
-            reason: "BesselJ of negative argument with non-integer order is complex".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "BesselJ of negative argument with non-integer order is complex",
+        ));
     }
     let x_f64 = f64_of(x)?;
     let order_f64 = f64_of(order)?;
@@ -416,9 +416,9 @@ fn arb_bessel_j_classic(
     if x_f64.abs() >= hankel_threshold(wp, order_f64.abs()) {
         if x.is_negative() {
             if !is_int_order {
-                return Err(SymplexError::Unevaluable {
-                    reason: "BesselJ of negative argument with non-integer order is complex".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "BesselJ of negative argument with non-integer order is complex",
+                ));
             }
             let j = arb_bessel_j(order, &x.abs(), w)?;
             return Ok(if bessel_order::is_odd(order) {
@@ -534,11 +534,10 @@ fn arb_bessel_j_classic(
 
         let r = prefix.mul(&sum, wp, RM);
         if large && (r.is_zero() || r.is_inf()) {
-            return Err(SymplexError::Unevaluable {
-                reason: "besselj of large order: the value leaves the arbitrary-precision \
-                         exponent range"
-                    .into(),
-            });
+            return Err(SymplexError::unevaluable(
+                "besselj of large order: the value leaves the arbitrary-precision \
+                         exponent range",
+            ));
         }
         // The alternating sum cancels (wholly, next to a zero of `J_ν`): its
         // error is a part of its terms, not of the value.
@@ -636,9 +635,7 @@ fn arb_bessel_y_classic(
     let wp = prec + guard;
 
     if x.is_zero() || x.is_negative() {
-        return Err(SymplexError::Unevaluable {
-            reason: "BesselY undefined at x ≤ 0".into(),
-        });
+        return Err(SymplexError::unevaluable("BesselY undefined at x ≤ 0"));
     }
 
     refuse_bessel_argument(x, prec)?;
@@ -857,7 +854,7 @@ impl NeumannCoefficients {
 /// `Y_n` or `K_n` of a large order where [`bessel_order::neumann_leading`]
 /// does not apply (`x² > 2(n − 1)`): the full series would take `n` steps.
 fn large_order_refused(what: &str, order: f64, x: f64) -> SymplexError {
-    SymplexError::NotImplemented(format!(
+    SymplexError::unsupported(format!(
         "{what} of integer order {order:e} at {x:e} (above sqrt(2n)): the Neumann series would \
          take n terms (no uniform asymptotic expansion)"
     ))
@@ -897,16 +894,16 @@ fn bessel_i_series(
         } else if order_f64 > 0.0 {
             Ok(BigFloat::new(wp))
         } else {
-            Err(SymplexError::Unevaluable {
-                reason: "BesselI at x=0 with negative order".into(),
-            })
+            Err(SymplexError::unevaluable(
+                "BesselI at x=0 with negative order",
+            ))
         };
     }
 
     if !is_int_order && x.is_negative() {
-        return Err(SymplexError::Unevaluable {
-            reason: "BesselI of negative argument with non-integer order is complex".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "BesselI of negative argument with non-integer order is complex",
+        ));
     }
     let one = BigFloat::from_i32(1, wp);
     let x_f64 = f64_of(x)?.abs();
@@ -981,11 +978,10 @@ fn bessel_i_series(
     }
     let r = prefix.mul(&sum, wp, RM);
     if large && (r.is_zero() || r.is_inf()) {
-        return Err(SymplexError::Unevaluable {
-            reason: "besseli of large order: the value leaves the arbitrary-precision exponent \
-                     range"
-                .into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "besseli of large order: the value leaves the arbitrary-precision exponent \
+                     range",
+        ));
     }
     w.charge(seen.error(wp, accuracy::part_lg(&prefix)));
     Ok(r)
@@ -1096,9 +1092,9 @@ fn arb_bessel_i_classic(
     if x_abs >= hankel_threshold(wp, order_f64.abs()) {
         if x.is_negative() {
             if !order.is_int() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "BesselI of negative argument with non-integer order is complex".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "BesselI of negative argument with non-integer order is complex",
+                ));
             }
             let v = arb_bessel_i(order, &x.abs(), w)?;
             return Ok(if bessel_order::is_odd(order) {
@@ -1211,9 +1207,7 @@ fn arb_bessel_k_classic(
 ) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if x.is_zero() || x.is_negative() || x.is_nan() {
-        return Err(SymplexError::Unevaluable {
-            reason: "BesselK undefined at x ≤ 0".into(),
-        });
+        return Err(SymplexError::unevaluable("BesselK undefined at x ≤ 0"));
     }
     let base_wp = prec + 32;
     let x_f64 = f64_of(x)?;

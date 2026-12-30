@@ -477,15 +477,15 @@ pub fn is_solenoidal(field: &Matrix, vars: &[&Ex]) -> Option<bool> {
 /// ```
 pub fn scalar_potential(field: &Matrix, vars: &[&Ex]) -> Result<Ex, SymplexError> {
     if field.ncols() != 1 || field.nrows() != vars.len() || vars.is_empty() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "scalar_potential",
-            reason: format!(
+        return Err(SymplexError::invalid_argument(
+            "scalar_potential",
+            format!(
                 "field must be an n×1 column vector with n == vars.len() (got {}×{} and {} variables)",
                 field.nrows(),
                 field.ncols(),
                 vars.len()
             ),
-        });
+        ));
     }
     let ctx = vars[0].context();
     let mut phi = ctx.zero();
@@ -494,15 +494,17 @@ pub fn scalar_potential(field: &Matrix, vars: &[&Ex]) -> Result<Ex, SymplexError
         if residual.is_zero_structural() {
             continue;
         }
-        let anti = residual
-            .try_integrate(var)
-            .map_err(|e| SymplexError::ComputationFailed {
-                operation: "scalar_potential",
-                reason: format!("could not integrate component {i} ({residual}): {e}"),
-            })?;
-        let anti = generic_branches(&anti, var).ok_or_else(|| SymplexError::ComputationFailed {
-            operation: "scalar_potential",
-            reason: format!("the antiderivative of component {i} is piecewise in {var}: {anti}"),
+        let anti = residual.try_integrate(var).map_err(|e| {
+            SymplexError::computation_failed(
+                "scalar_potential",
+                format!("could not integrate component {i} ({residual}): {e}"),
+            )
+        })?;
+        let anti = generic_branches(&anti, var).ok_or_else(|| {
+            SymplexError::computation_failed(
+                "scalar_potential",
+                format!("the antiderivative of component {i} is piecewise in {var}: {anti}"),
+            )
         })?;
         phi = (&phi + &anti).expand();
     }
@@ -510,15 +512,15 @@ pub fn scalar_potential(field: &Matrix, vars: &[&Ex]) -> Result<Ex, SymplexError
     for (i, var) in vars.iter().enumerate() {
         let diff = (&phi.diff(var) - field.get(i, 0)).expand().simplify();
         if !diff.is_zero_structural() {
-            return Err(SymplexError::ComputationFailed {
-                operation: "scalar_potential",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "scalar_potential",
+                format!(
                     "field is not conservative: ∂φ/∂{} − F_{} = {} ≠ 0",
                     var,
                     i + 1,
                     diff
                 ),
-            });
+            ));
         }
     }
     Ok(phi)

@@ -543,10 +543,10 @@ impl Polytope {
         // Tight indices come from the enumeration over `self.halfspaces`
         // (or a `Clip` built from this very polytope), so they are `< m`.
         if verts.iter().any(|(_, t)| t.iter().any(|&i| i >= m)) {
-            return Err(SymplexError::ComputationFailed {
-                operation: OP,
-                reason: "vertex cache refers to a half-space outside the description".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                OP,
+                "vertex cache refers to a half-space outside the description",
+            ));
         }
         // A trivial `h` (a = 0) has no hyperplane: it is never tight, and
         // every vertex is on the same side.

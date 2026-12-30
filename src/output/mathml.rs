@@ -209,7 +209,7 @@ fn apply(head: &str, args: &[&str]) -> String {
 // ═══════════════════════════════════════════════════════════════════════════
 
 fn unsupported(what: &str) -> SymplexError {
-    SymplexError::NotImplemented(format!("to_mathml: no presentation for {what}"))
+    SymplexError::unsupported(format!("to_mathml: no presentation for {what}"))
 }
 
 /// Rendered children, looked up by id.

@@ -13,9 +13,7 @@ use super::*;
 // difference of nearly equal quantities loses digits.
 
 pub(super) fn unevaluable(reason: impl Into<String>) -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: reason.into(),
-    }
+    SymplexError::unevaluable(reason)
 }
 
 /// The refusal of a value that is infinite at the arguments the route
@@ -25,9 +23,7 @@ pub(super) fn unevaluable(reason: impl Into<String>) -> SymplexError {
 /// no finite value or limit there (`Γ(a, 0)` for `Re a < 0`, not `Re a =
 /// 0`, where it oscillates).
 pub(super) fn infinite(reason: impl Into<String>) -> SymplexError {
-    SymplexError::Infinite {
-        reason: reason.into(),
-    }
+    SymplexError::infinite(reason)
 }
 
 /// The refusal of `f(a, 0)` for a function that behaves like `z^a` at 0
@@ -84,9 +80,9 @@ pub(super) fn certified_infinity(
             _ => node.children().iter().all(exact),
         };
     if certified {
-        SymplexError::Infinite { reason }
+        SymplexError::infinite(reason)
     } else {
-        SymplexError::Unevaluable { reason }
+        SymplexError::unevaluable(reason)
     }
 }
 
@@ -130,10 +126,10 @@ fn own_infinity(node: &ExprNode) -> bool {
 /// A series exhausted its term budget without meeting the negligibility
 /// test; the partial sum is *not* returned.
 pub(super) fn series_did_not_converge(operation: &'static str, max_terms: usize) -> SymplexError {
-    SymplexError::ComputationFailed {
+    SymplexError::computation_failed(
         operation,
-        reason: format!("series did not converge in {max_terms} terms"),
-    }
+        format!("series did not converge in {max_terms} terms"),
+    )
 }
 
 /// The cached values of `args`, all required to be real.
@@ -379,9 +375,9 @@ fn eval_bessel(
     let order = get_cached(cache, args[0])?;
     let arg = get_cached(cache, args[1])?;
     if !order.1.is_zero() || !arg.1.is_zero() {
-        return Err(SymplexError::Unevaluable {
-            reason: "Bessel of complex argument not yet supported in evalf".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "Bessel of complex argument not yet supported in evalf",
+        ));
     }
     tracing::debug!(prec, what, "evalf: Bessel function via series/asymptotic");
     let result = arb(&order.0, &arg.0, w)?;
@@ -401,9 +397,9 @@ fn eval_orthopoly(
     let n_val = get_cached(cache, args[0])?;
     let x_val = get_cached(cache, args[1])?;
     if !n_val.1.is_zero() || !x_val.1.is_zero() {
-        return Err(SymplexError::Unevaluable {
-            reason: "orthogonal polynomial of complex arguments not supported".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "orthogonal polynomial of complex arguments not supported",
+        ));
     }
     let n_f = f64_of(&n_val.0)?;
     let n_round = n_f.round();
@@ -411,9 +407,9 @@ fn eval_orthopoly(
     // for it, and `legendre(3 + 10⁻¹³, 1/3)` printed P₃(1/3) (wrong from the
     // 14th digit).
     if !n_val.0.is_int() || !(0.0..=1.0e7).contains(&n_round) {
-        return Err(SymplexError::Unevaluable {
-            reason: format!("{f}: degree must be a non-negative integer"),
-        });
+        return Err(SymplexError::unevaluable(format!(
+            "{f}: degree must be a non-negative integer"
+        )));
     }
     tracing::debug!(
         prec,

@@ -180,36 +180,36 @@ impl Expr<Numeric> {
             SumOutcome::Closed(id) => {
                 let result = self.wrap(id);
                 if result.has_unevaluated() {
-                    Err(SymplexError::ComputationFailed {
-                        operation: "summation",
-                        reason: "no closed form for part of the sum".into(),
-                    })
+                    Err(SymplexError::computation_failed(
+                        "summation",
+                        "no closed form for part of the sum",
+                    ))
                 } else {
                     Ok(result)
                 }
             }
-            SumOutcome::Divergent(Some(inf)) => Err(SymplexError::Divergent {
-                operation: "summation",
-                reason: format!("the series diverges to {}", self.wrap(inf)),
-            }),
-            SumOutcome::Divergent(None) => Err(SymplexError::Divergent {
-                operation: "summation",
-                reason: "the series diverges (terms do not tend to zero)".into(),
-            }),
+            SumOutcome::Divergent(Some(inf)) => Err(SymplexError::divergent(
+                "summation",
+                format!("the series diverges to {}", self.wrap(inf)),
+            )),
+            SumOutcome::Divergent(None) => Err(SymplexError::divergent(
+                "summation",
+                "the series diverges (terms do not tend to zero)",
+            )),
             SumOutcome::Conditional { value, region } => {
                 let (value, region) = (self.wrap(value), self.wrap(region));
-                Err(SymplexError::ComputationFailed {
-                    operation: "summation",
-                    reason: format!(
+                Err(SymplexError::computation_failed(
+                    "summation",
+                    format!(
                         "the sum is {value} where {region}, a condition the assumptions do \
                          not decide"
                     ),
-                })
+                ))
             }
-            SumOutcome::Unevaluated => Err(SymplexError::ComputationFailed {
-                operation: "summation",
-                reason: "no closed form found".into(),
-            }),
+            SumOutcome::Unevaluated => Err(SymplexError::computation_failed(
+                "summation",
+                "no closed form found",
+            )),
         }
     }
 
@@ -321,32 +321,32 @@ impl Expr<Numeric> {
             SumOutcome::Closed(id) => {
                 let result = self.wrap(id);
                 if result.has_unevaluated() {
-                    Err(SymplexError::ComputationFailed {
-                        operation: "product",
-                        reason: "no closed form for part of the product".into(),
-                    })
+                    Err(SymplexError::computation_failed(
+                        "product",
+                        "no closed form for part of the product",
+                    ))
                 } else {
                     Ok(result)
                 }
             }
-            SumOutcome::Divergent(_) => Err(SymplexError::Divergent {
-                operation: "product",
-                reason: "the infinite product diverges".into(),
-            }),
+            SumOutcome::Divergent(_) => Err(SymplexError::divergent(
+                "product",
+                "the infinite product diverges",
+            )),
             SumOutcome::Conditional { value, region } => {
                 let (value, region) = (self.wrap(value), self.wrap(region));
-                Err(SymplexError::ComputationFailed {
-                    operation: "product",
-                    reason: format!(
+                Err(SymplexError::computation_failed(
+                    "product",
+                    format!(
                         "the product is {value} where {region}, a condition the assumptions \
                          do not decide"
                     ),
-                })
+                ))
             }
-            SumOutcome::Unevaluated => Err(SymplexError::ComputationFailed {
-                operation: "product",
-                reason: "no closed form found".into(),
-            }),
+            SumOutcome::Unevaluated => Err(SymplexError::computation_failed(
+                "product",
+                "no closed form found",
+            )),
         }
     }
 
@@ -461,10 +461,10 @@ impl Expr<Numeric> {
     pub fn try_series_at_infinity(&self, var: &Ex, n_terms: u32) -> Result<Ex, SymplexError> {
         let r = self.series_at_infinity(var, n_terms);
         if r.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "series_at_infinity",
-                reason: "could not compute asymptotic expansion".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "series_at_infinity",
+                "could not compute asymptotic expansion",
+            ))
         } else {
             Ok(r)
         }
@@ -554,10 +554,10 @@ impl Expr<Numeric> {
     ) -> Result<Ex, SymplexError> {
         let r = self.series_dir(var, point, order, dir);
         if r.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "series_dir",
-                reason: "no expansion from this side".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "series_dir",
+                "no expansion from this side",
+            ))
         } else {
             Ok(r)
         }

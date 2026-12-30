@@ -205,7 +205,7 @@ impl Rendered {
 }
 
 fn unsupported(what: impl std::fmt::Display) -> SymplexError {
-    SymplexError::NotImplemented(format!("to_lean: no Mathlib rendering for {what}"))
+    SymplexError::unsupported(format!("to_lean: no Mathlib rendering for {what}"))
 }
 
 /// A Lean identifier: plain when it is one already (letters, digits, `_`,

@@ -345,10 +345,7 @@ pub(super) fn check_trig_arg(
         TRIG_ARG_MAX_INEXACT_EXPONENT.saturating_add(i64::try_from(extra).unwrap_or(i64::MAX));
     if e > cap || (x.inexact() && e > bound) {
         let digits = u32::try_from(prec.saturating_sub(64) * 10 / 34).unwrap_or(u32::MAX);
-        return Err(SymplexError::PrecisionExhausted {
-            requested: digits,
-            achieved: 0,
-        });
+        return Err(SymplexError::precision_exhausted(digits, 0));
     }
     Ok(())
 }

@@ -1979,13 +1979,13 @@ pub(crate) fn truth_table(
     vars: &[ExprId],
 ) -> Result<Vec<(Vec<bool>, bool)>, SymplexError> {
     if vars.len() > MAX_TRUTH_TABLE_VARS {
-        return Err(SymplexError::InvalidArgument {
-            operation: "truth_table",
-            reason: format!(
+        return Err(SymplexError::invalid_argument(
+            "truth_table",
+            format!(
                 "at most {MAX_TRUTH_TABLE_VARS} variables supported, got {}",
                 vars.len()
             ),
-        });
+        ));
     }
     let s = simplify_bool(arena, root);
     let f = Formula::build(arena, s);
@@ -1998,10 +1998,10 @@ pub(crate) fn truth_table(
     let mut refs: Vec<VarRef> = Vec::with_capacity(vars.len());
     for &v in vars {
         if v == arena.bool_true || v == arena.bool_false {
-            return Err(SymplexError::InvalidArgument {
-                operation: "truth_table",
-                reason: "constants are not variables".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "truth_table",
+                "constants are not variables",
+            ));
         }
         let r = if let Some(rel) = rel_of(arena, v) {
             match f.pair_keys.iter().position(|k| *k == (rel.a, rel.b)) {
@@ -2016,10 +2016,10 @@ pub(crate) fn truth_table(
             match f.atom_keys.iter().position(|k| *k == atom) {
                 Some(a) if pos => VarRef::Atom(a),
                 Some(_) => {
-                    return Err(SymplexError::InvalidArgument {
-                        operation: "truth_table",
-                        reason: "negated atoms are not variables".into(),
-                    });
+                    return Err(SymplexError::invalid_argument(
+                        "truth_table",
+                        "negated atoms are not variables",
+                    ));
                 }
                 None => VarRef::Absent,
             }
@@ -2057,10 +2057,10 @@ pub(crate) fn truth_table(
             Truth::True => rows.push((values, true)),
             Truth::False => rows.push((values, false)),
             Truth::Unknown => {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "truth_table",
-                    reason: "the formula is not determined by the given variables".into(),
-                });
+                return Err(SymplexError::computation_failed(
+                    "truth_table",
+                    "the formula is not determined by the given variables",
+                ));
             }
         }
     }

@@ -1280,7 +1280,7 @@ pub(crate) fn fresh_index(ctx: &Context, avoid: &[&Ex]) -> Ex {
 }
 
 fn not_implemented(msg: impl Into<String>) -> SymplexError {
-    SymplexError::NotImplemented(msg.into())
+    SymplexError::unsupported(msg)
 }
 
 impl Distribution {
@@ -2506,9 +2506,9 @@ impl Distribution {
             let free = e.free_symbols().len();
             if *name == "map" { free > 1 } else { free > 0 }
         }) {
-            return Err(SymplexError::Unevaluable {
-                reason: format!("quantile_f64: the parameter {name} is symbolic"),
-            });
+            return Err(SymplexError::unevaluable(format!(
+                "quantile_f64: the parameter {name} is symbolic"
+            )));
         }
         let ctx = self.context();
         // The hull of the pieces (one interval, or a mixture's several).

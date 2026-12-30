@@ -540,7 +540,7 @@ pub fn probability(vars: &[&RandomVariable], event: &BoolEx) -> Result<Ex, Sympl
     let ctx = check_vars(OP, vars)?;
     check_context(OP, &ctx, event)?;
     let unsupported = || {
-        SymplexError::NotImplemented(format!(
+        SymplexError::unsupported(format!(
             "probability of the joint event `{event}`: supported are conjunctions of relations \
              each in a single listed variable (`X > a`, `a ≤ X`, `X = a`, …), and a single \
              ordering `X < Y` / `X ≤ Y` of two continuous variables"
@@ -611,7 +611,7 @@ pub fn probability(vars: &[&RandomVariable], event: &BoolEx) -> Result<Ex, Sympl
 fn probability_less(lower: &RandomVariable, upper: &RandomVariable) -> Result<Ex, SymplexError> {
     let ctx = lower.context();
     let not_implemented = || {
-        SymplexError::NotImplemented(format!(
+        SymplexError::unsupported(format!(
             "P({} < {}): the ordering of two variables is supported for two continuous \
              variables whose distribution functions have closed forms",
             lower.symbol(),

@@ -501,10 +501,10 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
                 Some(true) => {}
                 Some(false) => return Ok(vec![]),
                 None => {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "solve_system_ex",
-                        reason: format!("cannot decide whether {e} = 0 (no unknowns)"),
-                    });
+                    return Err(SymplexError::computation_failed(
+                        "solve_system_ex",
+                        format!("cannot decide whether {e} = 0 (no unknowns)"),
+                    ));
                 }
             }
         }
@@ -530,12 +530,10 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
                 Some(p) => polys.push(p),
                 None => {
                     let shown = arena.display(eq_id).to_string();
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "solve_system_ex",
-                        reason: format!(
-                            "expression is not polynomial in the given variables: {shown}"
-                        ),
-                    });
+                    return Err(SymplexError::computation_failed(
+                        "solve_system_ex",
+                        format!("expression is not polynomial in the given variables: {shown}"),
+                    ));
                 }
             }
         }
@@ -543,10 +541,10 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
 
     let nonzero: Vec<MultiPoly<GrevLex>> = polys.into_iter().filter(|p| !p.is_zero()).collect();
     if nonzero.is_empty() {
-        return Err(SymplexError::InfiniteSolutions {
-            operation: "solve_system_ex",
-            reason: "every equation is identically zero".into(),
-        });
+        return Err(SymplexError::infinite_solutions(
+            "solve_system_ex",
+            "every equation is identically zero",
+        ));
     }
 
     // Linear systems: delegate to the symbolic linear solver.
@@ -556,13 +554,13 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
             LinearSolution::Inconsistent => Ok(vec![]),
             LinearSolution::Parametric { free, .. } => {
                 let names: Vec<String> = free.iter().map(|f| format!("{f}")).collect();
-                Err(SymplexError::InfiniteSolutions {
-                    operation: "solve_system_ex",
-                    reason: format!(
+                Err(SymplexError::infinite_solutions(
+                    "solve_system_ex",
+                    format!(
                         "linear system is under-determined (free variables: {})",
                         names.join(", ")
                     ),
-                })
+                ))
             }
         };
     }
@@ -570,29 +568,29 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
     // Gröbner basis (grevlex) for structural checks.
     let grevlex_gb = groebner::try_groebner_basis(&nonzero)?;
     if grevlex_gb.is_empty() {
-        return Err(SymplexError::InfiniteSolutions {
-            operation: "solve_system_ex",
-            reason: "trivial ideal: system is under-determined".into(),
-        });
+        return Err(SymplexError::infinite_solutions(
+            "solve_system_ex",
+            "trivial ideal: system is under-determined",
+        ));
     }
     if grevlex_gb.iter().any(|p| p.total_degree() == Some(0)) {
         return Ok(vec![]); // 1 ∈ ideal ⇒ inconsistent
     }
     if !groebner::is_zero_dimensional(&grevlex_gb) {
-        return Err(SymplexError::InfiniteSolutions {
-            operation: "solve_system_ex",
-            reason: "ideal is positive-dimensional: infinitely many solutions".into(),
-        });
+        return Err(SymplexError::infinite_solutions(
+            "solve_system_ex",
+            "ideal is positive-dimensional: infinitely many solutions",
+        ));
     }
     // More solutions than can be written out: `x¹⁰⁰⁰⁰⁰ = 1, y = 1` ran out of
     // memory (the FGLM matrices are `D × D`).
     if groebner::standard_monomial_count(&grevlex_gb, num_vars, MAX_SYSTEM_SOLUTIONS).is_none() {
-        return Err(SymplexError::ComputationFailed {
-            operation: "solve_system_ex",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "solve_system_ex",
+            format!(
                 "the system has more than {MAX_SYSTEM_SOLUTIONS} solutions counted with multiplicity"
             ),
-        });
+        ));
     }
 
     // Lex basis for triangular back-substitution.
@@ -641,24 +639,24 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
             // eliminant of a separating linear form).
             Some(rad) if verified.len() != rad.distinct() => {
                 let Some(all) = univariate_solutions(arena, rad, &var_ids) else {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "solve_system_ex",
-                        reason: format!(
+                    return Err(SymplexError::computation_failed(
+                        "solve_system_ex",
+                        format!(
                             "the system has {} distinct solutions, but only {} could be \
                              expressed and no separating linear form was found",
                             rad.distinct(),
                             verified.len()
                         ),
-                    });
+                    ));
                 };
                 if all
                     .iter()
                     .any(|sol| tuple_satisfies_all(arena, &checks, &var_ids, sol) == Some(false))
                 {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "solve_system_ex",
-                        reason: "the univariate representation failed its check".into(),
-                    });
+                    return Err(SymplexError::computation_failed(
+                        "solve_system_ex",
+                        "the univariate representation failed its check",
+                    ));
                 }
                 all
             }

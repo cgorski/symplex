@@ -585,10 +585,10 @@ fn do_forward_rules(
         return Ok(result);
     }
 
-    Err(SymplexError::ComputationFailed {
-        operation: "laplace_transform",
-        reason: "cannot transform expression".to_string(),
-    })
+    Err(SymplexError::computation_failed(
+        "laplace_transform",
+        "cannot transform expression",
+    ))
 }
 
 // The helpers (`depends_on`, `split_independent`, `linear_in`,
@@ -1525,10 +1525,10 @@ fn do_inverse_rules(
     depth: u32,
 ) -> Result<ExprId, SymplexError> {
     if depth > 20 {
-        return Err(SymplexError::ComputationFailed {
-            operation: "inverse_laplace_transform",
-            reason: "recursion limit reached".to_string(),
-        });
+        return Err(SymplexError::computation_failed(
+            "inverse_laplace_transform",
+            "recursion limit reached",
+        ));
     }
 
     // ── Linearity: handle Add ──
@@ -1598,10 +1598,10 @@ fn do_inverse_rules(
         return do_inverse(arena, decomposed, s, t, depth + 1);
     }
 
-    Err(SymplexError::ComputationFailed {
-        operation: "inverse_laplace_transform",
-        reason: "cannot invert expression".to_string(),
-    })
+    Err(SymplexError::computation_failed(
+        "inverse_laplace_transform",
+        "cannot invert expression",
+    ))
 }
 
 /// `e^{−as}·G(s) → g(t − a)·H(t − a)` for `a ≥ 0` (second shifting theorem).

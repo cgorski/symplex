@@ -146,10 +146,10 @@ impl Spent {
     fn charge(&mut self, units: u64) -> Result<(), crate::base::errors::SymplexError> {
         self.attempted = self.attempted.saturating_add(units);
         if self.overrun() {
-            return Err(crate::base::errors::SymplexError::BudgetExhausted {
-                operation: "gruntz",
-                kind: BudgetKind::LimitSteps,
-            });
+            return Err(crate::base::errors::SymplexError::budget_exhausted(
+                "gruntz",
+                BudgetKind::LimitSteps,
+            ));
         }
         self.work.charge(units, "gruntz")
     }
@@ -196,10 +196,10 @@ impl Budget {
         let size = crate::transforms::pattern::tree_size_capped(arena, e, MAX_TREE_SIZE + 1);
         if size > MAX_TREE_SIZE {
             tracing::warn!(size, "gruntz: expression too large for series fallback");
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz",
-                reason: "intermediate expression too large for the limit engine".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz",
+                "intermediate expression too large for the limit engine",
+            ));
         }
         self.tick((size / 8) as u32)
     }
@@ -270,9 +270,11 @@ fn budgeted_series(
 ) -> Result<ExprId, crate::base::errors::SymplexError> {
     budget.tick(SERIES_COST)?;
     let zero = arena.zero();
-    let pole = || crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz::series",
-        reason: "pole detected at expansion point".into(),
+    let pole = || {
+        crate::base::errors::SymplexError::computation_failed(
+            "gruntz::series",
+            "pole detected at expansion point",
+        )
     };
 
     let mut terms: Vec<ExprId> = Vec::with_capacity(crate::base::cast::clamped_len(
@@ -286,10 +288,10 @@ fn budgeted_series(
         // A formal derivative (`d re(u)/dx` for a variable not declared
         // real) has no value to substitute.
         if crate::base::walk::has_unevaluated(arena, deriv) {
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::series",
-                reason: "a derivative of the expression stays formal".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::series",
+                "a derivative of the expression stays formal",
+            ));
         }
         let value = if crate::base::walk::contains(arena, deriv, var) {
             crate::calculus::limit::safe_substitute(arena, deriv, var, zero).ok_or_else(pole)?
@@ -377,10 +379,10 @@ fn leadterm_by_tseries(
             break; // a longer expansion meets the same undecided coefficient
         }
     }
-    Err(crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz::leadterm",
-        reason: "the series expansion has no non-zero term within its precision".into(),
-    })
+    Err(crate::base::errors::SymplexError::computation_failed(
+        "gruntz::leadterm",
+        "the series expansion has no non-zero term within its precision",
+    ))
 }
 
 /// `f` with the variable `x` written through `ln ω` when `logw = c·x` (the
@@ -472,9 +474,11 @@ fn leadterm_last_resort(
     w: ExprId,
     logw: ExprId,
 ) -> Result<(ExprId, ExprId), crate::base::errors::SymplexError> {
-    let refused = || crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz::leadterm",
-        reason: "the last-resort series expansion found no leading term".into(),
+    let refused = || {
+        crate::base::errors::SymplexError::computation_failed(
+            "gruntz::leadterm",
+            "the last-resort series expansion found no leading term",
+        )
     };
     if budget.resort.overrun() {
         return Err(refused());
@@ -512,10 +516,10 @@ fn last_resort_series(
         let g = crate::transforms::subs::subs(arena, f, w, uq);
         let g = crate::transforms::eval::eval(arena, g);
         let q_div = NonzeroExpr::number(arena, qe).ok_or_else(|| {
-            crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "a ramification index of 0".into(),
-            }
+            crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "a ramification index of 0",
+            )
         })?;
         let lv = div_by(arena, logw, q_div);
         let lv = crate::transforms::eval::eval(arena, lv);
@@ -572,10 +576,10 @@ fn last_resort_series(
             break; // a longer expansion meets the same undecided coefficient
         }
     }
-    Err(crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz::leadterm",
-        reason: "the series expansion has no non-zero term within its precision".into(),
-    })
+    Err(crate::base::errors::SymplexError::computation_failed(
+        "gruntz::leadterm",
+        "the series expansion has no non-zero term within its precision",
+    ))
 }
 
 /// The least common denominator of the fractional exponents of the powers
@@ -687,13 +691,13 @@ fn settled_coefficient(
     c: ExprId,
 ) -> Result<ExprId, crate::base::errors::SymplexError> {
     match ZeroDecision::decide(arena, c) {
-        ZeroDecision::Undecided(v) => Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::leadterm",
-            reason: format!(
+        ZeroDecision::Undecided(v) => Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::leadterm",
+            format!(
                 "cannot decide whether the coefficient {} is 0",
                 arena.display(v)
             ),
-        }),
+        )),
         settled => Ok(settled.value(arena)),
     }
 }
@@ -705,13 +709,13 @@ fn coefficient_divisor(
     c: ExprId,
 ) -> Result<NonzeroExpr, crate::base::errors::SymplexError> {
     ZeroDecision::decide(arena, c).nonzero().ok_or_else(|| {
-        crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::leadterm",
-            reason: format!(
+        crate::base::errors::SymplexError::computation_failed(
+            "gruntz::leadterm",
+            format!(
                 "cannot divide by the coefficient {}: not shown to be nonzero",
                 arena.display(c)
             ),
-        }
+        )
     })
 }
 
@@ -831,9 +835,11 @@ impl SubsSet {
                     .then_with(|| arena.canonical_cmp(a.2, b.2))
             })
             .map(|(_, _, k)| k)
-            .ok_or_else(|| crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz",
-                reason: "internal: MRV set unexpectedly empty".into(),
+            .ok_or_else(|| {
+                crate::base::errors::SymplexError::computation_failed(
+                    "gruntz",
+                    "internal: MRV set unexpectedly empty",
+                )
             })
     }
 
@@ -987,10 +993,10 @@ fn sign_at_inf(
 ) -> Result<i32, crate::base::errors::SymplexError> {
     if depth > MAX_DEPTH {
         tracing::warn!("gruntz::sign_at_inf: max depth exceeded");
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::sign_at_inf",
-            reason: "maximum recursion depth exceeded".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::sign_at_inf",
+            "maximum recursion depth exceeded",
+        ));
     }
     budget.tick(1)?;
 
@@ -1052,17 +1058,17 @@ fn sign_at_inf(
     tracing::trace!("gruntz::sign_at_inf: computing leading term to determine sign");
     let (c0, e0) = mrv_leadterm(arena, e, x, depth + 1, budget, false)?;
     if contains_foreign_dummy(arena, c0, x) {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::sign_at_inf",
-            reason: "leading coefficient is not a genuine constant".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::sign_at_inf",
+            "leading coefficient is not a genuine constant",
+        ));
     }
     // `c₀·ω^{e₀}` has the sign of `c₀` only for a real `e₀`.
     if exponent_turns(arena, e0, x, depth, budget) {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::sign_at_inf",
-            reason: "the leading term has a turning phase".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::sign_at_inf",
+            "the leading term has a turning phase",
+        ));
     }
     if arena.is_zero_structural(c0) {
         return Ok(0);
@@ -1113,10 +1119,10 @@ fn sign_of_constant(
     });
     match sign {
         Some(s) => Ok(s),
-        None => Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::sign_of_constant",
-            reason: format!("cannot determine the sign of {}", arena.display(e)),
-        }),
+        None => Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::sign_of_constant",
+            format!("cannot determine the sign of {}", arena.display(e)),
+        )),
     }
 }
 
@@ -1163,10 +1169,10 @@ fn mrv(
 ) -> Result<(SubsSet, ExprId), crate::base::errors::SymplexError> {
     if depth > MAX_DEPTH {
         tracing::warn!("gruntz::mrv: max depth exceeded");
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::mrv",
-            reason: "maximum recursion depth exceeded".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::mrv",
+            "maximum recursion depth exceeded",
+        ));
     }
     budget.tick(1)?;
 
@@ -1510,9 +1516,11 @@ fn check_growth_known(
         if !crate::base::walk::contains(arena, c, x) {
             continue;
         }
-        let unknown = || crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::mrv",
-            reason: "a function of unknown growth at the limit of its argument".into(),
+        let unknown = || {
+            crate::base::errors::SymplexError::computation_failed(
+                "gruntz::mrv",
+                "a function of unknown growth at the limit of its argument",
+            )
         };
         match limitinf(arena, c, x, depth + 1, budget) {
             Ok(l) if !is_infinite(arena, l) && !contains_singular_atom(arena, l) => {
@@ -1539,10 +1547,10 @@ fn check_growth_known(
     if !varying.is_empty()
         && crate::calculus::limit::at_pole_region(arena, node, x, &varying, &limits)
     {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::mrv",
-            reason: "a function is at a pole for some values of the parameters".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::mrv",
+            "a function is at a pole for some values of the parameters",
+        ));
     }
     Ok(())
 }
@@ -1902,10 +1910,10 @@ fn rewrite(
         ExprNode::Exp(inner) => inner,
         _ => {
             tracing::warn!("gruntz::rewrite: MRV element is not Exp after moveup!");
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::rewrite",
-                reason: "MRV element is not Exp (moveup may have failed)".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::rewrite",
+                "MRV element is not Exp (moveup may have failed)",
+            ));
         }
     };
 
@@ -2067,10 +2075,10 @@ fn leadterm(
 ) -> Result<(ExprId, ExprId), crate::base::errors::SymplexError> {
     if depth > MAX_DEPTH {
         tracing::warn!("gruntz::leadterm: max depth exceeded");
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::leadterm",
-            reason: "maximum recursion depth exceeded".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::leadterm",
+            "maximum recursion depth exceeded",
+        ));
     }
     budget.tick(1)?;
 
@@ -2174,10 +2182,10 @@ fn leadterm(
                 && crate::calculus::limit::const_sign(arena, c_b) == Some(-1)
                 && !crate::calculus::limit::inner_known_real(arena, base)
             {
-                return Err(crate::base::errors::SymplexError::ComputationFailed {
-                    operation: "gruntz::leadterm",
-                    reason: "a non-real base approaches the branch cut of a power".into(),
-                });
+                return Err(crate::base::errors::SymplexError::computation_failed(
+                    "gruntz::leadterm",
+                    "a non-real base approaches the branch cut of a power",
+                ));
             }
             let new_coeff = arena.pow(c_b, exp);
             let new_exp = arena.mul(&[e_b, exp]);
@@ -2237,13 +2245,13 @@ fn leadterm(
                     let d = arena.sub(e, e_ref);
                     let d = crate::transforms::eval::eval(arena, d);
                     let key = exponent_key(arena, d).ok_or_else(|| {
-                        crate::base::errors::SymplexError::ComputationFailed {
-                            operation: "gruntz::leadterm",
-                            reason: format!(
+                        crate::base::errors::SymplexError::computation_failed(
+                            "gruntz::leadterm",
+                            format!(
                                 "cannot order the exponent {} of a leading term",
                                 arena.display(e)
                             ),
-                        }
+                        )
                     })?;
                     terms.push((c, e, key));
                 }
@@ -2262,10 +2270,10 @@ fn leadterm(
                     // Numerically equal but not provably so: undecided.
                     let d = arena.sub(*e_id, leading_exp_id);
                     if !matches!(settle_constant(arena, d), ZeroTest::Zero) {
-                        return Err(crate::base::errors::SymplexError::ComputationFailed {
-                            operation: "gruntz::leadterm",
-                            reason: "exponents of leading terms too close to order".into(),
-                        });
+                        return Err(crate::base::errors::SymplexError::computation_failed(
+                            "gruntz::leadterm",
+                            "exponents of leading terms too close to order",
+                        ));
                     }
                 }
                 if same || key.close_to(&min_key) {
@@ -2280,10 +2288,10 @@ fn leadterm(
                     let needs = crate::base::walk::contains(arena, coeff_sum, w)
                         || !matches!(settle_constant(arena, coeff_sum), ZeroTest::Nonzero(_));
                     if needs {
-                        return Err(crate::base::errors::SymplexError::ComputationFailed {
-                            operation: "gruntz::leadterm",
-                            reason: "cancellation at an irrational exponent".into(),
-                        });
+                        return Err(crate::base::errors::SymplexError::computation_failed(
+                            "gruntz::leadterm",
+                            "cancellation at an irrational exponent",
+                        ));
                     }
                     Ratio::from_integer(BigInt::from(0))
                 }
@@ -2319,10 +2327,10 @@ fn leadterm(
                 || is_rational_zero(arena, coeff_sum);
 
             if needs_series && symbolic {
-                return Err(crate::base::errors::SymplexError::ComputationFailed {
-                    operation: "gruntz::leadterm",
-                    reason: "leading terms cancel at a symbolic exponent".into(),
-                });
+                return Err(crate::base::errors::SymplexError::computation_failed(
+                    "gruntz::leadterm",
+                    "leading terms cancel at a symbolic exponent",
+                ));
             }
             if needs_series {
                 tracing::debug!(
@@ -2377,10 +2385,10 @@ fn leadterm(
             // Negative exponent: exp(g) with g → ±∞ is its own comparability
             // class and should have been rewritten in terms of ω by the MRV
             // machinery.  Reaching here means the analysis is inconsistent.
-            Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "exp of a divergent argument was not captured by the MRV set".into(),
-            })
+            Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "exp of a divergent argument was not captured by the MRV set",
+            ))
         }
 
         ExprNode::Ln(arg) if crate::base::walk::contains(arena, arg, w) => {
@@ -2406,10 +2414,10 @@ fn leadterm(
                 crate::calculus::limit::const_sign(arena, c_arg) == Some(-1)
             };
             if on_cut && !crate::calculus::limit::inner_known_real(arena, arg) {
-                return Err(crate::base::errors::SymplexError::ComputationFailed {
-                    operation: "gruntz::leadterm",
-                    reason: "a non-real argument approaches the branch cut of ln".into(),
-                });
+                return Err(crate::base::errors::SymplexError::computation_failed(
+                    "gruntz::leadterm",
+                    "a non-real argument approaches the branch cut of ln",
+                ));
             }
             if arena.is_zero_structural(e_eval) {
                 // arg → c_arg as w → 0, so ln(arg) → ln(c_arg)
@@ -2422,13 +2430,10 @@ fn leadterm(
                         ZeroTest::Zero => true,
                         ZeroTest::Nonzero(_) => false,
                         ZeroTest::Undecided(_) => {
-                            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                                operation: "gruntz::leadterm",
-                                reason: format!(
-                                    "cannot decide whether {} is 1",
-                                    arena.display(c_arg)
-                                ),
-                            });
+                            return Err(crate::base::errors::SymplexError::computation_failed(
+                                "gruntz::leadterm",
+                                format!("cannot decide whether {} is 1", arena.display(c_arg)),
+                            ));
                         }
                     };
                 if !c_is_one {
@@ -2481,13 +2486,13 @@ fn leadterm(
                     return leadterm(arena, evaled, w, logw, x, depth + 1, budget);
                 }
             }
-            Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: format!(
+            Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                format!(
                     "cannot determine the leading behaviour of {}",
                     arena.display(f)
                 ),
-            })
+            ))
         }
     }
 }
@@ -2608,10 +2613,10 @@ fn exponent_key(arena: &mut Arena, e: ExprId) -> Option<ExpKey> {
 /// Error for a bounded-oscillation marker (`sin(1/ω)`, …) reaching an
 /// operation under which it is no longer bounded.
 fn oscillation_err() -> crate::base::errors::SymplexError {
-    crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz::leadterm",
-        reason: "unbounded function of a bounded oscillation has no limit".into(),
-    }
+    crate::base::errors::SymplexError::computation_failed(
+        "gruntz::leadterm",
+        "unbounded function of a bounded oscillation has no limit",
+    )
 }
 
 /// `true` if `F` is bounded and continuous on the whole real line, so that
@@ -2705,10 +2710,10 @@ fn unary_leadterm(
     let (c_in, e_in) = leadterm(arena, inner, w, logw, x, depth + 1, budget)?;
     let e_eval = crate::transforms::eval::eval(arena, e_in);
     let Some(r) = arena.as_num(e_eval).cloned() else {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::leadterm",
-            reason: "non-numeric exponent in function argument".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::leadterm",
+            "non-numeric exponent in function argument",
+        ));
     };
     let zero = arena.zero();
 
@@ -2732,10 +2737,10 @@ fn unary_leadterm(
                 };
                 return Ok((coeff, crate::transforms::eval::eval(arena, neg_e)));
             }
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "function has a pole at the limit of its argument".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "function has a pole at the limit of its argument",
+            ));
         }
         tracing::trace!("gruntz::leadterm: F(inner) with inner → 0, expanding F at 0");
         let t = fresh_dummy(arena, budget);
@@ -2749,10 +2754,10 @@ fn unary_leadterm(
         let p_inner = crate::transforms::subs::subs(arena, p, t, inner);
         let p_inner = crate::transforms::eval::eval(arena, p_inner);
         if arena.is_zero_structural(p_inner) || p_inner == f {
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "series expansion of function did not resolve the leading term".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "series expansion of function did not resolve the leading term",
+            ));
         }
         return leadterm(arena, p_inner, w, logw, x, depth + 1, budget);
     }
@@ -2785,10 +2790,10 @@ fn unary_leadterm(
                 let delta = arena.sub(inner, c_in);
                 let delta = crate::transforms::eval::eval(arena, delta);
                 if arena.is_zero_structural(delta) {
-                    return Err(crate::base::errors::SymplexError::ComputationFailed {
-                        operation: "gruntz::leadterm",
-                        reason: "Γ evaluated exactly at a pole".into(),
-                    });
+                    return Err(crate::base::errors::SymplexError::computation_failed(
+                        "gruntz::leadterm",
+                        "Γ evaluated exactly at a pole",
+                    ));
                 }
                 // `δ → 0` is a function of `ω`, not a value: `leadterm` finds
                 // the leading term of `1/δ` next.
@@ -2796,10 +2801,10 @@ fn unary_leadterm(
                 let approx = arena.mul(&[coeff, inv_delta]);
                 return leadterm(arena, approx, w, logw, x, depth + 1, budget);
             }
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "function has a pole at the limit of its argument".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "function has a pole at the limit of its argument",
+            ));
         }
         // On a branch cut the value there is the limit only along the cut
         // (a real argument) or from the side the principal value is
@@ -2812,10 +2817,10 @@ fn unary_leadterm(
             && (cut == crate::calculus::limit::BranchCut::ImaginaryAxis
                 || !crate::calculus::limit::inner_known_real(arena, inner))
         {
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "a non-real argument approaches the branch cut of a function".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "a non-real argument approaches the branch cut of a function",
+            ));
         }
         let v = apply_unary(arena, template, c_in);
         // `cos` of a hidden `−π/2` (`3·sec(x/3 − 4πx)` at `3π/(24π − 2)`:
@@ -2824,10 +2829,10 @@ fn unary_leadterm(
         let v = crate::transforms::eval::eval(arena, v);
         let v = settled_coefficient(arena, v)?;
         if ValueClass::special_atom(arena, v).is_some() {
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "function value is infinite at the limit of its argument".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "function value is infinite at the limit of its argument",
+            ));
         }
         if !arena.is_zero_structural(v) {
             return Ok((v, zero));
@@ -2846,10 +2851,10 @@ fn unary_leadterm(
         let p_delta = crate::transforms::subs::subs(arena, p, t, delta);
         let p_delta = crate::transforms::eval::eval(arena, p_delta);
         if arena.is_zero_structural(p_delta) || p_delta == f {
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz::leadterm",
-                reason: "series expansion of function did not resolve the leading term".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz::leadterm",
+                "series expansion of function did not resolve the leading term",
+            ));
         }
         return leadterm(arena, p_delta, w, logw, x, depth + 1, budget);
     }
@@ -2882,10 +2887,10 @@ fn unary_leadterm(
     };
     let pos = s > 0;
     let unbounded = || {
-        Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::leadterm",
-            reason: "unbounded function of a divergent argument".into(),
-        })
+        Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::leadterm",
+            "unbounded function of a divergent argument",
+        ))
     };
     match template {
         ExprNode::Atan(_) => {
@@ -3122,10 +3127,10 @@ fn leadterm_add_by_series(
         }
     }
 
-    Err(crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz::leadterm",
-        reason: "leading coefficients cancel and series expansion failed".into(),
-    })
+    Err(crate::base::errors::SymplexError::computation_failed(
+        "gruntz::leadterm",
+        "leading coefficients cancel and series expansion failed",
+    ))
 }
 
 /// `(ω^a)^b → ω^{ab}` and `(c·ω^a)^b → c^b·ω^{ab}` (for `c` a product of
@@ -3291,10 +3296,10 @@ fn mrv_leadterm(
 ) -> Result<(ExprId, ExprId), crate::base::errors::SymplexError> {
     if depth > MAX_DEPTH {
         tracing::warn!("gruntz::mrv_leadterm: max depth exceeded");
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::mrv_leadterm",
-            reason: "maximum recursion depth exceeded".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::mrv_leadterm",
+            "maximum recursion depth exceeded",
+        ));
     }
     budget.tick(1)?;
 
@@ -3384,13 +3389,13 @@ fn mrv_leadterm(
         let members: Vec<ExprId> = omega.exprs.keys().copied().collect();
         for m in members {
             if phase_unknown(arena, m, x, depth, budget)? {
-                return Err(crate::base::errors::SymplexError::ComputationFailed {
-                    operation: "gruntz::mrv_leadterm",
-                    reason: format!(
+                return Err(crate::base::errors::SymplexError::computation_failed(
+                    "gruntz::mrv_leadterm",
+                    format!(
                         "the phase of {} is not known (a non-real divergent exponent)",
                         arena.display(m)
                     ),
-                });
+                ));
             }
         }
     }
@@ -3432,10 +3437,10 @@ fn limitinf_directed(
 ) -> Result<ExprId, crate::base::errors::SymplexError> {
     if depth > MAX_DEPTH {
         tracing::warn!(depth, "gruntz::limitinf: max recursion depth exceeded");
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::limitinf",
-            reason: "maximum recursion depth exceeded".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::limitinf",
+            "maximum recursion depth exceeded",
+        ));
     }
     budget.tick(1)?;
 
@@ -3481,13 +3486,13 @@ fn limitinf_directed(
     // An infinite or undefined leading coefficient (a zero taken for a
     // non-zero one further down, `1/(−sin π)`) decides nothing.
     if is_infinite(arena, c0) || contains_singular_atom(arena, c0) {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::limitinf",
-            reason: format!(
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::limitinf",
+            format!(
                 "the leading coefficient {} is not finite",
                 arena.display(c0)
             ),
-        });
+        ));
     }
 
     // Determine sign of e0
@@ -3513,10 +3518,10 @@ fn limitinf_directed(
             tracing::info!("gruntz::limitinf: bounded × vanishing → limit is 0");
             return Ok(arena.zero());
         }
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::limitinf",
-            reason: "expression has no limit (bounded oscillation)".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::limitinf",
+            "expression has no limit (bounded oscillation)",
+        ));
     }
 
     match e0_sign {
@@ -3577,10 +3582,10 @@ fn limitinf_directed(
             } else if c0_sign < 0 {
                 Ok(arena.neg_infinity())
             } else {
-                Err(crate::base::errors::SymplexError::ComputationFailed {
-                    operation: "gruntz::limitinf",
-                    reason: "indeterminate 0·∞ form in leading term".into(),
-                })
+                Err(crate::base::errors::SymplexError::computation_failed(
+                    "gruntz::limitinf",
+                    "indeterminate 0·∞ form in leading term",
+                ))
             }
         }
         _ => {
@@ -4097,10 +4102,10 @@ fn rewrite_tractable(
                 || crate::calculus::limit::contains_hidden_singularity(arena, v)))
             || crate::calculus::limit::holds_valueless_part(arena, v, x)
         {
-            return Err(crate::base::errors::SymplexError::ComputationFailed {
-                operation: "gruntz",
-                reason: "a step function at its eventual value leaves a function at a pole".into(),
-            });
+            return Err(crate::base::errors::SymplexError::computation_failed(
+                "gruntz",
+                "a step function at its eventual value leaves a function at a pole",
+            ));
         }
     }
     resolve_negative_leading(arena, e, x, depth, budget)
@@ -4223,10 +4228,10 @@ fn negative_leading_side(
         budget,
     ) {
         Some(s) => Ok(Some(s)),
-        None => Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz::resolve_negative_leading",
-            reason: "a non-real argument approaches the cut of ln from an undecided side".into(),
-        }),
+        None => Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz::resolve_negative_leading",
+            "a non-real argument approaches the cut of ln from an undecided side",
+        )),
     }
 }
 
@@ -4961,10 +4966,10 @@ fn resolve_zero_powers(
                 match sign_at_inf(arena, g, x, depth + 1, budget) {
                     Ok(s) if s > 0 => arena.zero(),
                     _ => {
-                        return Err(crate::base::errors::SymplexError::ComputationFailed {
-                            operation: "gruntz",
-                            reason: "0^g with g not eventually positive has no limit".into(),
-                        });
+                        return Err(crate::base::errors::SymplexError::computation_failed(
+                            "gruntz",
+                            "0^g with g not eventually positive has no limit",
+                        ));
                     }
                 }
             }
@@ -5075,11 +5080,11 @@ fn resolve_branch_cut(
     {
         return Ok(None);
     }
-    let undecided = || crate::base::errors::SymplexError::ComputationFailed {
-        operation: "gruntz",
-        reason:
-            "a non-real argument approaches the branch cut of a function from an undecided side"
-                .into(),
+    let undecided = || {
+        crate::base::errors::SymplexError::computation_failed(
+            "gruntz",
+            "a non-real argument approaches the branch cut of a function from an undecided side",
+        )
     };
     let side = if real && cut != BranchCut::ImaginaryAxis {
         0
@@ -6027,10 +6032,10 @@ fn validate_result(
         || contains_foreign_dummy(arena, r, x)
         || contains_internal_asymptotic(arena, r)
     {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz",
-            reason: "expression has no limit or the limit could not be determined".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz",
+            "expression has no limit or the limit could not be determined",
+        ));
     }
     Ok(r)
 }
@@ -6065,10 +6070,10 @@ fn refuse_valueless(
     x: ExprId,
 ) -> Result<(), crate::base::errors::SymplexError> {
     if crate::calculus::limit::holds_valueless_part(arena, e, x) {
-        return Err(crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz",
-            reason: "a part of the expression has no value at any point".into(),
-        });
+        return Err(crate::base::errors::SymplexError::computation_failed(
+            "gruntz",
+            "a part of the expression has no value at any point",
+        ));
     }
     Ok(())
 }
@@ -6146,10 +6151,10 @@ fn gruntz_with_budget(
     tracing::debug!(expr = %arena.display(e), z0 = %arena.display(z0), "gruntz: finite-point limit, substituting z = z0 + 1/x");
     let x = fresh_positive_dummy(arena, budget);
     let x_var = NonzeroExpr::variable(arena, x).ok_or_else(|| {
-        crate::base::errors::SymplexError::ComputationFailed {
-            operation: "gruntz",
-            reason: "the substitution dummy is not a symbol".into(),
-        }
+        crate::base::errors::SymplexError::computation_failed(
+            "gruntz",
+            "the substitution dummy is not a symbol",
+        )
     })?;
     let inv_x = recip(arena, x_var);
     let z0_plus_inv_x = arena.add(&[z0, inv_x]);

@@ -599,10 +599,8 @@ impl Integer {
     /// assert!(Integer::from_str_radix("12", 37).is_err());
     /// ```
     pub fn from_str_radix(s: &str, radix: u32) -> Result<Integer, SymplexError> {
-        let bad = |reason: String| SymplexError::InvalidArgument {
-            operation: "Integer::from_str_radix",
-            reason,
-        };
+        let bad =
+            |reason: String| SymplexError::invalid_argument("Integer::from_str_radix", reason);
         if !(2..=36).contains(&radix) {
             return Err(bad(format!("the radix {radix} is outside 2..=36")));
         }
@@ -791,10 +789,10 @@ integer_from_primitive!(
 );
 
 fn does_not_fit(n: &Integer, ty: &'static str) -> SymplexError {
-    SymplexError::InvalidArgument {
-        operation: "Integer conversion",
-        reason: format!("an integer of {} bits does not fit in {ty}", n.bits()),
-    }
+    SymplexError::invalid_argument(
+        "Integer conversion",
+        format!("an integer of {} bits does not fit in {ty}", n.bits()),
+    )
 }
 
 macro_rules! primitive_try_from_integer {
@@ -832,10 +830,7 @@ impl FromStr for Integer {
     fn from_str(s: &str) -> Result<Integer, SymplexError> {
         s.parse::<BigInt>()
             .map(Integer)
-            .map_err(|e| SymplexError::InvalidArgument {
-                operation: "Integer::from_str",
-                reason: e.to_string(),
-            })
+            .map_err(|e| SymplexError::invalid_argument("Integer::from_str", e.to_string()))
     }
 }
 

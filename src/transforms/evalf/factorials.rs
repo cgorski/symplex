@@ -39,9 +39,7 @@ use astro_float::BigFloat;
 use crate::base::errors::SymplexError;
 
 fn unevaluable(reason: impl Into<String>) -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: reason.into(),
-    }
+    SymplexError::unevaluable(reason)
 }
 
 /// `x > 0` strictly (astro-float's `is_positive` is true for `+0`).
@@ -705,7 +703,7 @@ pub(super) fn polygamma_large(
     let s = exact_sum(n, &int(1), prec);
     let sf = super::f64_of(&s)?;
     if !(2.0..=MAX_ORDER).contains(&sf) {
-        return Err(SymplexError::NotImplemented(format!(
+        return Err(SymplexError::unsupported(format!(
             "polygamma of order {} (at most {MAX_ORDER:e})",
             sf - 1.0
         )));
@@ -811,8 +809,8 @@ fn scaled_hurwitz(
         u = exact_sum(&u, &int(1), wp);
         v = exact_sum(&v, &int(1), wp);
         if j > 1.0e6 {
-            return Err(SymplexError::NotImplemented(
-                "polygamma of large order far left of 0 (more than a million terms)".into(),
+            return Err(SymplexError::unsupported(
+                "polygamma of large order far left of 0 (more than a million terms)",
             ));
         }
     }
@@ -866,8 +864,8 @@ fn positive_part(
         }
         u = u1;
     }
-    Err(SymplexError::NotImplemented(
-        "polygamma of large order: the Hurwitz zeta sum did not settle in a million terms".into(),
+    Err(SymplexError::unsupported(
+        "polygamma of large order: the Hurwitz zeta sum did not settle in a million terms",
     ))
 }
 

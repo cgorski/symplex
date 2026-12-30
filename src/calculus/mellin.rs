@@ -436,10 +436,10 @@ pub(crate) fn mellin_transform(
     require_symbol(arena, x, OP, "the variable")?;
     require_symbol(arena, s, OP, "the transform variable")?;
     if x == s {
-        return Err(SymplexError::InvalidArgument {
-            operation: OP,
-            reason: "the variable and the transform variable must be distinct".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            OP,
+            "the variable and the transform variable must be distinct",
+        ));
     }
     // `Piecewise` inputs with linear conditions become sums of steps (the
     // Fourier transform's conversion), expanded so that each term is one
@@ -567,10 +567,10 @@ pub(crate) fn inverse_mellin_transform(
     require_symbol(arena, s, OP, "the transform variable")?;
     require_symbol(arena, x, OP, "the variable")?;
     if x == s {
-        return Err(SymplexError::InvalidArgument {
-            operation: OP,
-            reason: "the variable and the transform variable must be distinct".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            OP,
+            "the variable and the transform variable must be distinct",
+        ));
     }
     let f = inverse(arena, expr, s, x, 0, None)?;
     let f = crate::transforms::eval::eval(arena, f);
@@ -606,15 +606,12 @@ pub(crate) fn inverse_mellin_transform_in_strip(
     require_symbol(arena, s, OP, "the transform variable")?;
     require_symbol(arena, x, OP, "the variable")?;
     if x == s {
-        return Err(SymplexError::InvalidArgument {
-            operation: OP,
-            reason: "the variable and the transform variable must be distinct".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            OP,
+            "the variable and the transform variable must be distinct",
+        ));
     }
-    let invalid = |reason: &str| SymplexError::InvalidArgument {
-        operation: OP,
-        reason: reason.into(),
-    };
+    let invalid = |reason: &str| SymplexError::invalid_argument(OP, reason);
     for bound in [lower, upper] {
         if depends_on(arena, bound, s) || depends_on(arena, bound, x) {
             return Err(invalid(

@@ -25,7 +25,7 @@ fn invalid(reason: impl Into<String>) -> SymplexError {
 }
 
 fn not_implemented(reason: impl Into<String>) -> SymplexError {
-    SymplexError::NotImplemented(reason.into())
+    SymplexError::unsupported(reason)
 }
 
 /// A distribution function built from the inner ones, simplified when its

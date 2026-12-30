@@ -15,7 +15,7 @@ python3 codemod.py truth --diff truth.diff --sites truth.tsv   # ... with the un
 python3 codemod.py truth tests/unit/test_sets.rs README.md     # only these files or directories
 python3 codemod.py domains --rules domains.dist-ctor,domains.density   # only some rules of a set
 python3 codemod.py truth --apply                          # rewrite the files in place
-python3 -m unittest discover -s tests                     # the unit tests (54 tests, 338 rule cases)
+python3 -m unittest discover -s tests                     # the unit tests (54 tests, 355 rule cases)
 ```
 
 The repository is found from `--repo`, `$SYMPLEX_REPO`, or the checkout that contains the script. Default roots:
@@ -30,12 +30,26 @@ The dry run of 2026-11-24 on commit `7632d49`, with the comparison against the r
 | rule set | package | what it does | needs when the package runs |
 |---|---|---|---|
 | `truth` | T2 | reads of yes/no queries: `assert_eq!(q, Some(true))` → `assert_eq!(q, Truth::True)`, `q == Some(true)` → `q.is_true()`, `.unwrap_or(false)`, `.is_none()`, `match` arms, `matches!`, expected-output comments; `assert!(check_ode_solution(..))` → `.is_true()`; three renames | `tables/truth_queries.tsv` from the listing and `api_fate.tsv` of the day; `Truth` exported and in the prelude (T1) |
-| `errors` | E1, E2a, R1 | `matches!(r, Err(SymplexError::V { .. }))` → `matches!(r, Err(e) if e.kind() == ErrorKind::V′)`; arms; `if let`; `try_x` → `x`; `.unwrap()` / `?` on calls that now return `Result`; doc links; constructors (library) | `tables/error_kinds.tsv` (E1 fills in the constructor column), `tables/try_pairs.tsv` |
+| `errors` | E1, E2a, R1 | `matches!(r, Err(SymplexError::V { .. }))` → `matches!(r, Err(e) if e.kind() == ErrorKind::V′)`; arms; `if let`; `try_x` → `x`; `.unwrap()` / `?` on calls that now return `Result`; doc links; constructors (library) | `tables/error_kinds.tsv`, `tables/try_pairs.tsv` |
 | `numbers` | N3 (N2 with `--src-code`) | `BigInt` → `Integer`; `Ratio<BigInt>`, `BigRational`, `Q` → `Rational`; the `use` lines of the num crates; lists `Ratio::new` and D's other hand sites | `symplex::num` exists (N1) |
 | `subs` | V2b | `subs_i64` → `subs`, `subs_map_i64` / `subs_map_with` → `subs_map` | `subs` takes `impl ToEx` |
 | `paths` | S1 | written `symplex::…` paths and `use` items → the 1.0 paths; `use` lines for names that leave the prelude | `tables/path_moves.tsv`, `tables/prelude_moves.tsv` from the `api_fate.tsv` of the day |
 | `domains` | ST1, ST2, LA1, LA2, PL1 | `Distribution::normal(m, s)` → `Distribution::new(Normal { mean: m, std: s })?`; `m.get(i, j)` → `&m[(i, j)]`; `try_get` → `get`; the domain renames | `tables/dist_ctors.tsv` regenerated from the source; `tables/domain_renames.tsv` |
 | `core-renames` | NM1 (K2, SV1) | review E's rename table: renames, the `force` flags, `Ex::symbolic_sum(&b, ..)` → `b.formal_summation(..)`, the inequality solvers | `tables/core_renames.tsv`, `tables/homonyms.tsv` |
+
+### Errors built by constructors (package E1, 0.62.0)
+
+`errors.construct` moves the library's own code from the literals of `SymplexError` to its constructors. It was
+run once on all of `src/` and runs again on any tree that has new literals (after a merge, for instance):
+
+```sh
+python3 scripts/codemod/codemod.py errors src --rules errors.construct --src-code --only code --apply
+cargo fmt --all
+```
+
+It decides by the surroundings whether `SymplexError::V { .. }` builds an error or matches one, and leaves the
+patterns (they are for `errors.matches`, package E2a). The file that defines the enum is not touched. The test
+`v36_s20r_errors::errors_are_built_by_constructors` fails on a literal that is left.
 
 `python3 codemod.py list` prints every rule with its description. Each package uses only its own rules
 (`--rules`), e.g. ST1: `--rules domains.dist-ctor,domains.density,domains.characteristic-function`.

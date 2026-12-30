@@ -153,10 +153,7 @@ pub(crate) fn limit_approach(arena: &Arena, slot: ExprId) -> (ExprId, Direction)
 }
 
 fn fail(reason: impl Into<String>) -> SymplexError {
-    SymplexError::ComputationFailed {
-        operation: "limit",
-        reason: reason.into(),
-    }
+    SymplexError::computation_failed("limit", reason)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1016,10 +1013,10 @@ fn generic_limit(
     dir: Direction,
 ) -> Result<ExprId, SymplexError> {
     if !matches!(arena.node(var), ExprNode::Symbol(_)) {
-        return Err(SymplexError::InvalidArgument {
-            operation: "limit",
-            reason: "the limit variable must be a symbol".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "limit",
+            "the limit variable must be a symbol",
+        ));
     }
     limit_impl(arena, expr, var, point, dir, 0)
 }
@@ -5805,9 +5802,8 @@ fn one_sided_gruntz(
 ) -> Result<LimVal, SymplexError> {
     // w → +∞ along the reals: declared positive, like Gruntz's own variable.
     let w = arena.positive_symbol(LIM_DUMMY);
-    let w_var = NonzeroExpr::variable(arena, w).ok_or_else(|| SymplexError::ComputationFailed {
-        operation: "limit",
-        reason: "the substitution dummy is not a symbol".into(),
+    let w_var = NonzeroExpr::variable(arena, w).ok_or_else(|| {
+        SymplexError::computation_failed("limit", "the substitution dummy is not a symbol")
     })?;
     let inv_w = recip(arena, w_var);
     let shift = if right { inv_w } else { arena.neg(inv_w) };
@@ -7036,9 +7032,8 @@ pub(crate) fn limit_at_infinity(
     // ── Strategy 1: Substitution x = 1/t, then together+cancel ──
     // x = ±1/t with t → 0⁺: t is positive.
     let t = arena.positive_symbol("__limit_t");
-    let t_var = NonzeroExpr::variable(arena, t).ok_or_else(|| SymplexError::ComputationFailed {
-        operation: "limit",
-        reason: "the substitution dummy is not a symbol".into(),
+    let t_var = NonzeroExpr::variable(arena, t).ok_or_else(|| {
+        SymplexError::computation_failed("limit", "the substitution dummy is not a symbol")
     })?;
     let t_inv = recip(arena, t_var);
 

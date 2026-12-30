@@ -144,7 +144,7 @@ pub(super) fn format_decimal(val: &BigFloat, digits: u32) -> Result<String, Symp
         digits: mantissa,
         exponent,
     } = crate::base::bigfloat::to_decimal_digits(val)
-        .map_err(|e| SymplexError::NotImplemented(format!("decimal conversion failed: {e:?}")))?;
+        .map_err(|e| SymplexError::unsupported(format!("decimal conversion failed: {e:?}")))?;
 
     let sign_str = if sign == Sign::Neg { "-" } else { "" };
 

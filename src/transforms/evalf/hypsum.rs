@@ -383,16 +383,11 @@ fn tail_factor_exp(p: &[BigInt], q: &[BigInt], n: &BigInt) -> Option<i64> {
 }
 
 fn divergent(reason: String) -> SymplexError {
-    SymplexError::Divergent {
-        operation: "evalf",
-        reason,
-    }
+    SymplexError::divergent("evalf", reason)
 }
 
 fn unevaluable(reason: impl Into<String>) -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: reason.into(),
-    }
+    SymplexError::unevaluable(reason)
 }
 
 /// `Σ_{k ≥ lo} body` for the index `var` at working precision `prec`: the

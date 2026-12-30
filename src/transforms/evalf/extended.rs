@@ -248,12 +248,10 @@ pub(super) struct Edge {
 /// The error of a node whose value lies above the exponent range (an
 /// [`Ext::Above`]) although its ordinary evaluation did not fail.
 pub(super) fn overflow_error(s: &Scaled) -> crate::base::errors::SymplexError {
-    crate::base::errors::SymplexError::Unevaluable {
-        reason: format!(
-            "the value (about 2^{:.3e}) overflows the arbitrary-precision exponent range",
-            s.lg_value()
-        ),
-    }
+    crate::base::errors::SymplexError::unevaluable(format!(
+        "the value (about 2^{:.3e}) overflows the arbitrary-precision exponent range",
+        s.lg_value()
+    ))
 }
 
 impl Scaled {

@@ -271,13 +271,13 @@ impl Decimal {
     pub fn to_rational(&self) -> Result<Rational, SymplexError> {
         let e = self.exponent.unsigned_abs();
         if e > MAX_TEN_EXPONENT {
-            return Err(SymplexError::InvalidArgument {
-                operation: "Decimal::to_rational",
-                reason: format!(
+            return Err(SymplexError::invalid_argument(
+                "Decimal::to_rational",
+                format!(
                     "the decimal exponent {} is outside ±{MAX_TEN_EXPONENT}",
                     self.exponent
                 ),
-            });
+            ));
         }
         let n = self.coefficient.0.clone();
         let (n, d) = if self.exponent >= 0 {
@@ -355,10 +355,7 @@ impl Decimal {
     /// assert!(Decimal::from_rational(&q, 0).is_err());
     /// ```
     pub fn from_rational(q: &Rational, digits: u32) -> Result<Decimal, SymplexError> {
-        let bad = |reason: String| SymplexError::InvalidArgument {
-            operation: "Decimal::from_rational",
-            reason,
-        };
+        let bad = |reason: String| SymplexError::invalid_argument("Decimal::from_rational", reason);
         if digits == 0 || u64::from(digits) > MAX_TEN_EXPONENT {
             return Err(bad(format!(
                 "the number of digits {digits} is outside 1..={MAX_TEN_EXPONENT}"
@@ -477,9 +474,8 @@ impl FromStr for Decimal {
     /// [`SymplexError::InvalidArgument`] for anything else, and for an
     /// exponent that does not fit an `i64`.
     fn from_str(s: &str) -> Result<Decimal, SymplexError> {
-        let bad = |reason: &str| SymplexError::InvalidArgument {
-            operation: "Decimal::from_str",
-            reason: format!("{s:?} {reason}"),
+        let bad = |reason: &str| {
+            SymplexError::invalid_argument("Decimal::from_str", format!("{s:?} {reason}"))
         };
         let not_a_decimal = || bad("is not a decimal number ([+-]digits[.digits][e[+-]digits])");
         let too_large = || bad("has a decimal exponent beyond the range of an i64");

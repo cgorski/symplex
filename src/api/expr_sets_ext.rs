@@ -501,10 +501,10 @@ impl Expr<SetValued> {
     /// ```
     pub fn reduce_inequalities(conds: &[BoolEx], var: &Ex) -> Result<SetEx, SymplexError> {
         let Some(first) = conds.first() else {
-            return Err(SymplexError::InvalidArgument {
-                operation: "reduce_inequalities",
-                reason: "at least one condition is required".into(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "reduce_inequalities",
+                "at least one condition is required",
+            ));
         };
         let var_id = first.checked_id(var);
         let cond_ids: Vec<ExprId> = conds.iter().map(|c| first.checked_id(c)).collect();
@@ -513,11 +513,12 @@ impl Expr<SetValued> {
             let arena = &mut inner.arena;
             let set = crate::transforms::sets::reduce_inequalities(arena, &cond_ids, var_id)?;
             crate::transforms::sets::restrict_real_set_to_domain(arena, var_id, set).ok_or_else(
-                || SymplexError::ComputationFailed {
-                    operation: "reduce_inequalities",
-                    reason: "the declared domain of the variable is not a union of intervals \
-                             or of integers in one"
-                        .into(),
+                || {
+                    SymplexError::computation_failed(
+                        "reduce_inequalities",
+                        "the declared domain of the variable is not a union of intervals \
+                             or of integers in one",
+                    )
                 },
             )?
         };
@@ -973,10 +974,10 @@ impl Expr<Numeric> {
             crate::base::node::ExprNode::Symbol(_)
         );
         if !is_symbol {
-            return Err(SymplexError::InvalidArgument {
-                operation: "image_set",
-                reason: format!("the parameter must be a symbol, got {var}"),
-            });
+            return Err(SymplexError::invalid_argument(
+                "image_set",
+                format!("the parameter must be a symbol, got {var}"),
+            ));
         }
         let id = {
             let mut inner = self.inner.write();

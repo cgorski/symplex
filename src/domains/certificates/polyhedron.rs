@@ -615,10 +615,8 @@ impl PolyhedronCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data()).map_err(|e| SymplexError::ComputationFailed {
-            operation: OP,
-            reason: e.to_string(),
-        })
+        serde_json::to_string(&self.to_data())
+            .map_err(|e| SymplexError::computation_failed(OP, e.to_string()))
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
@@ -1877,12 +1875,10 @@ impl PolyhedronProver {
             "polyhedron certificate re-verified"
         );
         if !verified {
-            return Err(SymplexError::ComputationFailed {
-                operation: OP,
-                reason:
-                    "the LP solution did not reproduce the identity under exact re-verification"
-                        .into(),
-            }
+            return Err(SymplexError::computation_failed(
+                OP,
+                "the LP solution did not reproduce the identity under exact re-verification",
+            )
             .into());
         }
         Ok(Some(cert))

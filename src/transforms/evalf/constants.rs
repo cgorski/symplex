@@ -167,10 +167,10 @@ fn brent_mcmillan(
 
         k += 1;
         if k > euler_gamma_max_terms(wp) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "euler_gamma",
-                reason: "Brent-McMillan did not converge".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "euler_gamma",
+                "Brent-McMillan did not converge",
+            ));
         }
     }
 }
@@ -264,11 +264,9 @@ pub(super) fn arb_catalan(w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     });
     let second = three.div(&eight, wp, RM).mul(&sum, wp, RM);
     let mut g = first.add(&second, wp, RM);
-    g.set_precision(prec, RM)
-        .map_err(|e| SymplexError::ComputationFailed {
-            operation: "catalan",
-            reason: format!("precision adjustment failed: {e:?}"),
-        })?;
+    g.set_precision(prec, RM).map_err(|e| {
+        SymplexError::computation_failed("catalan", format!("precision adjustment failed: {e:?}"))
+    })?;
     Ok(g)
 }
 

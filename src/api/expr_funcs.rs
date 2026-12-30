@@ -1834,10 +1834,10 @@ impl Expr<Numeric> {
     pub fn try_diff(&self, var: &Ex) -> Result<Ex, SymplexError> {
         let result = self.diff(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "diff",
-                reason: "derivative contains unevaluated forms".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "diff",
+                "derivative contains unevaluated forms",
+            ))
         } else {
             Ok(result)
         }
@@ -2012,10 +2012,10 @@ impl Expr<Numeric> {
         if result.has_unevaluated() {
             Err(match crate::base::budget::stop() {
                 Some(hit) => hit.refusal("integrate"),
-                None => SymplexError::ComputationFailed {
-                    operation: "integrate",
-                    reason: "integral contains unevaluated forms".into(),
-                },
+                None => SymplexError::computation_failed(
+                    "integrate",
+                    "integral contains unevaluated forms",
+                ),
             })
         } else {
             Ok(result)
@@ -2093,10 +2093,10 @@ impl Expr<Numeric> {
     pub fn try_series(&self, var: &Ex, point: &Ex, order: u32) -> Result<Ex, SymplexError> {
         let result = self.series(var, point, order);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "series",
-                reason: "could not compute series expansion".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "series",
+                "could not compute series expansion",
+            ))
         } else {
             Ok(result)
         }
@@ -2150,10 +2150,10 @@ impl Expr<Numeric> {
     pub fn try_maclaurin(&self, var: &Ex, order: u32) -> Result<Ex, SymplexError> {
         let result = self.maclaurin(var, order);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "maclaurin",
-                reason: "could not compute Maclaurin series".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "maclaurin",
+                "could not compute Maclaurin series",
+            ))
         } else {
             Ok(result)
         }
@@ -2213,10 +2213,10 @@ impl Expr<Numeric> {
     pub fn try_residue(&self, var: &Ex, point: &Ex) -> Result<Ex, SymplexError> {
         let result = self.residue(var, point);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "residue",
-                reason: "could not compute residue".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "residue",
+                "could not compute residue",
+            ))
         } else {
             Ok(result)
         }
@@ -2313,10 +2313,10 @@ impl Expr<Numeric> {
     pub fn try_laplace(&self, t: &Ex, s: &Ex) -> Result<Ex, SymplexError> {
         let result = self.laplace(t, s);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "laplace",
-                reason: "could not compute Laplace transform".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "laplace",
+                "could not compute Laplace transform",
+            ))
         } else {
             Ok(result)
         }
@@ -2377,10 +2377,10 @@ impl Expr<Numeric> {
     pub fn try_inverse_laplace(&self, s: &Ex, t: &Ex) -> Result<Ex, SymplexError> {
         let result = self.inverse_laplace(s, t);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "inverse_laplace",
-                reason: "could not compute inverse Laplace transform".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "inverse_laplace",
+                "could not compute inverse Laplace transform",
+            ))
         } else {
             Ok(result)
         }
@@ -2909,10 +2909,10 @@ impl Expr<Numeric> {
     pub fn try_gosper_sum(&self, var: &Ex) -> Result<Ex, SymplexError> {
         let result = self.gosper_sum(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "gosper_sum",
-                reason: "not Gosper-summable".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "gosper_sum",
+                "not Gosper-summable",
+            ))
         } else {
             Ok(result)
         }
@@ -3765,18 +3765,15 @@ impl Expr<Numeric> {
             let mut inner = self.inner.write();
             if crate::transforms::solve::none_in_domain(&mut inner.arena, self.raw_id(), var_id) {
                 drop(inner);
-                return Err(SymplexError::NoSolution {
-                    operation: "solve",
-                    reason: format!("every solution lies outside the declared domain of {var}"),
-                });
+                return Err(SymplexError::no_solution(
+                    "solve",
+                    format!("every solution lies outside the declared domain of {var}"),
+                ));
             }
         }
         match kept {
             Ok(ids) => Ok(ids.into_iter().map(|id| self.wrap(id)).collect()),
-            Err(reason) => Err(SymplexError::ComputationFailed {
-                operation: "solve",
-                reason,
-            }),
+            Err(reason) => Err(SymplexError::computation_failed("solve", reason)),
         }
     }
 
@@ -3829,16 +3826,16 @@ impl Expr<Numeric> {
                         {
                             return match crate::domains::linalg::algebraic_poly_roots(&coeffs) {
                                 Some(roots) => Ok(roots.into_iter().map(|(r, _)| r).collect()),
-                                None => Err(SymplexError::ComputationFailed {
-                                    operation: "solve",
-                                    reason: format!(
+                                None => Err(SymplexError::computation_failed(
+                                    "solve",
+                                    format!(
                                         "polynomial of degree {} in {var} with {n} distinct roots, of which \
                                          {} were found in closed form: it has a factor of degree above 4 \
                                          over ℚ(√p…, i) that is irreducible or was not split",
                                         coeffs.len() - 1,
                                         found.len()
                                     ),
-                                }),
+                                )),
                             };
                         }
                     }
@@ -3867,47 +3864,39 @@ impl Expr<Numeric> {
                 );
                 drop(inner);
                 let Some(coeffs) = coeffs.filter(|cs| cs.len() >= 2) else {
-                    return Err(SymplexError::ComputationFailed {
-                        operation: "solve",
-                        reason: "expression is not polynomial in the given variable and transcendental solver could not find solutions".into(),
-                    });
+                    return Err(SymplexError::computation_failed(
+                        "solve",
+                        "expression is not polynomial in the given variable and transcendental solver could not find solutions",
+                    ));
                 };
                 let coeffs: Vec<Ex> = coeffs.into_iter().map(|c| self.wrap(c)).collect();
                 if let Some(roots) = crate::domains::linalg::algebraic_poly_roots(&coeffs) {
                     return Ok(roots.into_iter().map(|(r, _)| r).collect());
                 }
-                Err(SymplexError::ComputationFailed {
-                    operation: "solve",
-                    reason: format!(
+                Err(SymplexError::computation_failed(
+                    "solve",
+                    format!(
                         "polynomial of degree {} in {var} whose roots were not found in closed form: \
                          its coefficients are not all in ℚ(√p…, i), or it has an irreducible factor \
                          of degree above 4 over that field",
                         coeffs.len() - 1
                     ),
-                })
+                ))
             }
             Err(Refusal::Identity) => {
                 drop(inner);
-                Err(SymplexError::InfiniteSolutions {
-                    operation: "solve",
-                    reason: format!(
-                        "equation is an identity (0 = 0): every value of {var} is a solution"
-                    ),
-                })
+                Err(SymplexError::infinite_solutions(
+                    "solve",
+                    format!("equation is an identity (0 = 0): every value of {var} is a solution"),
+                ))
             }
             Err(Refusal::NoSolution(reason)) => {
                 drop(inner);
-                Err(SymplexError::NoSolution {
-                    operation: "solve",
-                    reason,
-                })
+                Err(SymplexError::no_solution("solve", reason))
             }
             Err(Refusal::Failed(reason)) => {
                 drop(inner);
-                Err(SymplexError::ComputationFailed {
-                    operation: "solve",
-                    reason,
-                })
+                Err(SymplexError::computation_failed("solve", reason))
             }
         }
     }
@@ -3969,10 +3958,10 @@ impl Expr<Numeric> {
     pub fn try_solve_gt(&self, var: &Ex) -> Result<SetEx, SymplexError> {
         let result = self.solve_gt(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "solve_gt",
-                reason: "could not solve inequality".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "solve_gt",
+                "could not solve inequality",
+            ))
         } else {
             Ok(result)
         }
@@ -4011,10 +4000,10 @@ impl Expr<Numeric> {
     pub fn try_solve_ge(&self, var: &Ex) -> Result<SetEx, SymplexError> {
         let result = self.solve_ge(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "solve_ge",
-                reason: "could not solve inequality".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "solve_ge",
+                "could not solve inequality",
+            ))
         } else {
             Ok(result)
         }
@@ -4052,10 +4041,10 @@ impl Expr<Numeric> {
     pub fn try_solve_lt(&self, var: &Ex) -> Result<SetEx, SymplexError> {
         let result = self.solve_lt(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "solve_lt",
-                reason: "could not solve inequality".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "solve_lt",
+                "could not solve inequality",
+            ))
         } else {
             Ok(result)
         }
@@ -4093,10 +4082,10 @@ impl Expr<Numeric> {
     pub fn try_solve_le(&self, var: &Ex) -> Result<SetEx, SymplexError> {
         let result = self.solve_le(var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "solve_le",
-                reason: "could not solve inequality".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "solve_le",
+                "could not solve inequality",
+            ))
         } else {
             Ok(result)
         }
@@ -4249,13 +4238,13 @@ impl Expr<Numeric> {
         if let Some(why) =
             declared.and_then(|a| crate::api::expr_solve_ext::numeric_violation(&a, root))
         {
-            return Err(SymplexError::ComputationFailed {
-                operation: "solve_numeric",
-                reason: format!(
+            return Err(SymplexError::computation_failed(
+                "solve_numeric",
+                format!(
                     "Newton's method converged to {var} = {root}, which is not {why} as \
                      declared; try another starting point"
                 ),
-            });
+            ));
         }
         Ok(root)
     }
@@ -4277,10 +4266,10 @@ impl Expr<Numeric> {
 
         let to_ex = |x: f64| -> Result<Ex, SymplexError> {
             let r = num_rational::Ratio::<num_bigint::BigInt>::from_float(x).ok_or_else(|| {
-                SymplexError::ComputationFailed {
-                    operation: "solve_numeric",
-                    reason: format!("could not approximate x = {x} as rational"),
-                }
+                SymplexError::computation_failed(
+                    "solve_numeric",
+                    format!("could not approximate x = {x} as rational"),
+                )
             })?;
             let mut inner = self.inner.write();
             let nid = inner.arena.intern_num(r);
@@ -4394,14 +4383,14 @@ impl Expr<Numeric> {
         if fx.abs() < tolerance {
             return Ok(x);
         }
-        Err(SymplexError::ComputationFailed {
-            operation: "solve_numeric",
-            reason: format!(
+        Err(SymplexError::computation_failed(
+            "solve_numeric",
+            format!(
                 "did not converge within {} iterations (last x = {x}, residual |f(x)| = {:.3e})",
                 max_iterations,
                 fx.abs()
             ),
-        })
+        ))
     }
 
     /// Solve an ODE represented as `self = 0`.
@@ -4454,10 +4443,10 @@ impl Expr<Numeric> {
     pub fn try_solve_ode(&self, func: &Ex, var: &Ex) -> Result<Ex, SymplexError> {
         let result = self.solve_ode(func, var);
         if result.has_unevaluated() {
-            Err(SymplexError::ComputationFailed {
-                operation: "solve_ode",
-                reason: "could not solve ODE".into(),
-            })
+            Err(SymplexError::computation_failed(
+                "solve_ode",
+                "could not solve ODE",
+            ))
         } else {
             Ok(result)
         }
@@ -5518,9 +5507,7 @@ impl Expr<Numeric> {
     ) -> Result<f64, SymplexError> {
         let bound = self.subs_map_with(subs).eval();
         if let Some(free) = bound.free_symbols().into_iter().next() {
-            return Err(SymplexError::FreeSymbol {
-                name: format!("{free}"),
-            });
+            return Err(SymplexError::free_symbol(format!("{free}")));
         }
         bound.eval_f64()
     }
@@ -6306,30 +6293,28 @@ impl Expr<Numeric> {
         let var_id = self.checked_id(var);
         let is_symbol = matches!(self.inner.read().arena.node(var_id), ExprNode::Symbol(_));
         if !is_symbol {
-            return Err(SymplexError::InvalidArgument {
+            return Err(SymplexError::invalid_argument(
                 operation,
-                reason: format!("plot variable must be a symbol, got `{var}`"),
-            });
+                format!("plot variable must be a symbol, got `{var}`"),
+            ));
         }
         if let Some(range) = bounds {
             let (a, b) = (range.lower, range.upper);
             if !a.is_finite() || !b.is_finite() {
-                return Err(SymplexError::InvalidArgument {
+                return Err(SymplexError::invalid_argument(
                     operation,
-                    reason: format!("plot range must be finite, got [{a}, {b}]"),
-                });
+                    format!("plot range must be finite, got [{a}, {b}]"),
+                ));
             }
             if a >= b {
-                return Err(SymplexError::InvalidArgument {
+                return Err(SymplexError::invalid_argument(
                     operation,
-                    reason: format!("plot range must satisfy a < b, got [{a}, {b}]"),
-                });
+                    format!("plot range must satisfy a < b, got [{a}, {b}]"),
+                ));
             }
         }
         if let Some(other) = self.free_symbols().into_iter().find(|s| s != var) {
-            return Err(SymplexError::FreeSymbol {
-                name: format!("{other}"),
-            });
+            return Err(SymplexError::free_symbol(format!("{other}")));
         }
         Ok(format!("{var}"))
     }
@@ -6417,10 +6402,10 @@ impl Expr<Numeric> {
         };
         let data = crate::plotting::sampling::sample_compiled(&*f, range, &excluded_points, &opts)?;
         if !data.points.iter().any(|(_, y)| y.is_finite()) {
-            return Err(SymplexError::ComputationFailed {
+            return Err(SymplexError::computation_failed(
                 operation,
-                reason: format!("`{self}` has no finite real values on [{a}, {b}]"),
-            });
+                format!("`{self}` has no finite real values on [{a}, {b}]"),
+            ));
         }
         Ok(data)
     }
@@ -6563,10 +6548,10 @@ impl Expr<Numeric> {
     ) -> Result<Vec<(f64, f64)>, SymplexError> {
         let var_name = self.plot_check_args(var, Some(Interval::closed(a, b)), "plot_data")?;
         if n < 2 {
-            return Err(SymplexError::InvalidArgument {
-                operation: "plot_data",
-                reason: format!("need at least 2 sample points, got {n}"),
-            });
+            return Err(SymplexError::invalid_argument(
+                "plot_data",
+                format!("need at least 2 sample points, got {n}"),
+            ));
         }
         let f = self.plot_evaluator(var, &var_name)?;
         let step = (b - a) / (n as f64 - 1.0);
@@ -6578,10 +6563,10 @@ impl Expr<Numeric> {
             })
             .collect();
         if !data.iter().any(|(_, y)| y.is_finite()) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "plot_data",
-                reason: format!("`{self}` has no finite real values on [{a}, {b}]"),
-            });
+            return Err(SymplexError::computation_failed(
+                "plot_data",
+                format!("`{self}` has no finite real values on [{a}, {b}]"),
+            ));
         }
         Ok(data)
     }
@@ -6619,10 +6604,10 @@ impl Expr<Numeric> {
     ) -> Result<crate::plotting::data_export::DataTable, SymplexError> {
         let var_name = self.plot_check_args(var, None, "eval_table")?;
         if let Some(bad) = points.iter().find(|p| !p.is_finite()) {
-            return Err(SymplexError::InvalidArgument {
-                operation: "eval_table",
-                reason: format!("input points must be finite, got {bad}"),
-            });
+            return Err(SymplexError::invalid_argument(
+                "eval_table",
+                format!("input points must be finite, got {bad}"),
+            ));
         }
         let f = self.plot_evaluator(var, &var_name)?;
         Ok(crate::plotting::data_export::DataTable::from_evaluation(

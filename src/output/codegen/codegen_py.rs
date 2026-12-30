@@ -241,7 +241,7 @@ fn float_literal(v: f64) -> String {
 
 impl Emitter<'_> {
     fn unsupported(&self, what: &str) -> SymplexError {
-        SymplexError::NotImplemented(format!(
+        SymplexError::unsupported(format!(
             "{}: cannot generate code for `{what}`",
             self.target.name()
         ))
@@ -258,7 +258,7 @@ impl Emitter<'_> {
             .scipy
             .map(|call| format!(" (SciPy: `{call}`)"))
             .unwrap_or_default();
-        SymplexError::NotImplemented(format!(
+        SymplexError::unsupported(format!(
             "{}: cannot generate code for `{what}`{scipy}{}",
             self.target.name(),
             rt.elsewhere(Backend::Python)
@@ -824,9 +824,7 @@ impl Emitter<'_> {
                         if let Some(params) = self.params
                             && !params.contains(&name)
                         {
-                            return Err(SymplexError::FreeSymbol {
-                                name: name.to_string(),
-                            });
+                            return Err(SymplexError::free_symbol(name.to_string()));
                         }
                         Rendered::atom(name)
                     }

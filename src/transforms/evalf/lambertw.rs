@@ -65,30 +65,27 @@ pub(super) fn lambert_parts(
             [x, k] => match arena.as_num(k) {
                 Some(q) if q.is_integer() => {
                     q.to_integer().to_i64().map(|k| (x, k)).ok_or_else(|| {
-                        SymplexError::NotImplemented(format!(
+                        SymplexError::unsupported(format!(
                             "evaluation of the Lambert W branch {q} (beyond 64 bits)"
                         ))
                     })
                 }
-                _ => Err(SymplexError::Unevaluable {
-                    reason: format!(
-                        "LambertW(x, k) needs an integer branch index k, got {}",
-                        arena.display(k)
-                    ),
-                }),
+                _ => Err(SymplexError::unevaluable(format!(
+                    "LambertW(x, k) needs an integer branch index k, got {}",
+                    arena.display(k)
+                ))),
             },
-            _ => Err(SymplexError::Unevaluable {
-                reason: format!("lambertw called with {} arguments", args.len()),
-            }),
+            _ => Err(SymplexError::unevaluable(format!(
+                "lambertw called with {} arguments",
+                args.len()
+            ))),
         }),
         _ => None,
     }
 }
 
 fn unevaluable(reason: impl Into<String>) -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: reason.into(),
-    }
+    SymplexError::unevaluable(reason)
 }
 
 fn is_zero(z: &Complex) -> bool {
@@ -452,10 +449,10 @@ fn halley(
             return Ok(w);
         }
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "evalf",
-        reason: "LambertW: Halley iteration did not converge".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "evalf",
+        "LambertW: Halley iteration did not converge",
+    ))
 }
 
 /// `log₂` of the factor by which `|W′|` can grow over a ball on which `W`

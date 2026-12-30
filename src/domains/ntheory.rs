@@ -2751,10 +2751,7 @@ pub fn try_primes_up_to(limit: i64) -> Result<Vec<i64>, SymplexError> {
 
 /// The refusal of a function whose list would exceed its documented bound.
 fn list_too_long(operation: &'static str, what: &str, n: &dyn std::fmt::Display) -> SymplexError {
-    SymplexError::ComputationFailed {
-        operation,
-        reason: format!("the {what} {n} are too many to list"),
-    }
+    SymplexError::computation_failed(operation, format!("the {what} {n} are too many to list"))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2787,10 +2784,10 @@ pub fn legendre_symbol(a: impl Into<BigInt>, p: impl Into<BigInt>) -> Result<i8,
     let a: BigInt = a.into();
     let p: BigInt = p.into();
     if p <= BigInt::from(2) || !isprime_big_internal(&p) {
-        return Err(SymplexError::InvalidArgument {
-            operation: "legendre_symbol",
-            reason: format!("modulus {p} must be an odd prime"),
-        });
+        return Err(SymplexError::invalid_argument(
+            "legendre_symbol",
+            format!("modulus {p} must be an odd prime"),
+        ));
     }
     Ok(jacobi_big(&a, &p))
 }
@@ -2818,10 +2815,10 @@ pub fn jacobi_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Result<i8, S
     let a: BigInt = a.into();
     let n: BigInt = n.into();
     if !n.is_positive() || n.is_even() {
-        return Err(SymplexError::InvalidArgument {
-            operation: "jacobi_symbol",
-            reason: format!("modulus {n} must be a positive odd integer"),
-        });
+        return Err(SymplexError::invalid_argument(
+            "jacobi_symbol",
+            format!("modulus {n} must be a positive odd integer"),
+        ));
     }
     Ok(jacobi_big(&a, &n))
 }
@@ -3363,13 +3360,13 @@ pub fn try_sqrt_mod_all(
 
 /// The refusal of a function listing more than [`MAX_LISTED_ROOTS`] roots.
 fn too_many_roots(operation: &'static str, parts: &[PrimePowerRoots]) -> SymplexError {
-    SymplexError::ComputationFailed {
+    SymplexError::computation_failed(
         operation,
-        reason: format!(
+        format!(
             "{} solutions, more than the {MAX_LISTED_ROOTS} that are listed",
             roots_count(parts)
         ),
-    }
+    )
 }
 
 /// A square root of `a` modulo `n`, if one exists: the smallest
@@ -3829,10 +3826,10 @@ fn bsgs(g: &BigInt, h: &BigInt, n: &BigInt, order: &BigInt) -> Option<BigInt> {
 /// ```
 pub fn digits(n: impl Into<BigInt>, base: u32) -> Result<Vec<u32>, SymplexError> {
     if base < 2 {
-        return Err(SymplexError::InvalidArgument {
-            operation: "digits",
-            reason: format!("base must be ≥ 2, got {base}"),
-        });
+        return Err(SymplexError::invalid_argument(
+            "digits",
+            format!("base must be ≥ 2, got {base}"),
+        ));
     }
     let n: BigInt = n.into();
     let mut m = n.abs();
@@ -4106,13 +4103,13 @@ fn sequence_index(operation: &'static str, n: &BigInt) -> Result<i128, SymplexEr
     n.to_i64()
         .filter(|k| k.unsigned_abs() <= MAX_FIBONACCI_INDEX)
         .map(i128::from)
-        .ok_or_else(|| SymplexError::ComputationFailed {
+        .ok_or_else(|| SymplexError::computation_failed(
             operation,
-            reason: format!(
+            format!(
                 "an index of {} bits is beyond ±2^27: the value would have more than 93 million bits",
                 n.bits()
             ),
-        })
+        ))
 }
 
 /// Lucas number `Lₙ` (`L₀ = 2, L₁ = 1`), extended to negative indices by
@@ -5030,10 +5027,8 @@ pub fn try_polynomial_congruence(
         .position(|c| !c.is_zero())
         .unwrap_or(reduced.len());
     let c = &reduced[first_nonzero..];
-    let beyond_bound = || SymplexError::ComputationFailed {
-        operation: OP,
-        reason: "the root classes exceed the work bound".into(),
-    };
+    let beyond_bound =
+        || SymplexError::computation_failed(OP, "the root classes exceed the work bound");
     let parts = match c {
         [] => {
             // Every residue: one class modulo 1.
@@ -5482,13 +5477,13 @@ pub fn try_primorial(n: u64) -> Result<BigInt, SymplexError> {
         return Ok(BigInt::one());
     }
     let Some(count) = crate::base::cast::bounded_len(n, MAX_PRIMORIAL_INDEX) else {
-        return Err(SymplexError::ComputationFailed {
-            operation: "primorial",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "primorial",
+            format!(
                 "the product of the first {n} primes is beyond n = 5·10^6: it would have more \
                  than 124 million bits"
             ),
-        });
+        ));
     };
     let bound = if n < 6 {
         12
@@ -5569,14 +5564,14 @@ pub fn try_primorial_up_to(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
         return Ok(BigInt::one());
     }
     if n > BigInt::from(MAX_PRIMORIAL_BOUND) {
-        return Err(SymplexError::ComputationFailed {
-            operation: "primorial_up_to",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "primorial_up_to",
+            format!(
                 "the product of the primes up to a bound of {} bits is beyond 86028121: it would \
                  have more than 124 million bits",
                 n.bits()
             ),
-        });
+        ));
     }
     Ok(product_tree(primerange(2, n + BigInt::one())))
 }

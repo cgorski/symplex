@@ -637,10 +637,10 @@ fn puiseux_series(
     };
     let tau_order = order
         .checked_mul(q)
-        .ok_or(SymplexError::ComputationFailed {
-            operation: "series",
-            reason: "order too large for a Puiseux expansion".into(),
-        })?;
+        .ok_or(SymplexError::computation_failed(
+            "series",
+            "order too large for a Puiseux expansion",
+        ))?;
     let zero = arena.zero;
     let poly = series_with_pole_retry(arena, in_tau, tau, zero, tau_order, mode)?;
     // τ = (±(var − point))^(1/q); the expansion in τ already carries
@@ -664,10 +664,10 @@ fn puiseux_series(
         || contains_singular_atom(arena, back)
         || walk::has_unevaluated(arena, back)
     {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series",
-            reason: "no Puiseux expansion found".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "series",
+            "no Puiseux expansion found",
+        ));
     }
     Ok(back)
 }
@@ -685,10 +685,10 @@ const LOG_PLACEHOLDER: &str = "__series_ln_t";
 fn refuse_valueless(arena: &mut Arena, expr: ExprId, var: ExprId) -> Result<(), SymplexError> {
     let e = eval::eval(arena, expr);
     if crate::calculus::limit::never_has_a_value(arena, e, var) {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series",
-            reason: "a part of the expression has no value at any point".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "series",
+            "a part of the expression has no value at any point",
+        ));
     }
     Ok(())
 }
@@ -706,10 +706,10 @@ fn refuse_pole_region(
     point: ExprId,
 ) -> Result<(), SymplexError> {
     if crate::calculus::limit::meets_pole_region(arena, expr, var, point) {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series",
-            reason: "a function is at a pole for some values of the parameters".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "series",
+            "a function is at a pole for some values of the parameters",
+        ));
     }
     Ok(())
 }
@@ -897,10 +897,10 @@ fn series_in_mode(
         _ => {}
     }
     if !matches!(arena.node(var), ExprNode::Symbol(_)) {
-        return Err(SymplexError::InvalidArgument {
-            operation: "series",
-            reason: "expansion variable must be a symbol".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "series",
+            "expansion variable must be a symbol",
+        ));
     }
     let at_zero = arena.is_zero_structural(point);
     // Shift so that the expansion point becomes 0:  f(x) = f(a + t).
@@ -934,10 +934,10 @@ fn series_in_mode(
     if mode.log_var.is_some()
         && (contains_singular_atom(arena, result) || walk::has_unevaluated(arena, result))
     {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series",
-            reason: "a coefficient of the one-sided expansion is singular".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "series",
+            "a coefficient of the one-sided expansion is singular",
+        ));
     }
     Ok(result)
 }
@@ -1104,10 +1104,10 @@ fn puiseux_at_infinity(
     let in_tau = subs::subs(arena, expr, var, x_of_tau);
     let tau_order = order
         .checked_mul(q)
-        .ok_or(SymplexError::ComputationFailed {
-            operation: "series_at_infinity",
-            reason: "order too large for a Puiseux expansion".into(),
-        })?;
+        .ok_or(SymplexError::computation_failed(
+            "series_at_infinity",
+            "order too large for a Puiseux expansion",
+        ))?;
     let log_t = arena.symbol(LOG_PLACEHOLDER);
     let ts = expand_log_extended(arena, in_tau, tau, i64::from(tau_order), log_t, true)?;
     let poly = ts.to_expr(arena, tau, i64::from(tau_order));
@@ -1125,10 +1125,10 @@ fn puiseux_at_infinity(
         || contains_singular_atom(arena, back)
         || walk::has_unevaluated(arena, back)
     {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series_at_infinity",
-            reason: "no Puiseux expansion at infinity found".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "series_at_infinity",
+            "no Puiseux expansion at infinity found",
+        ));
     }
     Ok(back)
 }
@@ -1146,10 +1146,10 @@ fn series_at_infinity_integer(
         NonzeroExpr::variable(arena, t),
         NonzeroExpr::variable(arena, var),
     ) else {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series_at_infinity",
-            reason: "the variable is not a symbol".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "series_at_infinity",
+            "the variable is not a symbol",
+        ));
     };
     let inv_t = recip(arena, t_var);
     let inv_t = if negative { arena.neg(inv_t) } else { inv_t };
@@ -1171,13 +1171,13 @@ fn series_at_infinity_integer(
     // Never return a bogus expansion: a coefficient that is infinite,
     // undefined or an unevaluated limit means the expansion failed.
     if contains_singular_atom(arena, result) || walk::has_unevaluated(arena, result) {
-        return Err(SymplexError::ComputationFailed {
-            operation: "series_at_infinity",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "series_at_infinity",
+            format!(
                 "no asymptotic expansion in powers of 1/{}: a coefficient is singular",
                 arena.display(var)
             ),
-        });
+        ));
     }
     Ok(result)
 }
@@ -1220,10 +1220,10 @@ pub(crate) fn laurent_series(
             arena.node(point),
             ExprNode::Infinity | ExprNode::NegInfinity
         ) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "laurent_series",
-                reason: "a Laurent series is taken at a finite point".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "laurent_series",
+                "a Laurent series is taken at a finite point",
+            ));
         }
         series_in_mode(arena, e, var, point, order, mode)
     };
@@ -1247,10 +1247,10 @@ pub(crate) fn laurent_series(
             return Ok(eval::eval(arena, result));
         }
     }
-    Err(SymplexError::ComputationFailed {
-        operation: "laurent_series",
-        reason: "could not determine pole order (tried up to order 5)".into(),
-    })
+    Err(SymplexError::computation_failed(
+        "laurent_series",
+        "could not determine pole order (tried up to order 5)",
+    ))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2188,9 +2188,11 @@ fn expand_from_both_sides(
             arena, expr, var, depth, side_mode, &mut false,
         )?);
     }
-    let no_expansion = |arena: &Arena, why: &str| SymplexError::ComputationFailed {
-        operation: "series",
-        reason: format!("no two-sided expansion of {}: {why}", arena.display(expr)),
+    let no_expansion = |arena: &Arena, why: &str| {
+        SymplexError::computation_failed(
+            "series",
+            format!("no two-sided expansion of {}: {why}", arena.display(expr)),
+        )
     };
     if let Some(l) = log_var {
         for s in &mut expansions {
@@ -2253,9 +2255,11 @@ fn expand_from_side(
     // sub-expression is visible (at precision 1 the variable itself would
     // truncate to nothing and `1/x` could not be expanded).
     let mut working = order.max(MIN_WORKING_ORDER);
-    let beyond_working_order = || SymplexError::ComputationFailed {
-        operation: "series",
-        reason: format!("the expansion needs more than {MAX_WORKING_ORDER} terms"),
+    let beyond_working_order = || {
+        SymplexError::computation_failed(
+            "series",
+            format!("the expansion needs more than {MAX_WORKING_ORDER} terms"),
+        )
     };
     if working > MAX_WORKING_ORDER {
         return Err(beyond_working_order());
@@ -2292,10 +2296,10 @@ fn expand_from_side(
                 return match best {
                     Some(b) if b.known >= ts.known => Ok(b),
                     _ if mode.partial => Ok(ts),
-                    _ => Err(SymplexError::ComputationFailed {
-                        operation: "series",
-                        reason: "cannot decide whether a coefficient is 0".into(),
-                    }),
+                    _ => Err(SymplexError::computation_failed(
+                        "series",
+                        "cannot decide whether a coefficient is 0",
+                    )),
                 };
             }
             Ok(ts) => {
@@ -2326,10 +2330,10 @@ fn expand_from_side(
     if let Some(ts) = best {
         return Ok(ts);
     }
-    Err(last_err.unwrap_or(SymplexError::ComputationFailed {
-        operation: "series",
-        reason: "could not reach the requested order (deep pole)".into(),
-    }))
+    Err(last_err.unwrap_or(SymplexError::computation_failed(
+        "series",
+        "could not reach the requested order (deep pole)",
+    )))
 }
 
 /// Does the partial expansion `ts` ([`Mode::partial`]: Gruntz's leading
@@ -2471,13 +2475,13 @@ fn expand_with_precision(
             // No known term because a coefficient is undecided: a wider
             // window would meet it again.
             if s.undecided {
-                return Err(SymplexError::ComputationFailed {
-                    operation: "series",
-                    reason: format!(
+                return Err(SymplexError::computation_failed(
+                    "series",
+                    format!(
                         "cannot decide whether the leading coefficient of {} is 0",
                         arena.display(id)
                     ),
-                });
+                ));
             }
             *hidden_valuation = true;
         }
@@ -2485,11 +2489,10 @@ fn expand_with_precision(
     }
     match cache.remove(&expr).flatten() {
         Some(ts) => Ok(ts),
-        None => Err(SymplexError::ComputationFailed {
-            operation: "series",
-            reason: "no Laurent expansion at this point (singularity or unsupported function)"
-                .into(),
-        }),
+        None => Err(SymplexError::computation_failed(
+            "series",
+            "no Laurent expansion at this point (singularity or unsupported function)",
+        )),
     }
 }
 
@@ -3374,13 +3377,13 @@ fn cut_jump(
 }
 
 fn no_expansion_error(arena: &Arena, id: ExprId) -> SymplexError {
-    SymplexError::ComputationFailed {
-        operation: "series",
-        reason: format!(
+    SymplexError::computation_failed(
+        "series",
+        format!(
             "no Laurent expansion of {} at this point (fractional power, |·| or non-real argument)",
             arena.display(id)
         ),
-    }
+    )
 }
 
 /// The cached series of a child node, or [`Obstruction::Unknown`] when the

@@ -194,7 +194,7 @@ pub(super) fn arb_jacobi(
     let prec = w.bits();
     let deg = poly_degree(n, "jacobi")? as usize;
     if deg > MAX_JACOBI_DEGREE {
-        return Err(SymplexError::NotImplemented(format!(
+        return Err(SymplexError::unsupported(format!(
             "jacobi of degree {deg} (at most {MAX_JACOBI_DEGREE} in evalf)"
         )));
     }
@@ -483,9 +483,9 @@ pub(super) fn not_evaluated_reason(id: ExprId) -> String {
 }
 
 pub(super) fn get_cached(cache: Cache<'_>, id: ExprId) -> Result<&Complex, SymplexError> {
-    cache.get(&id).ok_or_else(|| SymplexError::Unevaluable {
-        reason: not_evaluated_reason(id),
-    })
+    cache
+        .get(&id)
+        .ok_or_else(|| SymplexError::unevaluable(not_evaluated_reason(id)))
 }
 
 /// Convert a `Ratio<BigInt>` to a `BigFloat` with the given precision in

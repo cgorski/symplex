@@ -258,9 +258,8 @@ impl Context {
         &self,
         input: &str,
     ) -> Result<crate::api::expr::BoolEx, crate::base::errors::SymplexError> {
-        parse_bool(self, input).map_err(|e| crate::base::errors::SymplexError::ComputationFailed {
-            operation: "parse_bool",
-            reason: e.to_string(),
+        parse_bool(self, input).map_err(|e| {
+            crate::base::errors::SymplexError::computation_failed("parse_bool", e.to_string())
         })
     }
 
@@ -291,10 +290,7 @@ impl Context {
         input: &str,
     ) -> Result<crate::api::expr::Ex, crate::base::errors::SymplexError> {
         parse_implicit(self, input).map_err(|e| {
-            crate::base::errors::SymplexError::ComputationFailed {
-                operation: "parse_implicit",
-                reason: e.to_string(),
-            }
+            crate::base::errors::SymplexError::computation_failed("parse_implicit", e.to_string())
         })
     }
 }

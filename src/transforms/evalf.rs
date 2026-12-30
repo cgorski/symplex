@@ -228,9 +228,7 @@ fn evalf_with(
         names.sort_unstable();
         if let Some(name) = names.first() {
             debug!(symbol = name, "evalf: expression has free symbols");
-            return Err(SymplexError::FreeSymbol {
-                name: (*name).to_owned(),
-            });
+            return Err(SymplexError::free_symbol((*name).to_owned()));
         }
     }
 
@@ -465,10 +463,12 @@ fn checked_precision(
     let usize_max = u64::try_from(usize::MAX).unwrap_or(u64::MAX);
     precision_within(digits, max_bits, usize_max)
         .and_then(|bits| usize::try_from(bits).ok())
-        .ok_or_else(|| SymplexError::PrecisionExhausted {
-            requested: digits,
-            achieved: u32::try_from((u64::from(max_bits) * 10 / 34).saturating_sub(6))
-                .unwrap_or(u32::MAX),
+        .ok_or_else(|| {
+            SymplexError::precision_exhausted(
+                digits,
+                u32::try_from((u64::from(max_bits) * 10 / 34).saturating_sub(6))
+                    .unwrap_or(u32::MAX),
+            )
         })
 }
 
@@ -806,9 +806,9 @@ fn evaluate_tree_full(
             }
         }
     }
-    let CBall { mid: value, err } = balls.remove(&root).ok_or_else(|| {
-        SymplexError::NotImplemented("evalf: expression not found in cache".into())
-    })?;
+    let CBall { mid: value, err } = balls
+        .remove(&root)
+        .ok_or_else(|| SymplexError::unsupported("evalf: expression not found in cache"))?;
     let beyond = match exts.remove(&root) {
         Some(extended::Ext::Beyond(s)) => Some(s),
         _ => None,
@@ -1599,12 +1599,12 @@ fn range_error(
                 continue;
             }
             let underflow = accuracy::is_underflow(b.joint());
-            return underflow.then(|| SymplexError::Unevaluable {
-                reason: format!(
+            return underflow.then(|| {
+                SymplexError::unevaluable(format!(
                     "{what}: an argument underflows the arbitrary-precision exponent range \
                      (below 2^{:e}), and its reciprocal overflows it",
                     f64::from(astro_float::EXPONENT_MIN)
-                ),
+                ))
             });
         }
         lg_sum += accuracy::lg_abs(v);
@@ -1631,14 +1631,12 @@ fn range_error(
         _ => None,
     }
     .filter(|lg| lg.is_finite() && *lg > f64::from(astro_float::EXPONENT_MAX) / 2.0);
-    Some(SymplexError::Unevaluable {
-        reason: match lg {
-            Some(lg) => format!(
-                "{what}: the value (about 2^{lg:.3e}) overflows the arbitrary-precision exponent range"
-            ),
-            None => format!("{what}: the value overflows the arbitrary-precision exponent range"),
-        },
-    })
+    Some(SymplexError::unevaluable(match lg {
+        Some(lg) => format!(
+            "{what}: the value (about 2^{lg:.3e}) overflows the arbitrary-precision exponent range"
+        ),
+        None => format!("{what}: the value overflows the arbitrary-precision exponent range"),
+    }))
 }
 
 /// The error of node `node`, which failed with `e`: when `e` is only the
@@ -2491,14 +2489,12 @@ fn part_underflow_error(imaginary: bool) -> SymplexError {
     } else {
         ("real", "an imaginary")
     };
-    SymplexError::Unevaluable {
-        reason: format!(
-            "the {part} part is not 0 but underflows the arbitrary-precision exponent range \
+    SymplexError::unevaluable(format!(
+        "the {part} part is not 0 but underflows the arbitrary-precision exponent range \
              (its magnitude is below 2^{:e}) next to {other} part within it: it cannot be \
              printed, and is not dropped",
-            f64::from(astro_float::EXPONENT_MIN)
-        ),
-    }
+        f64::from(astro_float::EXPONENT_MIN)
+    ))
 }
 
 /// The error of a decimal result that is zero to the precision reached
@@ -2506,24 +2502,19 @@ fn part_underflow_error(imaginary: bool) -> SymplexError {
 /// ([`Adaptive::Hidden`]).  Before 0.35 it printed `0`:
 /// `sin²1 + cos²1 − 1 + e^(−10¹⁰)` (truly `e^(−10¹⁰)`).
 fn hidden_error() -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: format!(
-            "the value is 0 to the precision reached, but a term that is not 0 and lies below the \
+    SymplexError::unevaluable(format!(
+        "the value is 0 to the precision reached, but a term that is not 0 and lies below the \
              arbitrary-precision exponent range (2^{:e}) was lost in a cancellation: not known \
              to be 0",
-            f64::from(astro_float::EXPONENT_MIN)
-        ),
-    }
+        f64::from(astro_float::EXPONENT_MIN)
+    ))
 }
 
 /// The error of a decimal result that is zero to the precision reached
 /// while a nonzero term was lost below its error bound deeper than the
 /// configured maximum precision reaches ([`Adaptive::Hidden`]).
 fn hidden_deep_error(digits: u32) -> SymplexError {
-    SymplexError::PrecisionExhausted {
-        requested: digits,
-        achieved: 0,
-    }
+    SymplexError::precision_exhausted(digits, 0)
 }
 
 /// The error of a decimal result that is 0 within the underflow bound and
@@ -2531,13 +2522,11 @@ fn hidden_deep_error(digits: u32) -> SymplexError {
 /// printed `0`, and so was a sum of scaled values of both signs:
 /// `exp(−10¹⁰) − exp(−2·10¹⁰)`.
 fn undecided_error() -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: format!(
-            "the value underflows the arbitrary-precision exponent range (its magnitude is \
+    SymplexError::unevaluable(format!(
+        "the value underflows the arbitrary-precision exponent range (its magnitude is \
              below 2^{:e}) and is not known to be 0 or not: a sum of such values of both signs",
-            f64::from(astro_float::EXPONENT_MIN)
-        ),
-    }
+        f64::from(astro_float::EXPONENT_MIN)
+    ))
 }
 
 /// The error of a decimal result that is a nonzero number below the
@@ -2546,13 +2535,11 @@ fn undecided_error() -> SymplexError {
 /// printed `0`, a digit that is not correct.  (The `f64` routes return
 /// `0.0`, the correctly rounded `f64` of such a number.)
 fn underflow_error() -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: format!(
-            "the value is not 0 but underflows the arbitrary-precision exponent range \
+    SymplexError::unevaluable(format!(
+        "the value is not 0 but underflows the arbitrary-precision exponent range \
              (its magnitude is below 2^{:e})",
-            f64::from(astro_float::EXPONENT_MIN)
-        ),
-    }
+        f64::from(astro_float::EXPONENT_MIN)
+    ))
 }
 
 /// Is `node` `Γ(a, z)`, `E_n(z)` or `erfc(z)` with a non-real argument — the
@@ -2582,14 +2569,12 @@ fn held_by_complex_route(node: &ExprNode, cache: Cache<'_>) -> bool {
 /// imaginary part `3.65e-4342944824`.)
 fn untracked_part_error(imaginary: bool) -> SymplexError {
     let part = if imaginary { "imaginary" } else { "real" };
-    SymplexError::Unevaluable {
-        reason: format!(
-            "the {part} part is 0 within its error, and the value depends on a part below the \
+    SymplexError::unevaluable(format!(
+        "the {part} part is 0 within its error, and the value depends on a part below the \
              arbitrary-precision exponent range (2^{:e}) that is not followed through this \
              expression: not known to be 0, and not dropped",
-            f64::from(astro_float::EXPONENT_MIN)
-        ),
-    }
+        f64::from(astro_float::EXPONENT_MIN)
+    ))
 }
 
 /// Evaluate `expr` to `digits` correct significant digits.
@@ -2731,10 +2716,7 @@ fn evaluate_adaptive(
         // argument needs about 600 bits) at 16 and 30 digits.
         let limited = precision_limited && (!finite || accuracy::is_unknown(err));
         if nan && !limited {
-            return Err(SymplexError::PrecisionExhausted {
-                requested: digits,
-                achieved: 0,
-            });
+            return Err(SymplexError::precision_exhausted(digits, 0));
         }
         if finite && let Some((v, zeroed)) = settle(&value, bound, digits, needed, prec, search) {
             // A part set to 0 that is certainly not 0 and lies below the
@@ -2890,10 +2872,10 @@ fn evaluate_adaptive(
                 ?acc,
                 "evalf: the bound needs more than the search allows"
             );
-            return Err(SymplexError::PrecisionExhausted {
-                requested: digits,
-                achieved: achieved_digits(Some(a), digits),
-            });
+            return Err(SymplexError::precision_exhausted(
+                digits,
+                achieved_digits(Some(a), digits),
+            ));
         }
         // A zero ball that lost a nonzero term below its error is not taken
         // for 0 by a result read as a number: if the rest cancels exactly,
@@ -2961,10 +2943,10 @@ fn evaluate_adaptive(
                 }
             }
             debug!(prec, err, ?acc, "evalf: precision exhausted");
-            return Err(SymplexError::PrecisionExhausted {
-                requested: digits,
-                achieved: achieved_digits(acc, digits),
-            });
+            return Err(SymplexError::precision_exhausted(
+                digits,
+                achieved_digits(acc, digits),
+            ));
         }
         let step = match acc {
             Some(a) if known => (needed as f64 - a).clamp(0.0, prec as f64).ceil() as usize + 32,
@@ -3104,7 +3086,7 @@ fn with_eval_consts<T>(
     f: impl FnOnce(&mut Consts) -> Result<T, SymplexError>,
 ) -> Result<T, SymplexError> {
     crate::base::bigfloat::with_consts(working_precision(digits), f).map_err(|e| {
-        SymplexError::NotImplemented(format!("astro-float constants init failed: {e:?}"))
+        SymplexError::unsupported(format!("astro-float constants init failed: {e:?}"))
     })?
 }
 
@@ -3161,9 +3143,7 @@ fn evalf_adaptive_value(
         names.sort_unstable();
         if let Some(name) = names.first() {
             debug!(symbol = name, "evalf_value: expression has free symbols");
-            return Err(SymplexError::FreeSymbol {
-                name: (*name).to_owned(),
-            });
+            return Err(SymplexError::free_symbol((*name).to_owned()));
         }
     }
 
@@ -3232,11 +3212,10 @@ pub(crate) fn evalf_settled(
 
 /// Why an expression with a definite integral settles nothing.
 fn estimate_error() -> SymplexError {
-    SymplexError::Unevaluable {
-        reason: "the value of a numeric integral is an estimate, which decides no sign and no \
-                 zero test"
-            .into(),
-    }
+    SymplexError::unevaluable(
+        "the value of a numeric integral is an estimate, which decides no sign and no \
+                 zero test",
+    )
 }
 
 /// [`evalf_settled`] with its evidence as a [`Verdict`]: the value is
@@ -3479,9 +3458,9 @@ fn finite_part_to_f64(part: &BigFloat) -> Result<f64, SymplexError> {
         return Ok(0.0);
     }
     if part.is_inf() {
-        return Err(SymplexError::Unevaluable {
-            reason: "the value overflowed the arbitrary-precision exponent range".into(),
-        });
+        return Err(SymplexError::unevaluable(
+            "the value overflowed the arbitrary-precision exponent range",
+        ));
     }
     f64_of(part)
 }
@@ -3545,13 +3524,12 @@ pub(crate) fn evalf_f64(arena: &Arena, expr: ExprId) -> Result<f64, SymplexError
         Adaptive::PartBelow {
             imaginary: true, ..
         } => {
-            return Err(SymplexError::ComputationFailed {
-                operation: "eval_f64",
-                reason: "expression has nonzero imaginary part (not 0, below the \
+            return Err(SymplexError::computation_failed(
+                "eval_f64",
+                "expression has nonzero imaginary part (not 0, below the \
                          arbitrary-precision exponent range); use eval_complex64() for complex \
-                         results"
-                    .into(),
-            });
+                         results",
+            ));
         }
         Adaptive::Settled(z, _) | Adaptive::PartBelow { value: z, .. } => z,
         Adaptive::Underflow(_)
@@ -3573,12 +3551,12 @@ pub(crate) fn evalf_f64(arena: &Arena, expr: ExprId) -> Result<f64, SymplexError
             }
             _ => format_decimal(&z.1, 6).unwrap_or_else(|_| "?".to_owned()),
         };
-        return Err(SymplexError::ComputationFailed {
-            operation: "eval_f64",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "eval_f64",
+            format!(
                 "expression has nonzero imaginary part (im={im}); use eval_complex64() for complex results"
             ),
-        });
+        ));
     }
     finite_part_to_f64(&z.0)
 }
@@ -3700,9 +3678,7 @@ fn eval_node(
         ExprNode::Arg(inner) => {
             let val = get_cached(cache, *inner)?;
             if val.0.is_zero() && val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "arg(0) is undefined".into(),
-                });
+                return Err(SymplexError::unevaluable("arg(0) is undefined"));
             }
             Ok((atan2_bf(&val.1, &val.0, w), BigFloat::new(prec)))
         }
@@ -3711,9 +3687,9 @@ fn eval_node(
         ExprNode::Si(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Si of complex argument not yet supported in evalf".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Si of complex argument not yet supported in evalf",
+                ));
             }
             debug!(prec, "evalf: Si via series/asymptotic");
             let (si, _ci) = arb_si_ci(&val.0, true, w)?;
@@ -3722,9 +3698,9 @@ fn eval_node(
         ExprNode::Ci(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Ci of complex argument not yet supported in evalf".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Ci of complex argument not yet supported in evalf",
+                ));
             }
             if val.0.is_zero() {
                 return Err(infinite("Ci(0) is zoo"));
@@ -3742,9 +3718,9 @@ fn eval_node(
         ExprNode::Ei(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Ei of complex argument not yet supported in evalf".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Ei of complex argument not yet supported in evalf",
+                ));
             }
             if val.0.is_zero() {
                 return Err(infinite("Ei(0) is -∞"));
@@ -3756,9 +3732,9 @@ fn eval_node(
         ExprNode::Li(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() || val.0.is_negative() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "li of complex or negative argument not yet supported in evalf".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "li of complex or negative argument not yet supported in evalf",
+                ));
             }
             if val.0.is_zero() {
                 return Ok(c_zero(prec));
@@ -3790,18 +3766,18 @@ fn eval_node(
             let n_val = get_cached(cache, *n_id)?;
             let x_val = get_cached(cache, *x_id)?;
             if !n_val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "polygamma order must be a non-negative integer".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "polygamma order must be a non-negative integer",
+                ));
             }
             // The order exactly an integer (its bound is exact too, see
             // `eval_ball`): up to 0.53 an order within `10⁻¹²` of one was
             // taken for it, `polygamma(1 + 10⁻²⁰, 2)` was `ψ′(2)` while
             // `polygamma(1/2, 2)` was refused.
             if n_val.0.is_negative() || !(n_val.0.is_zero() || n_val.0.is_int()) {
-                return Err(SymplexError::Unevaluable {
-                    reason: "polygamma order must be a non-negative integer".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "polygamma order must be a non-negative integer",
+                ));
             }
             let n_round = f64_of(&n_val.0)?;
             // A non-real argument: the Hurwitz zeta function (`zeta.rs`;
@@ -3897,9 +3873,9 @@ fn eval_node(
             let n_val = get_cached(cache, *n_id)?;
             let k_val = get_cached(cache, *k_id)?;
             if !n_val.1.is_zero() || !k_val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Binomial of complex arguments not yet supported in evalf".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Binomial of complex arguments not yet supported in evalf",
+                ));
             }
             // Integer `0 ≤ n < k`: C(n, k) = 0 (the Γ formula below would
             // hit the pole of Γ(n − k + 1)).  Integers exactly: before 0.29
@@ -3930,9 +3906,9 @@ fn eval_node(
             let g_nmk = arb_gamma_real(&n_minus_k_plus_1, w)?;
             let g_denom = g_k.mul(&g_nmk, prec, RM);
             if g_denom.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Binomial denominator is zero (pole in Gamma)".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Binomial denominator is zero (pole in Gamma)",
+                ));
             }
             let result = g_numer.div(&g_denom, prec, RM);
             // `Γ(n + 1)` and `Γ(n − k + 1)` beyond the exponent range for a
@@ -4053,24 +4029,20 @@ fn eval_node(
             let a_plus_b = a_val.0.add(&b_val.0, p, RM);
             let gab = arb_gamma_real(&a_plus_b, w)?;
             if gab.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Beta function: Gamma(a+b) is zero".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Beta function: Gamma(a+b) is zero",
+                ));
             }
             let numer = ga.mul(&gb, prec, RM);
             let result = numer.div(&gab, prec, RM);
             Ok((result, BigFloat::new(prec)))
         }
 
-        ExprNode::NaN => Err(SymplexError::Unevaluable {
-            reason: "cannot evaluate NaN".into(),
-        }),
+        ExprNode::NaN => Err(SymplexError::unevaluable("cannot evaluate NaN")),
 
         ExprNode::Symbol(sid) => {
             let name = arena.symbol_name(*sid);
-            Err(SymplexError::FreeSymbol {
-                name: name.to_owned(),
-            })
+            Err(SymplexError::free_symbol(name.to_owned()))
         }
 
         // ── Add ────────────────────────────────────────────────────
@@ -4355,9 +4327,9 @@ fn eval_node(
                 // Complex fallback: atan2 is not standard for complex args;
                 // compute as -i * ln((x + iy) / sqrt(x² + y²))
                 // but for now just use the real parts as a best-effort.
-                Err(SymplexError::Unevaluable {
-                    reason: "atan2 with complex arguments is not supported".into(),
-                })
+                Err(SymplexError::unevaluable(
+                    "atan2 with complex arguments is not supported",
+                ))
             }
         }
 
@@ -4468,9 +4440,9 @@ fn eval_node(
         ExprNode::Floor(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "floor of complex number is not defined".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "floor of complex number is not defined",
+                ));
             }
             // BigFloat::int() returns the integer part (truncation toward zero).
             // floor(x) = x if x is integer, else truncate toward -infinity.
@@ -4488,9 +4460,9 @@ fn eval_node(
         ExprNode::Ceiling(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "ceiling of complex number is not defined".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "ceiling of complex number is not defined",
+                ));
             }
             let truncated = val.0.int();
             let result = if is_strictly_positive(&val.0) && truncated != val.0 {
@@ -4505,22 +4477,16 @@ fn eval_node(
         // ── Min ────────────────────────────────────────────────────
         ExprNode::Min(children) => {
             if children.is_empty() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "min of empty set".into(),
-                });
+                return Err(SymplexError::unevaluable("min of empty set"));
             }
             let mut best = get_cached(cache, children[0])?.clone();
             if !best.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "min requires real arguments".into(),
-                });
+                return Err(SymplexError::unevaluable("min requires real arguments"));
             }
             for &child in &children[1..] {
                 let val = get_cached(cache, child)?;
                 if !val.1.is_zero() {
-                    return Err(SymplexError::Unevaluable {
-                        reason: "min requires real arguments".into(),
-                    });
+                    return Err(SymplexError::unevaluable("min requires real arguments"));
                 }
                 if val.0.sub(&best.0, prec, RM).is_negative() {
                     best = val.clone();
@@ -4532,22 +4498,16 @@ fn eval_node(
         // ── Max ────────────────────────────────────────────────────
         ExprNode::Max(children) => {
             if children.is_empty() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "max of empty set".into(),
-                });
+                return Err(SymplexError::unevaluable("max of empty set"));
             }
             let mut best = get_cached(cache, children[0])?.clone();
             if !best.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "max requires real arguments".into(),
-                });
+                return Err(SymplexError::unevaluable("max requires real arguments"));
             }
             for &child in &children[1..] {
                 let val = get_cached(cache, child)?;
                 if !val.1.is_zero() {
-                    return Err(SymplexError::Unevaluable {
-                        reason: "max requires real arguments".into(),
-                    });
+                    return Err(SymplexError::unevaluable("max requires real arguments"));
                 }
                 if is_strictly_positive(&val.0.sub(&best.0, prec, RM)) {
                     best = val.clone();
@@ -4560,9 +4520,9 @@ fn eval_node(
         ExprNode::Heaviside(inner) => {
             let val = get_cached(cache, *inner)?;
             if !val.1.is_zero() {
-                return Err(SymplexError::Unevaluable {
-                    reason: "Heaviside of complex argument not supported in evalf".into(),
-                });
+                return Err(SymplexError::unevaluable(
+                    "Heaviside of complex argument not supported in evalf",
+                ));
             }
             if val.0.is_zero() {
                 // H(0) = 0.5
@@ -4623,13 +4583,13 @@ fn eval_node(
             f.name()
         ))),
 
-        ExprNode::Derivative(_, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot evaluate unevaluated derivative".into(),
-        }),
+        ExprNode::Derivative(_, _) => Err(SymplexError::unevaluable(
+            "cannot evaluate unevaluated derivative",
+        )),
 
-        ExprNode::Integral(_, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot evaluate unevaluated integral".into(),
-        }),
+        ExprNode::Integral(_, _) => Err(SymplexError::unevaluable(
+            "cannot evaluate unevaluated integral",
+        )),
 
         ExprNode::BoolTrue
         | ExprNode::BoolFalse
@@ -4639,9 +4599,7 @@ fn eval_node(
         | ExprNode::Ne(_, _)
         | ExprNode::And(_)
         | ExprNode::Or(_)
-        | ExprNode::Not(_) => Err(SymplexError::Unevaluable {
-            reason: "boolean expression".into(),
-        }),
+        | ExprNode::Not(_) => Err(SymplexError::unevaluable("boolean expression")),
 
         ExprNode::EmptySet
         | ExprNode::UniversalSet
@@ -4650,41 +4608,41 @@ fn eval_node(
         | ExprNode::SetUnion(_)
         | ExprNode::SetIntersection(_)
         | ExprNode::SetComplement(_, _)
-        | ExprNode::ImageSet(_, _) => Err(SymplexError::Unevaluable {
-            reason: "set-valued expressions cannot be numerically evaluated".into(),
-        }),
+        | ExprNode::ImageSet(_, _) => Err(SymplexError::unevaluable(
+            "set-valued expressions cannot be numerically evaluated",
+        )),
 
-        ExprNode::Limit(_, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated Limit".into(),
-        }),
+        ExprNode::Limit(_, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated Limit",
+        )),
 
-        ExprNode::Series(_, _, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated Series".into(),
-        }),
+        ExprNode::Series(_, _, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated Series",
+        )),
 
-        ExprNode::LaplaceTransform(_, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated LaplaceTransform".into(),
-        }),
+        ExprNode::LaplaceTransform(_, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated LaplaceTransform",
+        )),
 
-        ExprNode::InverseLaplaceTransform(_, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated InverseLaplaceTransform".into(),
-        }),
+        ExprNode::InverseLaplaceTransform(_, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated InverseLaplaceTransform",
+        )),
 
-        ExprNode::Residue(_, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated Residue".into(),
-        }),
+        ExprNode::Residue(_, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated Residue",
+        )),
 
-        ExprNode::DSolve(_, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated DSolve".into(),
-        }),
+        ExprNode::DSolve(_, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated DSolve",
+        )),
 
-        ExprNode::ConditionSet(_, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate ConditionSet".into(),
-        }),
+        ExprNode::ConditionSet(_, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate ConditionSet",
+        )),
 
-        ExprNode::Subs(_, _, _) => Err(SymplexError::Unevaluable {
-            reason: "cannot numerically evaluate unevaluated Subs".into(),
-        }),
+        ExprNode::Subs(_, _, _) => Err(SymplexError::unevaluable(
+            "cannot numerically evaluate unevaluated Subs",
+        )),
     }
 }
 

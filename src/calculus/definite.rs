@@ -229,10 +229,10 @@ pub fn integrate_definite(
     b: ExprId,
 ) -> Result<ExprId, SymplexError> {
     if !matches!(arena.node(x), ExprNode::Symbol(_)) {
-        return Err(SymplexError::InvalidArgument {
-            operation: "integrate_definite",
-            reason: "integration variable must be a symbol".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "integrate_definite",
+            "integration variable must be a symbol",
+        ));
     }
     let f = safe_eval(arena, f);
     let f = evaluate_inner_definite(arena, f);
@@ -247,20 +247,20 @@ pub fn integrate_definite(
         let f_d = crate::transforms::subs::subs(arena, f, x, dummy);
         let result = integrate_definite(arena, f_d, dummy, a, b)?;
         if walk::contains(arena, result, dummy) {
-            return Err(SymplexError::ComputationFailed {
-                operation: "integrate_definite",
-                reason: "result still depends on the integration variable".into(),
-            });
+            return Err(SymplexError::computation_failed(
+                "integrate_definite",
+                "result still depends on the integration variable",
+            ));
         }
         return Ok(result);
     }
     let result = integrate_range(arena, f, x, a, b, 0)?;
     let result = safe_eval(arena, result);
     if walk::contains(arena, result, x) {
-        return Err(SymplexError::ComputationFailed {
-            operation: "integrate_definite",
-            reason: "result still depends on the integration variable".into(),
-        });
+        return Err(SymplexError::computation_failed(
+            "integrate_definite",
+            "result still depends on the integration variable",
+        ));
     }
     // One numeric value for both checks (a special-function closed form
     // costs milliseconds to evaluate).
@@ -519,10 +519,7 @@ fn failed(reason: impl Into<String>) -> SymplexError {
 
 /// Error helper.
 fn divergent(reason: impl Into<String>) -> SymplexError {
-    SymplexError::Divergent {
-        operation: "integrate_definite",
-        reason: reason.into(),
-    }
+    SymplexError::divergent("integrate_definite", reason)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

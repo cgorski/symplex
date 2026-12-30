@@ -839,12 +839,11 @@ impl Context {
     /// ```
     pub fn from_f64(&self, v: f64) -> Result<Ex, SymplexError> {
         if v.is_nan() {
-            return Err(SymplexError::InvalidArgument {
-                operation: "from_f64",
-                reason: "NaN has no exact rational value (use Context::nan() for the \
-                         symbolic nan node)"
-                    .to_string(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "from_f64",
+                "NaN has no exact rational value (use Context::nan() for the \
+                         symbolic nan node)",
+            ));
         }
         let id = f64_to_id(&mut self.inner.write().arena, v);
         Ok(ctx_wrap(self, id))
@@ -875,16 +874,16 @@ impl Context {
     /// ```
     pub fn from_f64_approx(&self, v: f64, max_denominator: u64) -> Result<Ex, SymplexError> {
         if v.is_nan() {
-            return Err(SymplexError::InvalidArgument {
-                operation: "from_f64_approx",
-                reason: "NaN has no rational approximation".to_string(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "from_f64_approx",
+                "NaN has no rational approximation",
+            ));
         }
         if max_denominator == 0 {
-            return Err(SymplexError::InvalidArgument {
-                operation: "from_f64_approx",
-                reason: "max_denominator must be at least 1".to_string(),
-            });
+            return Err(SymplexError::invalid_argument(
+                "from_f64_approx",
+                "max_denominator must be at least 1",
+            ));
         }
         if v.is_infinite() {
             return Ok(if v > 0.0 {
@@ -895,10 +894,10 @@ impl Context {
         }
         // Finite and max_denominator ≥ 1 ⇒ always Some.
         let r = numeric::f64_to_ratio_approx(v, max_denominator).ok_or_else(|| {
-            SymplexError::ComputationFailed {
-                operation: "from_f64_approx",
-                reason: format!("no rational approximation for {v}"),
-            }
+            SymplexError::computation_failed(
+                "from_f64_approx",
+                format!("no rational approximation for {v}"),
+            )
         })?;
         Ok(self.from_ratio(r))
     }
@@ -1013,10 +1012,7 @@ impl Context {
     /// assert!(ctx.rational_str("0.5").is_err()); // use decimal_str
     /// ```
     pub fn rational_str(&self, s: &str) -> Result<Ex, SymplexError> {
-        let bad = |reason: String| SymplexError::InvalidArgument {
-            operation: "rational_str",
-            reason,
-        };
+        let bad = |reason: String| SymplexError::invalid_argument("rational_str", reason);
         let s = s.trim();
         let (num_s, den_s) = match s.split_once('/') {
             Some((n, d)) => (n.trim(), Some(d.trim())),
@@ -1069,12 +1065,14 @@ impl Context {
     /// assert!(ctx.decimal_str("1e10001").is_err());
     /// ```
     pub fn decimal_str(&self, s: &str) -> Result<Ex, SymplexError> {
-        let bad = || SymplexError::InvalidArgument {
-            operation: "decimal_str",
-            reason: format!(
-                "{s:?} is not a decimal literal ([+-]digits[.digits][e[+-]digits], the exponent \
+        let bad = || {
+            SymplexError::invalid_argument(
+                "decimal_str",
+                format!(
+                    "{s:?} is not a decimal literal ([+-]digits[.digits][e[+-]digits], the exponent \
                  within ±{MAX_LITERAL_EXPONENT})"
-            ),
+                ),
+            )
         };
         let d =
             crate::transforms::evalf::Decimal::parse(s, MAX_LITERAL_EXPONENT).ok_or_else(bad)?;

@@ -1392,13 +1392,13 @@ pub(super) fn asymptotic_sum(
                 n *= 4;
             }
             TailResult::Divergent => {
-                return Some(Err(SymplexError::Divergent {
-                    operation: "evalf",
-                    reason: format!(
+                return Some(Err(SymplexError::divergent(
+                    "evalf",
+                    format!(
                         "the infinite sum of `{}` diverges (its terms decay like k^(-s), s <= 1)",
                         arena.display(body)
                     ),
-                }));
+                )));
             }
             TailResult::Undecided => {
                 return Some(Err(super::unevaluable(format!(

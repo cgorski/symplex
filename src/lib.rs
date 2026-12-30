@@ -166,6 +166,8 @@ pub use base::budget::{Budget, BudgetHit, BudgetKind, Budgeted, CancelToken};
 pub use base::config;
 /// Error types used throughout the library.
 pub use base::errors;
+/// `Result<T>` with [`SymplexError`](errors::SymplexError) as the error type; not in the prelude.
+pub use base::errors::Result;
 /// A value or `±∞` — the extended line; `Interval<Extended<T>>` is an unbounded interval.
 pub use base::extended::Extended;
 /// Intervals (`[a, b]`, `(a, b)`, …) and possibly-unbounded closed bounds with named endpoints — the types behind every pair of bounds in the API.

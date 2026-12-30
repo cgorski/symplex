@@ -135,22 +135,22 @@ pub fn solve_ode_system_ivp(
     use crate::base::errors::SymplexError;
     let n = a_matrix.nrows();
     if !a_matrix.is_square() || n == 0 {
-        return Err(SymplexError::InvalidArgument {
-            operation: "solve_ode_system_ivp",
-            reason: "coefficient matrix must be square and non-empty".into(),
-        });
+        return Err(SymplexError::invalid_argument(
+            "solve_ode_system_ivp",
+            "coefficient matrix must be square and non-empty",
+        ));
     }
     if x0.len() != n {
-        return Err(SymplexError::InvalidArgument {
-            operation: "solve_ode_system_ivp",
-            reason: format!("expected {n} initial values, got {}", x0.len()),
-        });
+        return Err(SymplexError::invalid_argument(
+            "solve_ode_system_ivp",
+            format!("expected {n} initial values, got {}", x0.len()),
+        ));
     }
     let (general, form) = solve_ode_system_with_form(a_matrix, t_var).ok_or_else(|| {
-        SymplexError::ComputationFailed {
-            operation: "solve_ode_system_ivp",
-            reason: "could not solve the homogeneous system".into(),
-        }
+        SymplexError::computation_failed(
+            "solve_ode_system_ivp",
+            "could not solve the homogeneous system",
+        )
     })?;
     let ctx = t_var.context();
     let constants: Vec<Ex> = (1..=n).map(|i| ctx.symbol(&format!("C{i}"))).collect();
@@ -175,17 +175,17 @@ pub fn solve_ode_system_ivp(
         .map(|(g, v)| (g.subs(t_var, &zero).eval() - v).eval())
         .collect();
     let sol = crate::api::expr_solve_ext::linsolve(&eqs, &constants).map_err(|e| {
-        SymplexError::ComputationFailed {
-            operation: "solve_ode_system_ivp",
-            reason: format!("could not fit initial values: {e}"),
-        }
+        SymplexError::computation_failed(
+            "solve_ode_system_ivp",
+            format!("could not fit initial values: {e}"),
+        )
     })?;
     let pairs = match sol {
         crate::api::expr_solve_ext::LinearSolution::Inconsistent => {
-            return Err(SymplexError::NoSolution {
-                operation: "solve_ode_system_ivp",
-                reason: "initial values are inconsistent with the general solution".into(),
-            });
+            return Err(SymplexError::no_solution(
+                "solve_ode_system_ivp",
+                "initial values are inconsistent with the general solution",
+            ));
         }
         crate::api::expr_solve_ext::LinearSolution::Unique(p) => p,
         crate::api::expr_solve_ext::LinearSolution::Parametric { solution, free } => solution

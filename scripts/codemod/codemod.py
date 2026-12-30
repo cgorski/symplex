@@ -136,7 +136,7 @@ def main(argv=None):
     ap.add_argument("--opt", action="append", default=[], metavar="KEY=VALUE", help="a rule option (README)")
     ap.add_argument("--quiet", action="store_true", help="do not list the sites left for a person")
     ap.add_argument("--max-manual", type=int, default=0, help="list at most this many manual sites")
-    a = ap.parse_args(argv)
+    a = ap.parse_intermixed_args(argv)
 
     if a.ruleset == "list":
         for name, rs in RULESETS.items():

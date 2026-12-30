@@ -1903,22 +1903,13 @@ impl Arena {
         let outcome = solve_classified_real(self, expr, var);
         match roots_or_refusal(self, outcome) {
             Ok(roots) if !roots.is_empty() => Ok(roots),
-            Ok(_) => Err(SymplexError::ComputationFailed {
-                operation: "solve",
-                reason: "no root found".into(),
-            }),
-            Err(Refusal::Identity) => Err(SymplexError::InfiniteSolutions {
-                operation: "solve",
-                reason: "the equation is an identity".into(),
-            }),
-            Err(Refusal::NoSolution(reason)) => Err(SymplexError::NoSolution {
-                operation: "solve",
-                reason,
-            }),
-            Err(Refusal::Failed(reason)) => Err(SymplexError::ComputationFailed {
-                operation: "solve",
-                reason,
-            }),
+            Ok(_) => Err(SymplexError::computation_failed("solve", "no root found")),
+            Err(Refusal::Identity) => Err(SymplexError::infinite_solutions(
+                "solve",
+                "the equation is an identity",
+            )),
+            Err(Refusal::NoSolution(reason)) => Err(SymplexError::no_solution("solve", reason)),
+            Err(Refusal::Failed(reason)) => Err(SymplexError::computation_failed("solve", reason)),
         }
     }
 

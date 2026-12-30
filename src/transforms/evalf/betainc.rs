@@ -130,13 +130,13 @@ fn betainc_cf(
     let z = betainc_sigmas(a, b, &below)?;
     let need = betainc_cf_steps(f64_of(a)?.min(f64_of(b)?), z, tol);
     if need > max_iter as f64 {
-        return Err(SymplexError::ComputationFailed {
-            operation: "evalf",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "evalf",
+            format!(
                 "continued fraction for the incomplete beta function: about {need:.1e} steps \
                  needed, {max_iter} allowed"
             ),
-        });
+        ));
     }
     let (a, b, x) = (
         &at_precision(a, wp),
@@ -198,13 +198,13 @@ fn betainc_cf(
         }
     }
     if !converged {
-        return Err(SymplexError::ComputationFailed {
-            operation: "evalf",
-            reason: format!(
+        return Err(SymplexError::computation_failed(
+            "evalf",
+            format!(
                 "continued fraction for the incomplete beta function did not converge in \
                  {max_iter} steps"
             ),
-        });
+        ));
     }
     Ok(h)
 }
