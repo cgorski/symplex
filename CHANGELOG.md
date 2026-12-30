@@ -213,6 +213,10 @@ program.
 - `best_rational_approx` with a bound below 1 for the denominator panicked; the
   bound is read as 1, as `Rational::best_approximation` does, and the result is
   the nearest integer.
+- `solve_ode_ivp` for `y^(3/4) - y' = 0`, `y(0) = -1` returned a function with
+  `y'(0) = (1 - i)/sqrt(2)`, where the equation gives `(-1 + i)/sqrt(2)`.  The
+  solution is checked at the initial point with the given values, and the branch
+  that solves the equation is returned.
 - **Numeric integrals that 0.61.0 refused have their values again**: with a
   logarithm or a square root inside a function at an end of the range
   (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel

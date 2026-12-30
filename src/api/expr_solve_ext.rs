@@ -1293,6 +1293,9 @@ fn linear_cc_lagrange_ivp(ode: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition
 /// fits refuse it unless the candidate solves the equation identically); a
 /// candidate that cannot be evaluated there (free constants, a singular
 /// point) is not rejected.
+/// Up to 0.61 one whose residual has no digits because a power is taken on
+/// its cut passed too: `y^(3/4) − y′ = 0`, `y(0) = −1` had `y′(0) = (1 − i)/√2`
+/// for `(−1)^(3/4) = (−1 + i)/√2`.
 /// This rejects a root of the constants' equations that fits the conditions
 /// but not the equation: `y′ = √y`, `y(0) = 1` has `C1 = ±2` for the family
 /// `(x/2 + C1/2)²`, and only `C1 = 2` gives `y′(0) = √y(0)`.  Up to 0.53 a
@@ -1329,13 +1332,48 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
     };
     let mut holds = Truth::True;
     for x0 in points {
-        let r = residual.subs(var, x0);
-        if !r.is_constant() || !finite(&r) || !finite(&candidate.subs(var, x0)) {
+        if !finite(&candidate.subs(var, x0)) {
             continue;
         }
-        holds = holds.and(residual_is_zero(&r));
+        let r = residual.subs(var, x0);
+        let decided = (r.is_constant() && finite(&r)).then(|| residual_is_zero(&r));
+        // The same with the values the conditions give, which the candidate
+        // takes: the power of a value on its cut has digits only in this form
+        // (`((1/2 − i·√3/2)³)^(2/3)` for `(−1)^(2/3)`).  It only rejects.
+        let decided = match decided {
+            Some(Truth::True | Truth::False) => decided,
+            _ => {
+                let mut r = ode.clone();
+                for k in (0..=max_order).rev() {
+                    let given = ics.iter().find(|ic| ic.order == k && ic.x == *x0);
+                    let at = given.map_or_else(|| derivs[k].subs(var, x0), |ic| ic.value.clone());
+                    r = r.subs(&chain[k], &at);
+                }
+                if has_a_nonzero_digit(&r.subs(var, x0).eval()) {
+                    Some(Truth::False)
+                } else {
+                    decided
+                }
+            }
+        };
+        if let Some(decided) = decided {
+            holds = holds.and(decided);
+        }
     }
     holds
+}
+
+/// Has the constant `e` a certified nonzero digit?  The search for one stops
+/// at the cap of every evaluation: where `e` is 0 the deep search of a number
+/// to print takes minutes for a fifth root.  `false` proves nothing.
+fn has_a_nonzero_digit(e: &Ex) -> bool {
+    use crate::transforms::evalf::{Settled, ZeroSearch, evalf_settled};
+    let inner = e.inner.read();
+    e.is_constant()
+        && matches!(
+            evalf_settled(&inner.arena, e.raw_id(), 12, ZeroSearch::Cap),
+            Ok((z, Settled::Certified)) if !(z.0.is_zero() && z.1.is_zero())
+        )
 }
 
 impl Ex {

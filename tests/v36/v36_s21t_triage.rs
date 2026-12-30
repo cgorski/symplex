@@ -303,7 +303,6 @@ fn a_dirac_delta_integrates_to_steps_of_the_right_height() {
 /// The three cases of the row itself (`y(5/2) = 2/3`) are right on the interval of the solution.
 /// Oracle: mpmath 1.3 `mpf(-1)**(mpf(3)/4)` = -0.70710678118654752440 + 0.70710678118654752440j.
 #[test]
-#[ignore = "B-C09-01: an initial-value problem with a fractional power gets the wrong branch"]
 fn an_initial_value_problem_gets_the_branch_that_solves_it() {
     let ctx = Context::new();
     let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
@@ -317,6 +316,39 @@ fn an_initial_value_problem_gets_the_branch_that_solves_it() {
         let slope = s.diff(&x).subs_i64(&x, 0).eval().eval_complex64().unwrap();
         let half = std::f64::consts::FRAC_1_SQRT_2;
         assert!(near(slope, -half, half), "{s}: y'(0) = {slope}");
+    }
+}
+
+/// B-C09-01, the class: `y′ = c·y^p` from a negative value, written both ways round.
+/// Before: with `c·y^p − y′ = 0` the slope for `p` = 2/3, 3/4, 4/5 was that of another branch.
+/// Oracle: `y′(0) = c·|y(0)|^p·e^(iπp)` (the principal power).
+#[test]
+fn the_slope_at_the_initial_point_is_that_of_the_equation() {
+    let ctx = Context::new();
+    let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
+    for (p, q) in [(2, 3), (3, 4), (4, 5), (1, 3), (3, 5)] {
+        for (start, c) in [(-1i64, 1i64), (-16, -1)] {
+            for flipped in [false, true] {
+                let ode = c * y.pow(&ctx.rational(p, q)) - y.formal_diff(&x);
+                let ode = if flipped { -ode } else { ode };
+                let ic = InitialCondition {
+                    order: 0,
+                    x: ctx.int(0),
+                    value: ctx.int(start),
+                };
+                let Ok(s) = ode.solve_ode_ivp(&y, &x, &[ic]) else {
+                    continue;
+                };
+                let slope = s.diff(&x).subs_i64(&x, 0).eval().eval_complex64().unwrap();
+                let e = p as f64 / q as f64;
+                let size = c as f64 * (-start as f64).powf(e);
+                let (sin, cos) = (std::f64::consts::PI * e).sin_cos();
+                assert!(
+                    near(slope, size * cos, size * sin),
+                    "{p}/{q}, {start}: {s}: {slope}"
+                );
+            }
+        }
     }
 }
 
