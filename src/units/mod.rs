@@ -78,7 +78,6 @@
 pub mod assert_macros;
 /// Dimensional calculus: differentiation and integration that track dimensions.
 pub mod calculus;
-/// Physical constants as dimension-typed symbolic expressions.
 pub mod constants;
 /// Exact conversion factor constants with derivation verification tests.
 pub mod conv_factors;
@@ -86,7 +85,6 @@ pub mod conv_factors;
 pub mod conversions;
 /// Dimension vectors: phantom-typed compile-time SI dimension tracking.
 pub mod dim;
-/// What `dim!` expands to; not for direct use.
 #[doc(hidden)]
 pub mod dim_ops;
 /// Runtime dimension inference for expression trees.
