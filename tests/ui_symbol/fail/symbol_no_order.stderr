@@ -1,0 +1,13 @@
+error[E0369]: binary operation `<` cannot be applied to type `symplex::prelude::Symbol`
+ --> tests/ui_symbol/fail/symbol_no_order.rs:8:15
+  |
+8 |     let _ = x < y;
+  |             - ^ - symplex::prelude::Symbol
+  |             |
+  |             symplex::prelude::Symbol
+  |
+note: `symplex::prelude::Symbol` does not implement `PartialOrd`
+ --> src/api/symbol.rs
+  |
+  | pub struct Symbol {
+  | ^^^^^^^^^^^^^^^^^ `symplex::prelude::Symbol` is defined in another crate

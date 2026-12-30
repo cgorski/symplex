@@ -1,0 +1,7 @@
+error[E0277]: the trait bound `symplex::prelude::Symbol: From<Expr<Numeric>>` is not satisfied
+ --> tests/ui_symbol/fail/expr_into_symbol.rs:8:23
+  |
+8 |     let _: Symbol = e.into();
+  |                       ^^^^ the trait `From<Expr<Numeric>>` is not implemented for `symplex::prelude::Symbol`
+  |
+  = note: required for `Expr<Numeric>` to implement `Into<symplex::prelude::Symbol>`

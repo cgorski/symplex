@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+ --> tests/ui_symbol/fail/vec_mixed_unconverted.rs:9:29
+  |
+9 |     let _ = vec![x.clone(), &x + 1];
+  |                             ^^^^^^ expected `Symbol`, found `Expr<Numeric>`
+  |
+  = note: expected struct `symplex::prelude::Symbol`
+             found struct `Expr<Numeric>`

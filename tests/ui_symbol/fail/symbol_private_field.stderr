@@ -1,0 +1,5 @@
+error[E0451]: field `ex` of struct `symplex::prelude::Symbol` is private
+ --> tests/ui_symbol/fail/symbol_private_field.rs:8:22
+  |
+8 |     let _ = Symbol { ex: e };
+  |                      ^^ private field

@@ -1,0 +1,22 @@
+error[E0277]: the trait bound `UnknownFunction: From<Expr<Numeric>>` is not satisfied
+  --> tests/ui_symbol/fail/ex_where_unknown_function.rs:17:29
+   |
+17 |     let _ = solve_ode(&ode, &y * 2, &x);
+   |             ---------       ^^^^^^ the trait `From<Expr<Numeric>>` is not implemented for `UnknownFunction`
+   |             |
+   |             required by a bound introduced by this call
+   |
+help: the following other types implement trait `From<T>`
+  --> src/api/symbol.rs
+   |
+   | impl From<Symbol> for UnknownFunction {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `UnknownFunction` implements `From<symplex::prelude::Symbol>`
+...
+   | impl From<&Symbol> for UnknownFunction {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `UnknownFunction` implements `From<&symplex::prelude::Symbol>`
+   = note: required for `Expr<Numeric>` to implement `Into<UnknownFunction>`
+note: required by a bound in `solve_ode`
+  --> tests/ui_symbol/fail/ex_where_unknown_function.rs:8:38
+   |
+ 8 | fn solve_ode(ode: &Ex, unknown: impl Into<UnknownFunction>, var: &Symbol) -> Ex {
+   |                                      ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `solve_ode`

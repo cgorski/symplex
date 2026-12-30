@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui_symbol/fail/function_symbol_where_ex.rs:9:24
+  |
+9 |     let _ = x.subs(&x, &f);
+  |               ----     ^^ expected `&Expr<Numeric>`, found `&FunctionSymbol`
+  |               |
+  |               arguments to this method are incorrect
+  |
+  = note: expected reference `&Expr<Numeric>`
+             found reference `&FunctionSymbol`
+note: method defined here
+ --> src/api/expr.rs
+  |
+  |     pub fn subs(&self, old: &Ex, new: &Ex) -> Expr<S> {
+  |            ^^^^

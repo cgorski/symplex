@@ -1,0 +1,19 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/symbol_where_owned_ex.rs:12:25
+   |
+12 |     let _ = takes_owned(x.clone());
+   |             ----------- ^^^^^^^^^ expected `Expr<Numeric>`, found `Symbol`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected struct `Expr<Numeric>`
+              found struct `symplex::prelude::Symbol`
+note: function defined here
+  --> tests/ui_symbol/fail/symbol_where_owned_ex.rs:5:4
+   |
+ 5 | fn takes_owned(e: Ex) -> Ex {
+   |    ^^^^^^^^^^^ -----
+help: call `Into::into` on this expression to convert `symplex::prelude::Symbol` into `Expr<Numeric>`
+   |
+12 |     let _ = takes_owned(x.clone().into());
+   |                                  +++++++

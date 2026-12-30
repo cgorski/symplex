@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/pairs_in_variable_where_ex_pairs.rs:13:30
+   |
+13 |     let _ = x.sin().subs_map(&pairs);
+   |                     -------- ^^^^^^ expected `&[(&Expr<Numeric>, &Expr<Numeric>)]`, found `&[(&Symbol, &Expr<Numeric>); 1]`
+   |                     |
+   |                     arguments to this method are incorrect
+   |
+   = note: expected reference `&[(&Expr<Numeric>, &Expr<Numeric>)]`
+              found reference `&[(&symplex::prelude::Symbol, &Expr<Numeric>); 1]`
+note: method defined here
+  --> src/api/expr.rs
+   |
+   |     pub fn subs_map(&self, replacements: &[(&Ex, &Ex)]) -> Expr<S> {
+   |            ^^^^^^^^

@@ -1040,6 +1040,7 @@ method   symplex::context::Context::from_json_any(&self, json: &str) -> Result<A
 method   symplex::context::Context::from_ratio(&self, r: Q) -> Ex
 method   symplex::context::Context::from_tree(&self, tree: &ExprTree) -> Ex
 method   symplex::context::Context::from_u64(&self, n: u64) -> Ex
+method   symplex::context::Context::function(&self, name: &str) -> Result<FunctionSymbol, SymplexError>
 method   symplex::context::Context::golden_ratio(&self) -> Ex
 method   symplex::context::Context::i_unit(&self) -> Ex
 method   symplex::context::Context::infinity(&self) -> Ex
@@ -1066,6 +1067,8 @@ method   symplex::context::Context::should_compact(&self, roots: &[Ex]) -> bool
 method   symplex::context::Context::solve_system<E: ZeroForm>(&self, equations: &[E], variables: &[Ex]) -> Result<LinearSolution, SymplexError>
 method   symplex::context::Context::sum<I>(&self, iter: I) -> Ex where I: IntoIterator, <I as IntoIterator>::Item: AsRef<Ex>
 method   symplex::context::Context::symbol(&self, name: &str) -> Ex
+method   symplex::context::Context::symbol_typed(&self, name: &str) -> Symbol  #[doc(hidden)]
+method   symplex::context::Context::symbol_typed_with(&self, name: &str, assumptions: &[Assumption]) -> Result<Symbol, SymplexError>  #[doc(hidden)]
 method   symplex::context::Context::symbol_with(&self, name: &str, assumptions: &[Assumption]) -> Result<Ex, SymplexError>
 method   symplex::context::Context::symbols(&self, names: &[&str]) -> Vec<Ex>
 method   symplex::context::Context::symbols_indexed(&self, base: &str, n: usize) -> Vec<Ex>
@@ -1464,6 +1467,7 @@ method   symplex::expr::Expr<Numeric>::as_ratio_i128(&self) -> Option<(i128, i12
 method   symplex::expr::Expr<Numeric>::as_ratio_parts(&self) -> Option<(BigInt, BigInt)>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_rational(&self) -> Option<Q>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_real_imag(&self) -> (Ex, Ex)  #[must_use]
+method   symplex::expr::Expr<Numeric>::as_symbol(&self) -> Option<Symbol>  #[must_use]
 method   symplex::expr::Expr<Numeric>::asec(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::asech(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::asin(&self) -> Ex  #[must_use]
@@ -1682,6 +1686,7 @@ method   symplex::expr::Expr<Numeric>::is_strictly_decreasing(&self, var: &Ex, d
 method   symplex::expr::Expr<Numeric>::is_strictly_increasing(&self, var: &Ex, domain: &SetEx) -> Option<bool>  #[must_use]
 method   symplex::expr::Expr<SetValued>::is_subset(&self, other: &SetEx) -> Option<bool>  #[must_use]
 method   symplex::expr::Expr<SetValued>::is_superset(&self, other: &SetEx) -> Option<bool>  #[must_use]
+method   symplex::expr::Expr<Numeric>::is_symbol(&self) -> bool  #[must_use]
 method   symplex::expr::Expr<Boolean>::is_tautology(&self) -> Option<bool>  #[must_use]
 method   symplex::expr::Expr<Numeric>::is_transcendental(&self) -> Option<bool>  #[must_use]
 method   symplex::expr::Expr<Numeric>::is_zero(&self) -> Option<bool>  #[must_use]
@@ -1927,11 +1932,17 @@ impl     Add<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
+impl     Add<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Add<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     AddAssign<&Expr<Numeric>> for symplex::expr::Ex
+impl     AddAssign<&Symbol> for symplex::expr::Ex
+impl     AddAssign<Symbol> for symplex::expr::Ex
 impl     AsRef<Expr<Numeric>> for symplex::expr::Ex
 impl     <S: Clone + Sort> Clone for symplex::expr::Expr<S>
 impl     <S: Sort> Debug for symplex::expr::Expr<S>
@@ -1941,12 +1952,20 @@ impl     Div<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
+impl     Div<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Div<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     DivAssign<&Expr<Numeric>> for symplex::expr::Ex
+impl     DivAssign<&Symbol> for symplex::expr::Ex
+impl     DivAssign<Symbol> for symplex::expr::Ex
 impl     <S: Sort> Eq for symplex::expr::Expr<S>
+impl     From<&Symbol> for symplex::expr::Ex
+impl     From<Symbol> for symplex::expr::Ex
 impl     <S: Sort> Hash for symplex::expr::Expr<S>
 impl     IntoEx for &symplex::expr::Ex
 impl     IntoEx for symplex::expr::Ex
@@ -1960,6 +1979,8 @@ impl     Mul<&Matrix> for symplex::expr::Ex { type Output = Matrix }
 impl     <D> Mul<&Qty<D>> for &symplex::expr::Ex { type Output = Qty<D> }
 impl     Mul<&Quaternion> for &symplex::expr::Ex { type Output = Quaternion }
 impl     Mul<&Quaternion> for symplex::expr::Ex { type Output = Quaternion }
+impl     Mul<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Mul<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Mul<Acceleration> for &symplex::expr::Ex { type Output = Acceleration }
 impl     Mul<Angle> for &symplex::expr::Ex { type Output = Angle }
 impl     Mul<AngularAcceleration> for &symplex::expr::Ex { type Output = AngularAcceleration }
@@ -1993,6 +2014,8 @@ impl     Mul<Quaternion> for &symplex::expr::Ex { type Output = Quaternion }
 impl     Mul<Quaternion> for symplex::expr::Ex { type Output = Quaternion }
 impl     Mul<Resistance> for &symplex::expr::Ex { type Output = Resistance }
 impl     Mul<Stiffness> for &symplex::expr::Ex { type Output = Stiffness }
+impl     Mul<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Mul<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Mul<Temperature> for &symplex::expr::Ex { type Output = Temperature }
 impl     Mul<Time> for &symplex::expr::Ex { type Output = Time }
 impl     Mul<Torque> for &symplex::expr::Ex { type Output = Torque }
@@ -2000,10 +2023,17 @@ impl     Mul<Velocity> for &symplex::expr::Ex { type Output = Velocity }
 impl     Mul<Voltage> for &symplex::expr::Ex { type Output = Voltage }
 impl     Mul<Volume> for &symplex::expr::Ex { type Output = Volume }
 impl     MulAssign<&Expr<Numeric>> for symplex::expr::Ex
+impl     MulAssign<&Symbol> for symplex::expr::Ex
+impl     MulAssign<Symbol> for symplex::expr::Ex
 impl     <S: Sort> PartialEq for symplex::expr::Expr<S>
+impl     PartialEq<Symbol> for symplex::expr::Ex
 impl     <'a> Product<&'a Expr<Numeric>> for Option<Ex>
 impl     <'a> Product<&'a Expr<Numeric>> for symplex::expr::Ex
+impl     <'a> Product<&'a Symbol> for Option<Ex>
+impl     <'a> Product<&'a Symbol> for symplex::expr::Ex
 impl     Product<Expr<Numeric>> for Option<Ex>
+impl     Product<Symbol> for Option<Ex>
+impl     Product<Symbol> for symplex::expr::Ex
 impl     <S> !RefUnwindSafe for symplex::expr::Expr<S>
 impl     <S> Send for symplex::expr::Expr<S> where PhantomData<S>: Send
 impl     Sub<&Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
@@ -2011,11 +2041,17 @@ impl     Sub<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     SubAssign<&Expr<Numeric>> for symplex::expr::Ex
+impl     SubAssign<&Symbol> for symplex::expr::Ex
+impl     SubAssign<Symbol> for symplex::expr::Ex
 impl     <S> Sync for symplex::expr::Expr<S> where PhantomData<S>: Sync
 impl     ToEx for &symplex::expr::Ex
 impl     ToEx for symplex::expr::Ex
@@ -2024,7 +2060,11 @@ impl     <S> !UnwindSafe for symplex::expr::Expr<S>
 impl     ZeroForm for symplex::expr::Ex
 impl     <'a> core::iter::traits::accum::Sum<&'a Expr<Numeric>> for Option<Ex>
 impl     <'a> core::iter::traits::accum::Sum<&'a Expr<Numeric>> for symplex::expr::Ex
+impl     <'a> core::iter::traits::accum::Sum<&'a Symbol> for Option<Ex>
+impl     <'a> core::iter::traits::accum::Sum<&'a Symbol> for symplex::expr::Ex
 impl     core::iter::traits::accum::Sum<Expr<Numeric>> for Option<Ex>
+impl     core::iter::traits::accum::Sum<Symbol> for Option<Ex>
+impl     core::iter::traits::accum::Sum<Symbol> for symplex::expr::Ex
 enum     symplex::expr::ExprType
 variant  symplex::expr::ExprType::Add
 variant  symplex::expr::ExprType::Apply
@@ -2073,7 +2113,9 @@ method   <'a> symplex::expr_view::ExprView<'a>::is_atom(&self) -> bool
 method   <'a> symplex::expr_view::ExprView<'a>::is_symbol(&self) -> bool
 method   <'a> symplex::expr_view::ExprView<'a>::node(&self) -> &ExprNode
 impl     <S: Sort> PartialEq<&Expr<S>> for symplex::expr_view::ExprView<'_>
+impl     PartialEq<&Symbol> for symplex::expr_view::ExprView<'_>
 impl     <S: Sort> PartialEq<Expr<S>> for symplex::expr_view::ExprView<'_>
+impl     PartialEq<Symbol> for symplex::expr_view::ExprView<'_>
 impls    symplex::expr_view::ExprView: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 mod      symplex::factor_zassenhaus
 struct   symplex::factor_zassenhaus::GenPoly<C>  [private fields]
@@ -2522,15 +2564,23 @@ variant  symplex::linprog::Objective::Minimize
 impls    symplex::linprog::Objective: Clone + Debug + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 type     symplex::linprog::Q = Ratio<BigInt>
 impl     Add<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Add<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Div<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     ExactScalar for symplex::linprog::Q
 impl     Mul<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Mul<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Mul<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Mul<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Scalar for symplex::linprog::Q
 impl     Sub<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 fn       symplex::linprog::feasible_nonneg(a_eq: &[Vec<Q>], b_eq: &[Q]) -> Result<Option<Vec<Q>>, SymplexError>
 fn       symplex::linprog::feasible_nonneg_certified(a_eq: &[Vec<Q>], b_eq: &[Q]) -> Result<Feasibility, SymplexError>
 fn       symplex::linprog::linprog(c: &[Q], a_ub: &[Vec<Q>], b_ub: &[Q], a_eq: &[Vec<Q>], b_eq: &[Q], bounds: &[Bounds<Q>]) -> Result<LpSolution, SymplexError>
@@ -2890,8 +2940,12 @@ impl     Add<&Matrix> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Add<Matrix> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Div<&Expr<Numeric>> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Div<&Expr<Numeric>> for symplex::matrix::Matrix { type Output = Matrix }
+impl     Div<&Symbol> for &symplex::matrix::Matrix { type Output = Matrix }
+impl     Div<&Symbol> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Div<Expr<Numeric>> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Div<Expr<Numeric>> for symplex::matrix::Matrix { type Output = Matrix }
+impl     Div<Symbol> for &symplex::matrix::Matrix { type Output = Matrix }
+impl     Div<Symbol> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Div<i64> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Div<i64> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Index<(usize, usize)> for symplex::matrix::Matrix { type Output = Expr<Numeric> }
@@ -2902,10 +2956,14 @@ impl     Mul<&Expr<Numeric>> for symplex::matrix::Matrix { type Output = Matrix 
 impl     Mul<&Matrix> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<&Matrix> for i64 { type Output = Matrix }
 impl     Mul<&Matrix> for symplex::matrix::Matrix { type Output = Matrix }
+impl     Mul<&Symbol> for &symplex::matrix::Matrix { type Output = Matrix }
+impl     Mul<&Symbol> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<Expr<Numeric>> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<Expr<Numeric>> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<Matrix> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<Matrix> for i64 { type Output = Matrix }
+impl     Mul<Symbol> for &symplex::matrix::Matrix { type Output = Matrix }
+impl     Mul<Symbol> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<i64> for &symplex::matrix::Matrix { type Output = Matrix }
 impl     Mul<i64> for symplex::matrix::Matrix { type Output = Matrix }
 impl     Neg for &symplex::matrix::Matrix { type Output = Matrix }
@@ -4942,6 +5000,7 @@ use      symplex::prelude::SmithNormalForm = symplex::decompositions::SmithNorma
 use      symplex::prelude::Sort = symplex::expr::Sort
 use      symplex::prelude::StateSpace = symplex::control::StateSpace
 use      symplex::prelude::Step = symplex::macros::Step
+use      symplex::prelude::Symbol = symplex::symbol::Symbol
 use      symplex::prelude::SymplexError = symplex::errors::SymplexError
 use      symplex::prelude::ToEx = symplex::eq::ToEx
 use      symplex::prelude::TransferFunction = symplex::control::TransferFunction
@@ -5014,8 +5073,12 @@ impl     Add<&Quaternion> for symplex::quaternion::Quaternion { type Output = Qu
 impl     Add<Quaternion> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Div<&Expr<Numeric>> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Div<&Expr<Numeric>> for symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Div<&Symbol> for &symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Div<&Symbol> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Div<Expr<Numeric>> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Div<Expr<Numeric>> for symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Div<Symbol> for &symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Div<Symbol> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Div<i64> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Div<i64> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul for symplex::quaternion::Quaternion { type Output = Quaternion }
@@ -5024,10 +5087,14 @@ impl     Mul<&Expr<Numeric>> for symplex::quaternion::Quaternion { type Output =
 impl     Mul<&Quaternion> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<&Quaternion> for i64 { type Output = Quaternion }
 impl     Mul<&Quaternion> for symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Mul<&Symbol> for &symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Mul<&Symbol> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<Expr<Numeric>> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<Expr<Numeric>> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<Quaternion> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<Quaternion> for i64 { type Output = Quaternion }
+impl     Mul<Symbol> for &symplex::quaternion::Quaternion { type Output = Quaternion }
+impl     Mul<Symbol> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<i64> for &symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Mul<i64> for symplex::quaternion::Quaternion { type Output = Quaternion }
 impl     Neg for &symplex::quaternion::Quaternion { type Output = Quaternion }
@@ -6591,6 +6658,112 @@ fn       symplex::stats::variance(vars: &[&RandomVariable], g: &Ex) -> Result<Ex
 mod      symplex::summation
 const    symplex::summation::MAX_ENUMERATION_TERMS: i64
 macro    symplex::sym! ($ctx:expr;$name:ident$(,$prop:ident)*)=>{...};
+mod      symplex::symbol
+struct   symplex::symbol::FunctionSymbol  [private fields] #[must_use]
+method   symplex::symbol::FunctionSymbol::apply(&self, args: &[impl AsRef<Ex>]) -> Ex  #[must_use]
+method   symplex::symbol::FunctionSymbol::name(&self) -> String  #[must_use]
+impl     !RefUnwindSafe for symplex::symbol::FunctionSymbol
+impl     !UnwindSafe for symplex::symbol::FunctionSymbol
+impls    symplex::symbol::FunctionSymbol: Clone + Debug + Display + Eq + Hash + PartialEq + Send + Sync + Unpin
+struct   symplex::symbol::Symbol  [private fields] #[must_use]
+method   symplex::symbol::Symbol::as_ex(&self) -> &Ex  #[must_use]
+method   symplex::symbol::Symbol::assumptions(&self) -> Assumptions  #[must_use]
+method   symplex::symbol::Symbol::into_ex(self) -> Ex  #[must_use]
+method   symplex::symbol::Symbol::is_wildcard(&self) -> bool  #[must_use]
+method   symplex::symbol::Symbol::name(&self) -> String  #[must_use]
+impl     Add for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for i64 { type Output = Expr<Numeric> }
+impl     Add<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Add<Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Add<Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Add<Symbol> for i64 { type Output = Expr<Numeric> }
+impl     <T: Scalar> Add<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <T: Scalar> Add<T> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     AsRef<Expr<Numeric>> for symplex::symbol::Symbol
+impl     AsRef<Symbol> for symplex::symbol::Symbol
+impl     Borrow<Expr<Numeric>> for symplex::symbol::Symbol
+impl     Deref for symplex::symbol::Symbol { type Target = Expr<Numeric> }
+impl     Div for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for i64 { type Output = Expr<Numeric> }
+impl     Div<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Div<Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Div<Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Div<Symbol> for i64 { type Output = Expr<Numeric> }
+impl     <T: Scalar> Div<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <T: Scalar> Div<T> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<&Matrix> for &symplex::symbol::Symbol { type Output = Matrix }
+impl     Mul<&Matrix> for symplex::symbol::Symbol { type Output = Matrix }
+impl     Mul<&Quaternion> for &symplex::symbol::Symbol { type Output = Quaternion }
+impl     Mul<&Quaternion> for symplex::symbol::Symbol { type Output = Quaternion }
+impl     Mul<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<&Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Mul<&Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Mul<&Symbol> for i64 { type Output = Expr<Numeric> }
+impl     Mul<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<Matrix> for &symplex::symbol::Symbol { type Output = Matrix }
+impl     Mul<Matrix> for symplex::symbol::Symbol { type Output = Matrix }
+impl     Mul<Quaternion> for &symplex::symbol::Symbol { type Output = Quaternion }
+impl     Mul<Quaternion> for symplex::symbol::Symbol { type Output = Quaternion }
+impl     Mul<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Mul<Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Mul<Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Mul<Symbol> for i64 { type Output = Expr<Numeric> }
+impl     <T: Scalar> Mul<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <T: Scalar> Mul<T> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Neg for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Neg for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     PartialEq<Expr<Numeric>> for symplex::symbol::Symbol
+impl     !RefUnwindSafe for symplex::symbol::Symbol
+impl     Sub for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for i64 { type Output = Expr<Numeric> }
+impl     Sub<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for BigInt { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for f64 { type Output = Expr<Numeric> }
+impl     Sub<Symbol> for i64 { type Output = Expr<Numeric> }
+impl     <T: Scalar> Sub<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     <T: Scalar> Sub<T> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
+impl     ToEx for &symplex::symbol::Symbol
+impl     ToEx for symplex::symbol::Symbol
+impl     TryFrom<&Expr<Numeric>> for symplex::symbol::Symbol { type Error = SymplexError }
+impl     TryFrom<Expr<Numeric>> for symplex::symbol::Symbol { type Error = SymplexError }
+impl     !UnwindSafe for symplex::symbol::Symbol
+impl     ZeroForm for symplex::symbol::Symbol
+impls    symplex::symbol::Symbol: Clone + Debug + Display + Eq + Hash + PartialEq + Send + Sync + Unpin
+struct   symplex::symbol::UnknownFunction  [private fields]
+impl     From<&Symbol> for symplex::symbol::UnknownFunction
+impl     From<Symbol> for symplex::symbol::UnknownFunction
+impl     !RefUnwindSafe for symplex::symbol::UnknownFunction
+impl     !UnwindSafe for symplex::symbol::UnknownFunction
+impls    symplex::symbol::UnknownFunction: Clone + Debug + Send + Sync + Unpin
 macro    symplex::syms! ($ctx:expr;$($name:ident),+$(,)?)=>{...};
 mod      symplex::transforms_api
 enum     symplex::transforms_api::Direction

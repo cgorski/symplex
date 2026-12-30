@@ -1,0 +1,18 @@
+error[E0283]: type annotations needed
+  --> tests/ui_symbol/fail/varlist_empty_literal.rs:13:13
+   |
+13 |     let _ = gradient(&f, &[]);
+   |             ^^^^^^^^     --- type must be known at this point
+   |             |
+   |             cannot infer type of the type parameter `S` declared on the function `gradient`
+   |
+   = note: cannot satisfy `_: AsRef<symplex::prelude::Symbol>`
+note: required by a bound in `gradient`
+  --> tests/ui_symbol/fail/varlist_empty_literal.rs:6:16
+   |
+ 6 | fn gradient<S: AsRef<Symbol>>(f: &Ex, vars: &[S]) -> Vec<Ex> {
+   |                ^^^^^^^^^^^^^ required by this bound in `gradient`
+help: consider specifying the generic argument
+   |
+13 |     let _ = gradient::<S>(&f, &[]);
+   |                     +++++

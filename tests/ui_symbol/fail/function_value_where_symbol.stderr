@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/function_value_where_symbol.rs:16:31
+   |
+16 |     let _ = diff(&lagrangian, &q_t);
+   |             ----              ^^^^ expected `&Symbol`, found `&Expr<Numeric>`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected reference `&symplex::prelude::Symbol`
+              found reference `&Expr<Numeric>`
+note: function defined here
+  --> tests/ui_symbol/fail/function_value_where_symbol.rs:7:4
+   |
+ 7 | fn diff(e: &Ex, var: &Symbol) -> Ex {
+   |    ^^^^         ------------

@@ -1,0 +1,13 @@
+error[E0368]: binary assignment operation `+=` cannot be applied to type `symplex::prelude::Symbol`
+ --> tests/ui_symbol/fail/compound_assign_on_symbol.rs:8:5
+  |
+8 |     x += 1;
+  |     -^^^^^
+  |     |
+  |     cannot use `+=` on type `symplex::prelude::Symbol`
+  |
+note: `symplex::prelude::Symbol` does not implement `AddAssign<{integer}>`
+ --> src/api/symbol.rs
+  |
+  | pub struct Symbol {
+  | ^^^^^^^^^^^^^^^^^ `symplex::prelude::Symbol` is defined in another crate

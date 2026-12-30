@@ -1,0 +1,21 @@
+error[E0507]: cannot move out of dereference of `symplex::prelude::Symbol`
+  --> tests/ui_symbol/fail/assume_on_symbol.rs:13:13
+   |
+13 |     let x = ctx.symbol_typed("x").assume(Assumption::Positive);
+   |             ^^^^^^^^^^^^^^^^^^^^^ ---------------------------- value moved due to this method call
+   |             |
+   |             move occurs because value has type `Expr<Numeric>`, which does not implement the `Copy` trait
+   |
+note: `symplex::api::expr_funcs::<impl Expr<Numeric>>::assume` takes ownership of the receiver `self`, which moves value
+  --> src/api/expr_funcs.rs
+   |
+   |     pub fn assume(self, assumption: Assumption) -> Result<Ex, SymplexError> {
+   |                   ^^^^
+help: you can `clone` the value and consume it, but this might not be your desired behavior
+   |
+13 |     let x = <Expr<Numeric> as Clone>::clone(&ctx.symbol_typed("x")).assume(Assumption::Positive);
+   |             +++++++++++++++++++++++++++++++++                     +
+help: consider cloning the value if the performance cost is acceptable
+   |
+13 |     let x = ctx.symbol_typed("x").clone().assume(Assumption::Positive);
+   |                                  ++++++++

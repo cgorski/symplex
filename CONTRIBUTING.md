@@ -281,7 +281,9 @@ src/
                   expr_transforms_ext.rs (directional limits, Fourier/Mellin, FourierSeries),
                   expr_poly_ext.rs (resultant/discriminant/division/roots on Ex, and the 0.3
                   interval sign tests poly_is_nonnegative_on / poly_is_positive_on),
-                  and the 0.3 file poly_ex.rs (the public `Poly` view and `Ex::as_poly`)
+                  and the 0.3 file poly_ex.rs (the public `Poly` view and `Ex::as_poly`);
+                  symbol.rs (`Symbol`, `FunctionSymbol`, `UnknownFunction`; nothing in the crate
+                  returns or takes a `Symbol` yet)
 ```
 
 Companion crates: `symplex-macros/` (proc macros), `symplex-build/` (build-time
@@ -447,6 +449,7 @@ code (see "Type rules that keep bug classes out").
 | `Integer`, `Rational`, `Decimal`, `Complex64` | `src/base/number/` | The library's own number types (`symplex::num`, since 0.61), to replace `BigInt`, `Ratio<BigInt>` and `num_complex::Complex64` everywhere; nothing else uses them yet. Their operators are written by one macro, `number_ops!` (`ops.rs`): a new form goes there, for all types. No `From` a foreign number type (a trait impl is public): `pub(crate)` functions `from_bigint`, `into_bigint`. |
 | `Context` | `src/api/context.rs` | User-facing entry point. Owns an arena + assumption cache. |
 | `Expr<S>` / `Ex` | `src/api/expr.rs` | User-facing expression handle. Carries a context reference + ExprId. |
+| `Symbol` | `src/api/symbol.rs` | An `Ex` known to be a symbol; dereferences to `Ex`. Its rules S-1 and S-2 are tests (`tests/v36/v36_s20v_symbol.rs`): a new `impl … for Ex` needs its twin there. |
 | `Poly` (internal) | `src/poly/dense.rs` | Dense univariate polynomial over `Ratio<BigInt>`. Type alias for `GenPoly<Ratio<BigInt>>`; `pub(crate)`. |
 | `Poly` (public) | `src/api/poly_ex.rs` | User-facing sparse polynomial view of an `Ex` over explicit generators with symbolic coefficients (`prelude::Poly`). |
 | `GenPoly<C>` | `src/poly/generic.rs` | Generic univariate polynomial over any `Ring`/`Field` coefficient type. |
@@ -1109,6 +1112,7 @@ every group's modules:
 | `proptests` | `tests/proptests/{proptest_*,test_proptest_new,test_quality_props,test_units_proptest}.rs` (~150 properties) | Algebraic axioms, idempotence, value preservation, round-trips. `<stem>.proptest-regressions` files live next to the sources |
 | `perf` | `tests/perf/{simplify_perf_test,perf_analysis}.rs` | `#[ignore]`d benchmarks (`--release -- --ignored --nocapture`) |
 | `ui_tests` | `tests/ui_tests.rs` + `tests/ui/*.rs` | trybuild compile-fail snapshots for the units type system (`Mass + Length` must not compile) and the shape errors of `matrix!` |
+| `ui_symbol_tests` | `tests/ui_symbol_tests.rs` + `tests/ui_symbol/{pass,fail,pending}/*.rs` | The compile contract for `Symbol` (`tests/ui_symbol/README.md`): programs that must compile (built into the test binary, one module per file), programs that must not (trybuild snapshots), and programs that must compile at 1.0 and do not yet |
 
 Naming convention for new work: `tests/v36/v36_<batch>_<area>.rs` in the
 current group (`v36_s15r3_bounds.rs`; the batch tag keeps the files of one
@@ -1178,13 +1182,15 @@ string equality with SymPy's printer.
 
 ### UI compile-fail snapshots
 
-`tests/ui/*.stderr` are tied to a specific rustc's diagnostic wording, so
+`tests/ui/*.stderr` (and `tests/ui_symbol/{fail,pending}/*.stderr`, the
+`Symbol` compile contract) are tied to a specific rustc's diagnostic wording, so
 they run only on the pinned toolchain (`UI_TOOLCHAIN` in `.github/workflows/ci.yml`,
 currently `1.95.0`). When bumping that toolchain, refresh the snapshots and
 review the diff:
 
 ```bash
 TRYBUILD=overwrite cargo +1.95.0 test --test ui_tests
+TRYBUILD=overwrite cargo +1.95.0 test --test ui_symbol_tests symbol_compile_fail
 ```
 
 ### Timeouts and granularity
@@ -1348,8 +1354,8 @@ hangs is cancelled and reported:
 | **Format** | `LINT_TOOLCHAIN` (1.100.0) | 10 min | `cargo fmt --check` for the main crate, `symplex-macros`, `symplex-build`, `symplex-wasm` |
 | **Clippy** | `LINT_TOOLCHAIN` | 30 min | `cargo clippy --all-targets -- -D warnings` for all four crates; clippy must reject every call in `probes/clippy_canary` (see "The BigFloat boundary") |
 | **Dependency policy (cargo-deny)** | — | 10 min | `cargo deny check` (see "Dependency policy") |
-| **Test (stable)** | `stable` | 60 min | `cargo nextest run --profile ci --lib --bins --tests --examples -E 'not test(units_compile_fail)'`: every test in its own process, with the per-test limit of the `ci` profile in `.config/nextest.toml` (a test that hangs is killed and named after five minutes instead of holding the job).  nextest runs neither benches nor doctests, so `cargo test --benches` and `cargo test --doc` follow |
-| **UI compile-fail tests** | `UI_TOOLCHAIN` (1.95.0) | 30 min | `cargo test --test ui_tests` |
+| **Test (stable)** | `stable` | 60 min | `cargo nextest run --profile ci --lib --bins --tests --examples -E 'not (test(units_compile_fail) | test(symbol_compile_fail))'`: every test in its own process, with the per-test limit of the `ci` profile in `.config/nextest.toml` (a test that hangs is killed and named after five minutes instead of holding the job).  nextest runs neither benches nor doctests, so `cargo test --benches` and `cargo test --doc` follow |
+| **UI compile-fail tests** | `UI_TOOLCHAIN` (1.95.0) | 30 min | `cargo test --test ui_tests`, then `cargo test --test ui_symbol_tests` |
 | **Sub-crates** | `stable` | 45 min | `cargo test` for `symplex-macros`, `symplex-build`, `symplex-wasm` (native); `cargo check --target wasm32-unknown-unknown` for `symplex-wasm`; `cargo check` for `fuzz/` |
 | **Docs** | `LINT_TOOLCHAIN` | 30 min | `RUSTDOCFLAGS=-D warnings cargo doc --no-deps --document-private-items` (main crate and `symplex-build`), then `mdbook build book` |
 | **MSRV** | 1.93.0 | 30 min | `cargo check --all-targets` for all four crates |

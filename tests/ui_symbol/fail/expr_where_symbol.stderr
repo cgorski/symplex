@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/expr_where_symbol.rs:13:22
+   |
+13 |     let _ = diff(&e, &(2 * &x));
+   |             ----     ^^^^^^^^^ expected `&Symbol`, found `&Expr<Numeric>`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected reference `&symplex::prelude::Symbol`
+              found reference `&Expr<Numeric>`
+note: function defined here
+  --> tests/ui_symbol/fail/expr_where_symbol.rs:5:4
+   |
+ 5 | fn diff(e: &Ex, var: &Symbol) -> Ex {
+   |    ^^^^         ------------

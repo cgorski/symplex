@@ -302,6 +302,8 @@ pub use api::found::{Found, Missing};
 pub use api::macros;
 /// Public sparse polynomial view (`Poly`) over explicit generators.
 pub use api::poly_ex;
+/// `Symbol`, `FunctionSymbol`, `UnknownFunction`: variables and function names as types.
+pub use api::symbol;
 
 // output
 /// Code-generation options and compiled numeric functions.
@@ -401,6 +403,7 @@ pub mod prelude {
     pub use crate::api::expr_transforms_ext::{Direction, FourierConvention, FourierSeries};
     pub use crate::api::expr_view::ExprView;
     pub use crate::api::poly_ex::Poly;
+    pub use crate::api::symbol::Symbol;
     pub use crate::base::assumptions::{Assumption, Assumptions, Props};
     pub use crate::base::config::EvalConfig;
     pub use crate::base::errors::SymplexError;

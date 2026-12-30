@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/ref_list_in_variable_where_ex_list.rs:17:19
+   |
+17 |     let _ = total(&args);
+   |             ----- ^^^^^ expected `&[&Expr<Numeric>]`, found `&[&Symbol; 2]`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected reference `&[&Expr<Numeric>]`
+              found reference `&[&symplex::prelude::Symbol; 2]`
+note: function defined here
+  --> tests/ui_symbol/fail/ref_list_in_variable_where_ex_list.rs:9:4
+   |
+ 9 | fn total(terms: &[&Ex]) -> Ex {
+   |    ^^^^^ -------------

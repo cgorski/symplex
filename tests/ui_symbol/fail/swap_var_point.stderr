@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/swap_var_point.rs:15:23
+   |
+15 |     let _ = limit(&e, &zero, &x);
+   |             -----     ^^^^^ expected `&Symbol`, found `&Expr<Numeric>`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected reference `&symplex::prelude::Symbol`
+              found reference `&Expr<Numeric>`
+note: function defined here
+  --> tests/ui_symbol/fail/swap_var_point.rs:6:4
+   |
+ 6 | fn limit(e: &Ex, var: &Symbol, point: &Ex) -> Ex {
+   |    ^^^^^         ------------

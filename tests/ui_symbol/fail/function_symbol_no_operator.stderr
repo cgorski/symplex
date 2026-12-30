@@ -1,0 +1,7 @@
+error[E0369]: cannot add `{integer}` to `&FunctionSymbol`
+ --> tests/ui_symbol/fail/function_symbol_no_operator.rs:8:16
+  |
+8 |     let _ = &f + 1;
+  |             -- ^ - {integer}
+  |             |
+  |             &FunctionSymbol

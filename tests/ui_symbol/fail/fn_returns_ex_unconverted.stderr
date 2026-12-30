@@ -1,0 +1,14 @@
+error[E0308]: mismatched types
+ --> tests/ui_symbol/fail/fn_returns_ex_unconverted.rs:6:5
+  |
+5 | fn var(ctx: &Context) -> Ex {
+  |                          -- expected `Expr<Numeric>` because of return type
+6 |     ctx.symbol_typed("x")
+  |     ^^^^^^^^^^^^^^^^^^^^^ expected `Expr<Numeric>`, found `Symbol`
+  |
+  = note: expected struct `Expr<Numeric>`
+             found struct `symplex::prelude::Symbol`
+help: call `Into::into` on this expression to convert `symplex::prelude::Symbol` into `Expr<Numeric>`
+  |
+6 |     ctx.symbol_typed("x").into()
+  |                          +++++++

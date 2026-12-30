@@ -1,0 +1,16 @@
+error[E0277]: the trait bound `&str: Scalar` is not satisfied
+ --> tests/ui_symbol/fail/op_symbol_plus_str.rs:9:16
+  |
+9 |     let _ = &x + "1";
+  |                ^ the trait `Scalar` is not implemented for `&str`
+  |
+  = help: the following other types implement trait `Scalar`:
+            BigInt
+            f64
+            i128
+            i32
+            i64
+            symplex::num_rational::Ratio<BigInt>
+            u32
+            u64
+  = note: required for `&symplex::prelude::Symbol` to implement `std::ops::Add<&str>`

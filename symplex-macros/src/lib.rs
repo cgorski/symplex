@@ -1265,6 +1265,10 @@ fn generate_eq(ctx: &Ident, input: &EqMacroInput) -> syn::Result<TokenStream2> {
 /// Function calls (including `diff`, `factorial`, `binomial`, `C`, `log`,
 /// and all single-arg functions) always return `Ex`, so we delegate
 /// directly to [`generate_expr`] for those.
+///
+/// The rest is coerced to `&Ex` and cloned: the coercion follows `Deref`, so
+/// a variable may hold an `Ex`, a `&Ex` or a `Symbol`, and a units quantity
+/// (which has no `Deref`) is refused.
 fn generate_expr_as_ex(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
     match expr {
         MathExpr::Int(n, _) => Ok(quote! { #ctx.int(#n) }),
@@ -1274,13 +1278,17 @@ fn generate_expr_as_ex(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2
                 Ok(quote! { #ctx.int(#neg_n) })
             } else {
                 let code = generate_expr(ctx, expr)?;
-                Ok(quote! { { let __v: ::symplex::expr::Ex = (#code).clone(); __v } })
+                Ok(
+                    quote! { { let __v: &::symplex::expr::Ex = &(#code); ::core::clone::Clone::clone(__v) } },
+                )
             }
         }
         MathExpr::Func { .. } => generate_expr(ctx, expr),
         _ => {
             let code = generate_expr(ctx, expr)?;
-            Ok(quote! { { let __v: ::symplex::expr::Ex = (#code).clone(); __v } })
+            Ok(
+                quote! { { let __v: &::symplex::expr::Ex = &(#code); ::core::clone::Clone::clone(__v) } },
+            )
         }
     }
 }

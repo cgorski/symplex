@@ -17,3 +17,4 @@ pub mod expr_view;
 pub mod found;
 pub mod macros;
 pub mod poly_ex;
+pub mod symbol;
