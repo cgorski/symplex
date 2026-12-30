@@ -201,6 +201,9 @@ program.
   for `r >= 0`, and has its condition.
 - `limit(x/floor(y), x, oo)` and similar limits are answered with their condition
   instead of refused.
+- `limit(y/floor(x), x, oo)` was 0 for `y != 0` only, and `nan` at `y = 0`; it is
+  0 for every `y`.  A condition on the limit variable that holds near the limit
+  point is not a condition of the limit.
 - **Numeric integrals that 0.61.0 refused have their values again**: with a
   logarithm or a square root inside a function at an end of the range
   (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel

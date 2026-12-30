@@ -202,6 +202,8 @@ mod v36_s20u_units;
 mod v36_s20v_symbol;
 #[path = "v36/v36_s20x_textbook.rs"]
 mod v36_s20x_textbook;
+#[path = "v36/v36_s21t_triage.rs"]
+mod v36_s21t_triage;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]

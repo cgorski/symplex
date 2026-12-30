@@ -1205,13 +1205,17 @@ fn limit_val_parts(
 /// `expr` with each `Piecewise((v, c), (nan, True))` whose condition holds
 /// all the way to the point replaced by `v`: `0·0^x`, `Piecewise((0, re(x) > 0 |
 /// x = 0), (nan, True))`, is 0 on its way to `∞` and to 0 from the right.
-/// Without it such a part has no value for the engines (a piece `nan`).
+/// Without it such a part has no value for the engines (a piece `nan`).  A
+/// condition the sign of a leading term does not decide (it holds a step:
+/// `0/⌊x⌋` is 0 where `⌊x⌋ ≠ 0`) is asked for by limits
+/// ([`holds_near_the_point`]).
 fn without_decided_guards(
     arena: &mut Arena,
     expr: ExprId,
     var: ExprId,
     point: ExprId,
     dir: Direction,
+    depth: usize,
 ) -> ExprId {
     if !crate::base::canon::may_lack_value(arena, expr) {
         return expr;
@@ -1225,28 +1229,149 @@ fn without_decided_guards(
         .collect();
     let mut result = expr;
     for (id, value, condition) in guards {
-        let w = arena.positive_symbol("__lim_guard");
-        let Some(divisor) = NonzeroExpr::variable(arena, w) else {
-            continue;
-        };
-        let small = recip(arena, divisor);
-        let along: Vec<ExprId> = match (arena.node(point), dir) {
-            (ExprNode::Infinity, _) => vec![w],
-            (ExprNode::NegInfinity, _) => vec![arena.neg(w)],
-            (_, Direction::Right) => vec![arena.add(&[point, small])],
-            (_, Direction::Left) => vec![arena.sub(point, small)],
-            (_, Direction::Both) => vec![arena.add(&[point, small]), arena.sub(point, small)],
-        };
-        let holds = along.into_iter().all(|at| {
-            let c = crate::transforms::subs::subs(arena, condition, var, at);
-            let c = crate::transforms::eval::eval(arena, c);
-            crate::calculus::gruntz::holds_eventually(arena, c, w).is_true()
-        });
+        let approach = Approach { var, point, dir };
+        let holds = sides(arena, approach)
+            .iter()
+            .all(|&dir| leading_term_decides(arena, condition, Approach { dir, ..approach }))
+            || holds_near_the_point(arena, condition, approach, depth);
         if holds {
             result = arena.subs_structural(result, id, value);
         }
     }
     result
+}
+
+/// The one-sided approaches an approach consists of.
+fn sides(arena: &Arena, approach: Approach) -> &'static [Direction] {
+    match (arena.node(approach.point), approach.dir) {
+        (ExprNode::Infinity | ExprNode::NegInfinity, _) => &[Direction::Both],
+        (_, Direction::Both) => &[Direction::Right, Direction::Left],
+        (_, Direction::Right) => &[Direction::Right],
+        (_, Direction::Left) => &[Direction::Left],
+    }
+}
+
+/// Does `condition` hold all the way to the point from one side, by the signs
+/// of leading terms ([`holds_eventually`](crate::calculus::gruntz::holds_eventually),
+/// with `x = a ± 1/w`, `w → ∞`)?
+fn leading_term_decides(arena: &mut Arena, condition: ExprId, side: Approach) -> bool {
+    let w = arena.positive_symbol("__lim_guard");
+    let Some(divisor) = NonzeroExpr::variable(arena, w) else {
+        return false;
+    };
+    let small = recip(arena, divisor);
+    let at = match (arena.node(side.point), side.dir) {
+        (ExprNode::Infinity, _) => w,
+        (ExprNode::NegInfinity, _) => arena.neg(w),
+        (_, Direction::Left) => arena.sub(side.point, small),
+        _ => arena.add(&[side.point, small]),
+    };
+    let c = crate::transforms::subs::subs(arena, condition, side.var, at);
+    let c = crate::transforms::eval::eval(arena, c);
+    crate::calculus::gruntz::holds_eventually(arena, c, w).is_true()
+}
+
+/// Does `condition`, on the variable alone, hold all the way to the point,
+/// as limits prove it: a quantity whose limit is not 0 is not 0 near the
+/// point, and one with a positive limit (`∞` included) is positive there.
+/// `⌊x⌋ + 1 ≠ 0` holds near `∞` and, from the right, near 0; `⌊x⌋ ≠ 0` does
+/// not near `0⁺`, where the limit of `⌊x⌋` is 0.  A conjunction part by part, a
+/// disjunction when one of its parts holds; `false` when undecided.
+///
+/// The limits are those of parts of `condition`, itself a part of the
+/// expression whose limit is taken, so the recursion ends.
+fn holds_near_the_point(
+    arena: &mut Arena,
+    condition: ExprId,
+    approach: Approach,
+    depth: usize,
+) -> bool {
+    if crate::base::walk::free_symbols(arena, condition)
+        .iter()
+        .any(|&s| s != approach.var)
+    {
+        return false;
+    }
+    let parts: Vec<ExprId> = match arena.node(condition) {
+        ExprNode::And(parts) => parts.to_vec(),
+        _ => vec![condition],
+    };
+    sides(arena, approach).iter().all(|&dir| {
+        let side = Approach { dir, ..approach };
+        parts.iter().all(|&part| {
+            let alternatives: Vec<ExprId> = match arena.node(part) {
+                ExprNode::Or(alternatives) => alternatives.to_vec(),
+                _ => vec![part],
+            };
+            alternatives
+                .into_iter()
+                .any(|c| relation_holds_near_the_point(arena, c, side, depth))
+        })
+    })
+}
+
+/// [`holds_near_the_point`] for one relation, from one side.
+fn relation_holds_near_the_point(
+    arena: &mut Arena,
+    relation: ExprId,
+    side: Approach,
+    depth: usize,
+) -> bool {
+    let (a, b, order) = match *arena.node(relation) {
+        ExprNode::Gt(a, b) | ExprNode::Ge(a, b) => (a, b, true),
+        ExprNode::Ne(a, b) => (a, b, false),
+        _ => return false,
+    };
+    // `|u| > 0` says `u ≠ 0`, and so does `|u|·|v| > 0` of both.
+    let modulus = |arena: &Arena, e: ExprId| match *arena.node(e) {
+        ExprNode::Abs(u) => Some(u),
+        _ => None,
+    };
+    let moduli: Option<Vec<ExprId>> = match arena.node(a) {
+        _ if !arena.is_zero_structural(b) => None,
+        ExprNode::Mul(factors) => factors.iter().map(|&f| modulus(arena, f)).collect(),
+        _ => modulus(arena, a).map(|u| vec![u]),
+    };
+    if order && moduli.is_none() {
+        let d = arena.sub(a, b);
+        // (`x + i ≥ 0` is false, whatever the limit)
+        if !inner_known_real(arena, d) {
+            return false;
+        }
+        return match one_sided_kind(arena, d, side, depth) {
+            Some(Kind::Finite(l)) => const_sign(arena, l).is_some_and(i32::is_positive),
+            Some(Kind::Infinite(inf)) => inf.axis == Axis::RealPos,
+            None => false,
+        };
+    }
+    // A product is not 0 where none of its factors is, whatever its own
+    // limit (`⌊x⌋/x²` at `∞`).
+    let mut factors: Vec<ExprId> = Vec::new();
+    for u in moduli.unwrap_or_else(|| vec![arena.sub(a, b)]) {
+        match arena.node(u) {
+            ExprNode::Mul(parts) => factors.extend(parts.iter().copied()),
+            _ => factors.push(u),
+        }
+    }
+    let zero = arena.zero;
+    factors.into_iter().all(|f| {
+        // (`x` at `0⁻` in `x·⌊x⌋ ≠ 0`: a limit 0 that is not taken)
+        let nonzero = arena.ne_(f, zero);
+        leading_term_decides(arena, nonzero, side)
+            || match one_sided_kind(arena, f, side, depth) {
+                Some(Kind::Finite(l)) => {
+                    Truth::from(crate::poly::algebraic::is_zero_checked(arena, l)).is_false()
+                }
+                Some(Kind::Infinite(_)) => true,
+                None => false,
+            }
+    })
+}
+
+/// The kind of the limit of `e` from one side; `None` when it is not found.
+fn one_sided_kind(arena: &mut Arena, e: ExprId, side: Approach, depth: usize) -> Option<Kind> {
+    let v = limit_val(arena, e, side.var, side.point, side.dir, depth + 1).ok()?;
+    kind_of(arena, v)
 }
 
 /// [`limit_val_parts`] before the check of its value.
@@ -1259,7 +1384,7 @@ fn limit_val_unchecked(
     depth: usize,
     perpendicular: bool,
 ) -> Result<LimVal, SymplexError> {
-    let expr = without_decided_guards(arena, expr, var, point, dir);
+    let expr = without_decided_guards(arena, expr, var, point, dir, depth);
     // ── Constant expression ─────────────────────────────────────────
     if !crate::base::walk::contains(arena, expr, var) {
         let v = crate::transforms::eval::eval(arena, expr);
