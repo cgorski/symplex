@@ -34,10 +34,16 @@ use crate::base::arena::Arena;
 use crate::base::assumptions::{Assumption, AssumptionCache, Props};
 use crate::base::budget::{Budget, CallScope, in_force};
 use crate::base::config::EvalConfig;
+use crate::base::dimension::DimValue;
+use crate::base::errors::SymplexError;
 use crate::base::node::{CtxId, ExprId};
+use crate::base::symbol::{Declaration, describe_dimension};
 
 /// Global counter for unique context IDs.
 static NEXT_CTX_ID: AtomicU32 = AtomicU32::new(0);
+
+/// The operation an error of a declaration names.
+const DECLARATION: &str = "symbol declaration";
 
 /// The shared inner state of a [`Context`].
 ///
@@ -63,6 +69,104 @@ impl ContextInner {
             .unwrap_or_default()
     }
 
+    /// The dimension the symbol `name` was declared with, if it was.
+    pub(crate) fn declared_dimension(&self, name: &str) -> Option<DimValue> {
+        let symbols = &self.arena.symbols;
+        symbols.get(name).and_then(|sid| symbols.dimension(sid))
+    }
+
+    /// Declare the symbol `name` with `facts` and, if given, a physical
+    /// dimension.  The rule for both is that a second declaration only adds:
+    /// a symbol without a dimension takes one (what was built with it stays
+    /// true), the same dimension again changes nothing, and a declaration
+    /// without one leaves a known dimension alone.
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::ContradictoryAssumptions`] if the facts contradict each
+    /// other or those known, [`SymplexError::InvalidArgument`] for another
+    /// dimension than the known one or an empty name.  Nothing is declared
+    /// then, neither facts nor dimension.
+    pub(crate) fn declare_with_dimension(
+        &mut self,
+        name: &str,
+        facts: &[Assumption],
+        dimension: Option<DimValue>,
+    ) -> Result<ExprId, SymplexError> {
+        if name.is_empty() {
+            return Err(SymplexError::invalid_argument(
+                DECLARATION,
+                "symbol name cannot be empty",
+            ));
+        }
+        let joined = self.check_declaration(name, facts, dimension)?;
+        let id = self.declare(name, joined);
+        self.add_dimension(name, dimension);
+        Ok(id)
+    }
+
+    /// [`declare_with_dimension`](Self::declare_with_dimension) for symbols of
+    /// different names, all or none: each is checked before the first is
+    /// stored.
+    fn declare_all(&mut self, declarations: &[Declaration]) -> Result<(), SymplexError> {
+        let joined = declarations
+            .iter()
+            .map(|d| self.check_declaration(&d.name, &d.facts, d.dimension))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut stored = Vec::with_capacity(joined.len());
+        for (d, facts) in declarations.iter().zip(joined) {
+            stored.push((self.declare_in_arena(&d.name, facts), facts));
+            self.add_dimension(&d.name, d.dimension);
+        }
+        self.assumptions.lock().set_all_symbol_assumptions(stored);
+        Ok(())
+    }
+
+    /// What the symbol `name` knows once `facts` are declared on it, if they
+    /// and `dimension` can be.
+    fn check_declaration(
+        &self,
+        name: &str,
+        facts: &[Assumption],
+        dimension: Option<DimValue>,
+    ) -> Result<crate::base::assumptions::Assumptions, SymplexError> {
+        if let Some(new) = dimension
+            && let Some(known) = self.declared_dimension(name)
+            && known != new
+        {
+            return Err(SymplexError::invalid_argument(
+                DECLARATION,
+                format!(
+                    "`{name}` is already declared as {} in this context; use another name",
+                    describe_dimension(known)
+                ),
+            ));
+        }
+        crate::base::assumptions::Assumptions::declare(name, self.declared_facts(name), facts)
+    }
+
+    /// Store a dimension that [`check_declaration`](Self::check_declaration)
+    /// accepted.
+    fn add_dimension(&mut self, name: &str, dimension: Option<DimValue>) {
+        if let Some(dimension) = dimension {
+            let symbol = self.arena.symbols.intern(name);
+            self.arena.symbols.add_dimension(symbol, dimension);
+        }
+    }
+
+    /// The expression of a JSON document: its declarations, all or none, and
+    /// then its tree, whose canonical form may depend on them.
+    fn build_document(
+        &mut self,
+        document: &crate::output::tree::Document,
+    ) -> Result<ExprId, SymplexError> {
+        self.declare_all(&document.declarations)?;
+        Ok(crate::output::tree::tree_to_expr(
+            &mut self.arena,
+            &document.tree,
+        ))
+    }
+
     /// Store `facts` as the declaration of the symbol `name`: on the symbol
     /// table, and on the expression in the assumption cache.  `facts` is
     /// consistent and contains what [`declared_facts`](Self::declared_facts)
@@ -72,12 +176,23 @@ impl ContextInner {
         name: &str,
         facts: crate::base::assumptions::Assumptions,
     ) -> ExprId {
+        let id = self.declare_in_arena(name, facts);
+        self.assumptions.lock().set_symbol_assumptions(id, facts);
+        id
+    }
+
+    /// The part of [`declare`](Self::declare) in the arena; the caller tells
+    /// the assumption cache.
+    fn declare_in_arena(
+        &mut self,
+        name: &str,
+        facts: crate::base::assumptions::Assumptions,
+    ) -> ExprId {
         let symbol = self.arena.symbols.intern(name);
         let id = self
             .arena
             .intern(crate::base::node::ExprNode::Symbol(symbol));
         self.arena.set_symbol_assumptions(symbol, facts);
-        self.assumptions.lock().set_symbol_assumptions(id, facts);
         id
     }
 }
@@ -465,12 +580,11 @@ impl Context {
                 "symbol name cannot be empty",
             ));
         }
-        let mut inner = self.inner.write();
         // The old facts are read, joined and stored under one lock.
-        let known = inner.declared_facts(name);
-        let declared = crate::base::assumptions::Assumptions::declare(name, known, assumptions)?;
-        let id = inner.declare(name, declared);
-        drop(inner);
+        let id = self
+            .inner
+            .write()
+            .declare_with_dimension(name, assumptions, None)?;
         Ok(self.make_ex(id))
     }
 
@@ -478,9 +592,9 @@ impl Context {
     /// and occurs in none of `avoid`: the first of the names `name(0)`,
     /// `name(1)`, … that is new to the context or carries nothing beyond
     /// `assumptions` (what it lacks is added).  A name on which a user has
-    /// declared another fact is passed over: a bound variable that is even
-    /// or negative besides would give a wrong sum, and facts are never
-    /// taken away.  The set must be consistent.
+    /// declared another fact, or a dimension, is passed over: a bound
+    /// variable that is even or negative besides would give a wrong sum, and
+    /// facts are never taken away.  The set must be consistent.
     pub(crate) fn stand_in(
         &self,
         name: impl Fn(u32) -> String,
@@ -500,7 +614,9 @@ impl Context {
         loop {
             let candidate = name(n);
             n += 1;
-            if !wanted.implies(&inner.declared_facts(&candidate)) {
+            if !wanted.implies(&inner.declared_facts(&candidate))
+                || inner.declared_dimension(&candidate).is_some()
+            {
                 continue;
             }
             let symbol = inner.arena.symbol(&candidate);
@@ -956,11 +1072,20 @@ impl Context {
     /// relation too); [`from_json_any`](Self::from_json_any) returns it
     /// with its sort.
     ///
+    /// What the document declares about its symbols (see
+    /// [`to_json`](crate::api::expr::Expr::to_json)) is declared in this
+    /// context, as by [`symbol_with`](Self::symbol_with): a symbol that is
+    /// declared already keeps what it has and gets the new facts besides.
+    /// Everything computed in this context afterwards uses them, so read a
+    /// document you do not trust into a context of its own.
+    ///
     /// # Errors
     ///
     /// Returns `Err` if the JSON is malformed or doesn't represent a
     /// valid `ExprTree` (including a number whose numerator or denominator
-    /// is not a decimal integer, or whose denominator is 0).
+    /// is not a decimal integer, or whose denominator is 0), and if a
+    /// declaration contradicts what this context knows about the symbol.
+    /// Nothing is declared then.
     ///
     /// # Examples
     ///
@@ -971,10 +1096,20 @@ impl Context {
     /// let json = r#"{"type":"Symbol","name":"x"}"#;
     /// let expr = ctx.from_json(json).unwrap();
     /// assert_eq!(format!("{expr}"), "x");
+    ///
+    /// let json = r#"{"type":"Symbol","name":"n","declarations":[{"name":"n","facts":["integer"]}]}"#;
+    /// assert_eq!(ctx.from_json(json).unwrap().is_integer(), Some(true));
+    /// let not_integer = json.replace("integer", "irrational");
+    /// assert!(ctx.from_json(&not_integer).is_err());
     /// ```
     pub fn from_json(&self, json: &str) -> Result<crate::api::expr::Ex, serde_json::Error> {
-        let tree = crate::output::tree::tree_from_json(json)?;
-        Ok(self.from_tree(&tree))
+        let document = crate::output::tree::read_document(json)?;
+        let id = self
+            .inner
+            .write()
+            .build_document(&document)
+            .map_err(<serde_json::Error as serde::de::Error>::custom)?;
+        Ok(self.make_ex(id))
     }
 
     /// Parse a JSON [`ExprTree`](crate::output::tree::ExprTree) into an
@@ -990,7 +1125,10 @@ impl Context {
     ///
     /// [`SymplexError::InvalidArgument`](crate::base::errors::SymplexError::InvalidArgument)
     /// if the JSON is malformed or doesn't represent a valid `ExprTree`
-    /// (as [`from_json`](Self::from_json)).
+    /// (as [`from_json`](Self::from_json)); this or
+    /// [`SymplexError::ContradictoryAssumptions`](crate::base::errors::SymplexError::ContradictoryAssumptions)
+    /// if a declaration of the document contradicts what this context knows
+    /// about the symbol.
     ///
     /// # Examples
     ///
@@ -1014,11 +1152,11 @@ impl Context {
     ) -> Result<crate::api::expr::AnyExpr, crate::base::errors::SymplexError> {
         use crate::api::expr::{AnyExpr, BoolEx, Ex, SetEx};
         use crate::base::node::ExprNode;
-        let tree = crate::output::tree::tree_from_json(json).map_err(|e| {
+        let document = crate::output::tree::read_document(json).map_err(|e| {
             crate::base::errors::SymplexError::invalid_argument("from_json_any", e.to_string())
         })?;
         let mut inner = self.inner.write();
-        let id = crate::output::tree::tree_to_expr(&mut inner.arena, &tree);
+        let id = inner.build_document(&document)?;
         let node = inner.arena.node(id);
         let set = node.is_set_node() || matches!(node, ExprNode::ConditionSet(..));
         let boolean = matches!(
@@ -1210,5 +1348,281 @@ impl std::fmt::Debug for Context {
             .field("id", &self.id)
             .field("node_count", &self.inner.read().arena.node_count())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::api::expr::Ex;
+    use crate::base::rng::SplitMix64;
+
+    const LENGTH: DimValue = DimValue([2, 0, 0, 0, 0, 0, 0]);
+    const TIME: DimValue = DimValue([0, 0, 2, 0, 0, 0, 0]);
+    const TEMPERATURE: DimValue = DimValue([0, 0, 0, 0, 2, 0, 0]);
+    /// The square root of a length: an odd number of half steps.
+    const ROOT_LENGTH: DimValue = DimValue([1, 0, 0, 0, 0, 0, 0]);
+
+    fn declare(
+        ctx: &Context,
+        name: &str,
+        facts: &[Assumption],
+        dimension: Option<DimValue>,
+    ) -> Result<Ex, SymplexError> {
+        let id = ctx
+            .inner
+            .write()
+            .declare_with_dimension(name, facts, dimension)?;
+        Ok(ctx.make_ex(id))
+    }
+
+    fn dimension(ctx: &Context, name: &str) -> Option<DimValue> {
+        ctx.inner.read().declared_dimension(name)
+    }
+
+    /// One name for a time and for a temperature was silently one symbol.
+    #[test]
+    fn another_dimension_is_an_error_that_says_what_the_symbol_is() {
+        let ctx = Context::new();
+        let t = declare(&ctx, "T", &[], Some(TIME)).unwrap();
+        let err = declare(&ctx, "T", &[], Some(TEMPERATURE)).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "symbol declaration: invalid argument: `T` is already declared as a time (s) in this \
+             context; use another name"
+        );
+        assert_eq!(dimension(&ctx, "T"), Some(TIME));
+        assert_eq!(declare(&ctx, "T", &[], Some(TIME)).unwrap(), t);
+        assert!(declare(&ctx, "", &[], Some(TIME)).is_err());
+    }
+
+    /// The rule in both orders: a plain symbol takes a dimension, and a plain
+    /// declaration leaves a known one alone, whichever door it comes through.
+    #[test]
+    fn a_dimension_is_added_and_never_taken_away() {
+        let ctx = Context::new();
+        let x = ctx.symbol("x");
+        let built_before = x.powi(2) + 1;
+        assert_eq!(dimension(&ctx, "x"), None);
+        assert_eq!(declare(&ctx, "x", &[], Some(LENGTH)).unwrap(), x);
+        assert_eq!(built_before, x.powi(2) + 1);
+
+        ctx.symbol("x");
+        ctx.symbol_with("x", &[Assumption::Real]).unwrap();
+        x.clone().assume(Assumption::Positive).unwrap();
+        ctx.parse("x + 1").unwrap();
+        declare(&ctx, "x", &[], None).unwrap();
+        assert_eq!(dimension(&ctx, "x"), Some(LENGTH));
+        assert_eq!(x.is_positive(), Some(true));
+    }
+
+    /// Facts and dimension are one declaration: a conflict in either leaves
+    /// the other undeclared.
+    #[test]
+    fn facts_and_dimension_are_declared_together_or_not_at_all() {
+        let ctx = Context::new();
+        let m = declare(&ctx, "m", &[Assumption::Positive], Some(LENGTH)).unwrap();
+        assert_eq!(m.is_positive(), Some(true));
+
+        assert!(declare(&ctx, "m", &[Assumption::Integer], Some(TIME)).is_err());
+        assert_eq!(m.is_integer(), None);
+
+        let n = ctx.symbol_with("n", &[Assumption::Positive]).unwrap();
+        let err = declare(&ctx, "n", &[Assumption::Negative], Some(TIME)).unwrap_err();
+        assert!(matches!(err, SymplexError::ContradictoryAssumptions { .. }));
+        assert_eq!(dimension(&ctx, "n"), None);
+        assert_eq!(n.is_positive(), Some(true));
+    }
+
+    /// `compact` and the JSON form carry the dimension of a symbol and that
+    /// of the unknown function in `x(t)`, whose name is no symbol of the
+    /// expression.
+    #[test]
+    fn copies_keep_the_dimension() {
+        let ctx = Context::new();
+        let t = declare(&ctx, "t", &[Assumption::Real], Some(TIME)).unwrap();
+        let s = declare(&ctx, "s", &[], Some(ROOT_LENGTH)).unwrap();
+        declare(&ctx, "x", &[], Some(LENGTH)).unwrap();
+        declare(&ctx, "unused", &[], Some(LENGTH)).unwrap();
+        let e = ctx.apply("x", &[&t]).unwrap() * &s;
+
+        let (compacted, moved) = ctx.compact(std::slice::from_ref(&e));
+        let read = Context::new();
+        let back = read.from_json(&e.to_json().unwrap()).unwrap();
+        assert_eq!(moved[0].to_string(), e.to_string());
+        assert_eq!(back.to_string(), e.to_string());
+        for copy in [&compacted, &read] {
+            assert_eq!(dimension(copy, "t"), Some(TIME));
+            assert_eq!(dimension(copy, "s"), Some(ROOT_LENGTH));
+            assert_eq!(dimension(copy, "x"), Some(LENGTH));
+            assert_eq!(dimension(copy, "unused"), None);
+            assert_eq!(copy.symbol("t").is_real(), Some(true));
+            assert!(declare(copy, "t", &[], Some(TEMPERATURE)).is_err());
+        }
+        // A clone is the same context.
+        declare(&ctx.clone(), "u", &[], Some(TIME)).unwrap();
+        assert_eq!(dimension(&ctx, "u"), Some(TIME));
+    }
+
+    /// The name of a physical constant is not a symbol that occurs: `c` the
+    /// speed of light says nothing about a user's length `c`.
+    #[test]
+    fn a_physical_constant_carries_no_declaration() {
+        let ctx = Context::new();
+        declare(&ctx, "c", &[], Some(LENGTH)).unwrap();
+        let light = ctx.physical_constant("c", ctx.int(299_792_458));
+        assert!(!light.to_json().unwrap().contains("declarations"));
+        let (compacted, _) = ctx.compact(&[light]);
+        assert_eq!(dimension(&compacted, "c"), None);
+    }
+
+    /// The same name is a time in one context and a temperature in another.
+    #[test]
+    fn contexts_are_independent() {
+        let (a, b) = (Context::new(), Context::new());
+        declare(&a, "T", &[], Some(TIME)).unwrap();
+        declare(&b, "T", &[], Some(TEMPERATURE)).unwrap();
+        assert_eq!(dimension(&a, "T"), Some(TIME));
+        assert_eq!(dimension(&b, "T"), Some(TEMPERATURE));
+    }
+
+    /// Eight threads declare the same 50 names, each thread with a dimension
+    /// and a sign of its own: for every name one thread wins, with both.
+    #[test]
+    fn one_of_many_threads_wins() {
+        let ctx = Context::new();
+        let start = std::sync::Barrier::new(8);
+        let won: Vec<Vec<bool>> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8i8)
+                .map(|k| {
+                    let (ctx, start) = (&ctx, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        (0..50)
+                            .map(|i| {
+                                let sign = [Assumption::Positive, Assumption::Negative];
+                                let facts = &sign[usize::from(k % 2 == 1)..][..1];
+                                let dimension = DimValue([k, 0, 0, 0, 0, 0, 0]);
+                                declare(ctx, &format!("v{i}"), facts, Some(dimension)).is_ok()
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            workers.into_iter().map(|w| w.join().unwrap()).collect()
+        });
+        for i in 0..50 {
+            let winners: Vec<usize> = won
+                .iter()
+                .enumerate()
+                .filter(|(_, by_name)| by_name[i])
+                .map(|(k, _)| k)
+                .collect();
+            let [winner] = winners[..] else {
+                panic!("v{i}: {winners:?}");
+            };
+            let name = format!("v{i}");
+            assert_eq!(dimension(&ctx, &name).unwrap().0[0] as usize, winner);
+            assert_eq!(ctx.symbol(&name).is_positive(), Some(winner % 2 == 0));
+        }
+    }
+
+    /// 1,000 random sequences of declarations, copies and round trips against
+    /// a model: a map from the name to its dimension and to the sample numbers
+    /// that every declared fact allows.
+    ///
+    /// Oracle: a declaration is refused exactly when no sample is left or the
+    /// dimension differs; the samples have a number for every consistent set
+    /// of these facts.
+    #[test]
+    fn random_declarations_agree_with_a_model() {
+        type Holds = fn(f64) -> bool;
+        const ROOT_2: f64 = std::f64::consts::SQRT_2;
+        const SAMPLES: [f64; 9] = [-2.0, -ROOT_2, -1.0, -0.5, 0.0, 0.5, 1.0, ROOT_2, 2.0];
+        let facts: [(Assumption, Props, Holds); 7] = [
+            (Assumption::Real, Props::REAL, |_| true),
+            (Assumption::Integer, Props::INTEGER, |v| v.fract() == 0.0),
+            (Assumption::Even, Props::EVEN, |v| v % 2.0 == 0.0),
+            (Assumption::Irrational, Props::IRRATIONAL, |v| {
+                v.abs() == ROOT_2
+            }),
+            (Assumption::Positive, Props::POSITIVE, |v| v > 0.0),
+            (Assumption::Negative, Props::NEGATIVE, |v| v < 0.0),
+            (Assumption::NonNegative, Props::NONNEGATIVE, |v| v >= 0.0),
+        ];
+        let dimensions = [LENGTH, TIME, TEMPERATURE, ROOT_LENGTH, DimValue::default()];
+        let names = ["a", "b", "T"];
+
+        #[derive(Clone, Default)]
+        struct Known {
+            facts: Vec<usize>,
+            dimension: Option<DimValue>,
+        }
+        let mut rng = SplitMix64::new(21);
+        let (mut accepted, mut refused) = (0, 0);
+        for sequence in 0..1_000 {
+            let mut ctx = Context::new();
+            let mut model: BTreeMap<&str, Known> = BTreeMap::new();
+            for step in 0..8 {
+                match rng.below(8) {
+                    0 | 1 if !model.is_empty() => {
+                        let symbols: Vec<Ex> = model.keys().map(|n| ctx.symbol(n)).collect();
+                        let sum = ctx.sum(symbols);
+                        if rng.below(2) == 0 {
+                            ctx = ctx.compact(&[sum]).0;
+                        } else {
+                            let json = sum.to_json().unwrap();
+                            // Read where it was written, it changes nothing.
+                            assert_eq!(ctx.from_json(&json).unwrap(), sum);
+                            ctx = Context::new();
+                            ctx.from_json(&json).unwrap();
+                        }
+                    }
+                    _ => {
+                        let name = names[rng.below(names.len())];
+                        let new: Vec<usize> = (0..rng.below(3)).map(|_| rng.below(7)).collect();
+                        let dimension = (rng.below(2) == 0).then(|| dimensions[rng.below(5)]);
+                        let old = model.get(name).cloned().unwrap_or_default();
+                        let joined = Known {
+                            facts: old.facts.iter().chain(&new).copied().collect(),
+                            dimension: old.dimension.or(dimension),
+                        };
+                        let consistent = SAMPLES
+                            .iter()
+                            .any(|&v| joined.facts.iter().all(|&f| facts[f].2(v)))
+                            && (dimension.is_none() || dimension == joined.dimension);
+                        let new: Vec<Assumption> = new.iter().map(|&f| facts[f].0).collect();
+                        let got = declare(&ctx, name, &new, dimension);
+                        assert_eq!(got.is_ok(), consistent, "{sequence}.{step} {name} {new:?}");
+                        if consistent {
+                            accepted += 1;
+                            model.insert(name, joined);
+                        } else {
+                            refused += 1;
+                        }
+                    }
+                }
+                for name in names {
+                    let known = model.get(name).cloned().unwrap_or_default();
+                    assert_eq!(dimension(&ctx, name), known.dimension, "{sequence}.{step}");
+                    // The same facts at once in a new context: the same set.
+                    let all: Vec<Assumption> = known.facts.iter().map(|&f| facts[f].0).collect();
+                    let fresh = Context::new();
+                    declare(&fresh, name, &all, None).unwrap();
+                    assert_eq!(
+                        ctx.inner.read().declared_facts(name),
+                        fresh.inner.read().declared_facts(name),
+                        "{sequence}.{step} {name}"
+                    );
+                    let symbol = fresh.symbol(name);
+                    for &f in &known.facts {
+                        assert_eq!(symbol.query(facts[f].1), Some(true));
+                    }
+                }
+            }
+        }
+        assert!(accepted > 1_000 && refused > 1_000, "{accepted} {refused}");
     }
 }

@@ -154,6 +154,56 @@ fn describe_assumption(assumption: Assumption) -> String {
     }
 }
 
+/// Every property once, as the assumption that it holds, the weaker ones
+/// first: a fact stands before those that imply it.  The order is that in
+/// which [`Assumptions::generators`] drops implied facts, so `positive` stays
+/// and not `nonnegative` with `nonzero`.
+const WEAKEST_FIRST: [Assumption; 21] = [
+    Assumption::Finite,
+    Assumption::Complex,
+    Assumption::ExtendedReal,
+    Assumption::Real,
+    Assumption::NonZero,
+    Assumption::NonNegative,
+    Assumption::NonPositive,
+    Assumption::Infinite,
+    Assumption::Algebraic,
+    Assumption::Rational,
+    Assumption::Transcendental,
+    Assumption::Irrational,
+    Assumption::Imaginary,
+    Assumption::Integer,
+    Assumption::Positive,
+    Assumption::Negative,
+    Assumption::Even,
+    Assumption::Odd,
+    Assumption::Composite,
+    Assumption::Prime,
+    Assumption::Zero,
+];
+
+impl Assumption {
+    /// The word for the assumption in a saved document: `positive`,
+    /// `not_real`.  Part of the format: a word keeps its meaning.
+    pub(crate) fn keyword(self) -> String {
+        describe_assumption(self).replace(' ', "_")
+    }
+
+    /// The assumption with this [`keyword`](Self::keyword).
+    pub(crate) fn from_keyword(word: &str) -> Option<Assumption> {
+        // No property is called `not_…`.
+        let (name, holds) = match word.strip_prefix("not_") {
+            Some(name) => (name, false),
+            None => (word, true),
+        };
+        let &(prop, _) = PROP_NAMES.iter().find(|(_, n)| *n == name)?;
+        let fact = WEAKEST_FIRST
+            .into_iter()
+            .find(|a| a.to_prop_value().0 == prop)?;
+        Some(if holds { fact } else { fact.negate() })
+    }
+}
+
 impl std::fmt::Display for Props {
     /// Comma-separated lowercase property names in bit order
     /// (e.g. `positive, real, nonzero`); the empty set prints as `none`.
@@ -476,6 +526,42 @@ impl Assumptions {
         } else {
             None
         }
+    }
+
+    /// A few facts that imply all of `self`, a set stored for a symbol, for
+    /// writing it down: `real, positive` for a symbol declared positive.
+    /// None of them follows from the others.
+    ///
+    /// They imply `self` by themselves, without the finiteness that
+    /// [`normalize_declared`](Self::normalize_declared) adds to a sign: read
+    /// where the symbol is known to be infinite, `positive` alone would be
+    /// accepted, and an expression built for a finite symbol would be wrong.
+    pub(crate) fn generators(&self) -> Vec<Assumption> {
+        let mut kept = *self;
+        let mut facts = Vec::new();
+        // What does not hold first: most of it follows from what does.
+        let denied = WEAKEST_FIRST.map(Assumption::negate);
+        for fact in denied.into_iter().chain(WEAKEST_FIRST) {
+            let (prop, value) = fact.to_prop_value();
+            let mut rest = kept;
+            let side = if value {
+                &mut rest.known_true
+            } else {
+                &mut rest.known_false
+            };
+            if !side.contains(prop) {
+                continue;
+            }
+            side.remove(prop);
+            let mut implied = rest;
+            implied.forward_chain();
+            if implied == *self {
+                kept = rest;
+            } else {
+                facts.push(fact);
+            }
+        }
+        facts
     }
 
     /// `self` with one more declared [`Assumption`], forward-chained.
@@ -2607,21 +2693,37 @@ impl AssumptionCache {
     /// before calling this, so meeting one here is an internal bug (a
     /// `debug_assert!`).
     pub fn set_symbol_assumptions(&mut self, id: ExprId, assumptions: Assumptions) {
-        let mut assumptions = assumptions;
-        assumptions.normalize_declared();
-        let consistent = !assumptions.is_contradictory();
-        debug_assert!(
-            consistent,
-            "contradictory assumptions declared on symbol {id:?}: {assumptions}"
-        );
-        if !consistent || self.declared.get(&id) == Some(&assumptions) {
+        self.set_all_symbol_assumptions([(id, assumptions)]);
+    }
+
+    /// [`set_symbol_assumptions`](Self::set_symbol_assumptions) for several
+    /// symbols, in time linear in their number.  One at a time each would
+    /// refill the cache with all that are declared: 50,000 symbols, which a
+    /// JSON document of 2 MB can declare, take 9 s that way.
+    pub(crate) fn set_all_symbol_assumptions(
+        &mut self,
+        sets: impl IntoIterator<Item = (ExprId, Assumptions)>,
+    ) {
+        let mut changed = false;
+        for (id, mut assumptions) in sets {
+            assumptions.normalize_declared();
+            let consistent = !assumptions.is_contradictory();
+            debug_assert!(
+                consistent,
+                "contradictory assumptions declared on symbol {id:?}: {assumptions}"
+            );
+            if consistent && self.declared.get(&id) != Some(&assumptions) {
+                self.declared.insert(id, assumptions);
+                changed = true;
+            }
+        }
+        if !changed {
             return;
         }
         // Every derived entry may depend on this symbol: `z + 1` cached as
         // "sign unknown" stayed so after `z.assume(Positive)` (up to 0.29),
         // since a cached entry is returned without recomputation.  Drop
         // them all and keep only the stored declarations.
-        self.declared.insert(id, assumptions);
         self.cache.clear();
         self.pinned.clear();
         self.cache
@@ -3566,6 +3668,76 @@ mod tests {
             known_false: Props::ZERO,
         };
         assert!(bad.implies(&pos));
+    }
+
+    /// The order in which `generators` drops implied facts: were a fact
+    /// before one it implies, both could be written down.
+    #[test]
+    fn weakest_first_lists_every_property_before_what_implies_it() {
+        let set = |a: Assumption| Assumptions::default().with(a);
+        let listed = WEAKEST_FIRST
+            .iter()
+            .fold(Props::empty(), |all, a| all | a.to_prop_value().0);
+        assert_eq!(
+            listed,
+            PROP_NAMES.iter().fold(Props::empty(), |all, p| all | p.0)
+        );
+        for (i, &weaker) in WEAKEST_FIRST.iter().enumerate() {
+            for &stronger in &WEAKEST_FIRST[i + 1..] {
+                assert!(
+                    !set(weaker).implies(&set(stronger)) || set(stronger).implies(&set(weaker)),
+                    "{weaker:?} implies {stronger:?}, which stands after it"
+                );
+            }
+        }
+    }
+
+    /// Every set that up to three assumptions declare is that of its
+    /// generators, none of which can be left out, and every assumption is
+    /// read back from its keyword.
+    #[test]
+    fn generators_say_all_and_nothing_twice() {
+        let all: Vec<Assumption> = WEAKEST_FIRST
+            .into_iter()
+            .flat_map(|a| [a, a.negate()])
+            .collect();
+        for &a in &all {
+            assert_eq!(Assumption::from_keyword(&a.keyword()), Some(a));
+        }
+        assert_eq!(Assumption::from_keyword("not positive"), None);
+        assert_eq!(Assumption::from_keyword(""), None);
+
+        let closure = |facts: &[Assumption]| {
+            facts
+                .iter()
+                .fold(Assumptions::default(), |set, &a| set.with(a))
+        };
+        let mut seen = std::collections::HashSet::new();
+        for &a in &all {
+            for &b in &all {
+                for &c in &all {
+                    let mut set = closure(&[a, b, c]);
+                    set.normalize_declared();
+                    if set.is_contradictory() || !seen.insert(set) {
+                        continue;
+                    }
+                    let facts = set.generators();
+                    assert_eq!(closure(&facts), set, "{facts:?}");
+                    for i in 0..facts.len() {
+                        let mut fewer = facts.clone();
+                        fewer.remove(i);
+                        assert_ne!(closure(&fewer), set, "{facts:?} without {i}");
+                    }
+                }
+            }
+        }
+        assert!(seen.len() > 200, "{}", seen.len());
+        let mut positive = closure(&[Assumption::Positive]);
+        positive.normalize_declared();
+        assert_eq!(
+            positive.generators(),
+            [Assumption::Real, Assumption::Positive]
+        );
     }
 
     #[test]

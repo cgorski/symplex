@@ -765,6 +765,10 @@ impl<S: Sort> Expr<S> {
     /// The tree can be serialized to JSON (or any serde format) and
     /// deserialized back via [`Context::from_tree()`](crate::api::context::Context::from_tree).
     ///
+    /// A symbol of the tree is its name: what is declared about it (that it
+    /// is positive, say) is not in the tree.  [`to_json`](Self::to_json)
+    /// writes that too.
+    ///
     /// # Examples
     ///
     /// ```
@@ -784,8 +788,23 @@ impl<S: Sort> Expr<S> {
 
     /// Serialize this expression to a JSON string.
     ///
-    /// This is a convenience shorthand for
-    /// `serde_json::to_string(&expr.to_tree())`.
+    /// The text is that of `serde_json::to_string(&expr.to_tree())`.  When
+    /// something is declared about the symbols that occur, the outermost
+    /// object has one more field, `declarations`, and
+    /// [`Context::from_json`](crate::api::context::Context::from_json)
+    /// declares it again.  The field is a list with an object for each such
+    /// symbol, by name:
+    ///
+    /// - `name`;
+    /// - `facts`, words like `positive`, `integer`, `not_zero` (the
+    ///   properties of [`Props`](crate::base::assumptions::Props)), a few
+    ///   from which the others follow;
+    /// - `dimension`, for a symbol declared with a physical dimension: the
+    ///   exponents of the base quantities `length`, `mass`, `time`, `current`,
+    ///   `temperature`, `amount` and `luminous_intensity` that are not 0, as
+    ///   in `{"length":1,"time":-2}`; multiples of 0.5.
+    ///
+    /// A field without content is left out.
     ///
     /// # Examples
     ///
@@ -796,16 +815,31 @@ impl<S: Sort> Expr<S> {
     /// let x = ctx.symbol("x");
     /// let json = x.powi(2).to_json().unwrap();
     /// assert!(json.contains("\"type\":\"Pow\""));
+    ///
+    /// let n = ctx.symbol_with("n", &[Assumption::Integer]).unwrap();
+    /// let json = n.to_json().unwrap();
+    /// assert_eq!(
+    ///     json,
+    ///     r#"{"type":"Symbol","name":"n","declarations":[{"name":"n","facts":["integer"]}]}"#
+    /// );
+    /// assert_eq!(Context::new().from_json(&json).unwrap().is_integer(), Some(true));
     /// ```
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_tree())
+        serde_json::to_string(&self.to_document())
             .map_err(|e| SymplexError::computation_failed("to_json", e.to_string()))
     }
 
-    /// Serialize this expression to a pretty-printed JSON string.
+    /// Serialize this expression to a pretty-printed JSON string, with the
+    /// content of [`to_json`](Self::to_json).
     pub fn to_json_pretty(&self) -> Result<String, SymplexError> {
-        serde_json::to_string_pretty(&self.to_tree())
+        serde_json::to_string_pretty(&self.to_document())
             .map_err(|e| SymplexError::computation_failed("to_json_pretty", e.to_string()))
+    }
+
+    /// This expression with the declarations of its symbols.
+    fn to_document(&self) -> crate::output::tree::SavedDocument {
+        let inner = self.inner.read();
+        crate::output::tree::expr_to_document(&inner.arena, self.id)
     }
 
     /// Apply a transformation repeatedly until the expression stops changing,

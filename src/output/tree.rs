@@ -28,13 +28,18 @@
 //! assert_eq!(format!("{expr}"), format!("{expr2}"));
 //! ```
 
+use std::collections::BTreeMap;
+
 use num_bigint::BigInt;
 use num_rational::Ratio;
 use serde::{Deserialize, Serialize};
 
 use crate::base::arena::Arena;
+use crate::base::assumptions::{Assumption, Assumptions};
+use crate::base::dimension::DimValue;
 use crate::base::interval::IntervalKind;
 use crate::base::node::{ExprId, ExprNode};
+use crate::base::symbol::{BASE_QUANTITIES, Declaration};
 
 /// A serializable expression tree.
 ///
@@ -1210,10 +1215,181 @@ pub(crate) fn expr_to_tree(arena: &Arena, id: ExprId) -> ExprTree {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// JSON documents: a tree and the declarations of its symbols
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The field of the root of a JSON document that holds the declarations.
+const DECLARATIONS: &str = "declarations";
+
+/// What a JSON document says: an expression, and what is declared about its
+/// symbols.
+pub(crate) struct Document {
+    pub(crate) tree: ExprTree,
+    /// Of different names.
+    pub(crate) declarations: Vec<Declaration>,
+}
+
+/// The written form of a document: the tree, with one more field in its
+/// root, [`DECLARATIONS`], when something is declared about its symbols.
+/// Without it the text is that of the tree.  A reader that does not know the
+/// field (0.61 and before) skips it.
+#[derive(Serialize)]
+pub(crate) struct SavedDocument {
+    #[serde(flatten)]
+    tree: ExprTree,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    declarations: Vec<SavedDeclaration>,
+}
+
+/// The written form of a [`Declaration`]:
+/// `{"name":"T","facts":["real","positive"],"dimension":{"time":1}}`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedDeclaration {
+    name: String,
+    /// By their keywords ([`Assumption::keyword`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    facts: Vec<String>,
+    /// The exponents that are not 0, by the key of the base quantity
+    /// ([`BASE_QUANTITIES`]), in whole steps: 0.5 for a square root.  Empty
+    /// for a pure number, absent when no dimension is declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dimension: Option<BTreeMap<String, serde_json::Number>>,
+}
+
+impl SavedDeclaration {
+    fn new(name: &str, facts: &Assumptions, dimension: Option<DimValue>) -> Self {
+        let exponents = |d: DimValue| {
+            let bases = BASE_QUANTITIES.iter().zip(d.0);
+            bases
+                .filter(|&(_, halves)| halves != 0)
+                .filter_map(|(base, halves)| {
+                    let exponent = if halves % 2 == 0 {
+                        Some(serde_json::Number::from(halves / 2))
+                    } else {
+                        serde_json::Number::from_f64(f64::from(halves) / 2.0)
+                    };
+                    Some((base.key.to_owned(), exponent?))
+                })
+                .collect()
+        };
+        SavedDeclaration {
+            name: name.to_owned(),
+            facts: facts.generators().iter().map(|f| f.keyword()).collect(),
+            dimension: dimension.map(exponents),
+        }
+    }
+
+    /// What it says, or what is wrong with it.
+    fn read(self) -> Result<Declaration, String> {
+        let name = self.name;
+        let facts = self
+            .facts
+            .iter()
+            .map(|word| {
+                Assumption::from_keyword(word)
+                    .ok_or_else(|| format!("unknown fact '{word}' in the declaration of '{name}'"))
+            })
+            .collect::<Result<_, _>>()?;
+        let read_dimension = |exponents: BTreeMap<String, serde_json::Number>| {
+            let mut dimension = DimValue::default();
+            for (key, exponent) in exponents {
+                let place = BASE_QUANTITIES.iter().position(|base| base.key == key);
+                let halves = exponent
+                    .as_f64()
+                    .and_then(|x| crate::base::cast::f64_to_i64(2.0 * x))
+                    .and_then(|h| i8::try_from(h).ok());
+                let (Some(place), Some(halves)) = (place, halves) else {
+                    return Err(format!(
+                        "malformed dimension in the declaration of '{name}': {key} to the power {exponent}"
+                    ));
+                };
+                dimension.0[place] = halves;
+            }
+            Ok(dimension)
+        };
+        let dimension = self.dimension.map(read_dimension).transpose()?;
+        Ok(Declaration {
+            name,
+            facts,
+            dimension,
+        })
+    }
+}
+
+/// The expression `root` as a document.
+///
+/// It declares, in the order of their names, the symbols that occur (bound
+/// ones too) and carry a fact or a dimension, and the unknown functions whose
+/// name has a dimension, as `x` in `x(t)`.  The library's own dummy symbols
+/// are left out: read by name, their facts would be declared on a symbol of
+/// the user's.
+pub(crate) fn expr_to_document(arena: &Arena, root: ExprId) -> SavedDocument {
+    let mut declared: BTreeMap<&str, (Assumptions, Option<DimValue>)> = BTreeMap::new();
+    for id in crate::base::walk::post_order_ids(arena, root) {
+        let (symbol, facts) = match arena.node(id) {
+            ExprNode::Symbol(s) => (*s, arena.symbol_assumptions(*s)),
+            ExprNode::Apply(s, _) => (*s, Assumptions::default()),
+            _ => continue,
+        };
+        let dimension = arena.symbols.dimension(symbol);
+        if (facts == Assumptions::default() && dimension.is_none())
+            || arena.is_internal_symbol(symbol)
+        {
+            continue;
+        }
+        let entry = declared.entry(arena.symbol_name(symbol)).or_default();
+        entry.0.merge(&facts);
+        entry.1 = dimension;
+    }
+    SavedDocument {
+        tree: expr_to_tree(arena, root),
+        declarations: declared
+            .iter()
+            .map(|(name, (facts, dimension))| SavedDeclaration::new(name, facts, *dimension))
+            .collect(),
+    }
+}
+
+/// The document of a JSON text: its declarations, and its tree as
+/// [`tree_from_value`] checks it.
+///
+/// # Errors
+///
+/// The JSON error if the text is not a document, or a custom one for an
+/// unknown fact, a malformed dimension, two declarations of one name, or
+/// anything [`tree_from_value`] refuses.
+pub(crate) fn read_document(json: &str) -> Result<Document, serde_json::Error> {
+    use serde::de::Error as _;
+    let mut value: serde_json::Value = serde_json::from_str(json)?;
+    let saved: Vec<SavedDeclaration> = value
+        .as_object_mut()
+        .and_then(|root| root.remove(DECLARATIONS))
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let mut names = std::collections::BTreeSet::new();
+    let mut declarations = Vec::with_capacity(saved.len());
+    for declaration in saved {
+        if !names.insert(declaration.name.clone()) {
+            return Err(serde_json::Error::custom(format!(
+                "two declarations of '{}'",
+                declaration.name
+            )));
+        }
+        declarations.push(declaration.read().map_err(serde_json::Error::custom)?);
+    }
+    Ok(Document {
+        tree: tree_from_value(value)?,
+        declarations,
+    })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // ExprTree → ExprId (deserialization direction)
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// The [`ExprTree`] of a JSON text, with every `Num` checked: its
+/// The [`ExprTree`] of a JSON value, with every `Num` checked: its
 /// numerator and denominator must be decimal integers and the denominator
 /// nonzero.  ([`tree_to_expr`] reads a malformed number as 0.)  Every
 /// `Apply` is checked too: its head must not be one of the reserved names
@@ -1221,17 +1397,25 @@ pub(crate) fn expr_to_tree(arena: &Arena, id: ExprId) -> ExprTree {
 /// on its asymptotic semantics), and a library function must have an
 /// argument count it takes.
 ///
+/// [`DECLARATIONS`] stand in the root, where [`read_document`] has taken them
+/// out.  One document pasted into another has them further down, where they
+/// would be lost without a word.
+///
 /// # Errors
 ///
-/// The JSON error if the text is not an `ExprTree`, or a custom one for
-/// a malformed number or `Apply`.
-pub(crate) fn tree_from_json(json: &str) -> Result<ExprTree, serde_json::Error> {
+/// The JSON error if the value is not an `ExprTree`, or a custom one for
+/// a malformed number or `Apply` and for declarations below the root.
+fn tree_from_value(value: serde_json::Value) -> Result<ExprTree, serde_json::Error> {
     use serde::de::Error as _;
-    let value: serde_json::Value = serde_json::from_str(json)?;
     let mut stack: Vec<&serde_json::Value> = vec![&value];
     while let Some(v) = stack.pop() {
         match v {
             serde_json::Value::Object(map) => {
+                if map.contains_key(DECLARATIONS) {
+                    return Err(serde_json::Error::custom(
+                        "'declarations' below the root: they are read in the root only",
+                    ));
+                }
                 if map.get("type").and_then(serde_json::Value::as_str) == Some("Num") {
                     let part = |key: &str| {
                         map.get(key)
@@ -1282,7 +1466,7 @@ pub(crate) fn tree_from_json(json: &str) -> Result<ExprTree, serde_json::Error> 
 ///
 /// The resulting expression is fully canonicalized (it goes through
 /// the arena's canonical constructors).  A malformed number reads as 0
-/// ([`tree_from_json`] rejects one), and `n/0` is `n·0⁻¹` (`zoo`, or
+/// ([`tree_from_value`] rejects one), and `n/0` is `n·0⁻¹` (`zoo`, or
 /// `nan` for `0/0`), not a panic.
 ///
 /// Post-order over an explicit stack: the children of a node

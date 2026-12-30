@@ -12,6 +12,7 @@ pub(crate) mod complex;
 pub mod config;
 
 pub(crate) mod dense_f64;
+pub(crate) mod dimension;
 pub mod errors;
 pub mod extended;
 pub(crate) mod func;

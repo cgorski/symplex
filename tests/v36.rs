@@ -248,3 +248,5 @@ mod v36_w8b_deciders;
 mod v36_w8c_truth;
 #[path = "v36/v36_w9_budgets.rs"]
 mod v36_w9_budgets;
+#[path = "v36/v36_s21c_dimensions.rs"]
+mod v36_s21c_dimensions;
