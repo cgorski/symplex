@@ -81,6 +81,9 @@ Decisions that the task left open and the programs now pin:
   1.100 accept it, the minimum supported 1.93.0 does not, so it is in no
   list; `&[x.as_ex(), &e]` works everywhere.  A list that mixes them by
   value never compiles (`fail/vec_mixed_unconverted.rs`).
+* A quantity times or divided by a symbol does not compile
+  (`fail/quantity_times_symbol.rs`), as with a raw `Ex`: neither carries a
+  dimension.  A pure number enters as a `Dimensionless`.
 * Inherent methods of `Ex` that take `self` by value cannot be called on a
   `Symbol` (`fail/assume_on_symbol.rs`; `assume` is the only one and goes at
   1.0).  A new one would need a twin on `Symbol`.

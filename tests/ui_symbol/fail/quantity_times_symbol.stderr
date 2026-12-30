@@ -1,0 +1,22 @@
+error[E0308]: mismatched types
+  --> tests/ui_symbol/fail/quantity_times_symbol.rs:16:18
+   |
+16 |     let _ = &f * &k;
+   |                  ^^ expected `i64`, found `&Symbol`
+
+error[E0277]: the trait bound `symplex::units::Force: Scalar` is not satisfied
+  --> tests/ui_symbol/fail/quantity_times_symbol.rs:17:16
+   |
+17 |     let _ = &k * f.clone();
+   |                ^ the trait `Scalar` is not implemented for `symplex::units::Force`
+   |
+   = help: the following other types implement trait `Scalar`:
+             BigInt
+             f64
+             i128
+             i32
+             i64
+             symplex::num_rational::Ratio<BigInt>
+             u32
+             u64
+   = note: required for `&symplex::prelude::Symbol` to implement `std::ops::Mul<symplex::units::Force>`

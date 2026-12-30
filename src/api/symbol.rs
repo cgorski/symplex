@@ -50,8 +50,8 @@
 //!   context.
 //! * **What `src/units` needs** (it is the layer above this one, so the
 //!   impls belong there): `units::qty::IntoEx` for `Symbol` and `&Symbol`
-//!   (`Length::from_ex(&x)`), and the scaling operators of the quantity
-//!   types (`&force * &x`).  `tests/ui_symbol/pending/` has the cases.
+//!   (`Length::from_ex(&x)`); `tests/ui_symbol/pending/` has the case.  A
+//!   quantity is not multiplied by a symbol, as it is not by a raw `Ex`.
 //!
 //! Two rules keep the type transparent, and `tests/v36/v36_s20v_symbol.rs`
 //! checks both against the sources: **S-1**, a method of `Symbol`, inherent

@@ -64,7 +64,7 @@ let g = expr!(ctx, sin(x)^2 + cos(x)^2);
 let h = expr!(ctx, x^3 - 3*x^2 + 2*x);
 ```
 
-The macro recognizes standard mathematical functions (`sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`, `abs`, `gamma`, `erf`, and many others), the constants `pi` and `E`, and the caret `^` for exponentiation.
+The macro recognizes standard mathematical functions (`sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`, `abs`, `gamma`, `erf`, and many others) and the caret `^` for exponentiation.
 
 ### Exact rationals
 

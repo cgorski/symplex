@@ -296,8 +296,8 @@ impl Equation {
     /// the order of their names.  A value is tried for a symbol only when
     /// it is proved to have every property the symbol is known to have and
     /// to lack every property the symbol is known to lack, so a symbol
-    /// whose domain holds none of the values (a non-commutative one, an
-    /// infinite one) refutes nothing.  A point at which a side has no
+    /// whose domain holds none of the values (an infinite one) refutes
+    /// nothing.  A point at which a side has no
     /// finite value (a pole, `0/0`, an unevaluated form, an undefined
     /// function) is skipped; "different" is [`Ex::equals`] `== Some(false)`
     /// for the two constants, which is a proof.

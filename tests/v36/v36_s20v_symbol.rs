@@ -464,7 +464,8 @@ const WITHOUT_TWIN: &[(&str, &str)] = &[
 /// table above a line.
 ///
 /// `src/units` is left out: the layer is replaced in block 21, and what it
-/// lacks (`IntoEx`, the scaling operators) is `tests/ui_symbol/pending/`.
+/// lacks (`IntoEx`) is `tests/ui_symbol/pending/`.  A quantity is multiplied
+/// by no raw expression, hence by no symbol (`fail/quantity_times_symbol.rs`).
 #[test]
 fn every_trait_bound_of_ex_holds_for_symbol() {
     every_bound_holds();
