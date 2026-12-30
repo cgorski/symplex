@@ -126,9 +126,44 @@ pub trait Compatible<B> {}
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be measured in a unit of `{U}`",
     label = "a unit of another kind",
-    note = "`Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)"
+    note = "`Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)",
+    note = "two kinds of one dimension have units of their own: a torque is read in `NEWTON * METER` or `FOOT * POUND_FORCE`, an energy in `JOULE` or `FOOT_POUND`, and a `ThermodynamicTemperature` only as a `Temperature`, made by `above_zero(…)`"
 )]
 pub trait MeasuredIn<U> {}
+
+/// `Self`, a scale with a zero of its own, in a unit of which `A`, a
+/// difference, is read: never.
+#[diagnostic::on_unimplemented(
+    message = "`{A}` cannot be measured in a unit of `{Self}`",
+    label = "a scale with a zero of its own",
+    note = "a `TemperatureDifference` is read in `KELVINS` or `CELSIUS_DEGREES`; a `ThermodynamicTemperature` becomes a `Temperature` again with `Temperature::above_zero(…)`"
+)]
+pub trait ScaleUnit<A> {}
+
+/// `Self`, a kind that is chosen by a word, in a unit of which `A`, an
+/// unnamed product, is read: never.
+#[diagnostic::on_unimplemented(
+    message = "`{A}` cannot be measured in a unit of `{Self}`",
+    label = "the quantity has no name yet, and its dimension leaves a choice",
+    note = "say what is counted: `Frequency::cycles(q)` or `AngularVelocity::radians(q)`; for the other kinds of this sort `choose(q)`"
+)]
+pub trait ChosenUnit<A> {}
+
+/// `Self`, a distance on the scale of the place `A`, in a unit of which `A`
+/// is read: a pressure has no other units, and they have no zero of their
+/// own.  For a temperature it would be unclear whether 20 °C or 293.15 is
+/// meant.
+#[diagnostic::on_unimplemented(
+    message = "`{A}` cannot be measured in a unit of `{Self}`",
+    label = "the quantity is a place on a scale",
+    note = "a temperature is read in `CELSIUS`, `FAHRENHEIT` or `KELVIN`; what is above the zero of a scale is `.absolute()`"
+)]
+pub trait PlaceUnit<A> {}
+impl PlaceUnit<super::tables::kind::AbsolutePressure> for super::tables::kind::Pressure {}
+impl PlaceUnit<super::tables::kind::AbsolutePressure>
+    for <super::tables::kind::Pressure as QuantityKind>::Dim
+{
+}
 
 /// The kinds that enter a product, a quotient, a power or a root: all but the
 /// places on a scale.  20 °C there would be 293.15 K without a word, and who
@@ -188,7 +223,7 @@ impl<K: QuantityKind> Opposite for K where K::Class: rule::HasOpposite {}
 /// The rules, by the classes of the two sides.
 pub mod rule {
     use super::class::{Absolute, Bare, Plain, Twin};
-    use super::{Point, QuantityKind, StepOf};
+    use super::{ChosenUnit, PlaceUnit, Point, QuantityKind, ScaleUnit, StepOf};
 
     /// The classes whose kinds have an opposite, `-a`.
     pub trait HasOpposite {}
@@ -233,10 +268,24 @@ pub mod rule {
     pub trait Is<D> {}
     impl<D> Is<D> for D {}
 
+    /// `Self` can be read in a unit of `U`; `CA` and `CU` are their classes.
+    ///
+    /// The compiler reports a missing bound in the words of `MeasuredIn` if
+    /// `Self` is the same, and in those of the inner bound if it is not.
+    /// That is why the bounds below stand on `U`.
+    pub trait Read<U, CA, CU> {}
+    impl<A, U: ScaleUnit<A>> Read<U, Plain, Absolute> for A {}
+    impl<A, U: ScaleUnit<A>> Read<U, Bare, Absolute> for A {}
+    impl<A, U: ChosenUnit<A>> Read<U, Bare, Twin> for A {}
+    impl<A, U: PlaceUnit<A>> Read<U, Absolute, Plain> for A {}
+    impl<A, U: PlaceUnit<A>> Read<U, Absolute, Bare> for A {}
+
     macro_rules! same {
         ($([$($g:tt)*] $A:ident $CA:ident, $B:ident $CB:ident, [$($w:tt)*];)*) => { $(
             #[diagnostic::do_not_recommend]
             impl<$($g)*> Same<$A, $B> for ($CA, $CB) where $($w)* {}
+            #[diagnostic::do_not_recommend]
+            impl<$($g)*> Read<$B, $CA, $CB> for $A where $($w)* {}
         )* };
     }
     same! {
@@ -283,11 +332,8 @@ impl<A: QuantityKind, B: QuantityKind> Compatible<B> for A where
 {
 }
 
-#[diagnostic::do_not_recommend]
-impl<A: QuantityKind, B: QuantityKind> MeasuredIn<B> for A where
-    (A::Class, B::Class): rule::Same<A, B>
-{
-}
+impl<A: QuantityKind, B: QuantityKind> MeasuredIn<B> for A where A: rule::Read<B, A::Class, B::Class>
+{}
 
 #[diagnostic::do_not_recommend]
 impl<A: QuantityKind, B: QuantityKind> AddKind<B> for A

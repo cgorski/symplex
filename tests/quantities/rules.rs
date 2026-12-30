@@ -237,6 +237,22 @@ fn a_mean_of_temperatures() {
     assert_eq!(format!("{:.9}", mean.in_unit(CELSIUS)), "15.000000000");
 }
 
+/// `p.in_unit(BAR)` of an absolute pressure did not compile, and the library
+/// had no unit for one at all.
+#[test]
+fn an_absolute_pressure_is_read_in_units_of_pressure() -> Result<(), SymplexError> {
+    let tyre = AbsolutePressure::above_zero(3.0 * BAR);
+    assert_eq!(tyre.in_unit(BAR), 3.0);
+    assert_eq!(tyre.in_unit(KILOPASCAL), 300.0);
+    assert_eq!(tyre.in_unit(NEWTON / SQUARE_METER), 300_000.0);
+    assert_eq!(tyre.to_latex_in(BAR), r"3\,\mathrm{bar}");
+    let ctx = Context::new();
+    let air = AbsolutePressure::above_zero(ctx.int(1) * ATMOSPHERE);
+    assert_eq!(air.in_unit(BAR), ctx.rational(101_325, 100_000));
+    assert_eq!(air.show(PSI, 6)?, "14.6959 psi");
+    Ok(())
+}
+
 /// `1.0 - x` did not compile.  The type of the result is part of the rule: a
 /// number in a sum is a ratio.
 #[test]
