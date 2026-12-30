@@ -2080,6 +2080,27 @@ pub(crate) fn expand_leading(
     )
 }
 
+/// The terms `(e, c)` of [`expand_leading`], `Σ c·var^e` by increasing `e`
+/// without the structural zeros, and the exponent from which on they are not
+/// known.  One expansion within `evaluations` units ([`EvaluationScope`]) of
+/// zero tests: what it refuses is not tried again, as [`series`] does.
+pub(crate) fn leading_terms(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    order: i64,
+    log_var: ExprId,
+    evaluations: u64,
+) -> Result<(Vec<(i64, ExprId)>, i64), SymplexError> {
+    let _evaluations = EvaluationScope::enter(evaluations);
+    let ts = expand_leading(arena, expr, var, order, log_var)?;
+    let terms = (ts.shift..ts.known)
+        .map(|e| (e, ts.coeff_at(arena, e)))
+        .filter(|&(_, c)| !arena.is_zero_structural(c))
+        .collect();
+    Ok((terms, ts.known))
+}
+
 /// [`expand_leading`] with the expansions of a series beside cuts, at
 /// branch points and at infinity ([`Mode::full_rules`]): Gruntz's last
 /// resort for a leading term the rules of 0.43 do not find

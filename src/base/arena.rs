@@ -1983,6 +1983,23 @@ impl Arena {
         }
     }
 
+    /// The first terms `(e, c)` of `expr = Σ c·var^e` as `var → 0⁺`, `e <
+    /// order`, and the exponent from which on they are not known; `log_var`
+    /// stands for `ln(var)` in the coefficients.  One attempt, where
+    /// [`series_expr`](Self::series_expr) makes several.
+    ///
+    /// Delegates to [`series::leading_terms`](crate::calculus::series::leading_terms).
+    pub(crate) fn leading_terms(
+        &mut self,
+        expr: ExprId,
+        var: ExprId,
+        order: i64,
+        log_var: ExprId,
+        evaluations: u64,
+    ) -> Result<(Vec<(i64, ExprId)>, i64), crate::base::errors::SymplexError> {
+        crate::calculus::series::leading_terms(self, expr, var, order, log_var, evaluations)
+    }
+
     /// Factor a polynomial expression into a product of linear factors.
     ///
     /// Returns the expression unchanged if no rational roots are found.

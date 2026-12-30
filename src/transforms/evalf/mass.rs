@@ -31,6 +31,7 @@ use super::quad::{self, End};
 use super::wp::{RM, Wp};
 use crate::base::arena::Arena;
 use crate::base::bigcomplex::Complex;
+use crate::base::budget::{BudgetKind, WorkScope};
 use crate::base::func::LibFn;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, f64_to_ratio_exact, ratio_to_bigfloat, ratio_to_f64};
@@ -41,6 +42,7 @@ use num_traits::{One, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+
 use std::f64::consts::{LN_2, LOG2_E};
 use tracing::debug;
 
@@ -113,6 +115,21 @@ const WAVE_REACH: f64 = quad::GIVE_UP_LEVEL as f64;
 /// `cos(x/10⁹ + 1/3)/(1 + x)^(21/20)` over `[0, ∞)`).
 const UNRESOLVED_SHARE: f64 = 0.3;
 
+/// Nats by which the parts of a sum cancel (`2^−20`) before what is left is
+/// looked for otherwise than by subtracting them.
+const CANCELLED: f64 = 20.0 * LN_2;
+/// The expansion of a node whose parts cancel at an anchor: the exponents
+/// below this one (`tan x − x` leaves `x³`, `1/(x − sin x) − 6/x³ − 3/(10x)`
+/// leaves `x`), of a node with at most so many sub-expressions, within so many
+/// expressions built and so much evaluation (those of the textbook integrals
+/// take 0.1 to 0.5 ms, a tenth of these bounds), for so many nodes and sides
+/// of one map.
+const HEAD_ORDER: i64 = 12;
+const HEAD_NODES: usize = 64;
+const HEAD_WORK: u64 = 20_000;
+const HEAD_EVALUATIONS: u64 = 100;
+const MAX_HEADS: usize = 16;
+
 /// A place where a term keeps mass: on the side `up` of `anchor`, at the
 /// distance `e^peak`.
 pub(super) struct Layer {
@@ -156,6 +173,8 @@ pub(super) struct MassMap {
     /// Terms of both signs, and one of them has no end to its mass (`1/x` at
     /// 0): the integral converges only where they cancel.
     opposed: bool,
+    /// A function in it has a logarithm at an anchor.
+    logarithmic: bool,
     sizes: Option<Sizes>,
 }
 
@@ -435,6 +454,60 @@ struct Ends {
     /// function being `value·(y/t)^k` for `|y| < t`.
     small: [Option<(f64, f64, Signed)>; 2],
     growth: Option<Growth>,
+    branch: Option<Branch>,
+}
+
+/// The functions with a logarithm or a square root at an operand `±1`, read
+/// there from what the operand deviates from it, as `ln` is: in `f64` the
+/// operand is 1 from `1 − e^−37` on and `atanh` of it `∞`, so the map saw a
+/// place without end there, and `atanh(x)/x` and `elliptic_k(x)` over
+/// `[0, 1]` were refused.  (Not `li`: `li(x)` over `[0, 1]` has its value
+/// without it, in a tenth of the time.)
+#[derive(Clone, Copy)]
+enum Branch {
+    Atanh,
+    /// `K(m) = ½·ln(16/(1 − m)) + O((1 − m)·ln(1 − m))` (DLMF 19.12.1).
+    EllipticK,
+    /// `acosh y = √(2(y − 1))·(1 + O(y − 1))`.
+    Acosh,
+    /// `acos y = √(2(1 − y))·(1 + O(1 − y))`.
+    Acos,
+}
+
+impl Branch {
+    fn of(node: &ExprNode) -> Option<Branch> {
+        match node {
+            ExprNode::Atanh(_) => Some(Branch::Atanh),
+            ExprNode::Acosh(_) => Some(Branch::Acosh),
+            ExprNode::Acos(_) => Some(Branch::Acos),
+            ExprNode::Lib(LibFn::EllipticK, _) => Some(Branch::EllipticK),
+            _ => None,
+        }
+    }
+
+    /// The function of `base·(1 + d)` for a small `d`; `None` away from its
+    /// branch point and beyond it, where it is complex.
+    fn at(self, base: f64, d: Signed) -> Option<Signed> {
+        let one = base.total_cmp(&1.0).is_eq();
+        let odd = matches!(self, Branch::Atanh) && base.total_cmp(&-1.0).is_eq();
+        if !(one || odd) || d.l > -7.0 || d.l == f64::NEG_INFINITY {
+            return None;
+        }
+        let root = Signed {
+            s: 1.0,
+            l: 0.5 * (LN_2 + d.l),
+        };
+        match self {
+            Branch::Atanh if d.s < 0.0 => Some(Signed {
+                s: base,
+                l: (0.5 * (LN_2 - d.l)).ln(),
+            }),
+            Branch::EllipticK if d.s < 0.0 => Some(Signed::of(0.5 * (4.0 * LN_2 - d.l))),
+            Branch::Acosh if d.s > 0.0 => Some(root),
+            Branch::Acos if d.s < 0.0 => Some(root),
+            _ => None,
+        }
+    }
 }
 
 /// The parity of an integer order.
@@ -566,6 +639,7 @@ impl Ends {
             return None;
         }
         let growth = Growth::of(pa, pa.node(id));
+        let branch = Branch::of(pa.node(id));
         let stand = pa.symbol("_mass_operand");
         let inside = crate::transforms::subs::subs(pa, id, child, stand);
         let of = function_of(pa, inside, stand, cc)?;
@@ -595,6 +669,7 @@ impl Ends {
             of,
             small,
             growth,
+            branch,
         })
     }
 
@@ -677,6 +752,114 @@ impl Shifted {
     }
 }
 
+/// What a side of an anchor is read from.
+#[derive(Clone, Default)]
+struct Side {
+    leaves: Vec<Shifted>,
+    /// The nodes whose parts cancel at the anchor.
+    heads: FxHashMap<usize, Head>,
+}
+
+/// The first terms `Σ c·y^k` of a node in the distance `y = e^u` from an
+/// anchor, for `u < below`: exact coefficients of its expansion, the first
+/// proved to be no 0.
+///
+/// `1 − cos y` is 0 in `f64` below `y = 2^−26` and `ln(tan(y)/y)` the rounding
+/// of `ln y`: `x²/(1 − cos x)` had an end without end at 0, `x⁻²·ln(tan(x)/x)`
+/// a peak at `e^−2011`, and both were refused over `[0, 1]`.
+#[derive(Clone)]
+struct Head {
+    sum: Shifted,
+    below: f64,
+}
+
+impl Head {
+    /// Of the expression `id`; `None` where the expansion has a logarithm or
+    /// no term within its bounds.
+    fn new(
+        pa: &mut Arena,
+        id: ExprId,
+        var: ExprId,
+        anchor: ExprId,
+        up: bool,
+        cc: &mut Consts,
+    ) -> Option<Head> {
+        if walk::post_order_ids(pa, id).len() > HEAD_NODES
+            || super::integral::contains_definite_integral(pa, id)
+            || super::integral::contains_definite_integral(pa, anchor)
+        {
+            return None;
+        }
+        let y = pa.symbol("_mass_distance");
+        let log = pa.symbol("_mass_log");
+        let step = if up { y } else { pa.neg(y) };
+        let place = pa.add(&[anchor, step]);
+        let inside = crate::transforms::subs::subs(pa, id, var, place);
+        let (terms, mut known) = {
+            let mut scope = WorkScope::enter(pa, BudgetKind::SeriesExpansion, HEAD_WORK);
+            // (Its zero tests run to their end: a stop is no "not 0".)
+            crate::base::budget::symbolic(|| {
+                scope.leading_terms(inside, y, HEAD_ORDER, log, HEAD_EVALUATIONS)
+            })
+            .ok()?
+        };
+        let mut sum = Shifted::default();
+        for (e, c) in terms {
+            let value = if walk::free_symbols(pa, c).is_empty() {
+                nonzero_constant(pa, c, cc)
+            } else {
+                None
+            };
+            let real = value
+                .filter(|(v, err)| signed_big(&v.1, *err).l == f64::NEG_INFINITY)
+                .map(|(v, err)| signed_big(&v.0, err))
+                .filter(|c| c.l.is_finite());
+            // (Not known to be a number other than 0: exact up to here.)
+            let Some(c) = real else {
+                known = e;
+                break;
+            };
+            sum.re.push((e as f64, c));
+        }
+        // The terms left out, from `y^known` on, fall like those known: with
+        // `(y·e^scale)^k` relative to the first.
+        let &(first, lead) = sum.re.first()?;
+        let scale = sum
+            .re
+            .iter()
+            .skip(1)
+            .map(|(k, c)| (c.l - lead.l) / (k - first))
+            .chain((first > 0.0).then(|| lead.l / first))
+            .fold(f64::NEG_INFINITY, f64::max);
+        // (One term alone does not tell its scale: the unit's, or closer.)
+        let scale = if sum.re.len() > 1 {
+            scale
+        } else {
+            scale.max(0.0)
+        };
+        let below = -scale - CANCELLED / (known as f64 - first);
+        Some(Head { sum, below })
+    }
+
+    fn at(&self, u: f64) -> Option<Signed> {
+        (u < self.below).then(|| self.sum.real(u))
+    }
+
+    fn order(&self) -> Order {
+        self.sum
+            .re
+            .first()
+            .map_or(Order::Unknown, |&(e, _)| Order::Power { e, logs: 0.0 })
+    }
+}
+
+/// The sides of the anchors, each computed once.
+#[derive(Default)]
+struct Sides {
+    leaves: FxHashMap<(ExprId, bool), Vec<Option<Shifted>>>,
+    heads: FxHashMap<(ExprId, bool, usize), Option<Head>>,
+}
+
 /// How a node behaves next to an anchor or far out.
 #[derive(Clone, Copy, Debug)]
 enum Order {
@@ -707,6 +890,10 @@ struct Table {
     ops: Vec<Op>,
     /// A sum cancelled to its rounding since this was cleared.
     noise: Cell<bool>,
+    /// A node was read from its expansion since this was cleared.
+    headed: Cell<bool>,
+    /// A function was read next to its logarithm ([`Branch`]).
+    logarithmic: Cell<bool>,
     /// The nodes of the last evaluation next to their constant parts.
     near: RefCell<Vec<Near>>,
     memo: FxHashMap<ExprId, usize>,
@@ -717,6 +904,9 @@ struct Table {
     asked: FxHashSet<usize>,
     /// Some node could not be followed.
     opaque: bool,
+    /// While it is asked for: the nodes whose parts cancel, with nothing to
+    /// read them from.
+    unsettled: RefCell<Option<Vec<usize>>>,
 }
 
 /// The degree in `var` of the polynomial nodes of a tree (`None` for the
@@ -1069,7 +1259,7 @@ impl Table {
     fn values(
         &self,
         nodes: &[usize],
-        shifted: &[Shifted],
+        shifted: &Side,
         u: f64,
         x: f64,
         zero: Option<usize>,
@@ -1084,7 +1274,7 @@ impl Table {
             let v = match self.ops.get(i) {
                 _ if zero == Some(i) => NOTHING,
                 Some(Op::Const(c)) => *c,
-                Some(Op::Leaf(k)) => shifted.get(*k).map_or(UNREAD, |s| s.value(u)),
+                Some(Op::Leaf(k)) => shifted.leaves.get(*k).map_or(UNREAD, |s| s.value(u)),
                 Some(Op::Add(cs)) => {
                     let mut v = Signed::sum(cs.iter().map(|&c| get(c)));
                     let mut top = cs
@@ -1099,6 +1289,8 @@ impl Table {
                         let (constant, (rest, largest), size) = self.parts(cs, &near, at);
                         if size > 0.0 && constant.abs() <= 0.0 {
                             (v, top) = (rest, largest);
+                        } else if let Some(head) = self.head(i, shifted, u) {
+                            (v, top) = (head, head.l);
                         }
                     }
                     // (Two terms are subtracted by `exp_m1` of the difference
@@ -1116,15 +1308,20 @@ impl Table {
                     s: 1.0,
                     // A complex polynomial counts by its real part.
                     l: match self.ops.get(*c) {
-                        Some(Op::Leaf(k)) => {
-                            shifted.get(*k).map_or(f64::NAN, |s| s.real(u).value())
-                        }
+                        Some(Op::Leaf(k)) => shifted
+                            .leaves
+                            .get(*k)
+                            .map_or(f64::NAN, |s| s.real(u).value()),
                         _ => get(*c).value(),
                     },
                 },
                 Some(Op::Ln(c)) => match near.get(*c).copied().flatten() {
                     Some((base, d)) if base.total_cmp(&1.0).is_eq() => ln_1p(d),
-                    _ => Signed::of(get(*c).l),
+                    // (The logarithm of a rounded 1.)
+                    _ => Some(get(*c).l)
+                        .filter(|l| l.abs() < (-CANCELLED).exp())
+                        .and_then(|_| self.head(i, shifted, u))
+                        .unwrap_or_else(|| Signed::of(get(*c).l)),
                 },
                 Some(Op::Abs(c)) => Signed { s: 1.0, ..get(*c) },
                 Some(Op::Sinh(c)) => {
@@ -1189,8 +1386,17 @@ impl Table {
                     .unwrap_or(UNREAD),
                 Some(Op::Call(f, _, ends)) => {
                     let v = f(x);
+                    let beside = |e: &Ends| {
+                        let (base, d) = near.get(e.operand).copied().flatten()?;
+                        let branch = e.branch?;
+                        let value = branch.at(base, d)?;
+                        if matches!(branch, Branch::Atanh | Branch::EllipticK) {
+                            self.logarithmic.set(true);
+                        }
+                        Some(value)
+                    };
                     ends.as_ref()
-                        .and_then(|e| e.read(get(e.operand), v))
+                        .and_then(|e| beside(e).or_else(|| e.read(get(e.operand), v)))
                         .unwrap_or_else(|| Signed::of(v))
                 }
                 Some(Op::Erfc(f, c)) => {
@@ -1218,6 +1424,32 @@ impl Table {
         }
     }
 
+    /// The node `i`, whose parts cancel at the distance `e^u`, from its
+    /// expansion.
+    fn head(&self, i: usize, side: &Side, u: f64) -> Option<Signed> {
+        let head = side.heads.get(&i);
+        if head.is_none()
+            && let Some(list) = self.unsettled.borrow_mut().as_mut()
+            && !list.contains(&i)
+        {
+            list.push(i);
+        }
+        let value = head.and_then(|h| h.at(u))?;
+        self.headed.set(true);
+        Some(value)
+    }
+
+    /// What is read next is asked for cancellation.
+    fn listen(&self) {
+        self.noise.set(false);
+        self.headed.set(false);
+    }
+
+    /// Did parts cancel since then, to their rounding or to an expansion?
+    fn cancelled(&self) -> bool {
+        self.noise.get() || self.headed.get()
+    }
+
     /// The node `i` next to its constant part, from its operands' (`near`) and
     /// their values.  `ln(1 + x)` and `e^x − 1` are the deviations of their
     /// operands from 1, which `f64` has at every distance `e^u`; the sums
@@ -1225,12 +1457,12 @@ impl Table {
     /// had an edge there that is none, and `1/ln(1 + x) − 1/x` over `[0, 1]`
     /// was cut into 15 pieces next to `2⁻¹⁰⁷⁴`, evaluated at more than a
     /// thousand bits (31 s; 0.00 s in 0.60.1).
-    fn near_of(&self, i: usize, shifted: &[Shifted], u: f64, near: &[Near], at: &[Signed]) -> Near {
+    fn near_of(&self, i: usize, shifted: &Side, u: f64, near: &[Near], at: &[Signed]) -> Near {
         let of = |k: usize| near.get(k).copied().flatten();
         let (base, d) = match self.ops.get(i)? {
             Op::Const(c) => (c.value(), NOTHING),
             Op::Leaf(k) => {
-                let s = shifted.get(*k).filter(|s| s.im.is_empty())?;
+                let s = shifted.leaves.get(*k).filter(|s| s.im.is_empty())?;
                 let (first, c) = s.re.first()?;
                 if *first > 0.0 {
                     return None;
@@ -1293,7 +1525,7 @@ impl Table {
 
     /// The orders of `nodes` at the anchor of `shifted` (`far`: at infinity
     /// on that side), with the values `at` read there.
-    fn orders(&self, nodes: &[usize], shifted: &[Shifted], far: bool, at: &[Signed]) -> Vec<Order> {
+    fn orders(&self, nodes: &[usize], shifted: &Side, far: bool, at: &[Signed]) -> Vec<Order> {
         const FLAT: Order = Order::Power { e: 0.0, logs: 0.0 };
         let mut out = vec![Order::Unknown; self.ops.len()];
         // The order of `(ln y)^logs·y^e` with `e` the larger power.
@@ -1314,9 +1546,14 @@ impl Table {
         for &i in nodes {
             let get = |k: usize| out.get(k).copied().unwrap_or(Order::Unknown);
             let v = match self.ops.get(i) {
-                Some(Op::Add(cs)) if cancelled(i, cs) => Order::Unknown,
+                Some(Op::Add(cs)) if cancelled(i, cs) => {
+                    shifted.heads.get(&i).map_or(Order::Unknown, Head::order)
+                }
+                Some(Op::Ln(_)) if !far && shifted.heads.contains_key(&i) => {
+                    shifted.heads.get(&i).map_or(Order::Unknown, Head::order)
+                }
                 Some(Op::Const(_)) => FLAT,
-                Some(Op::Leaf(k)) => match shifted.get(*k) {
+                Some(Op::Leaf(k)) => match shifted.leaves.get(*k) {
                     Some(s) if s.im.is_empty() && !s.re.is_empty() => Order::Power {
                         e: lead(&s.re),
                         logs: 0.0,
@@ -1363,7 +1600,7 @@ impl Table {
                     };
                     let value = at.get(*c).copied().unwrap_or(UNREAD);
                     match (self.ops.get(*c), get(*c)) {
-                        (Some(Op::Leaf(k)), _) => match shifted.get(*k) {
+                        (Some(Op::Leaf(k)), _) => match shifted.leaves.get(*k) {
                             Some(s) if !far && s.im.iter().all(|(k, _)| *k >= 0.0) => FLAT,
                             Some(s) => match (lead(&s.re), s.im.iter().any(|(k, _)| *k > 0.0)) {
                                 (k, _) if k > 0.0 => falls(s.real(REACH)),
@@ -1797,7 +2034,7 @@ pub(super) fn mass_map(
         cc,
     );
     let mut positions: FxHashMap<ExprId, Option<BigFloat>> = FxHashMap::default();
-    let mut shifts: FxHashMap<(ExprId, bool), Vec<Option<Shifted>>> = FxHashMap::default();
+    let mut shifts = Sides::default();
     let evaluations = Cell::new(0u32);
     // The largest mass per e-fold at an end of the span: a maximum beyond.
     let mut edge = f64::NEG_INFINITY;
@@ -2097,6 +2334,7 @@ pub(super) fn mass_map(
                 if there == f64::INFINITY {
                     let c = |k: f64| {
                         shifted
+                            .leaves
                             .get(*leaf_index)
                             .and_then(|s| s.re.iter().find(|(p, _)| p.total_cmp(&k).is_eq()))
                             .map_or(f64::NEG_INFINITY, |(_, c)| c.l)
@@ -2136,7 +2374,7 @@ pub(super) fn mass_map(
                 let near = f64_of(&anchor.at).unwrap_or(f64::NAN);
                 // A scale beyond the span is not found by the search.
                 blurred |= term.nodes.iter().any(|&n| match table.ops.get(n) {
-                    Some(Op::Leaf(k)) => shifted.get(*k).is_some_and(|s| {
+                    Some(Op::Leaf(k)) => shifted.leaves.get(*k).is_some_and(|s| {
                         s.re.iter().any(|(k, c)| *k > 0.0 && c.l.abs() > SPAN * k)
                     }),
                     _ => false,
@@ -2246,9 +2484,9 @@ pub(super) fn mass_map(
                         // (Where they cancel to their rounding the sum is not
                         // known, and the term's own mass stands.)
                         // Nor where a function in it has no value.
-                        table.noise.set(false);
+                        table.listen();
                         let w = value(l.peak).l;
-                        if w.is_finite() && !table.noise.get() {
+                        if w.is_finite() && !table.cancelled() {
                             l.ln_mass = w + l.peak + l.spread;
                         }
                     }
@@ -2268,7 +2506,7 @@ pub(super) fn mass_map(
                     let Some(Op::Leaf(k)) = operand.and_then(|c| table.ops.get(c)) else {
                         continue;
                     };
-                    let Some((power, c)) = shifted.get(*k).and_then(|l| l.re.first()) else {
+                    let Some((power, c)) = shifted.leaves.get(*k).and_then(|l| l.re.first()) else {
                         continue;
                     };
                     let peak = -c.l / power;
@@ -2294,11 +2532,14 @@ pub(super) fn mass_map(
                 // of their logarithms is noise: no new place is read off it
                 // (`ln cosh x − x + ln 2` beyond `x = 18`).  A term with a
                 // place of its own there has it from its own search, with the
-                // noise as its size (above).
+                // noise as its size (above).  Nor where an expansion tells
+                // what is left: with it `(sin(x) − x)/x³ + 10⁻⁹/√x` over
+                // `[0, 1]` was cut where those two are equal, at `10⁻¹⁷`, and
+                // took 7 s instead of 0.1.
                 let clear = |u: f64| -> f64 {
-                    table.noise.set(false);
+                    table.listen();
                     let m = mass(u);
-                    if term.whole && table.noise.get() {
+                    if term.whole && table.cancelled() {
                         f64::NEG_INFINITY
                     } else {
                         m
@@ -2393,6 +2634,7 @@ pub(super) fn mass_map(
         _ => None,
     };
     let near = |e: &Option<Anchor>| e.as_ref().and_then(|a| f64_of(&a.at).ok());
+    let logarithmic = table.logarithmic.get();
     let sizes = Sizes::new(pa, table, terms, var, cc).map(|s| {
         let far = positions
             .values()
@@ -2421,6 +2663,7 @@ pub(super) fn mass_map(
         dropped,
         // (Of any size: `10⁻³⁰/x` diverges.)
         opposed: signs == [true, true] && edge > f64::NEG_INFINITY,
+        logarithmic,
         sizes,
     })
 }
@@ -2432,7 +2675,7 @@ pub(super) struct Sizes {
     table: Table,
     terms: Vec<Term>,
     /// The leaves in the distance from 0, upwards and downwards.
-    shifted: [Vec<Shifted>; 2],
+    shifted: [Side; 2],
     /// It holds functions taken whole.
     calls: bool,
     at: RefCell<Vec<Signed>>,
@@ -2477,10 +2720,19 @@ impl Sizes {
                 .iter()
                 .map(|l| shift_leaf(pa, l, var, zero, up, cc))
                 .collect::<Option<Vec<Shifted>>>()
+                .map(|leaves| Side {
+                    leaves,
+                    ..Side::default()
+                })
         };
         let shifted = [side(true)?, side(false)?];
         // (A complex polynomial counts by its modulus: no operand.)
-        if calls && shifted.iter().flatten().any(|s| !s.im.is_empty()) {
+        if calls
+            && shifted
+                .iter()
+                .flat_map(|s| &s.leaves)
+                .any(|s| !s.im.is_empty())
+        {
             return None;
         }
         let at = RefCell::new(vec![UNREAD; table.ops.len()]);
@@ -2761,13 +3013,14 @@ fn shift_all(
     pa: &mut Arena,
     table: &Table,
     term: &Term,
-    shifts: &mut FxHashMap<(ExprId, bool), Vec<Option<Shifted>>>,
+    shifts: &mut Sides,
     anchor: ExprId,
     up: bool,
     var: ExprId,
     cc: &mut Consts,
-) -> Option<Vec<Shifted>> {
+) -> Option<Side> {
     let shifted = shifts
+        .leaves
         .entry((anchor, up))
         .or_insert_with(|| vec![None; table.leaves.len()]);
     for &n in &term.nodes {
@@ -2779,12 +3032,69 @@ fn shift_all(
             *slot = Some(shift_leaf(pa, leaf, var, anchor, up, cc)?);
         }
     }
-    Some(
-        shifted
+    let mut side = Side {
+        leaves: shifted
             .iter()
             .map(|s| s.clone().unwrap_or_default())
             .collect(),
-    )
+        heads: FxHashMap::default(),
+    };
+    // (A place read off `f64` values is no point where parts cancel exactly.)
+    let exact = pa
+        .as_num(anchor)
+        .is_some_and(|q| q.numer().bits() <= 32 && q.denom().bits() <= 32);
+    if !exact {
+        return Some(side);
+    }
+    let near = pa.as_num(anchor).and_then(ratio_to_f64)?;
+    let read = |u: f64, side: &Side| {
+        let mut at = vec![UNREAD; table.ops.len()];
+        let y = u.exp();
+        let x = if up { near + y } else { near - y };
+        table.values(&term.nodes, side, u, x, None, &mut at);
+        at
+    };
+    // A sum that is its rounding at a distance of order 1 as well is not read
+    // on this side, and its expansion at one anchor would be half a map:
+    // `10³⁰·(ln(x + 10³⁰) − ln(10³⁰ + 1/3))` over `[−1, 1]`.
+    let away = read(-1.0, &side);
+    let lost = |i: usize| {
+        let l = |k: usize| away.get(k).map_or(f64::NAN, |v| v.l);
+        let top = match table.ops.get(i) {
+            Some(Op::Add(cs)) => cs.iter().map(|&c| l(c)).fold(f64::NEG_INFINITY, f64::max),
+            _ => 0.0,
+        };
+        l(i) < top - 46.0 * LN_2 + top.abs().ln_1p()
+    };
+    // (Again for a sum of sums that cancel.)
+    for _ in 0..3 {
+        *table.unsettled.borrow_mut() = Some(Vec::new());
+        for u in [-30.0, -200.0, -1000.0, -4000.0] {
+            read(u, &side);
+        }
+        let nodes = table.unsettled.borrow_mut().take().unwrap_or_default();
+        let mut more = false;
+        for i in nodes.into_iter().filter(|&i| !lost(i)) {
+            let key = (anchor, up, i);
+            if !shifts.heads.contains_key(&key) {
+                let id = table.memo.iter().find(|(_, n)| **n == i).map(|(id, _)| *id);
+                let head = match id {
+                    Some(id) if shifts.heads.len() < MAX_HEADS => {
+                        Head::new(pa, id, var, anchor, up, cc)
+                    }
+                    _ => None,
+                };
+                shifts.heads.insert(key, head);
+            }
+            if let Some(Some(head)) = shifts.heads.get(&key) {
+                more |= side.heads.insert(i, head.clone()).is_none();
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    Some(side)
 }
 
 /// The values of `u` below `limit` at which a side is read, and `limit`.
@@ -3438,7 +3748,13 @@ pub(super) fn guide(
             )
             .map(|(a, lg)| (as_end(a), lg))
             .collect(),
-        beyond_reach: diverges || map.beyond_reach || map.cut_short || map.dropped.is_finite(),
+        // (Gauss–Legendre does not converge at a logarithm: `elliptic_k(x) +
+        // (10⁵ + 1)·x^(10⁵)` over `[0, 1]` took it 27 s to be refused.)
+        beyond_reach: diverges
+            || map.beyond_reach
+            || map.cut_short
+            || map.dropped.is_finite()
+            || map.logarithmic && quad::gauss_legendre_rule(),
         sizes: map.sizes,
         complete: map.complete,
         unresolved,
@@ -3485,12 +3801,12 @@ pub(super) fn tail_falls(
         }
         terms.push((roots, tests));
     }
-    let mut shifted = Vec::new();
+    let mut shifted = Side::default();
     for leaf in &table.leaves {
         let Some(s) = shift_leaf(pa, leaf, var, zero, upper, cc) else {
             return false;
         };
-        shifted.push(s);
+        shifted.leaves.push(s);
     }
     let nodes: Vec<usize> = (0..table.ops.len()).collect();
     let mut at = vec![UNREAD; table.ops.len()];
