@@ -1,0 +1,16 @@
+error[E0277]: `asin`, `acos` and `atan` need a pure number, not `symplex::quantities::kind::Angle`
+ --> tests/ui_quantities/arcsine_of_an_angle.rs:6:29
+  |
+6 |     let _ = (30.0 * DEGREE).asin();
+  |                             ^^^^ not a pure number
+  |
+  = help: the trait `quantities::kinds::SineOrTangent` is not implemented for `symplex::quantities::kind::Angle`
+  = note: divide by a quantity of the same kind first, as in `(height / length).asin()`
+note: required by a bound in `Quantity::<K, V>::asin`
+ --> src/quantities/quantity.rs
+  |
+  |     pub fn asin(&self) -> Quantity<kind::Angle, V>
+  |            ---- required by a bound in this associated function
+  |     where
+  |         K: SineOrTangent,
+  |            ^^^^^^^^^^^^^ required by this bound in `Quantity::<K, V>::asin`

@@ -7,7 +7,7 @@ use std::ops;
 use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
 use super::kinds::{
     AddKind, Choice, Compatible, DimOf, Factor, IsQuantity, MeasuredIn, Opposite, PlusNumber,
-    Point, PureNumber, QuantityKind, SubKind,
+    Point, PureNumber, QuantityKind, SineOrTangent, SubKind,
 };
 use super::num::{Exp, N1, N2, Z0};
 use super::storage::Storage;
@@ -192,6 +192,59 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
         K: PureNumber,
     {
         Quantity::raw(self.value.cos())
+    }
+
+    /// The tangent of an angle or a pure number: the slope of a road.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let rise = 100.0 * METER * (3.0 * DEGREE).tan();
+    /// assert_eq!(format!("{rise:.3}"), "5.241 m");
+    /// ```
+    #[inline]
+    pub fn tan(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.tan())
+    }
+
+    /// The angle with this sine, from −π/2 to π/2; NaN for an `f64` beyond
+    /// ±1.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// // Snell's law: from air into water.
+    /// let inside = ((45.0 * DEGREE).sin() / 1.333).asin();
+    /// assert_eq!(format!("{:.2}", inside.in_unit(DEGREE)), "32.04");
+    /// ```
+    #[inline]
+    pub fn asin(&self) -> Quantity<kind::Angle, V>
+    where
+        K: SineOrTangent,
+    {
+        Quantity::raw(self.value.asin())
+    }
+
+    /// The angle with this cosine, from 0 to π; NaN for an `f64` beyond ±1.
+    #[inline]
+    pub fn acos(&self) -> Quantity<kind::Angle, V>
+    where
+        K: SineOrTangent,
+    {
+        Quantity::raw(self.value.acos())
+    }
+
+    /// The angle with this tangent, from −π/2 to π/2.  For the angle of a
+    /// point take [`atan2`](Self::atan2), which knows the quadrant.
+    #[inline]
+    pub fn atan(&self) -> Quantity<kind::Angle, V>
+    where
+        K: SineOrTangent,
+    {
+        Quantity::raw(self.value.atan())
     }
 
     /// The exponential of a pure number.

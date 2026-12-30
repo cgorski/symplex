@@ -297,3 +297,47 @@ fn a_number_and_a_pure_number_add() -> Result<(), SymplexError> {
     Ok(())
 }
 
+/// `tan`, `asin`, `acos` and `atan` were missing.  Oracle: the values of the
+/// angles of 30° and 45°.
+#[test]
+fn tangent_and_the_inverse_functions() -> Result<(), SymplexError> {
+    let slope: Ratio<f64> = (45.0 * DEGREE).tan();
+    assert!((slope.number() - 1.0).abs() < 1e-15);
+    let half = 1.0 * METER / (2.0 * METER);
+    let angles: [(Angle<f64>, f64); 4] = [
+        (half.asin(), 30.0),
+        (half.acos(), 60.0),
+        (slope.atan(), 45.0),
+        ((100.0 * PERCENT).atan(), 45.0),
+    ];
+    for (angle, degrees) in angles {
+        assert!((angle.in_unit(DEGREE) - degrees).abs() < 1e-13, "{angle}");
+    }
+    assert!((1.0 + half).asin().si().is_nan());
+
+    let ctx = Context::new();
+    let half = (ctx.int(1) * METER) / (ctx.int(2) * METER);
+    let exact: [(Angle, i64); 3] = [
+        (half.asin(), 30),
+        (half.acos(), 60),
+        ((2 * &half).atan(), 45),
+    ];
+    for (angle, degrees) in exact {
+        let want = ctx.int(degrees) * DEGREE;
+        assert!(angle.equals(&want).is_true(), "{angle}, wanted {degrees}°");
+    }
+    let tangent: Ratio = (ctx.int(60) * DEGREE).tan();
+    assert!(tangent.si().equals(&ctx.int(3).sqrt()).unwrap_or(false));
+    Ok(())
+}
+
+#[test]
+fn the_hypotenuse() {
+    assert_eq!((3.0 * METER).hypot(4.0 * METER), 5.0 * METER);
+    let unnamed = 4.0 * SQUARE_METER / (1.0 * METER);
+    assert_eq!((3.0 * METER).hypot(unnamed), 5.0 * METER);
+    // The squares are beyond the range of `f64`.
+    let long = (3e200 * METER).hypot(4e200 * METER);
+    assert!(long.is_close(5e200 * METER, 1e-15), "{long}");
+}
+

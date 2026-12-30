@@ -351,10 +351,10 @@ where
     type Out = <(A::Class, B::Class) as rule::Sub<A, B>>::Out;
 }
 
-/// What `sin`, `exp` and `ln` take: an angle, a ratio, or a product whose
+/// What `sin`, `tan`, `exp` and `ln` take: an angle, a ratio, or a product whose
 /// units cancel.
 #[diagnostic::on_unimplemented(
-    message = "`sin`, `exp`, `ln` and `number` need an angle or a pure number, not `{Self}`",
+    message = "`sin`, `tan`, `exp`, `ln` and `number` need an angle or a pure number, not `{Self}`",
     label = "has a physical dimension",
     note = "divide by a quantity of the same kind first, as in `(x / x0).exp()`; `in_unit(…)` gives the number of units"
 )]
@@ -376,6 +376,18 @@ impl PlusNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
 #[diagnostic::do_not_recommend]
 impl PlusNumber for super::tables::kind::Ratio {}
 
+/// What `asin`, `acos` and `atan` take: a ratio, or a product whose units
+/// cancel.  The result is the angle.
+#[diagnostic::on_unimplemented(
+    message = "`asin`, `acos` and `atan` need a pure number, not `{Self}`",
+    label = "not a pure number",
+    note = "divide by a quantity of the same kind first, as in `(height / length).asin()`"
+)]
+pub trait SineOrTangent {}
+#[diagnostic::do_not_recommend]
+impl SineOrTangent for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
+#[diagnostic::do_not_recommend]
+impl SineOrTangent for super::tables::kind::Ratio {}
 
 /// A quantity, seen as a type: what [`Times`](super::Times),
 /// [`Per`](super::Per), [`Pow`](super::Pow) and [`Sqrt`](super::Sqrt)

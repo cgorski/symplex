@@ -80,6 +80,24 @@ impl<K> Quantity<K, f64> {
     }
 }
 
+impl<K: Factor> Quantity<K, f64> {
+    /// The length of the hypotenuse, `√(self² + other²)`, without overflow
+    /// on the way.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// assert_eq!((3.0 * METER).hypot(4.0 * METER), 5.0 * METER);
+    /// ```
+    #[inline]
+    pub fn hypot<B>(self, other: Quantity<B, f64>) -> Self
+    where
+        B: Compatible<K>,
+    {
+        Self::raw(self.value.hypot(other.value))
+    }
+}
+
 impl<K> Default for Quantity<K, f64> {
     #[inline]
     fn default() -> Self {

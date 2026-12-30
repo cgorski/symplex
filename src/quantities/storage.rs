@@ -26,6 +26,10 @@ pub trait Arithmetic: Clone + Sized + 'static {
     fn abs(&self) -> Self;
     fn sin(&self) -> Self;
     fn cos(&self) -> Self;
+    fn tan(&self) -> Self;
+    fn asin(&self) -> Self;
+    fn acos(&self) -> Self;
+    fn atan(&self) -> Self;
     fn exp(&self) -> Self;
     fn ln(&self) -> Self;
     fn atan2(&self, x: &Self) -> Self;
@@ -82,6 +86,22 @@ impl Arithmetic for f64 {
     #[inline]
     fn cos(&self) -> Self {
         f64::cos(*self)
+    }
+    #[inline]
+    fn tan(&self) -> Self {
+        f64::tan(*self)
+    }
+    #[inline]
+    fn asin(&self) -> Self {
+        f64::asin(*self)
+    }
+    #[inline]
+    fn acos(&self) -> Self {
+        f64::acos(*self)
+    }
+    #[inline]
+    fn atan(&self) -> Self {
+        f64::atan(*self)
     }
     #[inline]
     fn exp(&self) -> Self {
@@ -159,6 +179,18 @@ impl Arithmetic for Ex {
     }
     fn cos(&self) -> Self {
         Ex::cos(self)
+    }
+    fn tan(&self) -> Self {
+        Ex::tan(self)
+    }
+    fn asin(&self) -> Self {
+        Ex::asin(self)
+    }
+    fn acos(&self) -> Self {
+        Ex::acos(self)
+    }
+    fn atan(&self) -> Self {
+        Ex::atan(self)
     }
     fn exp(&self) -> Self {
         Ex::exp(self)
