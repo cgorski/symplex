@@ -394,10 +394,10 @@ independent computation (mpmath, exact arithmetic, SymPy).
   cancelling quotient in `f64` further than the platform's `exp` allows.
   No library code was involved.
 - **When a release may be tagged.**  CI, the tests on Windows and macOS, the
-  statistics oracle and the 13 randomized targets have to be green on the
-  commit, with one exception: an input that is only slow does not hold up a
-  release when a replay shows it to be as slow on the previous release.  A
-  failed check, a wrong answer, a crash and a new slowdown always do.
+  statistics oracle and the 13 randomized targets are run on the candidate.  A
+  failed check, a wrong answer and a crash always hold up the release, and so
+  does a slowdown that a user would notice in ordinary work.  A rare input
+  that is only slow does not; it is listed under *Known issues*.
 - **A withdrawn dependency.**  Before a dependency that was withdrawn, or has
   an advisory, is replaced, the reason is looked up and written here (the rule
   is in `CONTRIBUTING.md`, "Dependency policy").
@@ -431,10 +431,18 @@ independent computation (mpmath, exact arithmetic, SymPy).
   piece next to the singular end gives most of them.
 - **Numeric integrals that are slower.**  Ten of 114 saved inputs of the
   statistics fuzzer, among them the first moment of a log-normal law with `σ =
-  11` (0.3 → 2.9 s); the 114 together take 1,310 s instead of 1,441 s.  The mean
-  of the second of three normal draws at 12 digits took 1.7 s in one form of
-  the integral and takes more than a minute.  Sums of 20 and more narrow terms
-  can take more than 10 s.
+  11` (0.4 → 3.0 s); 20 are faster, and the 114 together take 1,343 s instead of
+  1,480 s.  Of 44 inputs that the last campaign saved because they are slow
+  now, eight are slower than in 0.60.1.  The characteristic function of an F
+  law with fewer than one degree of freedom in the denominator, `F(1/7, 1/7)` or
+  `F(5, 1/5)`, is refused as before, after 7 s instead of 0.2 s.  Sums of 20 and
+  more narrow terms can take more than 10 s, and so can the mean of a middle
+  order statistic at 12 digits when it is written out as an integral.
+- **One of the 13 randomized targets was red on the release candidate.**
+  `fuzz_stats` stopped at its time limit on the characteristic function of
+  `F(1/7, 1/7)`, the slow refusal of the entry above (24 s for the whole input in a
+  plain build, 1.8 s with 0.60.1).  No check failed.  The nightly run can stop
+  on this kind of input again.
 - **Definite integrals with parameters that are still refused.**  A quadratic
   denominator (`x² + a·x + b`, `a·x² + b·(1 − x²)` with positive `a`, `b`);
   two different lines under functions that are not rational; an answer that

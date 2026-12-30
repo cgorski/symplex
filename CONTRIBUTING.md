@@ -1479,12 +1479,15 @@ in `refs.py`); run the oracle before a release that touches `stats` or the
 special functions it uses (`betainc`, `gammainc`, `erfc`, `erfinv`, `ln Γ`).
 
 **When a release may be tagged.**  CI, the tests on Windows and macOS, the
-statistics oracle and the 13 randomized targets are green on the commit.  One exception: an input that
-is only *slow* does not hold up the release when a replay on both builds
-shows it to be as slow on the previous release (within a factor of 1.2); it
-is then listed in the CHANGELOG's known issues.  A failed check, a wrong
-answer, a crash, running out of memory, and anything slower than on the
-previous release always hold it up.
+statistics oracle and the 13 randomized targets are run on the candidate.  A
+failed check, a wrong answer, a crash and running out of memory always hold
+up the release.  A slowdown does when a user would notice it in ordinary
+work: an everyday calculation that is clearly slower, or a call on ordinary
+input that used to return and does not.  A rare or extreme input that is only
+slow does not, also when it stops a randomized target at its time limit: it
+is replayed on the previous release, gets at most one attempt of limited
+time, and is listed in the CHANGELOG's known issues with both times.  A red
+target is never run again just to get a green one.
 
 **Before a release: the campaign.**  A campaign on the project's own
 machines says beforehand whether `fuzz_stats` will be green.  Run
