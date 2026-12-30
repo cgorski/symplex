@@ -8,7 +8,7 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
-## [0.62.0] - 2026-12-30
+## [0.62.0] - 2026-12-31
 
 A release about surprises in ordinary use, and it breaks programs on purpose
 where the old meaning was silently wrong.  **In `expr!` a variable named `E`, `I` or
@@ -260,6 +260,22 @@ New, or not listed before:
   infinite for `re(y) < 0`.
 
 ### Measured
+
+15,859 tests pass, and 72,254 integrals of the Rubi collection as before (0
+wrong).  Of 6.2 million printed results of the comparison corpus 132 differ from
+0.61.1, each looked at with an independent computation: 76 by the zero identities
+and the region rule, 56 by the repaired limits and delta integrals.
+
+| Hunt | before | now |
+|---|---|---|
+| 7,712 formulas with powers of 0 and step functions, wrong claims at sample points | 34,112 | 3,960 (functions of a real variable at points that are not real, and single points) |
+| 4,500 formulas in `dim!`, against pint: wrong dimension accepted / right one refused | 912 / 568 | 0 / 0 |
+| 17,000 formulas built before a symbol was declared again: old formula wrong | 1,727 | 0 |
+| 440 integrals of a function times a Dirac delta, wrong | 221 | 0 |
+| 47,841 calls under a budget that differ from the call without one | | 0 |
+
+The 103 everyday calculations of the timing probe take what they took, with the
+same values.
 
 ## [0.61.1] - 2026-12-30
 
