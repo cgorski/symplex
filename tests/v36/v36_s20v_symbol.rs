@@ -17,6 +17,7 @@ use num_bigint::BigInt;
 use num_rational::Ratio;
 use symplex::expr_view::ExprView;
 use symplex::prelude::*;
+use symplex::quantities::{Quantity, Unit, kind};
 use symplex::solvers::ZeroForm;
 use symplex::symbol::{FunctionSymbol, UnknownFunction};
 
@@ -417,6 +418,9 @@ symbol_has! {
     "Sum<&Ex> for Option<Ex>" => Option<Ex>: [std::iter::Sum<S>];
     "Product<Ex> for Option<Ex>" => Option<Ex>: [std::iter::Product<Symbol>];
     "Product<&Ex> for Option<Ex>" => Option<Ex>: [std::iter::Product<S>];
+    // A number times a unit: `x * METER`.
+    "Mul<Unit<K>> for Ex" => Symbol: [ops::Mul<Unit<kind::Length>, Output = Quantity<kind::Length>>];
+    "Mul<Unit<K>> for &Ex" => S: [ops::Mul<Unit<kind::Length>, Output = Quantity<kind::Length>>];
     // Scaling of a matrix and of a quaternion.
     "Mul<&Matrix> for &Ex" => S: [ops::Mul<&'static Matrix, Output = Matrix>];
     "Mul<Matrix> for &Ex" => S: [ops::Mul<Matrix>];
@@ -453,6 +457,9 @@ const WITHOUT_TWIN: &[(&str, &str)] = &[
     ("DivAssign<T> for Ex", "no compound assignment on a symbol"),
     // A list of owned `Ex`: `x.clone().into()`, the known user-side change.
     ("TryFrom<Vec<Vec<Ex>>> for Matrix", "a list of owned `Ex`"),
+    // The number of a `Quantity<K, Ex>` is the result of arithmetic, which is no symbol.
+    ("Storage for Ex", "a storage of quantities holds results"),
+    ("Arithmetic for Ex", "a storage of quantities holds results"),
     // The impls for `Ex` itself, of which these are the twins.
     ("From<Symbol> for Ex", "the conversion out of `Symbol`"),
     ("From<&Symbol> for Ex", "the conversion out of `Symbol`"),

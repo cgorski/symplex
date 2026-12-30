@@ -1,0 +1,13 @@
+error[E0369]: binary operation `==` cannot be applied to type `Quantity<symplex::quantities::kind::Length>`
+ --> tests/ui_quantities/exact_quantities_have_no_eq.rs:9:15
+  |
+9 |     let _ = x == y;
+  |             - ^^ - Quantity<symplex::quantities::kind::Length>
+  |             |
+  |             Quantity<symplex::quantities::kind::Length>
+  |
+note: `Quantity<symplex::quantities::kind::Length>` does not implement `PartialEq`
+ --> src/quantities/quantity.rs
+  |
+  | pub struct Quantity<K, V = Ex> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Quantity<symplex::quantities::kind::Length>` is defined in another crate

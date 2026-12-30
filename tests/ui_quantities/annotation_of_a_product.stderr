@@ -1,0 +1,10 @@
+error[E0308]: mismatched types
+ --> tests/ui_quantities/annotation_of_a_product.rs:9:20
+  |
+9 |     let _: Force = &m * &a;
+  |            -----   ^^^^^^^ expected `Quantity<Force>`, found `Quantity<...>`
+  |            |
+  |            expected due to this
+  |
+  = note: expected struct `Quantity<symplex::quantities::kind::Force>`
+             found struct `Quantity<symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>>`

@@ -1,0 +1,8 @@
+error[E0277]: `symplex::quantities::kind::Frequency` and `symplex::quantities::kind::AngularVelocity` cannot be added
+ --> tests/ui_quantities/add_hertz_and_radians_per_second.rs:6:25
+  |
+6 |     let _ = 1.0 * HERTZ + 1.0 * RADIAN_PER_SECOND;
+  |                         ^ different quantities
+  |
+  = help: the trait `quantities::kinds::AddKind<symplex::quantities::kind::AngularVelocity>` is not implemented for `symplex::quantities::kind::Frequency`
+  = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum

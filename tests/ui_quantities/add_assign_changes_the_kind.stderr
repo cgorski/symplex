@@ -1,0 +1,7 @@
+error[E0271]: type mismatch resolving `<(Plain, Absolute) as Add<TemperatureDifference, Temperature>>::Out == TemperatureDifference`
+ --> tests/ui_quantities/add_assign_changes_the_kind.rs:7:7
+  |
+7 |     d += 1.0 * KELVIN;
+  |       ^^ expected `TemperatureDifference`, found `Temperature`
+  |
+  = note: required for `Quantity<TemperatureDifference, f64>` to implement `AddAssign<Quantity<symplex::quantities::kind::Temperature, f64>>`

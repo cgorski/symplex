@@ -1,0 +1,8 @@
+error[E0277]: `symplex::quantities::kind::Time` cannot be subtracted from `symplex::quantities::kind::Length`
+ --> tests/ui_quantities/subtract_time_from_length.rs:6:25
+  |
+6 |     let _ = 1.0 * METER - 1.0 * SECOND;
+  |                         ^ different quantities
+  |
+  = help: the trait `quantities::kinds::SubKind<symplex::quantities::kind::Time>` is not implemented for `symplex::quantities::kind::Length`
+  = note: both sides must be the same kind, or a product of the same dimension

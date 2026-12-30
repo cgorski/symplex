@@ -1,0 +1,434 @@
+//! What only the exact storage can do: symbols, calculus, equations.
+
+use super::dim::{DimDiv, DimMul};
+use super::kinds::{AddKind, Compatible, MeasuredIn, QuantityKind};
+use super::quantity::{Integral, Quantity};
+use super::units::Unit;
+use crate::api::context::{Context, ContextInner};
+use crate::api::expr::{BoolEx, Ex};
+use crate::base::assumptions::{Assumption, Assumptions};
+use crate::base::dimension::DimValue;
+use crate::base::errors::SymplexError;
+use crate::base::node::ExprId;
+use crate::base::truth::Truth;
+
+/// Declares the symbol `name` with `facts`.  The symbol table does not know
+/// dimensions yet: `_dimension` is ignored.
+fn declare_with_dimension(
+    inner: &mut ContextInner,
+    name: &str,
+    facts: &[Assumption],
+    _dimension: Option<DimValue>,
+) -> Result<ExprId, SymplexError> {
+    if name.is_empty() {
+        return Err(SymplexError::invalid_argument(
+            "Quantity::symbol",
+            "symbol name cannot be empty",
+        ));
+    }
+    let known = inner
+        .arena
+        .symbols
+        .get(name)
+        .map(|id| inner.arena.symbol_assumptions(id))
+        .unwrap_or_default();
+    let declared = Assumptions::declare(name, known, facts)?;
+    Ok(inner.declare(name, declared))
+}
+
+/// The answer to a condition, as far as `eval` decides it.
+fn decide(condition: &BoolEx) -> Truth {
+    let (ctx, decided) = (condition.context(), condition.eval());
+    if decided == ctx.bool_true() {
+        Truth::True
+    } else if decided == ctx.bool_false() {
+        Truth::False
+    } else {
+        Truth::Unknown
+    }
+}
+
+/// The exact storage: a formula, with everything a formula can do.
+///
+/// Functions without an argument that names the storage live here, so that
+/// `Mass::dimension()` and `Mass::symbol(&ctx, "m")` need no annotation.
+impl<K: QuantityKind> Quantity<K> {
+    /// The dimension of the kind.
+    pub fn dimension() -> DimValue {
+        K::DIM
+    }
+
+    /// A symbol that stands for a quantity of this kind.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Acceleration, Force, Mass};
+    ///
+    /// let ctx = Context::new();
+    /// let m = Mass::symbol(&ctx, "m")?;
+    /// let a = Acceleration::symbol(&ctx, "a")?;
+    /// assert_eq!(Force::of(&m * &a).to_string(), "a*m [N]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// In one context a name is one symbol: `T` for a temperature and `T`
+    /// for a period are the same `T` in a formula, so use two names.
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::InvalidArgument`] if `name` is empty.
+    pub fn symbol(ctx: &Context, name: &str) -> Result<Self, SymplexError> {
+        Self::symbol_with(ctx, name, &[])
+    }
+
+    /// A symbol with assumptions, as
+    /// [`Context::symbol_with`](crate::api::context::Context::symbol_with).
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::Length;
+    ///
+    /// let ctx = Context::new();
+    /// let l = Length::symbol_with(&ctx, "l", &[Assumption::Positive])?;
+    /// assert_eq!(l.pow::<2>().sqrt().si(), l.si());
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::InvalidArgument`] if `name` is empty,
+    /// [`SymplexError::ContradictoryAssumptions`] if the assumptions
+    /// contradict each other or what was declared for `name` before.
+    pub fn symbol_with(
+        ctx: &Context,
+        name: &str,
+        assumptions: &[Assumption],
+    ) -> Result<Self, SymplexError> {
+        let mut inner = ctx.inner.write();
+        let id = declare_with_dimension(&mut inner, name, assumptions, Some(K::DIM))?;
+        drop(inner);
+        Ok(Self::raw(ctx.make_ex(id)))
+    }
+
+    /// Nothing of this kind; on an absolute scale its zero.
+    pub fn zero(ctx: &Context) -> Self {
+        Self::raw(ctx.zero())
+    }
+
+    /// Infinitely much: the upper end of an integral.
+    pub fn infinity(ctx: &Context) -> Self {
+        Self::raw(ctx.infinity())
+    }
+
+    /// The sum of a list; the context is for an empty one.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{unit::*, Mass};
+    ///
+    /// let ctx = Context::new();
+    /// let parts = [ctx.int(2) * KILOGRAM, ctx.int(300) * GRAM];
+    /// assert_eq!(Mass::total(&ctx, &parts).to_string(), "23/10 [kg]");
+    /// assert_eq!(Mass::total(&ctx, []).to_string(), "0 [kg]");
+    /// ```
+    pub fn total<'a>(ctx: &Context, items: impl IntoIterator<Item = &'a Self>) -> Self
+    where
+        K: AddKind<K, Out = K>,
+    {
+        let start = ctx.zero();
+        Self::raw(items.into_iter().fold(start, |sum, q| sum + &q.value))
+    }
+
+    /// The value of the first arm whose condition holds.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{unit::*, Force, Velocity};
+    ///
+    /// let ctx = Context::new();
+    /// let v = Velocity::symbol(&ctx, "v")?;
+    /// let limit = Velocity::of(ctx.int(90) * (KILOMETER / HOUR));
+    /// let brake = Force::piecewise(&[
+    ///     (&(ctx.int(500) * NEWTON), &v.gt(&limit)),
+    ///     (&Force::zero(&ctx), &ctx.bool_true()),
+    /// ])?;
+    /// let at = brake.subs(&v, &Velocity::of(ctx.int(30) * (METER / SECOND)));
+    /// assert_eq!(at.simplify().to_string(), "500 [N]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::InvalidArgument`] without an arm.
+    pub fn piecewise(arms: &[(&Self, &BoolEx)]) -> Result<Self, SymplexError> {
+        if arms.is_empty() {
+            return Err(SymplexError::invalid_argument(
+                "Quantity::piecewise",
+                "at least one arm is needed",
+            ));
+        }
+        let arms: Vec<(&Ex, &BoolEx)> = arms.iter().map(|(q, c)| (&q.value, *c)).collect();
+        Ok(Self::raw(Ex::piecewise(&arms)))
+    }
+
+    /// The formula simplified.
+    #[must_use = "returns a new quantity; does not modify in place"]
+    pub fn simplify(&self) -> Self {
+        Self::raw(self.value.simplify())
+    }
+
+    /// Puts a value, or another formula, in the place of a symbol.  Both are
+    /// of one kind, or one of them is an unnamed product of the dimension.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{unit::*, Acceleration, Force, Mass};
+    ///
+    /// let ctx = Context::new();
+    /// let (m, a) = (Mass::symbol(&ctx, "m")?, Acceleration::symbol(&ctx, "a")?);
+    /// let f = Force::of(&m * &a);
+    /// let f = f.subs(&m, &(ctx.int(10) * KILOGRAM));
+    /// let f = f.subs(&a, &(ctx.int(3) * (METER / SECOND / SECOND)));
+    /// assert_eq!(f.to_string(), "30 [N]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    #[must_use = "returns a new quantity; does not modify in place"]
+    pub fn subs<X, B>(&self, var: &Quantity<X>, by: &Quantity<B>) -> Self
+    where
+        B: Compatible<X>,
+    {
+        Self::raw(self.value.subs(&var.value, &by.value))
+    }
+
+    /// The derivative with respect to a symbol, with its dimension.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Acceleration, Length, Time, Velocity};
+    ///
+    /// let ctx = Context::new();
+    /// let (g, t) = (Acceleration::symbol(&ctx, "g")?, Time::symbol(&ctx, "t")?);
+    /// let x = Length::of(&g * &t.pow::<2>() / 2);
+    /// assert_eq!(Velocity::of(x.diff(&t)).to_string(), "g*t [m/s]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// As [`Ex::diff`]: with respect to something that is no symbol the
+    /// result is a formal derivative.
+    #[must_use = "returns the derivative as a new quantity"]
+    pub fn diff<X: QuantityKind>(
+        &self,
+        var: &Quantity<X>,
+    ) -> Quantity<<K::Dim as DimDiv<X::Dim>>::Out>
+    where
+        K::Dim: DimDiv<X::Dim>,
+    {
+        Quantity::raw(self.value.diff(&var.value))
+    }
+
+    /// The definite integral over a symbol, with its dimension.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Energy, Force, Length, Stiffness};
+    ///
+    /// let ctx = Context::new();
+    /// let k = Stiffness::symbol(&ctx, "k")?;
+    /// let (s, d) = (Length::symbol(&ctx, "s")?, Length::symbol(&ctx, "d")?);
+    /// let work = Force::of(&k * &s).integrate_over(&s, &Length::zero(&ctx), &d)?;
+    /// assert_eq!(Energy::of(work).to_string(), "1/2*k*d^2 [J]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ex::try_integrate_definite`]: the integral diverges, or no
+    /// closed form was found.
+    pub fn integrate_over<X, A, B>(
+        &self,
+        var: &Quantity<X>,
+        from: &Quantity<A>,
+        to: &Quantity<B>,
+    ) -> Result<Integral<K, X>, SymplexError>
+    where
+        X: QuantityKind,
+        A: Compatible<X>,
+        B: Compatible<X>,
+        K::Dim: DimMul<X::Dim>,
+    {
+        self.value
+            .try_integrate_definite(&var.value, &from.value, &to.value)
+            .map(Quantity::raw)
+    }
+
+    /// Solves `self = rhs` for a symbol; the solutions are of its kind.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Acceleration, Force, Mass};
+    ///
+    /// let ctx = Context::new();
+    /// let (m, a) = (Mass::symbol(&ctx, "m")?, Acceleration::symbol(&ctx, "a")?);
+    /// let f = Force::symbol(&ctx, "F")?;
+    /// let found = f.solve_eq(&(&m * &a), &a)?;
+    /// assert_eq!(found[0].to_string(), "F/m [m/s²]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ex::solve`]: no solution, infinitely many, or none that
+    /// the solver can express.
+    pub fn solve_eq<B, X>(
+        &self,
+        rhs: &Quantity<B>,
+        var: &Quantity<X>,
+    ) -> Result<Vec<Quantity<X>>, SymplexError>
+    where
+        K: Compatible<B>,
+    {
+        let roots = (&self.value - &rhs.value).solve(&var.value)?;
+        Ok(roots.into_iter().map(Quantity::raw).collect())
+    }
+
+    /// The condition `self < other`, for [`piecewise`](Self::piecewise) and
+    /// the solvers.  Whether it holds is
+    /// [`is_less_than`](Self::is_less_than).
+    #[must_use = "returns a condition"]
+    pub fn lt<B>(&self, other: &Quantity<B>) -> BoolEx
+    where
+        K: Compatible<B>,
+    {
+        self.value.lt(&other.value)
+    }
+
+    /// The condition `self ≤ other`.
+    #[must_use = "returns a condition"]
+    pub fn le<B>(&self, other: &Quantity<B>) -> BoolEx
+    where
+        K: Compatible<B>,
+    {
+        self.value.le(&other.value)
+    }
+
+    /// The condition `self > other`.
+    #[must_use = "returns a condition"]
+    pub fn gt<B>(&self, other: &Quantity<B>) -> BoolEx
+    where
+        K: Compatible<B>,
+    {
+        self.value.gt(&other.value)
+    }
+
+    /// The condition `self ≥ other`.
+    #[must_use = "returns a condition"]
+    pub fn ge<B>(&self, other: &Quantity<B>) -> BoolEx
+    where
+        K: Compatible<B>,
+    {
+        self.value.ge(&other.value)
+    }
+
+    /// Is `self < other`?  [`Truth::Unknown`] if the values do not decide
+    /// it, as for two symbols.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{unit::*, Length};
+    ///
+    /// let ctx = Context::new();
+    /// let (one, two) = (ctx.int(1) * METER, ctx.int(2) * FOOT);
+    /// assert!(one.is_less_than(&two).is_false());
+    /// assert!(one.is_less_than(&Length::symbol(&ctx, "l")?).is_unknown());
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    pub fn is_less_than<B>(&self, other: &Quantity<B>) -> Truth
+    where
+        K: Compatible<B>,
+    {
+        decide(&self.lt(other))
+    }
+
+    /// Is `self > other`?  [`Truth::Unknown`] if the values do not decide
+    /// it.
+    pub fn is_greater_than<B>(&self, other: &Quantity<B>) -> Truth
+    where
+        K: Compatible<B>,
+    {
+        decide(&self.gt(other))
+    }
+
+    /// Are the two equal, whatever their form?  As [`Ex::equals`]:
+    /// [`Truth::Unknown`] if that could not be settled.  There is no `==` for
+    /// exact quantities, because it would have to answer.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let ctx = Context::new();
+    /// let speed = ctx.int(90) * (KILOMETER / HOUR);
+    /// assert!(speed.equals(&(ctx.int(25) * (METER / SECOND))).is_true());
+    /// ```
+    pub fn equals<B>(&self, other: &Quantity<B>) -> Truth
+    where
+        K: Compatible<B>,
+    {
+        Truth::from(self.value.equals(&other.value))
+    }
+
+    /// The value in a unit, rounded to `digits` significant digits, with the
+    /// symbol of the unit.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let ctx = Context::new();
+    /// let e = ctx.int(1) * MEGAELECTRONVOLT;
+    /// assert_eq!(e.show(JOULE, 4)?, "1.602e-13 J");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ex::eval_decimal`]: the formula has a symbol without a
+    /// value.
+    pub fn show<U>(&self, unit: Unit<U>, digits: u32) -> Result<String, SymplexError>
+    where
+        K: MeasuredIn<U>,
+    {
+        let number = self.in_unit(unit).eval_decimal(digits)?;
+        Ok(format!("{number} {unit}"))
+    }
+}
+
+/// Declares symbols with their kinds, each as a `let` binding.
+///
+/// Assumptions stand in brackets behind the kind.  A declaration can fail
+/// (assumptions that contradict earlier ones), and the macro passes the
+/// error on with `?`: use it in a function that returns
+/// `Result<_, E>` with `E: From<SymplexError>`.
+///
+/// ```
+/// use symplex::prelude::*;
+/// use symplex::quantities::*;
+///
+/// let ctx = Context::new();
+/// quantities!(ctx; l: Length [Positive], g: Acceleration [Positive]);
+/// let period = Time::of(2 * (&l / &g).sqrt());
+/// assert_eq!(period.pow::<2>().simplify().to_string(), "4*l/g [s²]");
+/// # Ok::<(), SymplexError>(())
+/// ```
+#[macro_export]
+macro_rules! quantities {
+    ($ctx:expr; $($name:ident : $Q:ident $([$($fact:ident),* $(,)?])?),+ $(,)?) => {
+        $(
+            let $name = <$Q>::symbol_with(
+                &$ctx,
+                stringify!($name),
+                &[$($($crate::assumptions::Assumption::$fact),*)?],
+            )?;
+        )+
+    };
+}

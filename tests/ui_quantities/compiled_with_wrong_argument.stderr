@@ -1,0 +1,17 @@
+error[E0308]: mismatched types
+  --> tests/ui_quantities/compiled_with_wrong_argument.rs:10:21
+   |
+10 |     let _ = f.call((1.0 * STANDARD_GRAVITY, 1.0 * KILOGRAM));
+   |                     ^^^^^^^^^^^^^^^^^^^^^^ expected `Quantity<Mass, f64>`, found `Quantity<Acceleration, f64>`
+   |
+   = note: expected struct `Quantity<symplex::quantities::kind::Mass, f64>`
+              found struct `Quantity<symplex::quantities::kind::Acceleration, f64>`
+
+error[E0308]: mismatched types
+  --> tests/ui_quantities/compiled_with_wrong_argument.rs:10:45
+   |
+10 |     let _ = f.call((1.0 * STANDARD_GRAVITY, 1.0 * KILOGRAM));
+   |                                             ^^^^^^^^^^^^^^ expected `Quantity<Acceleration, f64>`, found `Quantity<Mass, f64>`
+   |
+   = note: expected struct `Quantity<symplex::quantities::kind::Acceleration, f64>`
+              found struct `Quantity<symplex::quantities::kind::Mass, f64>`

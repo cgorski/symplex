@@ -1,0 +1,253 @@
+//! What a quantity is, and the rules that follow from it.
+
+use super::dim::{Dim, Dimension};
+use super::num::Z0;
+use super::{Angle, Ratio};
+use crate::base::dimension::DimValue;
+
+/// What a quantity is: a named kind ([`Force`](super::Force) is a
+/// `Quantity<kind::Force>`), or a bare dimension, for a product that nobody
+/// has named yet.
+///
+/// Implemented by [`quantity!`](crate::quantity), not by hand.
+pub trait QuantityKind: 'static {
+    /// The dimension.
+    type Dim: Dimension;
+    /// Which rules it follows: one of the types of [`class`].
+    type Class;
+    /// The name; empty for a bare dimension.
+    const NAME: &'static str;
+    /// The coherent SI unit under its special name, as symbols with their
+    /// powers in half steps: `[("J", 2), ("K", -2)]`.  Empty: the unit is
+    /// written from the dimension.
+    const UNIT: &'static [(&'static str, i8)];
+    /// The dimension, as a value.
+    const DIM: DimValue = <Self::Dim as Dimension>::VALUE;
+}
+
+/// The classes of kinds: which rules a kind follows.
+///
+/// A generic function that adds has to say that it means ordinary kinds:
+///
+/// ```
+/// use symplex::quantities::{class, unit::*, Quantity, QuantityKind, Storage};
+///
+/// fn mean<K, V>(a: &Quantity<K, V>, b: &Quantity<K, V>, half: &V) -> Quantity<K, V>
+/// where
+///     K: QuantityKind<Class = class::Plain>,
+///     V: Storage,
+/// {
+///     (a + b).scaled(half)
+/// }
+/// assert_eq!(mean(&(1.0 * METER), &(2.0 * METER), &0.5), 1.5 * METER);
+/// ```
+pub mod class {
+    /// A dimension without a name.
+    pub struct Bare;
+    /// The usual kind: it adds to itself and to an unnamed product of its
+    /// dimension.
+    pub struct Plain;
+    /// Another kind of this dimension is easily taken for it (rad/s and Hz
+    /// differ by 2π): an unnamed product becomes one of them only by a word,
+    /// `AngularVelocity::radians(v / r)`.
+    pub struct Twin;
+    /// A scale with a zero of its own (temperature, absolute pressure):
+    /// place − place = distance, and two places have no sum.
+    pub struct Absolute;
+}
+
+/// An absolute scale, and the kind of the distances on it.
+pub trait Point: QuantityKind<Class = class::Absolute> {
+    /// What the difference of two places is.
+    type Difference: QuantityKind;
+}
+
+/// A kind that an unnamed product becomes only by a word, because its
+/// dimension leaves a choice.
+#[diagnostic::on_unimplemented(
+    message = "there is nothing to choose: `{Self}` is an ordinary kind",
+    label = "name the product with `of`",
+    note = "`choose`, `radians` and `cycles` are for the kinds that share a dimension and are easily confused, such as Hz and rad/s"
+)]
+pub trait Choice: QuantityKind {}
+#[diagnostic::do_not_recommend]
+impl<K: QuantityKind<Class = class::Twin>> Choice for K {}
+
+/// The relation behind [`of`](super::Quantity::of), comparisons and
+/// [`Unit::named`](super::Unit::named): the same kind, or one side is
+/// unnamed and there is no choice to make.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a `{B}`",
+    label = "another dimension, or a choice the compiler must not make",
+    note = "`Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)",
+    note = "if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`"
+)]
+pub trait Compatible<B> {}
+
+/// The same relation, in the words of `in_unit`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be measured in a unit of `{U}`",
+    label = "a unit of another kind",
+    note = "`Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)"
+)]
+pub trait MeasuredIn<U> {}
+
+/// The kind of `a + b`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` and `{B}` cannot be added",
+    label = "different quantities",
+    note = "both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum"
+)]
+pub trait AddKind<B> {
+    /// What the sum is.
+    type Out: QuantityKind;
+}
+
+/// The kind of `a - b`.
+#[diagnostic::on_unimplemented(
+    message = "`{B}` cannot be subtracted from `{Self}`",
+    label = "different quantities",
+    note = "both sides must be the same kind, or a product of the same dimension"
+)]
+pub trait SubKind<B> {
+    /// What the difference is.
+    type Out: QuantityKind;
+}
+
+/// The rules, by the classes of the two sides.
+pub mod rule {
+    use super::class::{Absolute, Bare, Plain, Twin};
+    use super::{Point, QuantityKind};
+
+    /// `A` and `B` may stand for each other.
+    pub trait Same<A, B> {}
+
+    // The compiler reports a missing `Out` here and not at `AddKind`: the
+    // same words.
+    /// `a + b`.
+    #[diagnostic::on_unimplemented(
+        message = "`{A}` and `{B}` cannot be added",
+        label = "different quantities",
+        note = "both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum"
+    )]
+    pub trait Add<A, B> {
+        type Out: QuantityKind;
+    }
+
+    /// `a - b`.
+    #[diagnostic::on_unimplemented(
+        message = "`{B}` cannot be subtracted from `{A}`",
+        label = "different quantities",
+        note = "both sides must be the same kind, or a product of the same dimension"
+    )]
+    pub trait Sub<A, B> {
+        type Out: QuantityKind;
+    }
+
+    /// Equality of types as a bound: its failure is reported in the words of
+    /// `Compatible`, `AddKind`, ….
+    pub trait Is<D> {}
+    impl<D> Is<D> for D {}
+
+    macro_rules! same {
+        ($([$($g:tt)*] $A:ident $CA:ident, $B:ident $CB:ident, [$($w:tt)*];)*) => { $(
+            #[diagnostic::do_not_recommend]
+            impl<$($g)*> Same<$A, $B> for ($CA, $CB) where $($w)* {}
+        )* };
+    }
+    same! {
+        [D] D Bare, D Bare, [];
+        [K] K Plain, K Plain, [];
+        [K] K Twin, K Twin, [];
+        [K] K Absolute, K Absolute, [];
+        [K: QuantityKind, D] K Plain, D Bare, [K::Dim: Is<D>];
+        [K: QuantityKind, D] D Bare, K Plain, [K::Dim: Is<D>];
+    }
+
+    macro_rules! sum {
+        ($($Tr:ident [$($g:tt)*] $A:ident $CA:ident, $B:ident $CB:ident = $Out:ty, [$($w:tt)*];)*) => { $(
+            #[diagnostic::do_not_recommend]
+            impl<$($g)*> $Tr<$A, $B> for ($CA, $CB) where $($w)* {
+                type Out = $Out;
+            }
+        )* };
+    }
+    sum! {
+        Add [D: QuantityKind] D Bare, D Bare = D, [];
+        Add [K: QuantityKind] K Plain, K Plain = K, [];
+        Add [K: QuantityKind] K Twin, K Twin = K, [];
+        Add [K: QuantityKind, D] K Plain, D Bare = K, [K::Dim: Is<D>];
+        Add [K: QuantityKind, D] D Bare, K Plain = K, [K::Dim: Is<D>];
+        Add [P: Point, D] P Absolute, D Plain = P, [P::Difference: Is<D>];
+        Add [P: Point, D] P Absolute, D Bare = P, [P::Dim: Is<D>];
+        Add [P: Point, D] D Plain, P Absolute = P, [P::Difference: Is<D>];
+        Add [P: Point, D] D Bare, P Absolute = P, [P::Dim: Is<D>];
+        Sub [D: QuantityKind] D Bare, D Bare = D, [];
+        Sub [K: QuantityKind] K Plain, K Plain = K, [];
+        Sub [K: QuantityKind] K Twin, K Twin = K, [];
+        Sub [K: QuantityKind, D] K Plain, D Bare = K, [K::Dim: Is<D>];
+        Sub [K: QuantityKind, D] D Bare, K Plain = K, [K::Dim: Is<D>];
+        Sub [P: Point, D] P Absolute, D Plain = P, [P::Difference: Is<D>];
+        Sub [P: Point, D] P Absolute, D Bare = P, [P::Dim: Is<D>];
+        Sub [P: Point] P Absolute, P Absolute = P::Difference, [];
+    }
+}
+
+#[diagnostic::do_not_recommend]
+impl<A: QuantityKind, B: QuantityKind> Compatible<B> for A where
+    (A::Class, B::Class): rule::Same<A, B>
+{
+}
+
+#[diagnostic::do_not_recommend]
+impl<A: QuantityKind, B: QuantityKind> MeasuredIn<B> for A where
+    (A::Class, B::Class): rule::Same<A, B>
+{
+}
+
+#[diagnostic::do_not_recommend]
+impl<A: QuantityKind, B: QuantityKind> AddKind<B> for A
+where
+    (A::Class, B::Class): rule::Add<A, B>,
+{
+    type Out = <(A::Class, B::Class) as rule::Add<A, B>>::Out;
+}
+
+#[diagnostic::do_not_recommend]
+impl<A: QuantityKind, B: QuantityKind> SubKind<B> for A
+where
+    (A::Class, B::Class): rule::Sub<A, B>,
+{
+    type Out = <(A::Class, B::Class) as rule::Sub<A, B>>::Out;
+}
+
+/// What `sin`, `exp` and `ln` take: an angle, a ratio, or a product whose
+/// units cancel.
+#[diagnostic::on_unimplemented(
+    message = "`sin`, `exp`, `ln` and `number` need an angle or a pure number, not `{Self}`",
+    label = "has a physical dimension",
+    note = "divide by a quantity of the same kind first, as in `(x / x0).exp()`; `in_unit(…)` gives the number of units"
+)]
+pub trait PureNumber {}
+impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
+impl PureNumber for super::tables::kind::Angle {}
+impl PureNumber for super::tables::kind::Ratio {}
+
+/// A quantity, seen as a type: what [`Times`](super::Times),
+/// [`Per`](super::Per), [`Pow`](super::Pow) and [`Sqrt`](super::Sqrt)
+/// take apart.
+pub trait IsQuantity {
+    /// The kind.
+    type Kind: QuantityKind;
+    /// The storage.
+    type Storage;
+}
+
+/// The dimension of a quantity type: `DimOf<Force>`.
+pub type DimOf<Q> = <<Q as IsQuantity>::Kind as QuantityKind>::Dim;
+
+const _: fn() = || {
+    fn pure<Q: IsQuantity<Kind: PureNumber>>() {}
+    pure::<Angle>();
+    pure::<Ratio>();
+};

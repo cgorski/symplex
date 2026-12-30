@@ -98,7 +98,8 @@
 //! [`groebner`], [`factor_zassenhaus`], [`definite`], [`summation`],
 //! [`formal_series`], [`finite_diff`], [`fourier_transform`], [`mellin`],
 //! [`z_transform`], [`ode`], [`rsolve`], [`sets`], [`logic`], [`parse`],
-//! [`tree`], [`codegen`], [`lambdify`], [`units`], [`assumptions`],
+//! [`tree`], [`codegen`], [`lambdify`], [`mod@quantities`] (typed physical
+//! quantities; replaces [`units`]), [`units`], [`assumptions`],
 //! [`numeric`], [`num`], [`errors`], [`config`], [`stats`] (random variables and
 //! statistics on data), [`certificates`] (Handelman / half-line /
 //! polyhedron / sums-of-squares non-negativity proofs), [`polytope`],
@@ -133,6 +134,7 @@ pub(crate) mod domains;
 pub(crate) mod output;
 pub(crate) mod plotting;
 pub(crate) mod poly;
+pub mod quantities;
 pub(crate) mod simplify;
 pub(crate) mod transforms;
 /// Compile-time dimensional analysis for physical quantities.

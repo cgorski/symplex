@@ -1,0 +1,5 @@
+error[E0308]: mismatched types
+ --> tests/ui_quantities/answer_of_a_comparison_is_no_bool.rs:9:8
+  |
+9 |     if x.is_less_than(&y) {}
+  |        ^^^^^^^^^^^^^^^^^^ expected `bool`, found `Truth`

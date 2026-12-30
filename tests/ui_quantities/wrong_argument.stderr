@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_quantities/wrong_argument.rs:10:11
+   |
+10 |     brake(&a);
+   |     ----- ^^ expected `&Quantity<Force>`, found `&Quantity<Acceleration>`
+   |     |
+   |     arguments to this function are incorrect
+   |
+   = note: expected reference `&Quantity<symplex::quantities::kind::Force>`
+              found reference `&Quantity<symplex::quantities::kind::Acceleration>`
+note: function defined here
+  --> tests/ui_quantities/wrong_argument.rs:9:8
+   |
+ 9 |     fn brake(_: &Force) {}
+   |        ^^^^^ ---------

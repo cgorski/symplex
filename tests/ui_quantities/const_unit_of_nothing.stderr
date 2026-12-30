@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a unit has a positive factor
+ --> tests/ui_quantities/const_unit_of_nothing.rs:5:37
+  |
+5 | const NOTHING: Unit<kind::Length> = Unit::new("nothing", 0, 1);
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `NOTHING` failed here

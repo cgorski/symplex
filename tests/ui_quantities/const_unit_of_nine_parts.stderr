@@ -1,0 +1,12 @@
+error[E0080]: evaluation panicked: a unit has at most 8 different parts
+  --> tests/ui_quantities/const_unit_of_nine_parts.rs:5:33
+   |
+ 5 |   const NINE: Unit<kind::Ratio> = PERCENT
+   |  _________________________________^
+ 6 | |     .times(PER_MILLE)
+ 7 | |     .times(PPM)
+ 8 | |     .times(RADIAN)
+...  |
+12 | |     .times(REVOLUTION)
+13 | |     .times(METER)
+   | |_________________^ evaluation of `NINE` failed here

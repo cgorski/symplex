@@ -29,6 +29,10 @@ const ALLOWLIST: &[(&str, usize)] = &[
     // `Result`, so like `Vec` indexing it panics, documented, with `add`/`sub`/`matmul` returning one.
     ("domains/exact_matrix.rs", 1),
     ("domains/matrix.rs", 1),
+    // `quantities::Unit`: more than eight different parts in `*`, `/`, `per`, `times`, `pow`, `sqrt`, and a factor
+    // that is not positive in `new`, `scaled`, `multiple` (one site, `refuse`).  A compile error in a `const`,
+    // where units are written; `try_mul`, `try_div`, `try_pow`, `try_scaled` return a `Result`.
+    ("quantities/units.rs", 1),
     // `Polytope::with_halfspace` with the wrong number of coefficients; `try_with_halfspace` returns a `Result`.
     ("domains/polytope.rs", 1),
 ];

@@ -4,7 +4,7 @@ error[E0277]: dimension mismatch: expression does not produce `symplex::units::D
 10 |     let _ = symplex::dim!(ctx, Dimensionless: sqrt(a));
    |                                                    ^ wrong physical dimension
    |
-   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
+   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<symplex::units::Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
    = note: the formula in `dim!` has another dimension than `symplex::units::Dimensionless`
    = note: check that your factors multiply/divide to the correct physical dimension
 
@@ -14,7 +14,7 @@ error[E0277]: dimension mismatch: expression does not produce `symplex::units::D
 11 |     let _ = symplex::dim!(ctx, Dimensionless: a ^ (1 / 2));
    |                                               ^ wrong physical dimension
    |
-   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
+   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<symplex::units::Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
    = note: the formula in `dim!` has another dimension than `symplex::units::Dimensionless`
    = note: check that your factors multiply/divide to the correct physical dimension
 
@@ -24,7 +24,7 @@ error[E0277]: dimension mismatch: expression does not produce `symplex::units::D
 12 |     let _: Dimensionless = symplex::dim!(ctx, Dimensionless: abs(l));
    |                                                              ^^^ wrong physical dimension
    |
-   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
+   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<symplex::units::Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
    = note: the formula in `dim!` has another dimension than `symplex::units::Dimensionless`
    = note: check that your factors multiply/divide to the correct physical dimension
 
@@ -34,7 +34,7 @@ error[E0277]: dimension mismatch: expression does not produce `symplex::units::D
 13 |     let _ = symplex::dim!(ctx, Dimensionless: l ^ 9);
    |                                               ^ wrong physical dimension
    |
-   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
+   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<symplex::units::Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
    = note: the formula in `dim!` has another dimension than `symplex::units::Dimensionless`
    = note: check that your factors multiply/divide to the correct physical dimension
 
@@ -44,6 +44,6 @@ error[E0277]: dimension mismatch: expression does not produce `symplex::units::D
 14 |     let _ = symplex::dim!(ctx, Dimensionless: l ^ (-9));
    |                                               ^ wrong physical dimension
    |
-   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<Dim<typenum::int::NInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
+   = help: the trait `symplex::units::dim_ops::Formula<symplex::units::Dimensionless>` is not implemented for `Qty<symplex::units::Dim<typenum::int::NInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B1>>, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0, typenum::int::Z0>>`
    = note: the formula in `dim!` has another dimension than `symplex::units::Dimensionless`
    = note: check that your factors multiply/divide to the correct physical dimension

@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: this multiple does not fit: give the factor with a power of ten (`Unit::scaled`)
+ --> tests/ui_quantities/const_multiple_too_large.rs:5:32
+  |
+5 | const BIG: Unit<kind::Power> = HORSEPOWER.multiple("Mhp", 1_000_000, 1);
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `BIG` failed here

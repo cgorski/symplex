@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui_quantities/angular_velocity_in_hertz.rs:6:34
+  |
+6 |     let _ = (60.0 * RPM).in_unit(HERTZ);
+  |                          ------- ^^^^^ expected `Unit<AngularVelocity>`, found `Unit<Frequency>`
+  |                          |
+  |                          arguments to this method are incorrect
+  |
+  = note: expected struct `Unit<symplex::quantities::kind::AngularVelocity>`
+             found struct `Unit<symplex::quantities::kind::Frequency>`
+note: method defined here
+ --> src/quantities/quantity.rs
+  |
+  |     pub fn in_unit<U>(&self, unit: Unit<U>) -> V
+  |            ^^^^^^^

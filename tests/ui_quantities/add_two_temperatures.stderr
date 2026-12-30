@@ -1,0 +1,8 @@
+error[E0277]: `symplex::quantities::kind::Temperature` and `symplex::quantities::kind::Temperature` cannot be added
+ --> tests/ui_quantities/add_two_temperatures.rs:9:17
+  |
+9 |     let _ = &t1 + &t2;
+  |                 ^ different quantities
+  |
+  = help: the trait `symplex::quantities::kinds::AddKind<symplex::quantities::kind::Temperature>` is not implemented for `symplex::quantities::kind::Temperature`
+  = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum

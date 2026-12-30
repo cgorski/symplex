@@ -1,0 +1,19 @@
+error[E0277]: `symplex::quantities::kind::Temperature` and `symplex::quantities::kind::Temperature` cannot be added
+ --> tests/ui_quantities/sum_of_temperatures.rs:7:31
+  |
+7 |     let _: Temperature<f64> = list.iter().sum();
+  |                               ^^^^^^^^^^^ different quantities
+  |
+  = help: the trait `quantities::kinds::AddKind<symplex::quantities::kind::Temperature>` is not implemented for `symplex::quantities::kind::Temperature`
+  = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum
+help: the following other types implement trait `std::iter::Sum<A>`
+ --> src/quantities/fast.rs
+  |
+  | impl<K: AddKind<K, Out = K>> iter::Sum for Quantity<K, f64> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Quantity<K, f64>` implements `std::iter::Sum`
+...
+  | impl<'a, K: AddKind<K, Out = K>> iter::Sum<&'a Self> for Quantity<K, f64> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Quantity<K, f64>` implements `std::iter::Sum<&Quantity<K, f64>>`
+  = note: required for `Quantity<symplex::quantities::kind::Temperature, f64>` to implement `std::iter::Sum<&Quantity<symplex::quantities::kind::Temperature, f64>>`
+note: required by a bound in `std::iter::Iterator::sum`
+ --> $RUST/core/src/iter/traits/iterator.rs

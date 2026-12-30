@@ -1,0 +1,9 @@
+error[E0277]: `symplex::quantities::kind::Length` and `symplex::quantities::kind::Time` cannot be added
+ --> tests/ui_quantities/add_assign_of_another_kind.rs:7:7
+  |
+7 |     x += 1.0 * SECOND;
+  |       ^^ different quantities
+  |
+  = help: the trait `quantities::kinds::AddKind<symplex::quantities::kind::Time>` is not implemented for `symplex::quantities::kind::Length`
+  = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum
+  = note: required for `Quantity<symplex::quantities::kind::Length, f64>` to implement `AddAssign<Quantity<symplex::quantities::kind::Time, f64>>`

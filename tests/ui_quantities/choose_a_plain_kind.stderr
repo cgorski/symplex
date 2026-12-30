@@ -1,0 +1,16 @@
+error[E0277]: there is nothing to choose: `symplex::quantities::kind::Energy` is an ordinary kind
+ --> tests/ui_quantities/choose_a_plain_kind.rs:6:13
+  |
+6 |     let _ = Energy::choose(1.0 * NEWTON * (1.0 * METER));
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ name the product with `of`
+  |
+  = help: the trait `quantities::kinds::Choice` is not implemented for `symplex::quantities::kind::Energy`
+  = note: `choose`, `radians` and `cycles` are for the kinds that share a dimension and are easily confused, such as Hz and rad/s
+note: required by a bound in `Quantity::<K, V>::choose`
+ --> src/quantities/quantity.rs
+  |
+  |     pub fn choose(q: Quantity<K::Dim, V>) -> Self
+  |            ------ required by a bound in this associated function
+  |     where
+  |         K: Choice,
+  |            ^^^^^^ required by this bound in `Quantity::<K, V>::choose`

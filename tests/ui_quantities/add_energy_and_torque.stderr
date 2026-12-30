@@ -1,0 +1,8 @@
+error[E0277]: `symplex::quantities::kind::Energy` and `symplex::quantities::kind::Torque` cannot be added
+ --> tests/ui_quantities/add_energy_and_torque.rs:9:16
+  |
+9 |     let _ = &e + &m;
+  |                ^ different quantities
+  |
+  = help: the trait `symplex::quantities::kinds::AddKind<symplex::quantities::kind::Torque>` is not implemented for `symplex::quantities::kind::Energy`
+  = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum

@@ -1,0 +1,8 @@
+error[E0277]: `symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>` and `symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>` cannot be added
+ --> tests/ui_quantities/add_two_unnamed_products.rs:9:21
+  |
+9 |     let _ = &m * &a + &m * &v;
+  |                     ^ different quantities
+  |
+  = help: the trait `symplex::quantities::kinds::AddKind<symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>>` is not implemented for `symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>`
+  = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum

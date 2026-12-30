@@ -1,0 +1,581 @@
+//! The one type, what both storages share, and the operators.
+
+use std::fmt;
+use std::marker::PhantomData;
+use std::ops;
+
+use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot, write_dim};
+use super::kinds::{
+    AddKind, Choice, Compatible, DimOf, IsQuantity, MeasuredIn, Point, PureNumber, QuantityKind,
+    SubKind,
+};
+use super::num::{Exp, N1, N2, Z0};
+use super::storage::Storage;
+use super::tables::{KINDS, KindInfo, kind};
+use super::text::{self, Style};
+use super::units::Unit;
+use super::{Activity, AngularAcceleration, AngularVelocity, Frequency};
+use crate::api::expr::Ex;
+use crate::api::symbol::Symbol;
+use crate::base::dimension::DimValue;
+
+/// A physical quantity: a number together with what it measures.
+///
+/// `K` is the *kind* ([`kind`]), a label for the compiler;
+/// `V` is how the number is kept: [`Ex`] exact and symbolic (the default), or
+/// `f64` fast.  [`Force`](super::Force) is `Quantity<kind::Force, Ex>` and
+/// `Force<f64>` is `Quantity<kind::Force, f64>`, eight bytes, computed as
+/// fast as a bare `f64`.
+///
+/// The number is kept in coherent SI units.  See the
+/// [module documentation](super) for an introduction.
+#[repr(transparent)]
+pub struct Quantity<K, V = Ex> {
+    pub(super) value: V,
+    kind: PhantomData<fn() -> K>,
+}
+
+impl<K, V> Quantity<K, V> {
+    #[inline]
+    pub(super) const fn raw(value: V) -> Self {
+        Quantity {
+            value,
+            kind: PhantomData,
+        }
+    }
+}
+
+impl<K, V: Clone> Clone for Quantity<K, V> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self::raw(self.value.clone())
+    }
+}
+
+impl<K> Copy for Quantity<K, f64> {}
+
+impl<K: QuantityKind, V> IsQuantity for Quantity<K, V> {
+    type Kind = K;
+    type Storage = V;
+}
+
+type StorageOf<Q> = <Q as IsQuantity>::Storage;
+
+/// The type of `a * b`, to write in a signature:
+///
+/// ```
+/// use symplex::quantities::{unit::*, Mass, Momentum, Times, Velocity};
+///
+/// fn impulse(m: Mass<f64>, v: Velocity<f64>) -> Times<Mass<f64>, Velocity<f64>> {
+///     m * v
+/// }
+/// let p = Momentum::of(impulse(2.0 * KILOGRAM, 3.0 * SPEED_OF_LIGHT));
+/// assert_eq!(p.to_string(), "1798754748 kg·m/s");
+/// ```
+pub type Times<A, B> = Quantity<<DimOf<A> as DimMul<DimOf<B>>>::Out, StorageOf<A>>;
+
+/// The type of `a / b`, to write in a signature: `Per<Force, Length>`.
+pub type Per<A, B> = Quantity<<DimOf<A> as DimDiv<DimOf<B>>>::Out, StorageOf<A>>;
+
+/// The type of `a.pow::<N>()`, to write in a signature: `Pow<Length, 4>`.
+pub type Pow<A, const N: i8> = Quantity<<DimOf<A> as DimPow<Exp<N>>>::Out, StorageOf<A>>;
+
+/// The type of `a.sqrt()`, to write in a signature: `Sqrt<Length>`.
+pub type Sqrt<A> = Quantity<<DimOf<A> as DimRoot>::Out, StorageOf<A>>;
+
+/// An unnamed 1/s: rad/s, Hz or Bq.
+type PerSecond = Dim<Z0, Z0, N1, Z0, Z0, Z0, Z0>;
+/// An unnamed 1/s².
+type PerSecondSquared = Dim<Z0, Z0, N2, Z0, Z0, Z0, Z0>;
+/// The integral of a `K` over an `X`.
+pub(super) type Integral<K, X> =
+    Quantity<<<K as QuantityKind>::Dim as DimMul<<X as QuantityKind>::Dim>>::Out>;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Both storages
+// ═══════════════════════════════════════════════════════════════════════════
+
+impl<K: QuantityKind, V: Storage> Quantity<K, V> {
+    /// Names an unnamed product; the compiler checks the dimension.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, Force};
+    ///
+    /// let f = Force::of(2.0 * KILOGRAM * (3.0 * STANDARD_GRAVITY));
+    /// assert_eq!(f.to_string(), "58.8399 N");
+    /// ```
+    ///
+    /// Another dimension does not compile, and neither does another name:
+    ///
+    /// ```compile_fail,E0277
+    /// use symplex::quantities::{unit::*, Energy, Torque};
+    ///
+    /// let t = Torque::of(2.0 * NEWTON * (3.0 * METER));
+    /// let e = Energy::of(t); // a torque is no energy
+    /// ```
+    #[inline]
+    pub fn of<A: Compatible<K>>(q: Quantity<A, V>) -> Self {
+        Self::raw(q.value)
+    }
+
+    /// Drops the name and keeps the dimension.  The way from one named kind
+    /// to another of the same dimension:
+    /// `Energy::of(torque.unnamed())`.
+    #[inline]
+    pub fn unnamed(self) -> Quantity<K::Dim, V> {
+        Quantity::raw(self.value)
+    }
+
+    /// The number in coherent SI units.
+    #[inline]
+    pub fn si(&self) -> &V {
+        &self.value
+    }
+
+    /// The number of `unit`s: 25 m/s are 90 km/h.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// assert_eq!((25.0 * METER / (1.0 * SECOND)).in_unit(KILOMETER / HOUR), 90.0);
+    /// ```
+    #[inline]
+    pub fn in_unit<U>(&self, unit: Unit<U>) -> V
+    where
+        K: MeasuredIn<U>,
+    {
+        self.value.count_in(&unit)
+    }
+
+    /// The absolute value.
+    #[inline]
+    pub fn abs(&self) -> Self {
+        Self::raw(self.value.abs())
+    }
+
+    /// The square root; its dimension counts in half steps, so a root of a
+    /// length exists, and the root of that does not compile.
+    // `O` is a parameter and not a projection: this gives the message of
+    // `DimRoot` and not "the method exists but …".
+    #[inline]
+    pub fn sqrt<O: QuantityKind>(&self) -> Quantity<O, V>
+    where
+        K::Dim: DimRoot<Out = O>,
+    {
+        Quantity::raw(self.value.sqrt())
+    }
+
+    /// An integer power, `length.pow::<3>()`, from −12 to 12.
+    #[inline]
+    pub fn pow<const N: i8>(&self) -> Quantity<<K::Dim as DimPow<Exp<N>>>::Out, V>
+    where
+        K::Dim: DimPow<Exp<N>>,
+    {
+        Quantity::raw(self.value.powi(N))
+    }
+
+    /// The sine of an angle or a pure number.
+    #[inline]
+    pub fn sin(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.sin())
+    }
+
+    /// The cosine of an angle or a pure number.
+    #[inline]
+    pub fn cos(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.cos())
+    }
+
+    /// The exponential of a pure number.
+    #[inline]
+    pub fn exp(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.exp())
+    }
+
+    /// The natural logarithm of a pure number.
+    #[inline]
+    pub fn ln(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.ln())
+    }
+
+    /// The angle of the point `(x, self)`, from −π to π.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let slope = (1.0 * METER).atan2(&(100.0 * CENTIMETER));
+    /// assert_eq!(slope.in_unit(DEGREE), 45.0);
+    /// ```
+    #[inline]
+    pub fn atan2<B>(&self, x: &Quantity<B, V>) -> Quantity<kind::Angle, V>
+    where
+        K: Compatible<B>,
+    {
+        Quantity::raw(self.value.atan2(&x.value))
+    }
+
+    /// The plain number of an angle (in radians), a ratio, or a product
+    /// whose units cancel.  Other quantities have none: say the unit, with
+    /// [`in_unit`](Self::in_unit).
+    #[inline]
+    pub fn number(&self) -> V
+    where
+        K: PureNumber,
+    {
+        self.value.clone()
+    }
+
+    /// Times a plain number.  Keeps the name in generic code too, where
+    /// `2.0 * q` is not available.
+    #[inline]
+    pub fn scaled(&self, by: &V) -> Self {
+        Self::raw(self.value.mul(by))
+    }
+
+    /// The place at the distance `q` above the zero of an absolute scale:
+    /// `AbsolutePressure::above_zero(p)`.
+    #[inline]
+    pub fn above_zero<A>(q: Quantity<A, V>) -> Self
+    where
+        K: Point,
+        A: Compatible<K::Difference>,
+    {
+        Self::raw(q.value)
+    }
+
+    /// Names an unnamed product where its dimension leaves a choice:
+    /// `AbsorbedDose::choose(energy / mass)`, which could be an equivalent
+    /// dose as well.  For 1/s say
+    /// [`AngularVelocity::radians`](Quantity::radians) or
+    /// [`Frequency::cycles`](Quantity::cycles).
+    #[inline]
+    pub fn choose(q: Quantity<K::Dim, V>) -> Self
+    where
+        K: Choice,
+    {
+        Self::raw(q.value)
+    }
+
+    /// The name of the kind, `"Force"`.  For an unnamed product the name of
+    /// the kind of the library with this dimension, if there is exactly
+    /// one.
+    pub fn name(&self) -> Option<&'static str> {
+        if K::NAME.is_empty() {
+            unique_kind(K::DIM).map(|k| k.name)
+        } else {
+            Some(K::NAME)
+        }
+    }
+
+    /// Value and unit in LaTeX, in SI units: `5\,\mathrm{kg}/\mathrm{m}^{2}`.
+    pub fn to_latex(&self) -> String {
+        latex(self.value.latex(), unit_of::<K>(Style::Latex))
+    }
+
+    /// Value and unit in LaTeX, in a unit of one's choice.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let v = 25.0 * METER / (1.0 * SECOND);
+    /// assert_eq!(v.to_latex_in(KILOMETER / HOUR), r"90\,\mathrm{km}/\mathrm{h}");
+    /// ```
+    pub fn to_latex_in<U>(&self, unit: Unit<U>) -> String
+    where
+        K: MeasuredIn<U>,
+    {
+        latex(self.value.count_in(&unit).latex(), unit.to_latex())
+    }
+}
+
+impl<V: Storage> AngularVelocity<V> {
+    /// An unnamed 1/s that counts radians: `v / r`.
+    #[inline]
+    pub fn radians(q: Quantity<PerSecond, V>) -> Self {
+        Quantity::raw(q.value)
+    }
+
+    /// The same motion in turns per second: divided by 2π.
+    #[inline]
+    pub fn to_frequency(&self) -> Frequency<V> {
+        Quantity::raw(self.value.over_tau())
+    }
+}
+
+impl<V: Storage> Frequency<V> {
+    /// An unnamed 1/s that counts turns: 50 cycles per second.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, Frequency};
+    ///
+    /// let f = Frequency::cycles(3000.0 / (1.0 * MINUTE));
+    /// assert_eq!(f.to_string(), "50 Hz");
+    /// assert_eq!(f.to_angular_velocity().in_unit(RPM), 3000.0);
+    /// ```
+    #[inline]
+    pub fn cycles(q: Quantity<PerSecond, V>) -> Self {
+        Quantity::raw(q.value)
+    }
+
+    /// The same motion in radians per second: times 2π.
+    #[inline]
+    pub fn to_angular_velocity(&self) -> AngularVelocity<V> {
+        Quantity::raw(self.value.times_tau())
+    }
+}
+
+impl<V: Storage> Activity<V> {
+    /// An unnamed 1/s that counts decays.
+    #[inline]
+    pub fn decays(q: Quantity<PerSecond, V>) -> Self {
+        Quantity::raw(q.value)
+    }
+}
+
+impl<V: Storage> AngularAcceleration<V> {
+    /// An unnamed 1/s² that counts radians: `angular_velocity / time`.
+    #[inline]
+    pub fn radians(q: Quantity<PerSecondSquared, V>) -> Self {
+        Quantity::raw(q.value)
+    }
+}
+
+impl<V: Storage> super::Ratio<V> {
+    /// A pure number as a quantity.
+    #[inline]
+    pub fn from_number(value: V) -> Self {
+        Quantity::raw(value)
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Text
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The kind of the library with this dimension, if there is exactly one and
+/// the dimension leaves no choice (1/s² is not rad/s² by itself).
+fn unique_kind(dim: DimValue) -> Option<&'static KindInfo> {
+    let mut found = KINDS.iter().filter(|k| k.dim == dim);
+    match (found.next(), found.next()) {
+        (Some(k), None) if !k.is_choice => Some(k),
+        _ => None,
+    }
+}
+
+/// The text of the coherent SI unit of a kind; empty for a pure number.
+pub(super) fn unit_of<K: QuantityKind>(style: Style) -> String {
+    let named = if K::NAME.is_empty() {
+        unique_kind(K::DIM).map_or(K::UNIT, |k| k.unit)
+    } else {
+        K::UNIT
+    };
+    if named.is_empty() {
+        write_dim(K::DIM, style)
+    } else {
+        text::write(style, named.iter().copied())
+    }
+}
+
+fn latex(value: String, unit: String) -> String {
+    if unit.is_empty() {
+        value
+    } else {
+        format!(r"{value}\,{unit}")
+    }
+}
+
+/// `5000 m`, in SI units.  `{:.2}` rounds, `{:#}` writes the unit in ASCII,
+/// `{:>12}` pads.  Below 10⁻⁵ and from 10¹⁶ on in powers of ten.
+///
+/// An unnamed product is written in base units, `22.86 kg/m²`, or in the
+/// special unit if exactly one kind of the library has its dimension: a
+/// voltage times a current is `6 W`, a force times a length (an energy or a
+/// torque) is `6 kg·m²/s²`.
+impl<K: QuantityKind> fmt::Display for Quantity<K, f64> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = text::number(self.value, f.precision());
+        let unit = unit_of::<K>(Style::of(f));
+        if !unit.is_empty() {
+            out.push(' ');
+            out.push_str(&unit);
+        }
+        text::pad(f, &out)
+    }
+}
+
+/// The formula, and the unit apart from it: `a*m [N]`.  `{:#}` writes the
+/// unit in ASCII.  For decimals see [`show`](Quantity::show).
+impl<K: QuantityKind> fmt::Display for Quantity<K> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let unit = unit_of::<K>(Style::of(f));
+        let mut out = self.value.to_string();
+        if !unit.is_empty() {
+            out.push_str(" [");
+            out.push_str(&unit);
+            out.push(']');
+        }
+        text::pad(f, &out)
+    }
+}
+
+/// As `{}`.
+impl<K: QuantityKind, V> fmt::Debug for Quantity<K, V>
+where
+    Self: fmt::Display,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Operators
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// `Quantity ⊕ Quantity`, by value and by reference on each side.
+macro_rules! quantity_op {
+    ($Tr:ident $f:ident [$($bound:tt)*] $Out:ty) => {
+        quantity_op!(@one $Tr $f [$($bound)*] [Quantity<A, V>] [Quantity<B, V>] $Out);
+        quantity_op!(@one $Tr $f [$($bound)*] [Quantity<A, V>] [&Quantity<B, V>] $Out);
+        quantity_op!(@one $Tr $f [$($bound)*] [&Quantity<A, V>] [Quantity<B, V>] $Out);
+        quantity_op!(@one $Tr $f [$($bound)*] [&Quantity<A, V>] [&Quantity<B, V>] $Out);
+    };
+    (@one $Tr:ident $f:ident [$($bound:tt)*] [$L:ty] [$R:ty] $Out:ty) => {
+        impl<A: QuantityKind, B: QuantityKind, V: Storage> ops::$Tr<$R> for $L
+        where
+            $($bound)*
+        {
+            type Output = $Out;
+            #[inline]
+            fn $f(self, r: $R) -> Self::Output {
+                Quantity::raw(self.value.$f(&r.value))
+            }
+        }
+    };
+}
+quantity_op!(Add add [A: AddKind<B>] Quantity<<A as AddKind<B>>::Out, V>);
+quantity_op!(Sub sub [A: SubKind<B>] Quantity<<A as SubKind<B>>::Out, V>);
+quantity_op!(Mul mul [A::Dim: DimMul<B::Dim>] Quantity<<A::Dim as DimMul<B::Dim>>::Out, V>);
+quantity_op!(Div div [A::Dim: DimDiv<B::Dim>] Quantity<<A::Dim as DimDiv<B::Dim>>::Out, V>);
+
+/// A quantity and a plain number: an integer for the exact storage, an
+/// `f64` for the fast one.
+macro_rules! number_op {
+    ($Number:ty, $V:ty) => {
+        number_op!(@right $Number, $V, [Quantity<K, $V>]);
+        number_op!(@right $Number, $V, [&Quantity<K, $V>]);
+        number_op!(@left $Number, $V, [Quantity<K, $V>]);
+        number_op!(@left $Number, $V, [&Quantity<K, $V>]);
+    };
+    (@right $Number:ty, $V:ty, [$Q:ty]) => {
+        impl<K: QuantityKind> ops::Mul<$Number> for $Q {
+            type Output = Quantity<K, $V>;
+            #[inline]
+            fn mul(self, r: $Number) -> Self::Output {
+                Quantity::raw(&self.value * r)
+            }
+        }
+        impl<K: QuantityKind> ops::Div<$Number> for $Q {
+            type Output = Quantity<K, $V>;
+            #[inline]
+            fn div(self, r: $Number) -> Self::Output {
+                Quantity::raw(&self.value / r)
+            }
+        }
+    };
+    (@left $Number:ty, $V:ty, [$Q:ty]) => {
+        impl<K: QuantityKind> ops::Mul<$Q> for $Number {
+            type Output = Quantity<K, $V>;
+            #[inline]
+            fn mul(self, r: $Q) -> Self::Output {
+                Quantity::raw(self * &r.value)
+            }
+        }
+        impl<K: QuantityKind> ops::Div<$Q> for $Number
+        where
+            <kind::Ratio as QuantityKind>::Dim: DimDiv<K::Dim>,
+        {
+            type Output =
+                Quantity<<<kind::Ratio as QuantityKind>::Dim as DimDiv<K::Dim>>::Out, $V>;
+            #[inline]
+            fn div(self, r: $Q) -> Self::Output {
+                Quantity::raw(self / &r.value)
+            }
+        }
+    };
+}
+number_op!(i64, Ex);
+number_op!(f64, f64);
+
+impl<K: QuantityKind, V: Storage> ops::Neg for Quantity<K, V> {
+    type Output = Quantity<K, V>;
+    #[inline]
+    fn neg(self) -> Self::Output {
+        Quantity::raw(self.value.neg())
+    }
+}
+
+impl<K: QuantityKind, V: Storage> ops::Neg for &Quantity<K, V> {
+    type Output = Quantity<K, V>;
+    #[inline]
+    fn neg(self) -> Self::Output {
+        Quantity::raw(self.value.neg())
+    }
+}
+
+// A number times a unit makes a quantity.  There is no such impl for `f32`:
+// with two float types `5.0 * METER` would no longer say which one it is,
+// and `(5.0 * METER).in_unit(FOOT)` would not compile.
+
+/// `5.0 * METER`.
+impl<K> ops::Mul<Unit<K>> for f64 {
+    type Output = Quantity<K, f64>;
+    #[inline]
+    fn mul(self, unit: Unit<K>) -> Self::Output {
+        Quantity::raw(super::storage::Arithmetic::to_si(&self, &unit))
+    }
+}
+
+/// `ctx.int(5) * METER`.
+impl<K> ops::Mul<Unit<K>> for Ex {
+    type Output = Quantity<K>;
+    fn mul(self, unit: Unit<K>) -> Self::Output {
+        &self * unit
+    }
+}
+
+/// `&x * METER`: `x` stands for a pure number.
+impl<K> ops::Mul<Unit<K>> for &Ex {
+    type Output = Quantity<K>;
+    fn mul(self, unit: Unit<K>) -> Self::Output {
+        Quantity::raw(super::storage::Arithmetic::to_si(self, &unit))
+    }
+}
+
+/// `x * METER`: `x` stands for a pure number.
+impl<K> ops::Mul<Unit<K>> for Symbol {
+    type Output = Quantity<K>;
+    fn mul(self, unit: Unit<K>) -> Self::Output {
+        self.as_ex() * unit
+    }
+}
+
+/// `&x * METER`: `x` stands for a pure number.
+impl<K> ops::Mul<Unit<K>> for &Symbol {
+    type Output = Quantity<K>;
+    fn mul(self, unit: Unit<K>) -> Self::Output {
+        self.as_ex() * unit
+    }
+}
