@@ -1142,6 +1142,7 @@ fn eval_definite_integral_f64(
         mass::widened(low, if a <= b { a_err } else { b_err }, false),
         mass::widened(high, if a <= b { b_err } else { a_err }, true),
         cuts,
+        [0, 0],
         &visited,
         value,
         total,

@@ -46,8 +46,9 @@ reporting.
   estimate decides no question: `is_zero`, `equals` and the comparisons of an expression that holds an
   unevaluated integral are undecided.
 - A numeric integral is refused where its mass cannot be reached or where it cannot be shown to have been
-  sampled, and some refused integrals have a value: `1 − exp(−exp(−(x − 50)²))` over the real line,
-  `ln(cosh(x/30)) − x/30 + ln 2` over `[0, ∞)`, some products with `1 − tanh(a·x)`. A refusal can take some
+  sampled, and some refused integrals have a value: `atanh(x)/x`, `elliptic_k(x)` and
+  `x^2/(1 - cos(x))` over `[0, 1]`, `1 - exp(-exp(-(x - 50)^2))` over the real line,
+  `ln(cosh(x/30)) - x/30 + ln(2)` over `[0, ∞)`. A refusal can take some
   seconds; integrals of sums of 20 and more narrow terms can take more than 10 s.
 - `eval_decimal(n)` prints digits inside a tracked error bound or returns an error. The bound is
   proved for the elementary functions and most special-function kernels; for some kernels — among

@@ -1081,7 +1081,7 @@ for every node up to 0.59.
 
 Tests are in `tests/` (integration tests: about 12,100 `#[test]` functions
 in about 590 source files) and inline `#[cfg(test)]` modules (about 3,000
-unit tests).  At 0.61 `cargo nextest run` runs about 15,570 tests (15 more
+unit tests).  At 0.61 `cargo nextest run` runs about 15,580 tests (15 more
 are skipped: the `#[ignore]`d ones), and `cargo test --doc` about 1,370
 doctests: the API examples and the Rust blocks of `README.md` and the book
 (`src/doctests.rs` includes `README.md` and every book chapter, so

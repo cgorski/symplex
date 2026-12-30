@@ -4,6 +4,9 @@
 //! "Before" is the base of the block (the library code of 0.60.1), release build; 0.60.0 returns
 //! the same values.
 
+use std::time::Duration;
+
+use crate::perf_assert::CpuTimer;
 use symplex::definite::QuadRule;
 use symplex::prelude::*;
 use symplex::stats::Distribution;
@@ -557,4 +560,127 @@ fn the_first_moment_of_sinh_of_a_normal_variable_is_zero() {
         .transformed(&x, &ctx.parse("sinh(x)").unwrap())
         .unwrap();
     assert!(standardized_moment(&ctx, &d, 1, true).abs() < 1e-11);
+}
+
+/// `∫ f dx` over `[lo, hi]` by `integrate_numeric` and at 12 digits: the value `want` to a
+/// relative `10⁻⁹`, no refusal.
+fn both_integrals_are(f: &str, lo: &str, hi: &str, want: f64) {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let g = ctx.parse(f).unwrap();
+    let bound = |s: &str| match s {
+        "oo" => ctx.infinity(),
+        s => ctx.parse(s).unwrap(),
+    };
+    let (lo, hi) = (bound(lo), bound(hi));
+    let v = g.integrate_numeric(&x, &lo, &hi).unwrap();
+    assert!((v - want).abs() < 1e-9 * want.abs(), "{f}: {v:e}");
+    let s = g
+        .integrate_numeric_decimal(&x, &[&lo, &hi], 12, QuadRule::default())
+        .unwrap();
+    let v: f64 = s.parse().unwrap();
+    assert!((v - want).abs() < 1e-9 * want.abs(), "{f}: {s}");
+}
+
+/// Functions whose heads at 0 cancel.  Before (the release candidate of 0.61.0): refused ("the
+/// nodes of the f64 quadrature missed a place where a term of the integrand has mass by its
+/// formula", "precision exhausted, achieved 0"); the map read `tan(e^−800)` as 0, and `x⁻³·tan x`
+/// had a peak there.  0.60.1 had the values.
+///
+/// Oracle: mpmath 1.3 `quad(lambda x: (tan(x)-x)/x**3, [0, 1])` and the like, with 160 and 240
+/// digits for the integrand, results at 40 and 60 digits agree.
+#[test]
+fn integrals_of_functions_with_cancelling_heads_are_values() {
+    for (f, want) in [
+        ("(tan(x)-x)/x^3", 0.393_180_468_290_067_1),
+        ("(tan(x)-x)/x^2", 0.213_075_905_465_405_4),
+        ("(tan(x)^2-x^2)/x^4", 0.854_332_801_660_481_9),
+        ("(cot(x)-1/x)/x", -0.341_196_846_047_714_6),
+        ("(csc(x)-1/x)/x", 0.173_590_784_998_840_56),
+        ("(tanh(x)-x)/x^3", -0.297_299_557_594_285_3),
+        ("(coth(x)-1/x)/x", 0.326_321_166_086_792_9),
+        ("(lambertw(x)-x)/x^2", -0.630_164_465_693_809_5),
+        ("(erfi(x)-2*x/sqrt(pi))/x^3", 0.419_965_753_730_541_8),
+        ("(besseli(1,x)-x/2)/x^3", 0.063_379_003_762_203_8),
+    ] {
+        both_integrals_are(f, "0", "1", want);
+    }
+}
+
+/// Growing functions times a falling exponential over `[0, ∞)`.  Before (the release candidate of
+/// 0.61.0): refused ("integrand is not finite near x = 0.9999999999995", "precision exhausted"):
+/// the growing factor overflows where the product is nothing.  0.60.1 had the values.
+///
+/// Oracle: `∫₀^∞ I_ν(ax)·e^{−px} dx = a^ν/(√(p² − a²)·(p + √(p² − a²))^ν)` (Gradshteyn and Ryzhik
+/// 6.611.4); `∫ x·e^{−(x² + 4)/2}·I₀(2x) dx = 1` (the Rice density); the others by mpmath 1.3
+/// `quad` at 40 and 60 digits.
+#[test]
+fn integrals_of_a_growing_function_against_a_fall_are_values() {
+    let bessel = |n: i32, a: f64, p: f64| {
+        let r = (p * p - a * a).sqrt();
+        (a / (p + r)).powi(n) / r
+    };
+    for (f, want) in [
+        ("besseli(0,x)*exp(-2*x)", bessel(0, 1.0, 2.0)),
+        ("besseli(1,x)*exp(-3*x)", bessel(1, 1.0, 3.0)),
+        ("besseli(5,2*x)*exp(-21/10*x)", bessel(5, 2.0, 2.1)),
+        ("x*exp(-(x^2+4)/2)*besseli(0,2*x)", 1.0),
+        ("erfi(x)*exp(-2*x^2)", 0.351_617_188_691_166_7),
+        ("Gamma(x+1)*exp(-x^2)", 0.859_143_963_105_495_3),
+        ("cosh(x)*exp(-2*x)", 2.0 / 3.0),
+    ] {
+        both_integrals_are(f, "0", "oo", want);
+    }
+}
+
+/// A term that is not integrable by itself and that nothing cancels: the integral diverges.
+/// Before (0.60.1 and the release candidate of 0.61.0): `−0.0812827268085` with 12 digits for the
+/// first, no `f64` node coming near `10⁻²⁰`; a growing function that its exponential does not
+/// hold is refused as well.
+///
+/// Oracle: the integrand is `−10⁻²⁰/x + O(x)` (`∫ dx/x` diverges at 0); `I₀(x)·e^{−x} ~
+/// (2πx)^{−1/2}` (DLMF 10.40.1).
+#[test]
+fn integrals_that_diverge_where_terms_do_not_cancel_are_refused() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    for (f, hi) in [
+        ("(sin(x)-x*(1+1/10^20))/x^2", ctx.int(1)),
+        ("(tan(x)-x*(1+1/10^20))/x^2", ctx.int(1)),
+        ("(tan(x)-x)/x^4", ctx.int(1)),
+        ("besseli(0,x)*exp(-x)", ctx.infinity()),
+        ("besseli(0,3*x)*exp(-2*x)", ctx.infinity()),
+    ] {
+        let g = ctx.parse(f).unwrap();
+        let lo = ctx.int(0);
+        let v = g.integrate_numeric(&x, &lo, &hi);
+        assert!(v.is_err(), "{f}: {v:?}");
+        let s = g.integrate_numeric_decimal(&x, &[&lo, &hi], 12, QuadRule::default());
+        assert!(s.is_err(), "{f}: {s:?}");
+    }
+}
+
+/// Differences of two poles that leave a bounded function.  Before: `1/ln(1 + x) − 1/x` over
+/// `[0, 1]` was right after 31 s in the release candidate of 0.61.0 (0.60.1: 0.00 s): the map read
+/// `ln(1 + x)` as 0 below `x = e^−745` and the range was cut into 15 pieces next to that place.
+///
+/// Oracle: mpmath 1.3 `quad` at 40 and 60 digits, the integrand at 160 and 240; the one over
+/// `[1, 2]` is the first with `x + 1` for `x`.
+#[test]
+fn integrals_of_differences_of_poles_are_values_at_once() {
+    let timer = CpuTimer::start();
+    for (f, lo, hi, want) in [
+        ("1/ln(1+x)-1/x", "0", "1", 0.467_948_115_215_96),
+        ("1/ln(x)-1/(x-1)", "1", "2", 0.467_948_115_215_96),
+        ("1/(exp(x)-1)-1/x", "0", "1", -0.458_675_145_387_08),
+        ("1/sin(x)-1/x", "0", "1", 0.088_564_734_618_35),
+        ("1/tan(x)-1/x", "0", "1", -0.172_603_746_269_09),
+        ("1/asinh(x)-1/x", "0", "1", 0.074_326_724_940_06),
+        ("1/x^2-1/sin(x)^2", "0", "1", -0.357_907_384_065_67),
+        ("x^2/ln(1+x^2)", "0", "1", 1.154_069_463_707_67),
+    ] {
+        both_integrals_are(f, lo, hi, want);
+    }
+    // (0.1 s in a release build.)
+    timer.assert_within(Duration::from_secs(20), "eight differences of poles");
 }

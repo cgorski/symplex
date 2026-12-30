@@ -296,7 +296,7 @@ pub(crate) fn f64_piece_ends_bound(
 
 /// Can an `f64` quadrature of `body` (in `var`) over `range`, whose ends
 /// have the rounding errors `rounding`, split at
-/// `cuts`, whose nodes were `nodes` and whose estimate is `value`, have
+/// `cuts`, its half-lines in the units `2^units`, whose nodes were `nodes` and whose estimate is `value`, have
 /// seen every place where a term of the integrand has mass, to within
 /// `allowed` (see `mass::f64_run_trusted`)?
 #[allow(clippy::too_many_arguments)]
@@ -307,6 +307,7 @@ pub(crate) fn f64_quadrature_visited(
     range: crate::base::interval::Interval<f64>,
     rounding: crate::base::interval::Interval<f64>,
     cuts: &[f64],
+    units: [i32; 2],
     nodes: &[f64],
     value: f64,
     allowed: f64,
@@ -317,7 +318,7 @@ pub(crate) fn f64_quadrature_visited(
     );
     with_eval_consts(F64_DIGITS, |cc| {
         Ok(mass::f64_run_trusted(
-            arena, body, var, lo, hi, cuts, nodes, value, allowed, cc,
+            arena, body, var, lo, hi, cuts, units, nodes, value, allowed, cc,
         ))
     })
     .is_ok_and(|trusted| trusted)

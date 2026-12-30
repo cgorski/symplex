@@ -31,6 +31,7 @@ use super::quad::{self, End};
 use super::wp::{RM, Wp};
 use crate::base::arena::Arena;
 use crate::base::bigcomplex::Complex;
+use crate::base::func::LibFn;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, f64_to_ratio_exact, ratio_to_bigfloat, ratio_to_f64};
 use crate::base::walk;
@@ -137,6 +138,9 @@ pub(super) struct MassMap {
     cut_short: bool,
     /// `ln` of the mass of the largest layer beyond [`MAX_LAYERS`].
     dropped: f64,
+    /// Terms of both signs, and one of them has no end to its mass (`1/x` at
+    /// 0): the integral converges only where they cancel.
+    opposed: bool,
     sizes: Option<Sizes>,
 }
 
@@ -389,13 +393,212 @@ enum Op {
     Branches(Vec<(usize, Option<usize>)>),
     /// Any other function of the variable: its `f64` value.  The nodes of
     /// its operands show where it may change.
-    Call(Box<dyn Fn(f64) -> f64>, Vec<usize>),
+    Call(Box<dyn Fn(f64) -> f64>, Vec<usize>, Option<Ends>),
     /// The largest (`true`) or the smallest of its operands: in logarithms,
     /// where `max(x, 0)` has a value at `x = e^5000`.
     Extreme(Vec<usize>, bool),
     /// `erfc`, by its asymptotic form for a large argument.
     Erfc(Box<dyn Fn(f64) -> f64>, usize),
     Unread,
+}
+
+/// A function of one operand where the `f64` value at the point `x` says
+/// nothing: for a small operand, and where the value overflows.
+///
+/// `tan x` is 0 in `f64` at `x = e^−800`, and `tan(x − 1)` at `1 + e^−40`: in
+/// a draft `x⁻³·tan x` had a peak at `e^−744`, its end at 0 was not seen, and
+/// `x⁻³·(tan x − x)` over `[0, 1]` was refused as divergent.  `I₀(x)·e^−2x`
+/// was `∞·0` beyond `x = 713`, and refused over `[0, ∞)`.
+struct Ends {
+    operand: usize,
+    /// The function of the operand.
+    of: Box<dyn Fn(f64) -> f64>,
+    /// For a positive and a negative operand: `(ln t, k, value at t)`, the
+    /// function being `value·(y/t)^k` for `|y| < t`.
+    small: [Option<(f64, f64, Signed)>; 2],
+    growth: Option<Growth>,
+}
+
+/// The parity of an integer order.
+#[derive(Clone, Copy)]
+enum Parity {
+    Even,
+    Odd,
+}
+
+/// The functions whose size has a closed form where `f64` has no value: the
+/// leading term of the expansion for a large argument, an upper bound to a
+/// factor of 2 from the arguments on at which it is used.
+#[derive(Clone, Copy)]
+enum Growth {
+    /// `I_ν(y) ~ e^y/√(2πy)` (DLMF 10.40.1); the order, and its parity when
+    /// it is an integer.
+    BesselI(f64, Option<Parity>),
+    /// `K_ν(y) ~ e^−y·√(π/(2y))` (DLMF 10.40.2); the order.
+    BesselK(f64),
+    /// `erfi y ~ e^{y²}/(y√π)`.
+    Erfi,
+    /// `Γ(y + s)` by Stirling's formula; `s`.
+    Gamma(f64),
+    /// `Ei y ~ e^y/y` (DLMF 6.12.2), and half of it for `Shi` and `Chi`; is
+    /// the function odd?
+    ExpInt { half: bool, odd: bool },
+}
+
+impl Growth {
+    fn of(pa: &Arena, node: &ExprNode) -> Option<Growth> {
+        let order = |id: ExprId| {
+            pa.as_num(id)
+                .and_then(ratio_to_f64)
+                .filter(|n| (0.0..=1e6).contains(n))
+        };
+        match node {
+            ExprNode::Gamma(_) => Some(Growth::Gamma(0.0)),
+            ExprNode::Factorial(_) => Some(Growth::Gamma(1.0)),
+            ExprNode::Ei(_) => Some(Growth::ExpInt {
+                half: false,
+                odd: false,
+            }),
+            ExprNode::Lib(f, args) => match (f, args.as_slice()) {
+                (LibFn::BesselI, &[n, _]) => {
+                    let parity = pa.as_num(n).filter(|q| q.is_integer()).map(|q| {
+                        if q.numer().bit(0) {
+                            Parity::Odd
+                        } else {
+                            Parity::Even
+                        }
+                    });
+                    order(n).map(|n| Growth::BesselI(n, parity))
+                }
+                (LibFn::BesselK, &[n, _]) => order(n).map(Growth::BesselK),
+                (LibFn::Erfi, _) => Some(Growth::Erfi),
+                (LibFn::Shi, _) => Some(Growth::ExpInt {
+                    half: true,
+                    odd: true,
+                }),
+                (LibFn::Chi, _) => Some(Growth::ExpInt {
+                    half: true,
+                    odd: false,
+                }),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The function of the operand `a`; `None` where the form does not hold.
+    fn at(self, a: Signed) -> Option<Signed> {
+        use std::f64::consts::PI;
+        let y = a.value().abs();
+        let signed = |odd: bool, l: f64| {
+            Some(Signed {
+                s: if odd { a.s } else { 1.0 },
+                l,
+            })
+        };
+        match self {
+            Growth::BesselI(n, parity) if y >= 600.0 && y >= n * n => {
+                if a.s < 0.0 && parity.is_none() {
+                    return None;
+                }
+                signed(
+                    matches!(parity, Some(Parity::Odd)),
+                    y - 0.5 * (2.0 * PI * y).ln(),
+                )
+            }
+            Growth::BesselK(n) if a.s > 0.0 && y >= 600.0 && y >= n * n => {
+                signed(false, -y - 0.5 * (2.0 * y / PI).ln())
+            }
+            Growth::Erfi if y >= 20.0 => signed(true, y * y - (y * PI.sqrt()).ln()),
+            Growth::Gamma(s) if a.s > 0.0 && y >= 100.0 => {
+                let z = y + s;
+                signed(false, (z - 0.5) * z.ln() - z + 0.5 * (2.0 * PI).ln())
+            }
+            Growth::ExpInt { half, odd } if y >= 600.0 && (a.s > 0.0 || odd) => {
+                signed(odd, y - y.ln() - if half { LN_2 } else { 0.0 })
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Ends {
+    /// Of the function `id` of its one operand `child`, the node `operand`.
+    fn new(
+        pa: &mut Arena,
+        id: ExprId,
+        child: ExprId,
+        operand: usize,
+        cc: &mut Consts,
+    ) -> Option<Ends> {
+        // (A step has no order at 0, and the parts of a complex operand are
+        // not read from its modulus.)
+        if matches!(
+            pa.node(id),
+            ExprNode::Heaviside(_)
+                | ExprNode::Sign(_)
+                | ExprNode::Floor(_)
+                | ExprNode::Ceiling(_)
+                | ExprNode::Re(_)
+                | ExprNode::Im(_)
+                | ExprNode::Arg(_)
+                | ExprNode::Conjugate(_)
+                | ExprNode::DiracDelta(_)
+        ) {
+            return None;
+        }
+        let growth = Growth::of(pa, pa.node(id));
+        let stand = pa.symbol("_mass_operand");
+        let inside = crate::transforms::subs::subs(pa, id, child, stand);
+        let of = function_of(pa, inside, stand, cc)?;
+        // The order at 0 from two values, at the smallest arguments where
+        // both are normal numbers (`I₅(10⁻¹⁵⁰)` is none).
+        let order = |sign: f64| {
+            [-300, -150, -60, -30, -10].into_iter().find_map(|k: i32| {
+                let (t, next) = (10f64.powi(k), 10f64.powi(k + 2));
+                let (v, w) = (of(sign * t), of(sign * next));
+                if !v.is_normal() || !w.is_normal() {
+                    return None;
+                }
+                let slope = (w.abs().ln() - v.abs().ln()) / (next.ln() - t.ln());
+                // (A logarithm counts as a constant.)
+                let near = (2.0 * slope).round() / 2.0;
+                let slope = if (slope - near).abs() < 0.03 {
+                    near
+                } else {
+                    slope
+                };
+                Some((t.ln(), slope, Signed::of(v)))
+            })
+        };
+        let small = [order(1.0), order(-1.0)];
+        Some(Ends {
+            operand,
+            of,
+            small,
+            growth,
+        })
+    }
+
+    /// The value for the operand `a`, where the value `v` at the point itself
+    /// is not to be used.
+    fn read(&self, a: Signed, v: f64) -> Option<Signed> {
+        if a.l < -7.0 {
+            let side = self.small.get(usize::from(a.s < 0.0)).copied().flatten();
+            return match side {
+                Some((t, k, at)) if a.l < t => (a.l > f64::NEG_INFINITY).then_some(Signed {
+                    s: at.s,
+                    l: at.l + k * (a.l - t),
+                }),
+                Some(_) => Some(Signed::of((self.of)(a.value()))),
+                None => None,
+            };
+        }
+        if v.is_finite() && v.abs() > 0.0 {
+            return None;
+        }
+        self.growth.and_then(|g| g.at(a))
+    }
 }
 
 /// A node of a condition; operands are indices within the condition.
@@ -486,10 +689,14 @@ struct Table {
     ops: Vec<Op>,
     /// A sum cancelled to its rounding since this was cleared.
     noise: Cell<bool>,
+    /// The nodes of the last evaluation next to their constant parts.
+    near: RefCell<Vec<Near>>,
     memo: FxHashMap<ExprId, usize>,
     leaves: Vec<Leaf>,
     tests: Vec<Vec<Test>>,
     test_memo: FxHashMap<ExprId, usize>,
+    /// The differences whose signs the conditions read.
+    asked: FxHashSet<usize>,
     /// Some node could not be followed.
     opaque: bool,
 }
@@ -600,6 +807,7 @@ impl Table {
                 | ExprNode::Ne(a, b) => {
                     let d = pa.sub(*a, *b);
                     let d = self.compile(pa, d, var, false, cc);
+                    self.asked.insert(d);
                     match &node {
                         ExprNode::Gt(..) => Test::Positive(d, false),
                         ExprNode::Ge(..) => Test::Positive(d, true),
@@ -727,11 +935,19 @@ impl Table {
                         .collect::<Option<Vec<_>>>()
                         .map(Op::Branches),
                     _ => {
-                        let inside: Vec<usize> = node.children().iter().filter_map(at).collect();
+                        let children: Vec<ExprId> = node.children().to_vec();
+                        let inside: Vec<usize> = children.iter().filter_map(at).collect();
                         let erfc = matches!(node, ExprNode::Erfc(_));
+                        let mut moving = children.iter().copied().filter(|&c| of(c) != Some(0));
+                        let ends = match (moving.next(), moving.next()) {
+                            (Some(c), None) if !erfc => {
+                                at(&c).and_then(|operand| Ends::new(pa, id, c, operand, cc))
+                            }
+                            _ => None,
+                        };
                         function_of(pa, id, var, cc).map(|f| match inside.first() {
                             Some(&c) if erfc => Op::Erfc(f, c),
-                            _ => Op::Call(f, inside),
+                            _ => Op::Call(f, inside, ends),
                         })
                     }
                 };
@@ -756,7 +972,7 @@ impl Table {
                 continue;
             }
             match self.ops.get(i) {
-                Some(Op::Add(cs) | Op::Mul(cs) | Op::Call(_, cs) | Op::Extreme(cs, _)) => {
+                Some(Op::Add(cs) | Op::Mul(cs) | Op::Call(_, cs, _) | Op::Extreme(cs, _)) => {
                     stack.extend(cs);
                 }
                 Some(Op::PowOf(a, b)) => stack.extend([*a, *b]),
@@ -841,6 +1057,9 @@ impl Table {
         zero: Option<usize>,
         at: &mut [Signed],
     ) {
+        let mut near = self.near.borrow_mut();
+        near.clear();
+        near.resize(self.ops.len(), None);
         for &i in nodes {
             let get = |k: usize| at.get(k).copied().unwrap_or(UNREAD);
             let v = match self.ops.get(i) {
@@ -848,11 +1067,21 @@ impl Table {
                 Some(Op::Const(c)) => *c,
                 Some(Op::Leaf(k)) => shifted.get(*k).map_or(UNREAD, |s| s.value(u)),
                 Some(Op::Add(cs)) => {
-                    let v = Signed::sum(cs.iter().map(|&c| get(c)));
-                    let top = cs
+                    let mut v = Signed::sum(cs.iter().map(|&c| get(c)));
+                    let mut top = cs
                         .iter()
                         .map(|&c| get(c).l)
                         .fold(f64::NEG_INFINITY, f64::max);
+                    // (Constants that cancel leave what the terms deviate from
+                    // them: `e^x − 1`.)
+                    // (Not for the sign a condition asks: the cuts that its
+                    // rounding makes serve Gauss–Legendre.)
+                    if v.l < top - 20.0 * LN_2 && !self.asked.contains(&i) {
+                        let (constant, (rest, largest), size) = self.parts(cs, &near, at);
+                        if size > 0.0 && constant.abs() <= 0.0 {
+                            (v, top) = (rest, largest);
+                        }
+                    }
                     // (Two terms are subtracted by `exp_m1` of the difference
                     // of their logarithms.)
                     let exact = cs.len() == 2 && top.abs() < 1.0;
@@ -874,15 +1103,22 @@ impl Table {
                         _ => get(*c).value(),
                     },
                 },
-                Some(Op::Ln(c)) => Signed::of(get(*c).l),
+                Some(Op::Ln(c)) => match near.get(*c).copied().flatten() {
+                    Some((base, d)) if base.total_cmp(&1.0).is_eq() => ln_1p(d),
+                    _ => Signed::of(get(*c).l),
+                },
                 Some(Op::Abs(c)) => Signed { s: 1.0, ..get(*c) },
                 Some(Op::Sinh(c)) => {
                     let v = get(*c);
                     let y = v.value().abs();
-                    // `(1 − e^{−2y})·e^y/2`.
+                    // `(1 − e^{−2y})·e^y/2`, and `y` where that underflows.
                     Signed {
                         s: v.s,
-                        l: y - LN_2 + (-(-2.0 * y).exp_m1()).ln(),
+                        l: if v.l < -20.0 {
+                            v.l
+                        } else {
+                            y - LN_2 + (-(-2.0 * y).exp_m1()).ln()
+                        },
                     }
                 }
                 Some(Op::Cosh(c)) => {
@@ -897,7 +1133,11 @@ impl Table {
                     let y = v.value().abs();
                     Signed {
                         s: v.s,
-                        l: (-(-2.0 * y).exp_m1()).ln() - (-2.0 * y).exp().ln_1p(),
+                        l: if v.l < -20.0 {
+                            v.l
+                        } else {
+                            (-(-2.0 * y).exp_m1()).ln() - (-2.0 * y).exp().ln_1p()
+                        },
                     }
                 }
                 Some(Op::Oscillation(y)) => Signed {
@@ -928,7 +1168,12 @@ impl Table {
                         }
                     })
                     .unwrap_or(UNREAD),
-                Some(Op::Call(f, _)) => Signed::of(f(x)),
+                Some(Op::Call(f, _, ends)) => {
+                    let v = f(x);
+                    ends.as_ref()
+                        .and_then(|e| e.read(get(e.operand), v))
+                        .unwrap_or_else(|| Signed::of(v))
+                }
                 Some(Op::Erfc(f, c)) => {
                     let y = get(*c).value();
                     if y > 20.0 {
@@ -945,7 +1190,86 @@ impl Table {
             if let Some(slot) = at.get_mut(i) {
                 *slot = v;
             }
+            let there = self
+                .near_of(i, shifted, u, &near, at)
+                .filter(|_| zero != Some(i));
+            if let Some(slot) = near.get_mut(i) {
+                *slot = there;
+            }
         }
+    }
+
+    /// The node `i` next to its constant part, from its operands' (`near`) and
+    /// their values.  `ln(1 + x)` and `e^x − 1` are the deviations of their
+    /// operands from 1, which `f64` has at every distance `e^u`; the sums
+    /// themselves are 0 below `u = −745`, `ln(1 + x²)` below `−372`.  `1/x`
+    /// had an edge there that is none, and `1/ln(1 + x) − 1/x` over `[0, 1]`
+    /// was cut into 15 pieces next to `2⁻¹⁰⁷⁴`, evaluated at more than a
+    /// thousand bits (31 s; 0.00 s in 0.60.1).
+    fn near_of(&self, i: usize, shifted: &[Shifted], u: f64, near: &[Near], at: &[Signed]) -> Near {
+        let of = |k: usize| near.get(k).copied().flatten();
+        let (base, d) = match self.ops.get(i)? {
+            Op::Const(c) => (c.value(), NOTHING),
+            Op::Leaf(k) => {
+                let s = shifted.get(*k).filter(|s| s.im.is_empty())?;
+                let (first, c) = s.re.first()?;
+                if *first > 0.0 {
+                    return None;
+                }
+                let rest = s.re.iter().skip(1).map(|(k, a)| Signed {
+                    s: a.s * c.s,
+                    l: a.l + k * u - c.l,
+                });
+                (c.value(), Signed::sum(rest))
+            }
+            Op::Mul(cs) => cs.iter().try_fold((1.0, NOTHING), |(b, d), &c| {
+                let (base, e) = of(c)?;
+                let both = product([d, e].into_iter());
+                Some((b * base, Signed::sum([d, e, both].into_iter())))
+            })?,
+            Op::Pow(b, e) => {
+                let (base, d) = of(*b).filter(|(base, _)| *base > 0.0)?;
+                (base.powf(*e), exp_m1(times(ln_1p(d), *e)))
+            }
+            Op::Exp(c) => match of(*c) {
+                Some((base, d)) => (base.exp(), exp_m1(times(d, base))),
+                None => {
+                    let y = at.get(*c).copied().filter(|y| y.l < 0.0)?;
+                    (1.0, exp_m1(y))
+                }
+            },
+            Op::Add(cs) => {
+                let (constant, rest, size) = self.parts(cs, near, at);
+                if constant.abs() <= 4.0 * f64::EPSILON * size {
+                    return None;
+                }
+                (constant, times(rest.0, 1.0 / constant))
+            }
+            _ => return None,
+        };
+        (base.is_normal() && d.l < 0.0).then_some((base, d))
+    }
+
+    /// The sum of the constant parts of `cs`, the sum of what they deviate
+    /// from them with the size of its largest part, and the size of the
+    /// largest constant part.
+    fn parts(&self, cs: &[usize], near: &[Near], at: &[Signed]) -> (f64, (Signed, f64), f64) {
+        let of = |k: usize| near.get(k).copied().flatten();
+        // (The largest first: `1 − 10⁻²⁰ − 1` is not 0.)
+        let mut constants: Vec<f64> = cs.iter().filter_map(|&c| of(c)).map(|(b, _)| b).collect();
+        constants.sort_by(|a, b| b.abs().total_cmp(&a.abs()));
+        let rest = cs.iter().map(|&c| match of(c) {
+            Some((b, d)) => times(d, b),
+            None => at.get(c).copied().unwrap_or(UNREAD),
+        });
+        (
+            constants.iter().sum(),
+            (
+                Signed::sum(rest.clone()),
+                rest.map(|r| r.l).fold(f64::NEG_INFINITY, f64::max),
+            ),
+            constants.first().map_or(0.0, |c| c.abs()),
+        )
     }
 
     /// The orders of `nodes` at the anchor of `shifted` (`far`: at infinity
@@ -962,9 +1286,16 @@ impl Table {
                 ks.fold(f64::INFINITY, f64::min)
             }
         };
+        // (`e^x − 1` next to 0 has not the order of its terms.)
+        let cancelled = |i: usize, cs: &[usize]| {
+            let l = |k: usize| at.get(k).map_or(f64::NAN, |v| v.l);
+            let top = cs.iter().map(|&c| l(c)).fold(f64::NEG_INFINITY, f64::max);
+            !far && l(i) < top - 20.0 * LN_2
+        };
         for &i in nodes {
             let get = |k: usize| out.get(k).copied().unwrap_or(Order::Unknown);
             let v = match self.ops.get(i) {
+                Some(Op::Add(cs)) if cancelled(i, cs) => Order::Unknown,
                 Some(Op::Const(_)) => FLAT,
                 Some(Op::Leaf(k)) => match shifted.get(*k) {
                     Some(s) if s.im.is_empty() && !s.re.is_empty() => Order::Power {
@@ -1074,6 +1405,31 @@ fn product(factors: impl Iterator<Item = Signed>) -> Signed {
         let l = a.l + b.l;
         Signed { s: a.s * b.s, l }
     })
+}
+
+/// A node that is `base·(1 + d)` next to an anchor: `base` its constant part.
+type Near = Option<(f64, Signed)>;
+
+/// `ln(1 + d)`.
+fn ln_1p(d: Signed) -> Signed {
+    if d.l < -37.0 {
+        d
+    } else {
+        Signed::of(d.value().ln_1p())
+    }
+}
+
+/// `e^y − 1`.
+fn exp_m1(y: Signed) -> Signed {
+    if y.l < -37.0 {
+        y
+    } else {
+        Signed::of(y.value().exp_m1())
+    }
+}
+
+fn times(a: Signed, k: f64) -> Signed {
+    product([a, Signed::of(k)].into_iter())
 }
 
 /// `b^e` (its modulus for a negative `b` and a broken `e`).
@@ -1489,7 +1845,7 @@ pub(super) fn mass_map(
                 }
                 Some(Op::Pow(c, e)) if !(0.0..=4.0).contains(e) => sharpened.push(*c),
                 Some(Op::PowOf(b, e)) => sharpened.extend([*b, *e]),
-                Some(Op::Call(_, cs) | Op::Extreme(cs, _)) => sharpened.extend(cs),
+                Some(Op::Call(_, cs, _) | Op::Extreme(cs, _)) => sharpened.extend(cs),
                 _ => {}
             }
         }
@@ -1879,7 +2235,7 @@ pub(super) fn mass_map(
                         Some(
                             Op::Tanh(c) | Op::Erfc(_, c) | Op::Exp(c) | Op::Sinh(c) | Op::Cosh(c),
                         ) => Some(*c),
-                        Some(Op::Call(_, cs)) => cs.first().copied(),
+                        Some(Op::Call(_, cs, _)) => cs.first().copied(),
                         _ => None,
                     };
                     let Some(Op::Leaf(k)) = operand.and_then(|c| table.ops.get(c)) else {
@@ -2022,6 +2378,8 @@ pub(super) fn mass_map(
         single,
         cut_short,
         dropped,
+        // (Of any size: `10⁻³⁰/x` diverges.)
+        opposed: signs == [true, true] && edge > f64::NEG_INFINITY,
         sizes,
     })
 }
@@ -2034,6 +2392,8 @@ pub(super) struct Sizes {
     terms: Vec<Term>,
     /// The leaves in the distance from 0, upwards and downwards.
     shifted: [Vec<Shifted>; 2],
+    /// It holds functions taken whole.
+    calls: bool,
     at: RefCell<Vec<Signed>>,
     /// `ln` of the distance from 0 beyond which a size is read: four times
     /// that of every anchor, so that no polynomial cancels there.
@@ -2053,10 +2413,16 @@ impl Sizes {
             return None;
         }
         let used = |i: usize| terms.iter().any(|t| !t.whole && t.nodes.contains(&i));
-        let read = |(i, op): (usize, &Op)| !matches!(op, Op::Call(..) | Op::Unread) || !used(i);
+        let read = |(i, op): (usize, &Op)| match op {
+            Op::Unread => !used(i),
+            // (A function whose size is known where `f64` has none.)
+            Op::Call(_, _, ends) => !used(i) || ends.as_ref().is_some_and(|e| e.growth.is_some()),
+            _ => true,
+        };
         if !table.ops.iter().enumerate().all(read) {
             return None;
         }
+        let calls = table.ops.iter().any(|op| matches!(op, Op::Call(..)));
         let zero = pa.zero;
         let mut side = |up: bool| {
             table
@@ -2066,11 +2432,16 @@ impl Sizes {
                 .collect::<Option<Vec<Shifted>>>()
         };
         let shifted = [side(true)?, side(false)?];
+        // (A complex polynomial counts by its modulus: no operand.)
+        if calls && shifted.iter().flatten().any(|s| !s.im.is_empty()) {
+            return None;
+        }
         let at = RefCell::new(vec![UNREAD; table.ops.len()]);
         Some(Sizes {
             table,
             terms,
             shifted,
+            calls,
             at,
             beyond: f64::INFINITY,
         })
@@ -2078,10 +2449,12 @@ impl Sizes {
 
     /// `log₂` of a bound on the integrand's size at `x`, from the sum of its
     /// terms' sizes, when that lies below the exponent range by its `f64`
-    /// logarithm.  Every step is a sum, a product or a multiple of
-    /// logarithms, each to a relative `2⁻⁵²`; the bound leaves a relative
-    /// `10⁻⁹`.
-    pub(super) fn below_range(&self, x: &BigFloat) -> Option<f64> {
+    /// logarithm, or below `small` (`log₂` of what counts as nothing there:
+    /// `I₀(x)·e^{−x − x/10⁶}` at `x = 10¹³`, whose first factor overflows).
+    /// Every step is a sum, a product or a multiple of logarithms, each to a
+    /// relative `2⁻⁵²`; the bound leaves a relative `10⁻⁹`, and `2⁻⁴⁸` of the
+    /// largest logarithm on the way (`x − x·(1 + 10⁻⁶)`).
+    pub(super) fn below(&self, x: &BigFloat, small: f64) -> Option<f64> {
         if x.is_zero() {
             return None;
         }
@@ -2094,8 +2467,14 @@ impl Sizes {
         let mut top = f64::NEG_INFINITY;
         let place = f64_of(x).unwrap_or(f64::NAN);
         for term in self.terms.iter().filter(|t| !t.whole) {
+            self.table.noise.set(false);
             self.table
                 .values(&term.nodes, shifted, u, place, None, &mut at);
+            // (Terms that cancel to the rounding of their logarithms have no
+            // size here: `√(x² + 1) − x` is no 0 at `x = 10¹⁰`.)
+            if self.calls && self.table.noise.get() {
+                return None;
+            }
             if term
                 .conditions
                 .iter()
@@ -2109,13 +2488,27 @@ impl Sizes {
                     .map(|&f| at.get(f).copied().unwrap_or(UNREAD)),
             )
             .l;
-            if l.is_nan() {
+            // (A function that is 0 in `f64` may have underflowed.)
+            let unread = |&i: &usize| {
+                matches!(self.table.ops.get(i), Some(Op::Call(..)))
+                    && at.get(i).is_none_or(|v| !v.l.is_finite())
+            };
+            if l.is_nan() || term.nodes.iter().any(unread) {
                 return None;
             }
-            top = top.max(l);
+            // (Each term with its own rounding: a Gaussian's `−10³³` is none
+            // of `cosh⁻²`'s.)
+            let rounded = term
+                .nodes
+                .iter()
+                .filter_map(|&i| at.get(i))
+                .map(|v| v.l.abs())
+                .filter(|l| l.is_finite())
+                .fold(0.0, f64::max);
+            top = top.max(l + rounded * (-48f64).exp2());
         }
         let lg = (top * LOG2_E * (1.0 - 1e-9)).max(-1e300) + 8.0;
-        (lg < 0.99 * accuracy::UNDERFLOW).then_some(lg)
+        (lg < (0.99 * accuracy::UNDERFLOW).max(small)).then_some(lg)
     }
 }
 
@@ -2471,12 +2864,22 @@ fn search(
 ) {
     let limit = top.unwrap_or(f64::INFINITY).min(stop);
     let grid = grid(limit);
-    let values: Vec<f64> = grid.iter().map(|&u| mass(u)).collect();
+    // (To `2^−20`: on a plateau, `x⁻²·erf x` next to 0, the rounding made a
+    // dozen maxima, each a cut.)
+    let level = |m: f64| (m * 1_048_576.0).round() / 1_048_576.0;
+    let values: Vec<f64> = grid.iter().map(|&u| level(mass(u))).collect();
     let low = f64::NEG_INFINITY;
     let get = |v: &[f64], i: Option<usize>| i.and_then(|i| v.get(i)).copied();
     for (i, (&u, &m)) in grid.iter().zip(&values).enumerate() {
         let before = get(&values, i.checked_sub(1)).unwrap_or(low);
         let after = get(&values, Some(i + 1)).unwrap_or(low);
+        if m == before && m == after && m.is_finite() {
+            // (As much on every scale within 40 nats, `1/x`: no place.)
+            if [u - 40.0, u + 40.0].iter().all(|&v| level(mass(v)) == m) {
+                *lost = lost.max(m);
+            }
+            continue;
+        }
         if m == low || m < before || m < after || (m == before && m == after) {
             continue;
         }
@@ -2484,8 +2887,10 @@ fn search(
         if i == 0 || (last && !limit.is_finite()) || !m.is_finite() {
             // (Still rising there: the maximum beyond may have any size, or
             // the integral diverges.)
+            // (Not falling at `e^−5000`: `10⁻¹⁷⁵/x` diverges as well.  A size
+            // of `e^−10²⁰⁰` does not tell the distance.)
             let next = if last { before } else { after };
-            *lost = if m > next + 1.0 {
+            *lost = if m > next + 1.0 || (i == 0 && !last && m.abs() < 1e12) {
                 f64::INFINITY
             } else {
                 lost.max(m)
@@ -2638,6 +3043,20 @@ pub(super) fn guide(
         .collect::<Option<Vec<ExprId>>>()?;
     let fall = (prec.saturating_sub(40).max(40)) as f64 * LN_2;
     let map = mass_map(pa, body, var, lo, hi, &also, fall, cc)?;
+    // Terms that leave `10⁻⁸⁰/x` at an end: no node's value shows that.
+    let diverges = map.opposed && {
+        let mut near = |p: ExprId| {
+            real_constant(pa, p, 64, cc)
+                .and_then(|v| f64_of(&v).ok())
+                .unwrap_or(f64::NAN)
+        };
+        let low = lo.map_or(f64::NEG_INFINITY, &mut near);
+        let high = hi.map_or(f64::INFINITY, &mut near);
+        let mut points = vec![low, high];
+        points.extend(also.iter().map(|&p| near(p)));
+        let mut f = quad::Integrand::new(pa, body, var);
+        head_persists(&mut f, &points, low, high, f64::INFINITY, 1e-6, cc)
+    };
     // A breakpoint and the root of a polynomial may be one number in two
     // forms: the anchor of a layer there is the breakpoint.  In a draft both
     // stayed, `2^−190` apart by their roundings, and no node of the piece
@@ -2844,7 +3263,7 @@ pub(super) fn guide(
             )
             .map(|(a, lg)| (as_end(a), lg))
             .collect(),
-        beyond_reach: map.beyond_reach || map.cut_short || map.dropped.is_finite(),
+        beyond_reach: diverges || map.beyond_reach || map.cut_short || map.dropped.is_finite(),
         sizes: map.sizes,
         complete: map.complete,
     })
@@ -3014,8 +3433,8 @@ fn magnifies(pa: &Arena, body: ExprId, var: ExprId, cc: &mut Consts) -> bool {
 }
 
 /// Can an `f64` quadrature of `body` (in `var`) from `lo` to `hi`, whose
-/// nodes were `nodes` and whose cuts were `cuts`, have seen the integral to
-/// within `allowed`?  Not when the integrand's constants leave the range of
+/// nodes were `nodes` and whose cuts were `cuts`, its half-lines in the units
+/// `2^units`, have seen the integral to within `allowed`?  Not when the integrand's constants leave the range of
 /// `f64`, and not when fewer than [`VISITS`] nodes lie within two
 /// half-widths of a place where a term keeps more than a sixteenth of
 /// `allowed`, or a place is too narrow for `f64` positions.  Only positions
@@ -3032,6 +3451,7 @@ pub(super) fn f64_run_trusted(
     lo: f64,
     hi: f64,
     cuts: &[f64],
+    units: [i32; 2],
     nodes: &[f64],
     value: f64,
     allowed: f64,
@@ -3073,6 +3493,15 @@ pub(super) fn f64_run_trusted(
     if map.beyond_reach {
         return false;
     }
+    if map.opposed {
+        let mut f = quad::Integrand::new(&pa, body, var);
+        let mut points = vec![lo.min(hi), lo.max(hi)];
+        points.extend(cuts);
+        if head_persists(&mut f, &points, lo.min(hi), lo.max(hi), allowed, 0.01, cc) {
+            debug!("evalf: terms that are not integrable by themselves do not cancel");
+            return false;
+        }
+    }
     // The places the map left out were not checked: in a draft the sum of 30
     // Laplace densities far apart, more than its layers, lost seven of them.
     if map.cut_short {
@@ -3109,8 +3538,9 @@ pub(super) fn f64_run_trusted(
             None => 0.0,
         };
         let (first, last) = (outer(cuts.first(), hi), outer(cuts.last(), lo));
-        let beyond = (hi == f64::INFINITY && place - last > FAR)
-            || (lo == f64::NEG_INFINITY && first - place > FAR);
+        let [low, high] = units.map(|k| FAR * f64::from(k).exp2());
+        let beyond = (hi == f64::INFINITY && place - last > high)
+            || (lo == f64::NEG_INFINITY && first - place > low);
         if beyond {
             debug!(place, "evalf: a layer far out on a half-line of an f64 run");
             return false;
@@ -3151,6 +3581,62 @@ pub(super) fn f64_run_trusted(
         }
     }
     true
+}
+
+/// Does the integrand `f` keep more than `allowed` within `2⁻¹¹²` of one of
+/// `points` (on the sides inside `[lo, hi]`), by two values there: terms that
+/// were to cancel do not?  `f64` nodes stop short of it: in a draft
+/// `x⁻²·(tan x − x·(1 + 10⁻²⁰))` over `[0, 1]`, which diverges, was
+/// `0.213075905465` with 12 digits, as the same with `sin` was before.
+fn head_persists(
+    f: &mut quad::Integrand<'_>,
+    points: &[f64],
+    lo: f64,
+    hi: f64,
+    allowed: f64,
+    slowest: f64,
+    cc: &mut Consts,
+) -> bool {
+    // (At `2⁻¹²⁸` and `2⁻¹¹²`, and for a rest of `10⁻⁸⁰` at `2⁻⁵¹²` and
+    // `2⁻⁴⁹⁶`; heads that cancel to the seventh power keep a value there.)
+    let steps = [(1024, [-128, -112]), (4096, [-512, -496])];
+    let places = points.iter().filter(|p| p.is_finite());
+    places
+        .flat_map(|&p| steps.map(|s| (p, s)))
+        .any(|(p, (bits, steps))| {
+            let x = crate::base::bigfloat::from_f64(p, bits);
+            [true, false].into_iter().any(|above| {
+                if (above && p >= hi) || (!above && p <= lo) {
+                    return false;
+                }
+                let sizes: Vec<(f64, f64)> = steps
+                    .into_iter()
+                    .filter_map(|k| {
+                        let h = quad::scale2(&quad::small(1), k);
+                        let at = if above {
+                            x.add(&h, bits, RM)
+                        } else {
+                            x.sub(&h, bits, RM)
+                        };
+                        let v = f.eval(&at, accuracy::EXACT, &mut Wp::new(bits, cc)).ok()?;
+                        let size = accuracy::lg_abs(&v.mid);
+                        (!v.err.is_unknown() && size > v.err.joint())
+                            .then_some((f64::from(k), size))
+                    })
+                    .collect();
+                // `h·|f(h)|` at the two smallest steps `h`, and by the power of
+                // `h` between them the mass closer than the second.
+                let [(h, a), (k, b), ..] = sizes.as_slice() else {
+                    return false;
+                };
+                let (near, next) = (h + a, k + b);
+                let sigma = (next - near) / (k - h);
+                // (A power of `h` this small is `1/h` with something added.)
+                near.is_finite()
+                    && next.is_finite()
+                    && (sigma <= slowest && next > -900.0 || next - sigma.log2() > allowed.log2())
+            })
+        })
 }
 
 /// The cuts of the map for a second `f64` run of `body` (in `var`) from `lo`

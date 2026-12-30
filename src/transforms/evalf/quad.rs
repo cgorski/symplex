@@ -1573,11 +1573,13 @@ impl<'a> Quad<'a> {
                     // No value at the node, and by the logarithms of its terms
                     // the integrand lies below the exponent range there: an
                     // underflow (`e^{−z}/(1 + e^{−z})²` at `z = −10¹⁰`, whose
-                    // parts overflow).  At the last precision only: there the
-                    // node's place is known as well as it can be.
+                    // parts overflow), or its weighted size below the error
+                    // the node may have.  At the last precision only: there
+                    // the node's place is known as well as it can be.
+                    let small = budget - lg(&placed.w) - 1.0;
                     if placed.which.is_none()
                         && let Some(size) =
-                            self.sizes.as_ref().and_then(|s| s.below_range(&placed.x))
+                            self.sizes.as_ref().and_then(|s| s.below(&placed.x, small))
                     {
                         return Ok(Term {
                             value: c_zero(psum),

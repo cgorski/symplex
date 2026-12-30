@@ -8,7 +8,7 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
-## [0.61.0] - 2026-12-29
+## [0.61.0] - 2026-12-30
 
 A release of corrections, with two additions to the interface.  The most
 serious first.  **A numeric integral could miss a part of its integrand and
@@ -106,8 +106,9 @@ changed, and what a caller should do where there is something to do.
 - **A numeric integral that cannot be vouched for is an error, and an
   estimate decides nothing.**  Before: a value, right or not.  After: an error
   where the place of the integrand's mass cannot be reached or not be shown to
-  have been sampled.  Some right values are lost with it: 99 calls of 23,539 in
-  the benchmark, 12 calls of 5,500 random ordinary integrands (*Known issues*).
+  have been sampled.  Some right values are lost with it: 106 calls of 24,316
+  in the benchmark, 5 of 11,000 on random ordinary integrands, and a few
+  textbook integrals, which are listed under *Known issues*.
   `is_zero`, `is_nonzero` and `equals` of an expression that holds an
   unevaluated definite integral are `None`: the estimate was read as a proof.
   The error that `integrate_numeric_with` states is larger than before (16
@@ -195,14 +196,16 @@ independent computation (mpmath, exact arithmetic, SymPy).
   `LogNormal(−300, 1)` was `0` and is `1`; `10⁴·exp(−10⁴x) + 1` over `[0, 1]`
   was `1` and is `2`; `exp(−10⁴(sin x + 1/3)²)` over `[−π, π]` was `0.0188` and
   is `0.0376`.  The quadratures compared two rules that had both stepped over
-  the same part and therefore agreed.  Of 23,539 calls on 10,235 integrals with
-  known values, 3,241 were wrong and none is; 1,808 refusals became right
-  values.
+  the same part and therefore agreed.  Of 24,316 calls on 10,494 integrals with
+  known values, made to be hard, 3,390 were wrong and none is; 1,862 refusals
+  became right values.
 - `integrate_numeric` of `exp(sin(x + 10^17))` over `[0, 10]` was `9.0542` and
   is `11.0857`: a wave so far out is not evaluated in `f64` any more.
 - `integrate_numeric_decimal` with `QuadRule::GaussLegendre` prints only digits
-  that the default rule confirms.  Of 3,343 integrals 760 were wrong by this
-  rule, none is.
+  that the default rule confirms.  Of 3,601 integrals 821 were wrong by this
+  rule; 3 still are (*Known issues*).
+- An integral that diverges at an end by a rest that almost cancels is refused:
+  `(sin(x) − x·(1 + 10^-20))/x²` over `[0, 1]` was `−0.0813`.
 - **Double precision is asked whether it holds the integrand.**  Up to 18
   digits a numeric integral is first tried in `f64`.  Its rule estimated its own
   error, and nobody asked whether the integrand survives the rounding:
@@ -211,8 +214,8 @@ independent computation (mpmath, exact arithmetic, SymPy).
   was `524288` and is `1/2`; the standardized density of `Triangular(A, A + 1,
   A + 1/3)` for `A = 10^17` had the total mass 3.  A running bound of the
   rounding is part of the error now, and beyond the tolerance the
-  arbitrary-precision quadrature decides.  Of 610 such integrals (two calls
-  each) 344 calls were wrong and none is.
+  arbitrary-precision quadrature decides.  Of 2,460 calls on 820 such
+  integrals 507 were wrong and none is.
 - Moments of order statistics, of functions of a normal variable and of
   truncated laws are computed faster: a constant of the integrand that is itself
   an integral is computed once.
@@ -364,10 +367,12 @@ independent computation (mpmath, exact arithmetic, SymPy).
 - The integral of the density of the first of two draws from `ChiSquared(61)`
   over `[0, ∞)`: 1.1 s → 0.02 s.  It was the slow input of both red nights since
   0.60.1.
-- **Slower:** numeric integrals, which now look before they sample: the median
-  of `integrate_numeric` on the benchmark goes from 4 to 7 ms and of 12 digits
-  from 127 to 150 ms; 205 right values take more than a second longer.  Calls
-  over 10 s fall from 71 to 42.
+- **Slower:** numeric integrals, which now look before they sample.  The median
+  of `integrate_numeric` on the benchmark goes from 4 to 7 ms; at 12 digits it
+  falls from 135 to 119 ms, and the slowest hundredth falls in both (2.0 → 1.7
+  s, 2.8 → 1.9 s).  Of 20,988 calls 784 are slower by more than a fifth and
+  0.3 s, and 1,197 are faster by as much.  Single rare inputs are much slower
+  (*Known issues*).
   Limits at 0, which check more functions for poles: the 200,000 of the golden
   corpus take 140 s instead of 125 s (12 %), `series` 3 % and all 31
   operations together 0.9 % more.  40 results of the 6.2 million are the same
@@ -414,12 +419,22 @@ independent computation (mpmath, exact arithmetic, SymPy).
 - **Numeric integrals are estimates.**  Two rules agree, and every place where a
   term of the integrand is known to concentrate was sampled; that is a check,
   not a proof.  An integrand with a narrow feature that its formula does not
-  show can still be misjudged.  Refused although the value exists, with
-  ordinary parameters: `1 − exp(−exp(−(x − c)²))` over the real line for `c =
-  50`, `ln(cosh(x/30)) − x/30 + ln 2` over `[0, ∞)`, some products with `1 −
-  tanh(a·x)` and `1/(1 + e^…)`.  Sums of 20 and more narrow terms can take more
-  than 10 s.  The error `integrate_numeric_with` states was smaller than the
-  true one in 15 of the test integrals (the values were right to `1.2·10⁻⁹`).
+  show can still be misjudged.  The error `integrate_numeric_with` states was
+  smaller than the true one in 10 of 3,601 test integrals (the values were right to
+  `1.2·10⁻⁹`).  `QuadRule::GaussLegendre` at 12 digits answers 0 for an integral
+  of size `10⁻²⁵` and less.
+- **Numeric integrals that 0.60.1 answered and this release refuses.**  Over `[0,
+  1]`: `atanh(x)/x`, `elliptic_k(x)`, `x^2/(1 - cos(x))`, `(1 - x/tan(x))/x^2`,
+  `sqrt((tan(x) - x)/x^3)`.  Over the real line `1 - exp(-exp(-(x -
+  50)^2))`, over `[0, ∞)` `ln(cosh(x/30)) - x/30 + ln(2)`.  Their terms cancel or grow
+  so that it is not shown that every place was sampled.  Leaving out a small
+  piece next to the singular end gives most of them.
+- **Numeric integrals that are slower.**  Ten of 114 saved inputs of the
+  statistics fuzzer, among them the first moment of a log-normal law with `σ =
+  11` (0.3 → 2.9 s); the 114 together take 1,310 s instead of 1,441 s.  The mean
+  of the second of three normal draws at 12 digits took 1.7 s in one form of
+  the integral and takes more than a minute.  Sums of 20 and more narrow terms
+  can take more than 10 s.
 - **Definite integrals with parameters that are still refused.**  A quadratic
   denominator (`x² + a·x + b`, `a·x² + b·(1 − x²)` with positive `a`, `b`);
   two different lines under functions that are not rational; an answer that
@@ -475,12 +490,11 @@ independent computation (mpmath, exact arithmetic, SymPy).
   integral in which its time went is fast now (*Performance*): the
   whole input takes 0.11 s in a plain build, where 0.60.1 takes 4.0 s.
 - **The campaign on the candidates of this release** (the sanitizer build, 48
-  processes, half of the nightly job's time limit, inside the envelope).  With
-  everything but the numeric integral it failed ten checks, nine of them the
-  numeric integral; with it, the first run failed none and the second one, a
-  second moment of a mixture, which is repaired (*Statistics*).  Slow inputs
-  remain, as in 0.60.1: characteristic functions of F and log-normal laws, far
-  quantiles of negative binomial laws, moments of order statistics.
+  processes, half of the nightly job's time limit, inside the envelope).
+  Before the repair of the numeric integral it failed ten checks, nine of them
+  because of it; on the candidate it failed none.  Slow inputs remain, as in
+  0.60.1: characteristic functions of F and log-normal laws, far quantiles of
+  negative binomial laws, moments of order statistics.
 - **The campaign that 0.60.1 announced as still to be run** (its *Known
   issues*, "The nightly run of `fuzz_stats`, honestly") was run on the
   library code of the release: the sanitizer build, 48 processes, half of
@@ -517,14 +531,17 @@ Each group of changes was measured on its own, against the library code of
   became a refusal.
 - **Inequalities**: 8,308 cases, membership at about 35 points each: 1,769
   wrong sets → 0, 2,393 refusals → right answers, 9 right answers → refusals.
-- **Numeric integrals**: 10,235 integrals (mixtures of eleven families of laws
-  at everyday and at extreme scales, integrands that are no densities, finite
-  ranges, narrow steps, sums of many terms), 23,539 calls at `f64`, 12 and 30
-  digits: 3,241 wrong → 0, 4,193 refused → 2,959, 1,808 refusals → right values,
-  102 right values → refused or not finished in 60 s.  Through the other four
-  entries (3,343 integrals each): 760, 689, 623 and 619 wrong → 0.  5,500 random
-  ordinary integrands: no value differs, 12 calls that were answered are
-  refused.
+- **Numeric integrals**: 10,494 integrals made to be hard (mixtures of eleven
+  families of laws at everyday and at extreme scales, integrands that are no
+  densities, finite ranges, narrow steps, sums of many terms, cancellation in
+  `f64`), 24,316 calls at `f64`, 12 and 30 digits: 3,390 wrong → 0, 1,862
+  refusals → right values, 106 right values → refused or not finished in 60 s.
+  Moments of laws, 5,416 calls: 118 wrong → 0, 251 refusals → values, 7 values →
+  refusals.  Through the other four entries (3,601 integrals each): 821, 762, 686
+  and 683 wrong → 3, 0, 0 and 0.  5,500 random ordinary integrands, 11,000
+  calls: no value differs, 9 calls that were answered are refused, 4 of them
+  rightly (the integral diverges).  164 textbook integrals, 492 calls: none
+  wrong before or after, 17 won and 12 lost.
 - **Definite integrals with parameters** (issue #10): on four sets of 800 to
   4,424 cases, right answers 153 → 336, 548 → 1,391, 27 → 608 and 850 → 1,020;
   wrong 2 → 0.  No divergent integral was given a value, and no value became a
