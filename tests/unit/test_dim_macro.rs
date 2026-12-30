@@ -235,12 +235,13 @@ fn dim_power_electrical() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Constants: pi, E
+// Constants: pi and E are the caller's variables
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
 fn dim_pi_is_dimensionless() {
     let ctx = Context::new();
+    let pi = Dimensionless::from_ex(ctx.pi());
     let d: Dimensionless = symplex::dim!(ctx, Dimensionless: pi);
     assert_eq!(format!("{}", d.inner()), "pi");
 }
@@ -249,6 +250,7 @@ fn dim_pi_is_dimensionless() {
 fn dim_pi_times_length_squared_is_area() {
     let ctx = Context::new();
     let r = Length::symbol(&ctx, "r");
+    let pi = Dimensionless::from_ex(ctx.pi());
     let circle_area: Area = symplex::dim!(ctx, Area: pi * r^2);
     let inner = format!("{}", circle_area.inner());
     assert!(inner.contains("pi"));
@@ -258,6 +260,8 @@ fn dim_pi_times_length_squared_is_area() {
 #[test]
 fn dim_euler_number_is_dimensionless() {
     let ctx = Context::new();
+    #[allow(non_snake_case)]
+    let E = Dimensionless::from_ex(ctx.e());
     let d: Dimensionless = symplex::dim!(ctx, Dimensionless: E);
     assert_eq!(format!("{}", d.inner()), "E");
 }
@@ -439,6 +443,7 @@ fn dim_numerical_eval() {
 fn dim_circle_area_numerical() {
     let ctx = Context::new();
     let r = Length::from_ex(ctx.int(5));
+    let pi = Dimensionless::from_ex(ctx.pi());
     let a: Area = symplex::dim!(ctx, Area: pi * r^2);
     let val = a.eval().eval_f64().unwrap();
     let expected = std::f64::consts::PI * 25.0;

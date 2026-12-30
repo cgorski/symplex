@@ -161,13 +161,13 @@ fn diff_power_wrt_voltage_is_current() {
 }
 
 #[test]
-fn diff_momentum_wrt_length_is_stiffness() {
+fn diff_momentum_wrt_length_is_damping() {
     let ctx = Context::new();
     symplex::syms!(ctx; k, x);
     let p = Momentum::from_ex(expr!(ctx, k * x));
     let x_var = Length::symbol(&ctx, "x");
-    let stiffness: Stiffness = p.diff_wrt(&x_var);
-    assert_eq!(format!("{}", stiffness.inner()), "k");
+    let damping: Damping = p.diff_wrt(&x_var);
+    assert_eq!(format!("{}", damping.inner()), "k");
 }
 
 #[test]

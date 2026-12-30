@@ -1,8 +1,26 @@
 //! Physical constants as dimension-typed symbolic expressions.
 //!
 //! Each constant displays as its standard symbol (e.g., "c" for speed of light)
-//! and evaluates to its exact value when numerical evaluation is requested.
-//! All values are exact — defined by the 2019 SI redefinition or by international agreement.
+//! and evaluates to the value below when numerical evaluation is requested.
+//!
+//! | Constant | Value | Status |
+//! |---|---|---|
+//! | [`speed_of_light`] `c` | 299 792 458 m/s | exact: defines the metre (since 1983) |
+//! | [`planck_constant`] `h` | 6.62607015 × 10⁻³⁴ J·s | exact: defines the kilogram (SI of 2019) |
+//! | [`reduced_planck_constant`] `hbar` | h/(2π) | exact: follows from `h` |
+//! | [`elementary_charge`] `e_0` | 1.602176634 × 10⁻¹⁹ C | exact: defines the ampere (SI of 2019) |
+//! | [`boltzmann_constant`] `k_B` | 1.380649 × 10⁻²³ J/K | exact: defines the kelvin (SI of 2019) |
+//! | [`avogadro_constant`] `N_A` | 6.02214076 × 10²³ mol⁻¹ | exact: defines the mole (SI of 2019) |
+//! | [`standard_gravity`] `g_0` | 9.80665 m/s² | exact: a convention (1901), not the gravity of a place |
+//! | [`gravitational_constant`] `G` | 6.67430 × 10⁻¹¹ m³/(kg·s²) | **measured**: CODATA 2018, ±0.00015 × 10⁻¹¹ |
+//!
+//! `G` is the only measured one.  It is stored as the exact rational
+//! `667430/10¹⁶`, so a result with `G` can be printed to any number of digits,
+//! but only the first four or five of them mean anything.
+//!
+//! None of them is a pure number:
+//! [`infer_dimension`](super::inference::infer_dimension) needs
+//! [`physical_constants_dimmap`] to know their dimensions.
 //!
 //! # Examples
 //!
@@ -24,7 +42,7 @@ use super::qty::Qty;
 use super::si::*;
 use typenum::{N1, N2, P1, P2, P3, Z0};
 
-/// Speed of light in vacuum: c = 299,792,458 m/s (exact since 2019 SI redefinition).
+/// Speed of light in vacuum: c = 299,792,458 m/s (exact: the metre is defined by it, since 1983).
 pub fn speed_of_light(ctx: &crate::api::context::Context) -> Velocity {
     Velocity::from_ex(ctx.physical_constant("c", ctx.int(299_792_458)))
 }
@@ -82,8 +100,11 @@ pub fn avogadro_constant(
 
 /// Newtonian gravitational constant: G ≈ 6.67430 × 10⁻¹¹ m³/(kg·s²).
 ///
-/// NOTE: Unlike the other constants here, G is NOT exact — it is measured experimentally.
-/// The value 6.67430e-11 is the 2018 CODATA recommended value.
+/// Unlike the other constants here, `G` is **measured**, not exact.  The value
+/// is the CODATA 2018 recommended one, 6.67430(15) × 10⁻¹¹: the standard
+/// uncertainty is 0.00015 × 10⁻¹¹, a relative 2.2 × 10⁻⁵.  The digits of a
+/// result beyond that are digits of this decimal number, not of nature.
+///
 /// Dimension: L³·M⁻¹·T⁻²
 pub fn gravitational_constant(
     ctx: &crate::api::context::Context,
@@ -94,7 +115,9 @@ pub fn gravitational_constant(
 /// Pre-built dimension map containing all physical constants.
 ///
 /// Use with `infer_dimension` for runtime dimension checking of expressions
-/// containing physical constants.
+/// containing physical constants: a constant that is not in the map is an
+/// error there.  Add the symbols of the formula with
+/// [`with`](super::inference::DimMap::with).
 pub fn physical_constants_dimmap() -> super::inference::DimMap {
     use super::inference::DimMap;
     DimMap::new()

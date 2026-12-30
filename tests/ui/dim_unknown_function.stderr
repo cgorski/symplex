@@ -1,0 +1,5 @@
+error: dim!: unsupported function 'gamma'
+ --> tests/ui/dim_unknown_function.rs:9:47
+  |
+9 |     let _ = symplex::dim!(ctx, Dimensionless: gamma(x));
+  |                                               ^^^^^

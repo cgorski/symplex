@@ -1,0 +1,7 @@
+error[E0308]: mismatched types
+  --> tests/ui/assert_dim_wrong_type.rs:10:34
+   |
+10 |     let _ = symplex::assert_dim!(v.diff_wrt(&t), Force);
+   |                                  ^^^^^^^^^^^^^^  ----- expected due to this
+   |                                  |
+   |                                  expected `Force`, found `Acceleration`

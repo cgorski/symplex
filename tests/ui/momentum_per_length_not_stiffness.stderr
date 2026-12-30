@@ -1,0 +1,7 @@
+error[E0308]: mismatched types
+  --> tests/ui/momentum_per_length_not_stiffness.rs:10:24
+   |
+10 |     let _: Stiffness = p.diff_wrt(&x);
+   |            ---------   ^^^^^^^^^^^^^^ expected `Stiffness`, found `Damping`
+   |            |
+   |            expected due to this

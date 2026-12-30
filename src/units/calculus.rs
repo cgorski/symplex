@@ -315,12 +315,16 @@ pub trait IntWrt<Var> {
     fn integrate_wrt(&self, var: &Var) -> Self::Output;
 }
 
+// The output of an entry is checked by the compiler: `diff_qty` and
+// `integrate_qty` compute the dimension from the exponents, and `FromDimExpr`
+// accepts no other.  Up to 0.61.0 an entry was a claim (`from_ex`), and
+// d(Momentum)/d(Length) claimed to be a `Stiffness`.
 macro_rules! impl_diff_wrt {
     ($Expr:ty, $Var:ty => $Out:ty) => {
         impl DiffWrt<$Var> for $Expr {
             type Output = $Out;
             fn diff_wrt(&self, var: &$Var) -> $Out {
-                <$Out>::from_ex(self.inner().diff(var.inner()))
+                <$Out>::from_dim_expr(diff_qty(&self.to_qty(), &var.to_qty()))
             }
         }
     };
@@ -331,12 +335,14 @@ macro_rules! impl_int_wrt {
         impl IntWrt<$Var> for $Expr {
             type Output = $Out;
             fn integrate_wrt(&self, var: &$Var) -> $Out {
-                <$Out>::from_ex(self.inner().integrate(var.inner()))
+                <$Out>::from_dim_expr(integrate_qty(&self.to_qty(), &var.to_qty()))
             }
         }
     };
 }
 
+use super::dim_ops::DimOperand;
+use super::qty::FromDimExpr;
 use super::si::*;
 
 // ── Kinematics: d/dt ──
@@ -355,7 +361,7 @@ impl_diff_wrt!(MagneticFlux, Time => Voltage);
 // ── Spatial derivatives ──
 impl_diff_wrt!(Energy, Length => Force);
 impl_diff_wrt!(Energy, Angle => Torque);
-impl_diff_wrt!(Momentum, Length => Stiffness); // dp/dx in wave context
+impl_diff_wrt!(Momentum, Length => Damping); // (kg·m/s)/m = kg/s = N·s/m
 impl_diff_wrt!(Force, Length => Stiffness);
 
 // ── Energy w.r.t. generalized velocities ──

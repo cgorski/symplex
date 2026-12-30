@@ -17,6 +17,7 @@
 //!
 //! Only the primary type in each group gets `From<Qty<D>>`. The alias type
 //! provides a named conversion method instead to avoid conflicting impls.
+//! `dim!` names its output type, so all of them can be the output there.
 
 use std::fmt;
 use std::ops;
@@ -41,12 +42,6 @@ macro_rules! define_quantity {
 
         impl From<Qty<$dim>> for $name {
             fn from(q: Qty<$dim>) -> $name { $name(q.inner) }
-        }
-
-        impl $crate::units::qty::FromDimExpr<$dim> for $name {
-            fn from_dim_expr(qty: $crate::units::qty::Qty<$dim>) -> Self {
-                $name(qty.inner)
-            }
         }
     };
 
@@ -332,19 +327,22 @@ macro_rules! define_quantity {
             fn div(self, rhs: i64) -> $name { $name(&self.0 / rhs) }
         }
 
-        // --- Scalar: type × &Ex, &Ex × type (dimensionless expression scaling) ---
+        // --- dim!: every named type is an operand and an output ---
+        //
+        // `FromDimExpr` names the output type, so the twins that share a
+        // dimension (Torque/Energy, …) do not collide here as they do in
+        // `From<Qty<D>>`.
 
-        impl ops::Mul<&Ex> for $name {
-            type Output = $name;
-            fn mul(self, rhs: &Ex) -> $name { $name(&self.0 * rhs) }
+        impl $crate::units::qty::FromDimExpr<$dim> for $name {
+            fn from_dim_expr(qty: $crate::units::qty::Qty<$dim>) -> Self {
+                $name(qty.inner)
+            }
         }
-        impl ops::Mul<&Ex> for &$name {
-            type Output = $name;
-            fn mul(self, rhs: &Ex) -> $name { $name(&self.0 * rhs) }
-        }
-        impl ops::Mul<$name> for &Ex {
-            type Output = $name;
-            fn mul(self, rhs: $name) -> $name { $name(self * &rhs.0) }
+
+        impl $crate::units::dim_ops::sealed::Sealed for $name {}
+        impl $crate::units::dim_ops::DimOperand for $name {
+            type Dimension = $dim;
+            fn to_qty(&self) -> Qty<$dim> { Qty::from_ex(&self.0) }
         }
 
         // --- From/Into Qty<D> (named type → Qty is always safe) ---
@@ -377,7 +375,8 @@ define_quantity!(
 
 define_quantity!(
     @no_qty_from
-    /// Angle \[rad\].
+    /// Angle \[rad\].  The radian is the pure number 1, so an angle and a
+    /// `Dimensionless` have one dimension vector.
     Angle, AngleDim, "Angle", "rad"
 );
 
@@ -467,6 +466,14 @@ define_quantity!(
 
 define_quantity!(
     /// Angular velocity \[rad/s\].
+    ///
+    /// The radian is the pure number 1, so the dimension is `1/s`, that of a
+    /// [`Frequency`], and **the compiler does not see the factor 2π** between
+    /// them: `dim!(ctx, AngularVelocity: 1 / t)` is `1 rad/s` for `t = 1 s`,
+    /// not one revolution per second.  From a period `t` write
+    /// `dim!(ctx, AngularVelocity: 2 * pi / t)` with
+    /// `let pi = Dimensionless::from_ex(ctx.pi());`, or build the `Frequency`
+    /// and convert it, `AngularVelocity::from(f)`, which multiplies by `2π`.
     AngularVelocity,
     AngularVelocityDim,
     "AngularVelocity",
@@ -483,7 +490,12 @@ define_quantity!(
 
 define_quantity!(
     @no_qty_from
-    /// Frequency \[Hz\].
+    /// Frequency \[Hz\]: cycles per second.
+    ///
+    /// Of the same dimension `1/s` as [`AngularVelocity`]; see there for the
+    /// factor `2π`.  `dim!(ctx, Frequency: 1 / t)` is right for a period `t`;
+    /// an angular velocity `w` is converted with `Frequency::from(w)`, not
+    /// with `dim!(ctx, Frequency: w)`, which would keep the number.
     Frequency, FrequencyDim, "Frequency", "Hz"
 );
 
@@ -782,12 +794,12 @@ mod tests {
     }
 
     #[test]
-    fn scalar_mul_ex() {
+    fn scalar_mul_pure_number() {
         let ctx = Context::new();
         let f = Force::symbol(&ctx, "F");
-        let k = ctx.symbol("k");
-        let scaled = &f * &k;
-        assert!(format!("{}", scaled).contains("[N]"));
+        let k = Dimensionless::symbol(&ctx, "k");
+        let scaled = crate::dim!(ctx, Force: k * f);
+        assert_eq!(format!("{}", scaled), "F*k [N]");
     }
 
     #[test]

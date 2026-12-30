@@ -1,0 +1,50 @@
+error[E0425]: cannot find value `pi` in this scope
+ --> tests/ui/dim_no_reserved_names.rs:9:38
+  |
+9 |     let _ = symplex::dim!(ctx, Area: pi * r ^ 2);
+  |                                      ^^ not found in this scope
+
+error[E0277]: a variable in `dim!` must be a quantity, and `Expr<Numeric>` is none
+  --> tests/ui/dim_no_reserved_names.rs:11:38
+   |
+11 |     let _ = symplex::dim!(ctx, Area: pi * r ^ 2);
+   |                                      ^^ this has no physical dimension
+   |
+   = help: the trait `symplex::units::dim_ops::DimOperand` is not implemented for `Expr<Numeric>`
+   = note: a pure number is bound as one: `let pi = Dimensionless::from_ex(ctx.pi());`
+   = note: an expression whose dimension you know is wrapped in its type: `Length::from_ex(ex)`
+   = help: the following other types implement trait `symplex::units::dim_ops::DimOperand`:
+             &Q
+             Acceleration
+             Angle
+             AngularAcceleration
+             AngularMomentum
+             AngularVelocity
+             Capacitance
+             Charge
+           and $N others
+note: required by a bound in `symplex::units::dim_ops::variable`
+  --> src/units/dim_ops.rs
+   |
+   | pub fn variable<Q: DimOperand>(q: &Q) -> Qty<Q::Dimension> {
+   |                    ^^^^^^^^^^ required by this bound in `variable`
+
+error[E0277]: a variable in `dim!` must be a quantity, and `Expr<Numeric>` is none
+  --> tests/ui/dim_no_reserved_names.rs:11:13
+   |
+11 |     let _ = symplex::dim!(ctx, Area: pi * r ^ 2);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has no physical dimension
+   |
+   = help: the trait `symplex::units::dim_ops::DimOperand` is not implemented for `Expr<Numeric>`
+   = note: a pure number is bound as one: `let pi = Dimensionless::from_ex(ctx.pi());`
+   = note: an expression whose dimension you know is wrapped in its type: `Length::from_ex(ex)`
+   = help: the following other types implement trait `symplex::units::dim_ops::DimOperand`:
+             &Q
+             Acceleration
+             Angle
+             AngularAcceleration
+             AngularMomentum
+             AngularVelocity
+             Capacitance
+             Charge
+           and $N others

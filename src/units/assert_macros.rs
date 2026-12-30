@@ -16,30 +16,35 @@
 ///
 /// # Examples
 ///
-/// ```ignore
+/// The expression must already be of a named type; the product of two named
+/// types is written with [`dim!`](crate::dim).
+///
+/// ```
 /// use symplex::prelude::*;
 /// use symplex::units::*;
 ///
 /// let ctx = Context::new();
+/// let v = Velocity::symbol(&ctx, "v");
+/// let t = Time::symbol(&ctx, "t");
+/// let a = symplex::assert_dim!(v.diff_wrt(&t), Acceleration);
 /// let m = Mass::symbol(&ctx, "m");
-/// let a = Acceleration::symbol(&ctx, "a");
-/// let f = symplex::assert_dim!(m * a, Force);
+/// let f = symplex::assert_dim!(symplex::dim!(ctx, Force: m * a), Force);
 /// ```
 ///
 /// If you accidentally write:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0308
 /// use symplex::prelude::*;
 /// use symplex::units::*;
 ///
 /// let ctx = Context::new();
-/// let m = Mass::symbol(&ctx, "m");
-/// let a = Acceleration::symbol(&ctx, "a");
-/// // Wrong! Mass × Acceleration is Force, not Velocity.
-/// let v = symplex::assert_dim!(m * a, Velocity);
+/// let v = Velocity::symbol(&ctx, "v");
+/// let t = Time::symbol(&ctx, "t");
+/// // Wrong! The derivative of a velocity by the time is an acceleration.
+/// let a = symplex::assert_dim!(v.diff_wrt(&t), Force);
 /// ```
 ///
-/// the compiler will report a type mismatch between `Force` and `Velocity`.
+/// the compiler reports "expected `Force`, found `Acceleration`".
 #[macro_export]
 macro_rules! assert_dim {
     ($expr:expr, $expected:ty) => {{

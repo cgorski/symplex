@@ -7,7 +7,12 @@
 //! - **Add / Sub**: require identical dimensions ([`SameDim`] bound)
 //! - **Mul**: exponents add (`Sum`)
 //! - **Div**: exponents subtract (`Diff`)
-//! - **Neg / scalar**: preserve dimension
+//! - **Neg / integer factor**: preserve dimension
+//!
+//! There is no operator with a raw [`Ex`](crate::api::expr::Ex): it has no
+//! dimension the compiler could check.  Up to 0.61.0 it counted as a pure
+//! number, and `10 N` times the raw expression of `3 m` was `30 N`.  A factor
+//! that is a pure number is named as one, `Dimensionless::from_ex(k).as_qty()`.
 //!
 //! All operators are implemented for every ownership combination
 //! (`owned × owned`, `owned × &`, `& × owned`, `& × &`) so callers
@@ -756,67 +761,6 @@ impl<D> ops::Div<i64> for &Qty<D> {
 
     #[inline]
     fn div(self, rhs: i64) -> Qty<D> {
-        Qty::from_ex(&self.inner / rhs)
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Scalar ops — raw Ex (dimensionless scaling by arbitrary expression)
-// ═══════════════════════════════════════════════════════════════════════════
-
-// Qty<D> * &Ex → Qty<D>
-impl<D> ops::Mul<&Ex> for Qty<D> {
-    type Output = Qty<D>;
-
-    #[inline]
-    fn mul(self, rhs: &Ex) -> Qty<D> {
-        Qty::from_ex(&self.inner * rhs)
-    }
-}
-
-impl<D> ops::Mul<&Ex> for &Qty<D> {
-    type Output = Qty<D>;
-
-    #[inline]
-    fn mul(self, rhs: &Ex) -> Qty<D> {
-        Qty::from_ex(&self.inner * rhs)
-    }
-}
-
-// &Ex * Qty<D> → Qty<D>
-impl<D> ops::Mul<Qty<D>> for &Ex {
-    type Output = Qty<D>;
-
-    #[inline]
-    fn mul(self, rhs: Qty<D>) -> Qty<D> {
-        Qty::from_ex(self * &rhs.inner)
-    }
-}
-
-impl<D> ops::Mul<&Qty<D>> for &Ex {
-    type Output = Qty<D>;
-
-    #[inline]
-    fn mul(self, rhs: &Qty<D>) -> Qty<D> {
-        Qty::from_ex(self * &rhs.inner)
-    }
-}
-
-// Qty<D> / &Ex → Qty<D>
-impl<D> ops::Div<&Ex> for Qty<D> {
-    type Output = Qty<D>;
-
-    #[inline]
-    fn div(self, rhs: &Ex) -> Qty<D> {
-        Qty::from_ex(&self.inner / rhs)
-    }
-}
-
-impl<D> ops::Div<&Ex> for &Qty<D> {
-    type Output = Qty<D>;
-
-    #[inline]
-    fn div(self, rhs: &Ex) -> Qty<D> {
         Qty::from_ex(&self.inner / rhs)
     }
 }

@@ -30,7 +30,31 @@ fn main() {
 }
 ```
 
-`Mass + Length` is a type error; `Mass * Acceleration` is a `Force`; `Energy / Time` is a `Power`. Multiplication and division of quantities compute the resulting dimension at the type level.
+`Mass + Length` is a type error. The named types do not multiply each other with `*`: `dim!` is where a product gets its name, and it computes the dimension of the whole formula at the type level. `dim!(ctx, Force: m * a)` compiles, `dim!(ctx, Energy: m * a)` does not.
+
+The rules of a formula:
+
+- An identifier is your variable, always. There are no reserved names, so π is bound first: `let pi = Dimensionless::from_ex(ctx.pi());`. The same line, with any expression in place of `ctx.pi()`, makes a raw `Ex` usable as a pure number. A quantity is not multiplied with a raw `Ex` directly, inside or outside `dim!`.
+- `x^n` works for every integer literal, `sqrt(x)` and `x^(p/q)` when the exponents of the dimension stay whole: `sqrt(area)` is a `Length`, `sqrt(length)` does not compile. Any other exponent needs pure numbers on both sides.
+- `sin`, `cos`, `tan`, `exp`, `ln`, the hyperbolic and the inverse functions take a pure number or an angle: `ln(p / p0)`, not `ln(p)`. `abs` keeps the dimension.
+
+```rust
+use symplex::prelude::*;
+use symplex::units::*;
+
+fn main() {
+    let ctx = Context::new();
+    let l = Length::symbol(&ctx, "l");
+    let g = Acceleration::symbol(&ctx, "g");
+    let pi = Dimensionless::from_ex(ctx.pi());
+
+    let period = dim!(ctx, Time: 2 * pi * sqrt(l / g));
+    let one_metre = period.subs(&l, &ctx.int(1)).subs(&g, &ctx.rational(981, 100));
+    println!("{:.3} s", one_metre.eval_f64().unwrap());   // 2.006 s
+}
+```
+
+One thing the types cannot see is a factor 2π. The radian is the pure number 1, so `AngularVelocity` and `Frequency` are both `1/s`: `dim!(ctx, AngularVelocity: 1 / t)` is 1 rad/s for a period of 1 s, although one revolution per second is 2π rad/s. Write `2 * pi / t`, or build the `Frequency` and convert it with `AngularVelocity::from(f)`, which multiplies by 2π.
 
 ## Typed calculus
 
@@ -74,11 +98,11 @@ fn main() {
 
 ## Physical constants
 
-`symplex::units::constants` provides typed constants (`speed_of_light`, `standard_gravity`, `planck_constant`, `boltzmann_constant`, `gravitational_constant`, …) as exact `PhysicalConstant` nodes that display by name and evaluate on demand. `cargo run --example physics_constants` shows them.
+`symplex::units::constants` provides typed constants (`speed_of_light`, `standard_gravity`, `planck_constant`, `boltzmann_constant`, `gravitational_constant`, …) as `PhysicalConstant` nodes that display by name and evaluate on demand. All but one are exact by definition (the SI of 2019, and the convention of 1901 for `g_0`); the gravitational constant `G` is measured, 6.67430(15) × 10⁻¹¹ m³/(kg·s²) in CODATA 2018, so only the first four or five digits of a result with it mean anything. `cargo run --example physics_constants` shows them.
 
 ## Compile-time assertions
 
-`symplex::const_assert_dim!` asserts a dimensional identity at compile time (for example that `Energy` equals `Force × Length`); `symplex::units::inference` infers dimensions of an untyped expression from a `DimMap` of symbol dimensions. See `examples/units_physics.rs`.
+`symplex::const_assert_dim!` asserts a dimensional identity at compile time (for example that `Energy` equals `Force × Length`); `symplex::units::inference` infers dimensions of an untyped expression from a `DimMap` of the dimensions of its symbols and physical constants (`constants::physical_constants_dimmap()` has the latter; one without an entry is an error). See `examples/units_physics.rs`.
 
 ## Code generation with `uom`
 

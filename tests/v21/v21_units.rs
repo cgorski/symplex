@@ -1248,9 +1248,13 @@ fn named_type_add_sub_neg_scalar_ownership_variants() {
     exact(&(5 * a.clone()), 15, 1, "5 * a");
     exact(&(5 * &a), 15, 1, "5 * &a");
     exact(&(a.clone() / 2), 3, 2, "a / 2");
-    assert_eq!((a.clone() * &x).inner().equals(&(3 * &x)), Some(true));
-    assert_eq!((&a * &x).inner().equals(&(3 * &x)), Some(true));
-    assert_eq!((&x * a.clone()).inner().equals(&(3 * &x)), Some(true));
+    // Scaling by a symbolic pure number: named as one, since 0.62 (`&a * &x`
+    // with a raw expression `x` kept the type of `a` whatever `x` was).
+    let k = Dimensionless::from_ex(&x);
+    let scaled = symplex::dim!(ctx, Length: a * k);
+    assert_eq!(scaled.inner().equals(&(3 * &x)), Some(true));
+    let scaled = symplex::dim!(ctx, Length: k * a);
+    assert_eq!(scaled.inner().equals(&(3 * &x)), Some(true));
 }
 
 #[test]
@@ -1532,7 +1536,7 @@ fn qty_mul_div_ownership_variants_compose_dimensions() {
 }
 
 #[test]
-fn qty_scalar_i64_and_ex_ownership_variants() {
+fn qty_scalar_i64_and_pure_number_ownership_variants() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let q: Qty<TimeDim> = Qty::from_ex(ctx.int(3));
@@ -1542,14 +1546,18 @@ fn qty_scalar_i64_and_ex_ownership_variants() {
     exact(&(5 * &q), 15, 1, "5 * &q");
     exact(&(q.clone() / 2), 3, 2, "q / 2");
     exact(&(&q / 2), 3, 2, "&q / 2");
+    // A symbolic factor is a pure number by its type since 0.62.
+    let k = Dimensionless::from_ex(&x).as_qty();
     let want = 3 * &x;
-    assert_eq!((q.clone() * &x).inner().equals(&want), Some(true));
-    assert_eq!((&q * &x).inner().equals(&want), Some(true));
-    assert_eq!((&x * q.clone()).inner().equals(&want), Some(true));
-    assert_eq!((&x * &q).inner().equals(&want), Some(true));
+    let same: [Qty<TimeDim>; 4] = [q.clone() * &k, &q * &k, &k * q.clone(), &k * &q];
+    for s in &same {
+        assert_eq!(s.inner().equals(&want), Some(true));
+    }
     let want_d = 3 / &x;
-    assert_eq!((q.clone() / &x).inner().equals(&want_d), Some(true));
-    assert_eq!((&q / &x).inner().equals(&want_d), Some(true));
+    let same: [Qty<TimeDim>; 2] = [q.clone() / &k, &q / &k];
+    for s in &same {
+        assert_eq!(s.inner().equals(&want_d), Some(true));
+    }
 }
 
 #[test]

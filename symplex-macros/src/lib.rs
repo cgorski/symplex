@@ -21,8 +21,9 @@ use parse::{KNOWN_FUNCTIONS, is_known_constant, is_known_function};
 use proc_macro::TokenStream;
 use proc_macro2::Span;
 use proc_macro2::TokenStream as TokenStream2;
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
 use syn::Ident;
+use syn::spanned::Spanned;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // #[derive(NodeShape)] (symplex-internal)
@@ -506,30 +507,42 @@ fn generate_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
 /// # Syntax
 ///
 /// ```ignore
-/// dim!(OutputType: math_expression)
+/// dim!(ctx, OutputType: math_expression)
 /// ```
 ///
-/// The macro parses the math expression (same syntax as [`expr!`]), generates
-/// code that operates on `Qty<D>` values (preserving compile-time dimension
-/// tracking), and converts the result to `OutputType` via [`FromDimExpr`].
+/// The macro parses the formula (the syntax of [`expr!`]) and computes its
+/// dimension at compile time.  A formula whose dimension is inconsistent, or
+/// is not that of `OutputType`, does not compile.  `OutputType` is any of the
+/// named quantities, `Torque`, `Frequency` and `Angle` included.
 ///
-/// If the computed dimension doesn't match `OutputType`, the compiler emits
-/// a clear error message.
+/// # Rules
 ///
-/// # How it works
+/// - An identifier is the variable of that name, always.  There are no
+///   reserved names: `pi` and `E` are what you bind to them.  A variable is a
+///   named quantity (`Mass`, `Length`, …) or a `Qty<D>`; a pure number is
+///   bound as one, `let pi = Dimensionless::from_ex(ctx.pi());`.
+/// - An integer, and a quotient of two integers (`1/2`), is an exact pure
+///   number.
+/// - `+` and `-` need operands of one dimension; `*` and `/` add and subtract
+///   the exponents.
+/// - `x^n` with an integer literal `n`, of any size and sign, multiplies the
+///   exponents by `n`.  `sqrt(x)`, `x^(1/2)` and `x^(p/q)` need exponents that
+///   stay whole: `sqrt(area)` is a length, `sqrt(length)` does not compile.
+/// - `x^y` with any other exponent needs pure numbers for `x` and `y`.
+/// - `abs(x)` has the dimension of `x`.
+/// - `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`,
+///   `asinh`, `acosh`, `atanh`, `exp` and `ln` take a pure number or an angle
+///   and give a pure number.  Any other function does not compile.
 ///
-/// - Identifiers refer to named quantity variables (e.g. `Mass`, `Length`).
-///   They are cloned and converted to `Qty<D>` via `.as_qty()`.
-/// - Integer literals become `Dimensionless::constant(n).as_qty()`.
-/// - `+`, `-`, `*`, `/` use the `Qty` operator impls which track dimensions
-///   at the type level.
-/// - `x^n` for small integer `n` (0–8) expands to repeated multiplication,
-///   preserving type-level dimension tracking. For larger or non-literal
-///   exponents, the macro falls back to extracting the inner `Ex` and using
-///   `.powi()` / `.pow()`, which loses dimension tracking (treats result as
-///   dimensionless).
-/// - Functions like `sin`, `cos`, `exp`, `ln` extract the inner `Ex`, call
-///   the method, and wrap the result as `Dimensionless`.
+/// # What is not checked: the factor 2π
+///
+/// The radian is the pure number 1, so an angular velocity and a frequency
+/// have one dimension, `1/s`, and the compiler cannot tell them apart:
+/// `dim!(ctx, AngularVelocity: 1 / t)` is `1 rad/s` for `t = 1 s`, while one
+/// revolution per second is `2π rad/s`.  For a period `t` write
+/// `dim!(ctx, AngularVelocity: 2 * pi / t)` or `dim!(ctx, Frequency: 1 / t)`,
+/// and convert between the two types with `From`, which multiplies by `2π`.
+/// In the same way `Energy` and `Torque` have one dimension.
 ///
 /// # Examples
 ///
@@ -537,22 +550,26 @@ fn generate_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
 /// use symplex::prelude::*;
 /// use symplex::units::*;
 ///
-/// let m = Mass::symbol("m");
-/// let g = Acceleration::symbol("g");
-/// let h = Length::symbol("h");
-/// let pe = symplex::dim!(Energy: m * g * h);
-/// ```
+/// let ctx = Context::new();
+/// let m = Mass::symbol(&ctx, "m");
+/// let g = Acceleration::symbol(&ctx, "g");
+/// let l = Length::symbol(&ctx, "l");
+/// let pe = symplex::dim!(ctx, Energy: m * g * l);
 ///
-/// [`FromDimExpr`]: ::symplex::units::qty::FromDimExpr
+/// let pi = Dimensionless::from_ex(ctx.pi());
+/// let period = symplex::dim!(ctx, Time: 2 * pi * sqrt(l / g));
+/// ```
 #[proc_macro]
 pub fn dim(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as DimMacroInput);
     let output_type = &input.output_type;
     match generate_dim_expr(&input.ctx, &input.expr) {
-        Ok(expr_tokens) => quote! {
-            <#output_type as ::symplex::units::qty::FromDimExpr<_>>::from_dim_expr(#expr_tokens)
+        Ok(expr_tokens) => {
+            let named = quote_spanned! {output_type.span()=>
+                ::symplex::units::dim_ops::Formula::<#output_type>::named
+            };
+            quote! { #named(#expr_tokens) }.into()
         }
-        .into(),
         Err(e) => e.to_compile_error().into(),
     }
 }
@@ -561,25 +578,20 @@ pub fn dim(input: TokenStream) -> TokenStream {
 ///
 /// Each `MathExpr` node is translated to code producing a `Qty<D>`,
 /// where the dimension `D` is computed at the type level by Rust's
-/// type system via the `Qty` arithmetic operator impls.
+/// type system: via the `Qty` arithmetic operator impls for `+ - * /`, via
+/// `symplex::units::dim_ops` for everything else.  No arm may unwrap an
+/// operand and re-wrap the result as `Dimensionless` itself: that is how
+/// `sin(length)` used to compile.
 fn generate_dim_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
     match expr {
         MathExpr::Int(n, _span) => Ok(quote! {
             ::symplex::units::Dimensionless::from_ex(#ctx.int(#n)).as_qty()
         }),
 
-        MathExpr::Ident(id) => {
-            let name = id.to_string();
-            match name.as_str() {
-                "pi" | "Pi" | "PI" => Ok(quote! {
-                    ::symplex::units::Dimensionless::from_ex(#ctx.pi()).as_qty()
-                }),
-                "E" => Ok(quote! {
-                    ::symplex::units::Dimensionless::from_ex(#ctx.e()).as_qty()
-                }),
-                _ => Ok(quote! { (#id).clone().as_qty() }),
-            }
-        }
+        // No reserved names: `pi` and `E` are the caller's variables.
+        MathExpr::Ident(id) => Ok(quote_spanned! {id.span()=>
+            ::symplex::units::dim_ops::variable(&#id)
+        }),
 
         MathExpr::Neg(inner) => {
             let inner_code = generate_dim_expr(ctx, inner)?;
@@ -640,28 +652,13 @@ fn generate_dim_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> 
                 Ok(quote! { ((#l) / (#r)) })
             }
             BinOp::Pow => {
-                // Integer exponents: expand to repeated multiplication for
-                // type-level dimension tracking.
-                if let Some(n) = rhs.as_int() {
-                    return generate_dim_pow(ctx, lhs, n);
+                if let Some((p, q)) = literal_exponent(rhs) {
+                    return generate_dim_pow(ctx, lhs, p, q);
                 }
-                // Negative integer exponent: x^(-n) = 1 / x^n
-                if let MathExpr::Neg(inner_rhs) = rhs.as_ref()
-                    && let Some(n) = inner_rhs.as_int()
-                {
-                    let pow_code = generate_dim_pow(ctx, lhs, n)?;
-                    return Ok(quote! {
-                        (::symplex::units::Dimensionless::from_ex(#ctx.int(1)).as_qty() / (#pow_code))
-                    });
-                }
-                // Non-integer exponent: fall back to inner Ex operations.
-                // This loses dimension tracking — result is Dimensionless.
                 let b = generate_dim_expr(ctx, lhs)?;
                 let e = generate_dim_expr(ctx, rhs)?;
-                Ok(quote! {
-                    ::symplex::units::Dimensionless::from_ex(
-                        (#b).into_inner().pow(&#e.into_inner())
-                    ).as_qty()
+                Ok(quote_spanned! {leading_span(lhs)=>
+                    ::symplex::units::dim_ops::pow_symbolic(#b, #e)
                 })
             }
             _ => Err(syn::Error::new(
@@ -671,37 +668,30 @@ fn generate_dim_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> 
         },
 
         MathExpr::Func { name, span, args } => {
-            // Transcendental functions produce dimensionless results.
-            // Extract inner Ex, call the method, wrap as Dimensionless.
             let func_str = name.as_str();
             if args.len() == 1 {
                 let arg = generate_dim_expr(ctx, &args[0])?;
-                let method = match func_str {
-                    "sin" => quote! { sin },
-                    "cos" => quote! { cos },
-                    "tan" => quote! { tan },
-                    "asin" => quote! { asin },
-                    "acos" => quote! { acos },
-                    "atan" => quote! { atan },
-                    "sinh" => quote! { sinh },
-                    "cosh" => quote! { cosh },
-                    "tanh" => quote! { tanh },
-                    "exp" => quote! { exp },
-                    "ln" => quote! { ln },
-                    "sqrt" => quote! { sqrt },
-                    "abs" => quote! { abs },
-                    _ => {
-                        return Err(syn::Error::new(
-                            *span,
-                            format!("dim!: unsupported function '{}'", func_str),
-                        ));
+                match func_str {
+                    "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh"
+                    | "asinh" | "acosh" | "atanh" | "exp" | "ln" => {
+                        let method = format_ident!("{}", func_str);
+                        Ok(quote_spanned! {*span=>
+                            ::symplex::units::Dimensionless::from_ex(
+                                ::symplex::units::dim_ops::number(#arg).#method()
+                            ).as_qty()
+                        })
                     }
-                };
-                Ok(quote! {
-                    ::symplex::units::Dimensionless::from_ex(
-                        (#arg).into_inner().#method()
-                    ).as_qty()
-                })
+                    "sqrt" => Ok(quote_spanned! {leading_span(&args[0])=>
+                        ::symplex::units::dim_ops::sqrt(#arg)
+                    }),
+                    "abs" => Ok(quote_spanned! {*span=>
+                        ::symplex::units::dim_ops::abs(#arg)
+                    }),
+                    _ => Err(syn::Error::new(
+                        *span,
+                        format!("dim!: unsupported function '{}'", func_str),
+                    )),
+                }
             } else {
                 Err(syn::Error::new(
                     *span,
@@ -716,39 +706,90 @@ fn generate_dim_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> 
     }
 }
 
-/// Generate code for `base^n` where `n` is a known integer literal.
+/// The exponent `p/q` in lowest terms, `q > 0`, of an exponent written as an
+/// integer or a fraction of integers (`3`, `-2`, `(1/2)`, `(-3/2)`), whose
+/// value `dim!` can multiply into a dimension.  `None` for anything else.
+fn literal_exponent(expr: &MathExpr) -> Option<(i64, i64)> {
+    let (p, q) = match expr {
+        MathExpr::Int(n, _) => (*n, 1),
+        MathExpr::Neg(inner) => {
+            let (p, q) = literal_exponent(inner)?;
+            (p.checked_neg()?, q)
+        }
+        MathExpr::BinOp {
+            op: BinOp::Div,
+            lhs,
+            rhs,
+        } => {
+            let (p1, q1) = literal_exponent(lhs)?;
+            let (p2, q2) = literal_exponent(rhs)?;
+            let (p, q) = (p1.checked_mul(q2)?, q1.checked_mul(p2)?);
+            if q < 0 {
+                (p.checked_neg()?, q.checked_neg()?)
+            } else {
+                (p, q)
+            }
+        }
+        _ => return None,
+    };
+    let (mut a, mut b) = (p.unsigned_abs(), q.unsigned_abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let gcd = i64::try_from(a).ok()?;
+    // `q == 0` is a division by zero, reported where the quotient is built.
+    (q != 0).then(|| (p / gcd, q / gcd))
+}
+
+/// The source position of the first token of a formula, for error messages.
+fn leading_span(expr: &MathExpr) -> Span {
+    let mut e = expr;
+    loop {
+        e = match e {
+            MathExpr::Int(_, span) | MathExpr::Func { span, .. } => return *span,
+            MathExpr::Ident(id) => return id.span(),
+            MathExpr::BinOp { lhs, .. } => lhs,
+            MathExpr::Neg(inner) | MathExpr::LogicalNot(inner) => inner,
+        };
+    }
+}
+
+/// `n` as a type-level integer: its binary digits, most significant first.
+fn type_level_integer(n: i64) -> TokenStream2 {
+    let ops = quote! { ::symplex::units::dim_ops };
+    let magnitude = n.unsigned_abs();
+    let mut digits = quote! { #ops::NoDigits };
+    for k in (0..64 - magnitude.leading_zeros()).rev() {
+        digits = if (magnitude >> k) & 1 == 1 {
+            quote! { #ops::Digit1<#digits> }
+        } else {
+            quote! { #ops::Digit0<#digits> }
+        };
+    }
+    match n.signum() {
+        0 => quote! { #ops::Zero },
+        1 => quote! { #ops::Positive<#digits> },
+        _ => quote! { #ops::Negative<#digits> },
+    }
+}
+
+/// Generate code for `base^(p/q)`, the exponent a literal in lowest terms.
 ///
-/// For small `n` (0–8), this expands to repeated multiplication so the
-/// type system tracks the resulting dimension.  For larger `n`, it falls
-/// back to `.powi()` on the inner `Ex` (losing dimension tracking).
-fn generate_dim_pow(ctx: &Ident, base: &MathExpr, n: i64) -> syn::Result<TokenStream2> {
-    if n == 0 {
-        return Ok(quote! { ::symplex::units::Dimensionless::from_ex(#ctx.int(1)).as_qty() });
-    }
-    if n == 1 {
-        return generate_dim_expr(ctx, base);
-    }
-    if (2..=8).contains(&n) {
-        // Expand x^n = x * x * ... * x  (n factors).
-        // Each factor is an independent evaluation of `base` so the
-        // type-level dimension products compose correctly.
-        let mut factors = Vec::new();
-        for _ in 0..n {
-            factors.push(generate_dim_expr(ctx, base)?);
-        }
-        let mut result = factors.remove(0);
-        for factor in factors {
-            result = quote! { ((#result) * (#factor)) };
-        }
-        return Ok(result);
-    }
-    // n > 8: fall back to extracting inner Ex and using powi.
-    // Dimension tracking is lost — the result is treated as Dimensionless.
+/// The exponent goes into the generated code as a type, so that the same
+/// number raises the value and multiplies the dimension; the size of the code
+/// does not depend on it.
+fn generate_dim_pow(ctx: &Ident, base: &MathExpr, p: i64, q: i64) -> syn::Result<TokenStream2> {
     let base_code = generate_dim_expr(ctx, base)?;
-    Ok(quote! {
-        ::symplex::units::Dimensionless::from_ex(
-            (#base_code).into_inner().powi(#n)
-        ).as_qty()
+    let p_type = type_level_integer(p);
+    let span = leading_span(base);
+    if q == 1 {
+        return Ok(quote_spanned! {span=>
+            ::symplex::units::dim_ops::pow_integer::<#p_type, _>(#base_code)
+        });
+    }
+    let q_type = type_level_integer(q);
+    Ok(quote_spanned! {span=>
+        ::symplex::units::dim_ops::pow_fraction::<#p_type, #q_type, _>(#base_code)
     })
 }
 

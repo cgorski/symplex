@@ -117,8 +117,9 @@ impl core::fmt::Display for ConstDim {
 /// | Operation                   | Rule                                                        |
 /// |-----------------------------|-------------------------------------------------------------|
 /// | Number, π, e, i, ∞          | Dimensionless                                               |
-/// | Symbol                      | Look up in `DimMap`                                         |
-/// | Physical constant, `f(x)`   | Looked up by display name in `DimMap`, else as below        |
+/// | Symbol                      | Looked up in `DimMap`; an error when it is not there        |
+/// | Physical constant (`c`, `h`) | Looked up by display name in `DimMap`; an error when it is not there |
+/// | `f(x)`                      | Looked up by display name in `DimMap`, else as `sin`        |
 /// | Add, Min, Max, Piecewise    | All operands (values) must have the same dimension          |
 /// | Mul                         | Dimensions multiply (exponents add)                         |
 /// | Pow(base, p/q)              | Exponent dimensionless; every exponent of `base` times `p/q` must be whole (`√(k/m)` is a frequency) |
@@ -134,6 +135,24 @@ impl core::fmt::Display for ConstDim {
 /// | Series(f, x, x₀, n)         | `dim(f)` (`x₀` of the dimension of `x`)                       |
 /// | Residue(f, z, z₀)           | `dim(f) × dim(z)`                                            |
 /// | LaplaceTransform(f, t, s)   | `dim(f) × dim(t)` with `dim(s) = 1/dim(t)`; the inverse transform `dim(F) × dim(s)` |
+///
+/// # Constants
+///
+/// The mathematical constants are pure numbers and need no entry: π, e, i, the
+/// Euler–Mascheroni constant γ, Catalan's constant, the golden ratio, the
+/// infinities and `nan`.
+///
+/// A physical constant ([`Context::physical_constant`](crate::api::context::Context::physical_constant))
+/// has a dimension the expression does not know, so it needs an entry like a
+/// symbol.  [`physical_constants_dimmap`](super::constants::physical_constants_dimmap)
+/// is a map with those of [`units::constants`](super::constants) — `c`, `g_0`,
+/// `e_0`, `h`, `hbar`, `k_B`, `N_A` and `G`, none of them a pure number — to
+/// which the symbols are added.  A constant of your own that is a pure number
+/// is entered as one: `.with("alpha", ConstDim::DIMENSIONLESS)`.  Up to 0.61.0
+/// a constant without an entry counted as a pure number: `m·c²` with only `m`
+/// in the map was a `Mass`.
+///
+/// # Range
 ///
 /// Exponents that leave the range of `i8` are an error (they used to
 /// overflow: a panic in debug builds, a wrapped dimension in release).
@@ -274,11 +293,17 @@ fn infer_in_arena(arena: &Arena, root: ExprId, dims: &DimMap) -> Result<ConstDim
                     .ok_or_else(|| format!("Unknown variable '{name}' — not in dimension map"))?
             }
             // Physical constants (c, h, k_B, …) display as their symbol
-            // name; the map may give them a dimension.
-            ExprNode::PhysicalConstant(..) => dims
-                .get(&arena.display(id).to_string())
-                .copied()
-                .unwrap_or(dimensionless),
+            // name, and only the map knows their dimension.
+            ExprNode::PhysicalConstant(..) => {
+                let name = arena.display(id).to_string();
+                *dims.get(&name).ok_or_else(|| {
+                    format!(
+                        "Unknown physical constant '{name}' — not in dimension map \
+                         (start from units::constants::physical_constants_dimmap(), or enter it, \
+                         as DIMENSIONLESS if it is a pure number)"
+                    )
+                })?
+            }
             ExprNode::Add(ops) => same(ops, "addition")?,
             ExprNode::Min(ops) | ExprNode::Max(ops) => same(ops, "min/max")?,
             ExprNode::Mul(ops) => {
