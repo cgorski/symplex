@@ -550,6 +550,19 @@ pub(crate) fn has_unevaluated(arena: &Arena, root: ExprId) -> bool {
     arena.facts(root).has_unevaluated()
 }
 
+/// Does `e` contain `∞`, `−∞`, `zoo` or `NaN` as a constant?
+pub(crate) fn contains_infinite_constant(arena: &Arena, e: ExprId) -> bool {
+    let atoms = [
+        arena.infinity(),
+        arena.neg_infinity(),
+        arena.complex_infinity(),
+        arena.nan(),
+    ];
+    post_order_ids(arena, e)
+        .into_iter()
+        .any(|id| atoms.contains(&id))
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Tests
 // ═══════════════════════════════════════════════════════════════════════════

@@ -15,3 +15,4 @@ pub(crate) mod simplify_engine;
 pub(crate) mod trig_combine;
 pub(crate) mod trig_expand;
 pub(crate) mod trigsimp;
+pub(crate) mod zero_identities;

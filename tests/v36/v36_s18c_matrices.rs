@@ -150,19 +150,20 @@ fn elimination_does_not_divide_by_a_zero_form() {
     assert_eq!(m.left_nullspace().len(), 1);
 }
 
-/// W02, the undecided case.  `g = gamma(p + 1) - p*gamma(p)` is 0, by an identity that no zero
-/// test of the library knows: it is neither proved zero nor proved nonzero.  Before, `g` was
+/// W02, the undecided case.  `g = digamma(p + 1) - digamma(p) - 1/p` is 0, by an identity that no zero
+/// test of the library knows (up to 0.61 `gamma(p + 1) - p*gamma(p)` stood here, which it proves
+/// since 0.62): it is neither proved zero nor proved nonzero.  Before, `g` was
 /// a pivot everywhere: `[[g]].inv()` was `[[1/g]]`, `lu()` returned `U = [[g]]`, `solve` divided
 /// by it.  Now every function that returns a `Result` refuses, naming the entry; `rank`,
 /// which cannot refuse, keeps the reading its doc states (the entry counts as nonzero).
 ///
-/// Oracle: SymPy `simplify(gamma(x + 1) - x*gamma(x))` = 0; `0.0` at 50 and 100 digits.  So
+/// Oracle: `ψ(x + 1) = ψ(x) + 1/x` (DLMF 5.5.2); `0.0` at 50 and 100 digits in mpmath.  So
 /// the matrix is singular and no inverse exists: the answers of 0.60.0 were wrong, and the
 /// right one ("singular") is not proved — a refusal.
 #[test]
 fn an_undecided_pivot_is_refused_where_the_function_can_refuse() {
     let ctx = context();
-    let m = mat(&ctx, &[&["gamma(p + 1) - p*gamma(p)"]]);
+    let m = mat(&ctx, &[&["digamma(p + 1) - digamma(p) - 1/p"]]);
     assert!(undecided(&m.inv()), "{:?}", m.inv());
     assert!(undecided(&m.lu()));
     assert!(undecided(&m.solve(&mat(&ctx, &[&["1"]]))));
@@ -176,7 +177,7 @@ fn an_undecided_pivot_is_refused_where_the_function_can_refuse() {
     let Err(SymplexError::ComputationFailed { reason, .. }) = m.lu() else {
         panic!("lu");
     };
-    assert!(reason.contains("Gamma(p + 1)"), "{reason}");
+    assert!(reason.contains("Digamma(p + 1)"), "{reason}");
 }
 
 /// W02.  An undecided entry is a pivot only when its column has no entry proved nonzero:
@@ -189,7 +190,10 @@ fn an_undecided_pivot_is_refused_where_the_function_can_refuse() {
 #[test]
 fn an_undecided_entry_beside_a_proved_pivot_needs_no_decision() {
     let ctx = context();
-    let m = mat(&ctx, &[&["gamma(p + 1) - p*gamma(p)", "2"], &["3", "4"]]);
+    let m = mat(
+        &ctx,
+        &[&["digamma(p + 1) - digamma(p) - 1/p", "2"], &["3", "4"]],
+    );
     assert_eq!(m.rank(), 2);
     let Lu { l, u, perm } = m.lu().unwrap();
     assert_eq!(perm, vec![1, 0]);
@@ -201,19 +205,22 @@ fn an_undecided_entry_beside_a_proved_pivot_needs_no_decision() {
     assert!(m.inv().is_ok());
 }
 
-/// W18.  `[[1, g], [0, 1]]` with `g = gamma(p + 1) - p*gamma(p)` is the identity matrix.
+/// W18.  `[[1, g], [0, 1]]` with `g = digamma(p + 1) - digamma(p) - 1/p` is the identity matrix.
 /// Before: `eigenvects()` returned one eigenvector for the eigenvalue 1 of multiplicity 2,
 /// `diagonalize()` was `Err(NotDiagonalizable)` and `jordan_form()` a Jordan block.  Now the
 /// three are refused (`ComputationFailed`, naming `g`) and `is_diagonalizable()` is `None`:
 /// `NotDiagonalizable` is reported only when every zero decision of the eigenvector solves
 /// was a proof.
 ///
-/// Oracle: SymPy `simplify(gamma(x + 1) - x*gamma(x))` = 0; `eye(2).is_diagonalizable()` =
+/// Oracle: `ψ(x + 1) = ψ(x) + 1/x` (DLMF 5.5.2); `eye(2).is_diagonalizable()` =
 /// `True`.
 #[test]
 fn an_undecided_entry_of_an_eigenvector_solve_is_refused() {
     let ctx = context();
-    let m = mat(&ctx, &[&["1", "gamma(p + 1) - p*gamma(p)"], &["0", "1"]]);
+    let m = mat(
+        &ctx,
+        &[&["1", "digamma(p + 1) - digamma(p) - 1/p"], &["0", "1"]],
+    );
     assert!(undecided(&m.eigenvects()), "{:?}", m.eigenvects());
     assert!(undecided(&m.diagonalize()));
     assert!(undecided(&m.jordan_form()));
@@ -336,7 +343,10 @@ fn controllability_and_observability_are_true_only_when_proved() {
     assert!(zero_output.is_controllable());
     assert!(!zero_output.is_observable());
     // Neither proved zero nor proved nonzero: not proved controllable, not proved observable.
-    let open = system("gamma(p + 1) - p*gamma(p)", "gamma(p + 1) - p*gamma(p)");
+    let open = system(
+        "digamma(p + 1) - digamma(p) - 1/p",
+        "digamma(p + 1) - digamma(p) - 1/p",
+    );
     assert!(!open.is_controllable());
     assert!(!open.is_observable());
     assert!(open.ackermann(&[ctx.int(-1), ctx.int(-2)]).is_err());
@@ -368,18 +378,18 @@ fn controllability_of_a_system_with_symbols_is_generic() {
     assert!(system(&ctx.int(2)).is_controllable());
 }
 
-/// The other eliminations that divided by an undecided entry (`g = gamma(p + 1) -
-/// p*gamma(p)`, which is 0).  Before: `ldl` of `[[g, 1], [1, 1]]` returned `L = [[1, 0], [1/g,
+/// The other eliminations that divided by an undecided entry (`g = digamma(p + 1) -
+/// digamma(p) - 1/p`, which is 0).  Before: `ldl` of `[[g, 1], [1, 1]]` returned `L = [[1, 0], [1/g,
 /// 1]]`; `gram_schmidt` of `(1, 0)`, `(1, g)` returned the second vector `(0, g)` as a basis
 /// vector (it is the zero vector); `hessenberg` took `g` for the pivot of a column with two
 /// candidates and divided by it.  Now each is refused.  Where nothing is divided by the
 /// entry, there is nothing to refuse: a column with `g` alone below the diagonal.
 ///
-/// Oracle: SymPy `simplify(gamma(x + 1) - x*gamma(x))` = 0.
+/// Oracle: `ψ(x + 1) = ψ(x) + 1/x` (DLMF 5.5.2).
 #[test]
 fn ldl_gram_schmidt_and_hessenberg_refuse_an_undecided_pivot() {
     let ctx = context();
-    let g = "gamma(p + 1) - p*gamma(p)";
+    let g = "digamma(p + 1) - digamma(p) - 1/p";
     assert!(undecided(&mat(&ctx, &[&[g, "1"], &["1", "1"]]).ldl()));
     let v = |a: &str, b: &str| {
         Matrix::col_vector(vec![ctx.parse(a).unwrap(), ctx.parse(b).unwrap()]).unwrap()
@@ -463,17 +473,17 @@ fn a_constant_decided_by_its_parts_is_not_a_pivot() {
 /// The zero tests of one matrix call have a work budget, counted in nodes of the entries
 /// tested (not in time): when it is spent, or an entry is too large for the proofs, the
 /// entry is undecided.  A 4×4 matrix of sixteen different entries that no test decides
-/// (`gamma(p + k + 1) − (p + k)·gamma(p + k)`, each 0): every call returns — `rank` with the
+/// (`digamma(p + k + 1) − digamma(p + k) − 1/(p + k)`, each 0): every call returns — `rank` with the
 /// documented reading, `lu` and `solve` with the refusal — within the budget (2.7 s for the
 /// three calls, alone, in a debug build; without the budget every entry of every step of
 /// the elimination went through every proof).  The budgets are for a loaded machine.
 ///
-/// Oracle: SymPy `simplify(gamma(x + 1) - x*gamma(x))` = 0, so the matrix is the zero matrix
+/// Oracle: `ψ(x + 1) = ψ(x) + 1/x` (DLMF 5.5.2), so the matrix is the zero matrix
 /// and no `Ok` of `lu` or `solve` would be right.
 #[test]
 fn the_zero_tests_of_a_matrix_call_are_bounded() {
     let ctx = context();
-    let g = |k: usize| format!("gamma(p + {}) - (p + {k})*gamma(p + {k})", k + 1);
+    let g = |k: usize| format!("digamma(p + {}) - digamma(p + {k}) - 1/(p + {k})", k + 1);
     let rows: Vec<Vec<String>> = (0..4)
         .map(|i| (0..4).map(|j| g(4 * i + j + 1)).collect())
         .collect();

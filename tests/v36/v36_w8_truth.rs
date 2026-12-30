@@ -188,15 +188,18 @@ fn a_radical_spelled_two_ways_does_not_widen_the_expansion() {
 /// undecided answer is `false`, which reads as "not zero".  The
 /// three-valued `try_is_zero`/`try_equals` (new) keep the third case.
 ///
-/// Oracle: `K_{1/2}(z) = √(π/(2z))·e^{−z}` (DLMF 10.39.2), so `k =
-/// K_{1/2}(1) − √(π/2)·e^{−1}` is 0, which `Ex::is_zero` does not decide
-/// (`None`).  (Up to 0.49 the undecided zero here was `Γ(1/3)Γ(2/3) −
-/// 2π/√3`, which `is_zero` now proves by the reflection formula.)
+/// Oracle: `K_{ν+1}(z) = K_{ν−1}(z) + (2ν/z)·K_ν(z)` (DLMF 10.29.1) at `ν =
+/// 1/3`, `z = 1`, so `k = K_{4/3}(1) − K_{2/3}(1) − (2/3)·K_{1/3}(1)` is 0,
+/// which `Ex::is_zero` does not decide (`None`).  (Up to 0.49 the undecided
+/// zero here was `Γ(1/3)Γ(2/3) − 2π/√3`, up to 0.61 `K_{1/2}(1) −
+/// √(π/2)·e^{−1}`; `is_zero` proves both now.)
 #[test]
 fn quantity_zero_tests_say_proved_or_undecided() {
     use symplex::units::*;
     let ctx = Context::new();
-    let k = ctx.parse("besselk(1/2, 1) - sqrt(pi/2)*exp(-1)").unwrap();
+    let k = ctx
+        .parse("besselk(4/3, 1) - besselk(2/3, 1) - 2/3*besselk(1/3, 1)")
+        .unwrap();
     assert_eq!(k.is_zero(), None);
     let q = Length::from_ex(k.clone());
     assert!(!q.is_zero());
@@ -208,8 +211,8 @@ fn quantity_zero_tests_say_proved_or_undecided() {
     assert!(Length::from_ex(ctx.int(0)).is_zero());
     assert_eq!(Length::from_ex(ctx.int(0)).try_is_zero(), Some(true));
 
-    let r = Length::from_ex(ctx.parse("besselk(1/2, 1)").unwrap());
-    let s = Length::from_ex(ctx.parse("sqrt(pi/2)*exp(-1)").unwrap());
+    let r = Length::from_ex(ctx.parse("besselk(4/3, 1)").unwrap());
+    let s = Length::from_ex(ctx.parse("besselk(2/3, 1) + 2/3*besselk(1/3, 1)").unwrap());
     assert!(!r.equals(&s));
     assert_eq!(r.try_equals(&s), None);
     assert_eq!(one.try_equals(&one), Some(true));

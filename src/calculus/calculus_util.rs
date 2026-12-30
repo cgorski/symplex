@@ -2343,7 +2343,9 @@ pub(crate) fn exactly_zero(arena: &mut Arena, c: ExprId, rewritten: ExprId) -> b
 /// decide: the identities of
 /// [`vanishes_by_identity`](crate::simplify::identically_zero::vanishes_by_identity)
 /// (`sin²1 + cos²1 − 1` as a rational function of `e^i`, then `simplify`),
-/// of `c` and of its `rewritten` form, for a constant of at most
+/// of `c` and of its `rewritten` form, then those of the parts of a sum
+/// ([`vanishes_by_parts`](crate::simplify::zero_identities::vanishes_by_parts):
+/// `atan ½ + atan ⅓ − π/4 + erf 1 + erfc 1 − 1`), for a constant of at most
 /// [`MAX_IDENTITY_SIZE`] nodes.
 pub(crate) fn zero_by_identity(arena: &mut Arena, c: ExprId, rewritten: ExprId) -> bool {
     if walk::post_order_ids(arena, c).len() > MAX_IDENTITY_SIZE {
@@ -2352,6 +2354,15 @@ pub(crate) fn zero_by_identity(arena: &mut Arena, c: ExprId, rewritten: ExprId) 
     crate::simplify::identically_zero::vanishes_by_identity(arena, c)
         || (rewritten != c
             && crate::simplify::identically_zero::vanishes_by_identity(arena, rewritten))
+        || crate::simplify::identically_zero::may_confirm()
+            && crate::simplify::zero_identities::vanishes_by_parts(arena, c, &mut |arena, part| {
+                // The exact tests of `eval` first, as `Ex::is_zero` does.
+                Truth::from(
+                    eval::constant_facts(arena, part).query(crate::base::assumptions::Props::ZERO),
+                )
+                .if_unknown(|| hidden_zero(arena, part).proven().unwrap_or(Truth::Unknown))
+                .is_true()
+            })
 }
 
 /// Largest prime factor [`ln_of_rational_in_primes`] divides out; a larger

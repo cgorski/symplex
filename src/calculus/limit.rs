@@ -1446,19 +1446,6 @@ fn limit_by_zero_power_cases(
 // Infinite constants inside the expression
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Does `e` contain `∞`, `−∞`, `zoo` or `NaN` as a constant?
-fn contains_infinite_constant(arena: &Arena, e: ExprId) -> bool {
-    let atoms = [
-        arena.infinity(),
-        arena.neg_infinity(),
-        arena.complex_infinity(),
-        arena.nan(),
-    ];
-    crate::base::walk::post_order_ids(arena, e)
-        .into_iter()
-        .any(|id| atoms.contains(&id))
-}
-
 /// `t = c·(±∞)` with `c` free of infinite constants: `Some(±c)`.
 fn infinite_term_coefficient(arena: &mut Arena, t: ExprId) -> Option<ExprId> {
     if ValueClass::special_atom(arena, t) == Some(ValueClass::PosInf) {
@@ -1479,7 +1466,7 @@ fn infinite_term_coefficient(arena: &mut Arena, t: ExprId) -> Option<ExprId> {
         } else if ValueClass::special_atom(arena, f) == Some(ValueClass::NegInf) {
             infinities += 1;
             sign = -sign;
-        } else if contains_infinite_constant(arena, f) {
+        } else if crate::base::walk::contains_infinite_constant(arena, f) {
             return None;
         } else {
             rest.push(f);
@@ -1512,7 +1499,7 @@ fn infinite_constant_limit(
     point: ExprId,
     dir: Direction,
 ) -> Option<Result<ExprId, SymplexError>> {
-    if !contains_infinite_constant(arena, expr) {
+    if !crate::base::walk::contains_infinite_constant(arena, expr) {
         return None;
     }
     let ap = Approach { var, point, dir };
@@ -1540,7 +1527,7 @@ fn infinite_constant_limit(
         ExprNode::Add(terms) => {
             let mut coefficient = None;
             for t in terms {
-                if !contains_infinite_constant(arena, t) {
+                if !crate::base::walk::contains_infinite_constant(arena, t) {
                     continue;
                 }
                 if coefficient.is_some() {
@@ -1570,7 +1557,7 @@ fn infinite_constant_limit(
             },
             None => refuse(),
         },
-        ExprNode::Pow(b, e) if !contains_infinite_constant(arena, b) => {
+        ExprNode::Pow(b, e) if !crate::base::walk::contains_infinite_constant(arena, b) => {
             let up = match ValueClass::special_atom(arena, e).and_then(ValueClass::real_infinity) {
                 Some(value_class::Sign::Positive) => true,
                 Some(value_class::Sign::Negative) => false,

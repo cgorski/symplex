@@ -1865,6 +1865,15 @@ The solves of `eigenvects` and `jordan_form` are charged to
 `EliminationWork`; where they give up, `CharPolyRoute` finds the vectors
 without an elimination.
 
+**Zero identities** (`simplify/zero_identities.rs`).  An identity between
+values of one family of functions (`Γ(x + 1)` and `Γ(x)`, `asin` and `acos`)
+belongs in that module, as a rewrite to one representative with its condition
+proved from the declared facts, and nowhere else.  It relates finite values:
+an expression with an infinity in it, also one that appears only on
+evaluation, is left alone.  A number read off digits is a guess; it is used
+only after the difference is proved 0.  A test that needs an *undecided* zero
+must not use one of the classes in the table of that module.
+
 **Float evidence** (`tests/unit/test_float_evidence.rs`).  A computed
 float compared with a small threshold (`|v| < 1e-12`, `z.im == 0.0`) is a
 guess, not a proof: it may steer a heuristic whose result is right either

@@ -116,6 +116,20 @@ program.
   of `τ²` by `Time::minutes(τ)` was `Derivative(τ^2, 60*τ)` and is `τ/30`.
 - The documentation of the physical constants says which are exact by
   definition and that `G` is measured (CODATA 2018).
+- **Zero identities.**  `simplify`, `is_zero`, `equals` and the matrix
+  functions know four more classes of identities.  `gamma(x + 1) - x*gamma(x)`,
+  `asin(x) + acos(x) - pi/2`, `atan(x) + atan(1/x) - pi/2` for a positive `x`
+  (`+ pi/2` for a negative one) and `besselj(1/2, x) - sqrt(2/(pi*x))*sin(x)`
+  for a positive `x`, with their relatives, were left as they were:
+  `is_zero()` was `None` and the rank of a matrix with such an entry one too
+  large.  They are 0.
+- A sum of several identities between constants is 0:
+  `atan(1/2) + atan(1/3) - pi/4 + erf(1) + erfc(1) - 1` had `is_zero()` `None`.
+- `simplify` knows the multiple angles of `tanh` and `coth`:
+  `tanh(2*x) - 2*tanh(x)/(1 + tanh(x)^2)` stayed as it was and is 0.
+- `eigenvects`, `diagonalize` and `is_diagonalizable` no longer simplify a
+  discriminant of any size: a 3×3 matrix with functions in its entries could
+  take minutes.
 
 ## [0.61.1] - 2026-12-30
 

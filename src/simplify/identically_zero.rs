@@ -18,11 +18,15 @@
 //!   anything else as a rational function of exponentials once `sin`,
 //!   `cos`, `tan` and their hyperbolic counterparts are written with
 //!   `exp` (a decision procedure for that class, which `simplify` alone is
-//!   not: it leaves `tanh x·cosh x − sinh x`), or by `simplify` reaching
-//!   the structural 0.  A numeric zero alone proves nothing (`ln(x²) −
-//!   2·ln x` is 0 on the right half-plane and `−2πi` elsewhere: the sample
-//!   points lie in both half-planes, and the exact tests would not confirm
-//!   it either).
+//!   not: it leaves `tanh x·cosh x − sinh x`), by the identities between
+//!   values of `Γ`, the inverse trigonometric functions, `erf` and the
+//!   Bessel functions of half-integer order
+//!   ([`zero_identities`]), or by
+//!   `simplify` reaching the structural 0.
+//!
+//! A numeric zero alone proves nothing (`ln(x²) − 2·ln x` is 0 on the right
+//! half-plane and `−2πi` elsewhere: the sample points lie in both
+//! half-planes, and the exact tests would not confirm it either).
 //!
 //! The sample points respect the declared assumptions of each symbol
 //! (positive, real, integer, …); a symbol without any takes Gaussian
@@ -42,6 +46,7 @@ use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::base::walk;
 use crate::simplify::ratsimp::Vanishing;
+use crate::simplify::zero_identities;
 
 /// Digits to which a sample value is certified.
 const SAMPLE_DIGITS: u32 = 20;
@@ -80,6 +85,12 @@ impl Drop for DepthGuard {
 
 fn nested() -> bool {
     DEPTH.with(|d| d.get() >= MAX_DEPTH)
+}
+
+/// May a zero be confirmed here?  Not inside the confirmation of another,
+/// where a constant that is not decided would be remembered as undecided.
+pub(crate) fn may_confirm() -> bool {
+    !nested()
 }
 
 /// A power with a numeric exponent met on the structural nodes of an
@@ -527,14 +538,94 @@ fn in_exponentials(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
     cache.get(&e).copied()
 }
 
+/// Is `e` zero as a rational function of exponentials
+/// ([`in_exponentials`])?  Exact; `false` proves nothing.
+pub(crate) fn vanishes_in_exponentials(arena: &mut Arena, e: ExprId) -> bool {
+    in_exponentials(arena, e)
+        .is_some_and(|r| crate::simplify::ratsimp::vanishes_as_rational_function(arena, r))
+}
+
+/// Is `e` 0 at its sample points, so that an exact test is worth its cost?
+/// `false` for an expression that is not evaluated: one with an unevaluated
+/// part or a costly one
+/// ([`costly_to_evaluate`](crate::base::canon::costly_to_evaluate)).
+fn sampled_zero(arena: &mut Arena, e: ExprId) -> bool {
+    !walk::has_unevaluated(arena, e)
+        && !crate::base::canon::costly_to_evaluate(arena, e)
+        && sample(arena, e) == Sampled::Zero
+}
+
+/// Is `e` 0 for every value of its symbols where it is defined, by an
+/// identity between the values of functions in it ([`zero_identities`])?
+/// The part of [`vanishes_by_identity`] that needs no `simplify`, for
+/// `simplify` itself and for the public zero test, which ask it of every
+/// expression: `false` after one walk for an expression that holds no two
+/// related values, and after one certified evaluation for one that is not 0.
+///
+/// Up to 0.61 `Γ(x + 1) − x·Γ(x)`, `asin x + acos x − π/2`, `atan x +
+/// atan(1/x) − π/2` (`x > 0`) and `J_{1/2}(x) − √(2/(πx))·sin x` (`x > 0`)
+/// were left as they are by `simplify` and undecided by the zero tests.
+pub(crate) fn vanishes_by_function_identity(arena: &mut Arena, e: ExprId) -> bool {
+    zero_identities::applies(arena, e)
+        && sampled_zero(arena, e)
+        && zero_identities::rewritten(arena, e)
+            .is_some_and(|r| zero_identities::reduces_to_zero(arena, r))
+}
+
+/// Is `e` 0 by an identity of the hyperbolic functions in it (`tanh 2x −
+/// 2·tanh x/(1 + tanh²x)`)?  One certified evaluation for an `e` that is
+/// not, and none for one in which nothing could cancel
+/// ([`zero_identities::has_hyperbolic_relation`]).
+pub(crate) fn vanishes_by_hyperbolic_identity(arena: &mut Arena, e: ExprId) -> bool {
+    zero_identities::has_hyperbolic_relation(arena, e)
+        && sampled_zero(arena, e)
+        && vanishes_in_exponentials(arena, e)
+}
+
+/// Most distinct nodes of a constant that `simplify` hands to the exact zero
+/// tests: three or four identities side by side.
+const MAX_SIMPLIFIED_CONSTANT: usize = 64;
+
+/// Is the constant `e` 0, by the exact tests that need no `simplify`: those
+/// of `eval` (sums of arctangents, algebraic numbers), the identities of
+/// [`zero_identities`] and of the exponential functions, and all of them for
+/// the parts of a sum?  One certified evaluation for an `e` that is not.
+///
+/// Up to 0.61 `simplify` left a constant that [`Ex::is_zero`](crate::api::expr::Ex::is_zero)
+/// proves 0 as it was: `atan ½ + atan ⅓ − π/4`, `cos(π/7) + cos(3π/7) +
+/// cos(5π/7) − ½`.  Not asked of a constant of more than
+/// [`MAX_SIMPLIFIED_CONSTANT`] nodes, nor of one with nested radicals
+/// ([`zero_identities::has_costly_radicals`]).
+pub(crate) fn constant_vanishes(arena: &mut Arena, e: ExprId) -> bool {
+    if !zero_identities::may_cancel(arena, e)
+        || walk::post_order_ids(arena, e).len() > MAX_SIMPLIFIED_CONSTANT
+        || zero_identities::has_costly_radicals(arena, e)
+    {
+        return false;
+    }
+    let mut proved = |arena: &mut Arena, c: ExprId| {
+        let facts = crate::transforms::eval::constant_facts(arena, c);
+        match Truth::from(facts.query(Props::ZERO)) {
+            Truth::True => true,
+            Truth::False => false,
+            Truth::Unknown => match zero_identities::rewritten(arena, c) {
+                Some(r) => zero_identities::reduces_to_zero(arena, r),
+                None => vanishes_in_exponentials(arena, c),
+            },
+        }
+    };
+    sampled_zero(arena, e)
+        && (proved(arena, e) || zero_identities::vanishes_by_parts(arena, e, &mut proved))
+}
+
 /// Is `e`, which evaluated to 0 at the sample points, exactly 0?  A
 /// constant by the exact zero test
-/// ([`is_zero_checked`](crate::poly::algebraic::is_zero_checked)); then
-/// as a rational function of exponentials ([`in_exponentials`]), which
-/// decides the identities of `sin`, `cos`, `tan`, their hyperbolic
-/// counterparts and `exp` with arguments polynomial in the symbols; then
-/// by `simplify` reaching the structural 0 (identities of radicals and
-/// logarithms under assumptions).
+/// ([`is_zero_checked`](crate::poly::algebraic::is_zero_checked)); then,
+/// rewritten by the identities of [`zero_identities`], as a rational function
+/// of exponentials ([`in_exponentials`]), which decides the identities of
+/// `sin`, `cos`, `tan`, their hyperbolic counterparts and `exp` with
+/// arguments polynomial in the symbols; then by `simplify` reaching the
+/// structural 0 (identities of radicals and logarithms under assumptions).
 fn confirmed_zero(arena: &mut Arena, e: ExprId) -> bool {
     let Some(_guard) = DepthGuard::enter() else {
         return false;
@@ -544,9 +635,11 @@ fn confirmed_zero(arena: &mut Arena, e: ExprId) -> bool {
     {
         return decided;
     }
-    if let Some(r) = in_exponentials(arena, e)
-        && crate::simplify::ratsimp::vanishes_as_rational_function(arena, r)
-    {
+    let reduced = match zero_identities::rewritten(arena, e) {
+        Some(r) => zero_identities::reduces_to_zero(arena, r),
+        None => vanishes_in_exponentials(arena, e),
+    };
+    if reduced {
         return true;
     }
     let opts = crate::simplify::simplify_engine::SimplifyOpts::default();

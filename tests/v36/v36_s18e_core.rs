@@ -455,7 +455,9 @@ fn poly_keeps_coefficients_that_are_not_proved_zero() {
         assert_eq!(p.total_degree(), Some(1), "{src}");
         assert!(!p.is_zero(), "{src}");
     }
-    let undecided = ctx.parse("sin(y*besselj(-1/2, pi/2))").unwrap();
+    let undecided = ctx
+        .parse("sin(y*(besselj(4/3, 1) + besselj(-2/3, 1) - 2/3*besselj(1/3, 1)))")
+        .unwrap();
     assert_eq!(undecided.is_zero(), None);
     let p = Poly::try_new(&(&undecided * &x), &[&x]).unwrap();
     assert_eq!(p.total_degree(), Some(1));

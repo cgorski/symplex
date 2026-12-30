@@ -121,6 +121,15 @@ fn quadratic_sqrt(disc: &Ex) -> Ex {
     quadratic_sqrt_with(disc, true)
 }
 
+/// Most nodes of a radicand that [`quadratic_sqrt`] simplifies in search of a
+/// perfect square; a larger one keeps its radical.  The discriminant of a
+/// cubic whose coefficients are functions has thousands of terms, and the
+/// trigonometric strategies of `simplify` compare them in pairs: over the
+/// 3,000 matrices of the zero-form hunt, `is_diagonalizable` and the
+/// functions behind the eigenvectors did not finish in 60 s for 24 up to
+/// 0.61; with the bound each of these calls returns within 4 s.
+const RADICAND_NODES: usize = 1_000;
+
 /// [`quadratic_sqrt`], trying [`square_root_by_parts`] for a non-real
 /// `disc` when `by_parts` (which calls this without it: depth ≤ 2).
 fn quadratic_sqrt_with(disc: &Ex, by_parts: bool) -> Ex {
@@ -165,6 +174,9 @@ fn quadratic_sqrt_with(disc: &Ex, by_parts: bool) -> Ex {
             return r;
         }
         return denested;
+    }
+    if tree_size_capped(disc, RADICAND_NODES) >= RADICAND_NODES {
+        return disc.sqrt();
     }
     let strip_abs = |e: &Ex| {
         e.replace(|v| match v.node() {
@@ -1811,10 +1823,6 @@ fn constant_by_parts(e: &Ex) -> Truth {
     }
 }
 
-/// Largest denominator of a rational number that
-/// [`with_recognised_constants`] looks for.
-const RECOGNISED_DENOMINATOR: i64 = 1_000;
-
 /// Work units of one attempt of [`with_recognised_constants`] to read a
 /// constant as a rational number (an evaluation and a proof).
 const RECOGNITION_WORK: u64 = 1_500;
@@ -1876,10 +1884,14 @@ fn with_recognised_constants(e: &Ex) -> Ex {
                 .and_then(|v| v.re_decimal())
                 .and_then(|d| d.to_ratio(18))
         };
-        let Some(guess) = digits.and_then(|v| rational_near(&v)) else {
+        let Some(guess) = digits.and_then(|v| crate::simplify::zero_identities::rational_near(&v))
+        else {
             return k;
         };
-        let number = e.context().rational(guess.0, guess.1);
+        let number = {
+            let id = e.inner.write().arena.num_ratio(guess);
+            e.wrap(id)
+        };
         if constant_core(&(&constant - &number)).is_true() {
             number.raw_id()
         } else {
@@ -1939,26 +1951,6 @@ fn with_recognised_constants(e: &Ex) -> Ex {
         Some(&id) => e.wrap(id),
         None => e.clone(),
     }
-}
-
-/// The rational `p/q` with the smallest `0 < q ≤` [`RECOGNISED_DENOMINATOR`]
-/// that lies within `10⁻⁹` of `v`, when `|v| < 10⁹`: a guess at what a
-/// constant is, to be proved by its caller.  Exact arithmetic.
-fn rational_near(v: &Q) -> Option<(i64, i64)> {
-    use num_traits::{Signed, ToPrimitive};
-    let bound = Q::from_integer(BigInt::from(1_000_000_000));
-    if v.abs() >= bound {
-        return None;
-    }
-    let tolerance = bound.recip();
-    (1..=RECOGNISED_DENOMINATOR).find_map(|q| {
-        let denominator = Q::from_integer(BigInt::from(q));
-        let p = (v * &denominator).round();
-        ((v - &p / &denominator).abs() <= tolerance)
-            .then(|| p.to_integer().to_i64())
-            .flatten()
-            .map(|p| (p, q))
-    })
 }
 
 /// Most nodes of a numerator that [`vanishes_by_constant_coefficients`]

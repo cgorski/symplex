@@ -8,6 +8,7 @@
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::simplify::{identically_zero, zero_identities};
 use crate::transforms::pattern::RawStep;
 use num_bigint::BigInt;
 use num_traits::Signed;
@@ -121,6 +122,9 @@ struct ExprFlags {
     /// `π`, which `eval` may write in radicals — gates the trigonometric
     /// strategies on the unevaluated expression.
     has_pi_multiple_trig: bool,
+    /// Expression contains a function whose values
+    /// [`zero_identities`] relates — gates its walk.
+    has_related: bool,
 }
 
 /// Compute expression flags in a single tree walk.
@@ -143,6 +147,7 @@ fn compute_flags(arena: &Arena, expr: ExprId) -> ExprFlags {
         has_gamma: false,
         has_sqrt: false,
         has_pi_multiple_trig: false,
+        has_related: false,
     };
 
     for &id in &post_order {
@@ -156,7 +161,9 @@ fn compute_flags(arena: &Arena, expr: ExprId) -> ExprFlags {
             }
             ExprNode::Asin(_) | ExprNode::Acos(_) | ExprNode::Atan(_) => {
                 flags.has_trig = true;
+                flags.has_related = true;
             }
+            ExprNode::Erfc(_) => flags.has_related = true,
             ExprNode::Sinh(_)
             | ExprNode::Cosh(_)
             | ExprNode::Tanh(_)
@@ -182,12 +189,18 @@ fn compute_flags(arena: &Arena, expr: ExprId) -> ExprFlags {
             }
             ExprNode::Factorial(_) | ExprNode::Binomial(_, _) => {
                 flags.has_factorial = true;
+                flags.has_related = true;
             }
             ExprNode::Gamma(_) | ExprNode::LogGamma(_) => {
                 flags.has_gamma = true;
+                flags.has_related = true;
             }
             ExprNode::Add(_) => flags.has_add = true,
-            ExprNode::Apply(_, _) | ExprNode::Lib(_, _) | ExprNode::Internal(_, _) => {
+            ExprNode::Lib(_, _) => {
+                flags.has_apply = true;
+                flags.has_related = true;
+            }
+            ExprNode::Apply(_, _) | ExprNode::Internal(_, _) => {
                 flags.has_apply = true;
             }
             ExprNode::Abs(_) => flags.has_abs = true,
@@ -320,6 +333,23 @@ pub(crate) fn smart_simplify_traced(
         && let Some(value) = undefined_by_vanishing_denominator(arena, expr)
     {
         return (value, "vanishing-denominator", Vec::new());
+    }
+
+    // A sum that is 0 by an identity between the values of functions in it
+    // (`Γ(x + 1) − x·Γ(x)`, `asin x + acos x − π/2`, `tanh 2x − 2·tanh x/(1 +
+    // tanh²x)`): the strategies below find the terms that cancel only when
+    // one rewrite makes them equal.  A constant is asked of the zero test.
+    let related = flags.has_related && zero_identities::applies(arena, expr);
+    if flags.has_add {
+        let vanishes = if arena.is_symbol_free(expr) {
+            identically_zero::constant_vanishes(arena, expr)
+        } else {
+            related && identically_zero::vanishes_by_function_identity(arena, expr)
+                || flags.has_hyp && identically_zero::vanishes_by_hyperbolic_identity(arena, expr)
+        };
+        if vanishes {
+            return (arena.zero, "zero-identity", Vec::new());
+        }
     }
 
     let original_ops = count_ops(arena, expr);
@@ -495,6 +525,30 @@ pub(crate) fn smart_simplify_traced(
         let s5g_eval = crate::transforms::eval::eval(arena, s5g_expand);
         let (s5g, steps) = crate::transforms::pattern::apply_rules(arena, s5g_eval, &rules);
         best.consider(arena, s5g, "eval+rewrite(exp)+expand+rules", steps);
+    }
+
+    // Strategy 5h: one representative for each family of related values:
+    // `Γ(x + 1)/Γ(x) → x`, `asin x + acos x → π/2`, `atan x + atan(1/x) → π/2`
+    // for a positive `x`.  Not where a part evaluates to an infinity (`s1`): the
+    // identities relate finite values, and the elementary form of `J_{3/2}(|H_{−1}|/x)`,
+    // which is `J_{3/2}(∞/x)`, is `nan`.
+    if related
+        && !walk::contains_infinite_constant(arena, s1)
+        && let Some(r) = zero_identities::rewritten(arena, expr)
+    {
+        let s5h = crate::transforms::eval::eval(arena, r);
+        best.consider(arena, s5h, "function-identities", Vec::new());
+        let s5h = crate::transforms::expand::expand(arena, r);
+        let s5h = crate::transforms::eval::eval(arena, s5h);
+        best.consider(arena, s5h, "function-identities+expand", Vec::new());
+    }
+
+    // Strategy 5i: `tanh 2x`, `tanh 3x`, … through `tanh x`.
+    if flags.has_hyp
+        && flags.has_add
+        && let Some(s5i) = zero_identities::tanh_multiples_reduced(arena, s1)
+    {
+        best.consider(arena, s5i, "tanh-multiples", Vec::new());
     }
 
     // Strategy 6: eval → logcombine → simplify (only if has Ln nodes)
@@ -730,7 +784,7 @@ pub(crate) fn vanishing_denominator_or_identity(arena: &mut Arena, expr: ExprId)
 
 /// Does `e` vanish identically by an identity `simplify` can prove: zero at
 /// certified sample points, then exactly 0
-/// ([`identically_zero::vanishes_by_identity`](crate::simplify::identically_zero::vanishes_by_identity))?
+/// ([`identically_zero::vanishes_by_identity`])?
 /// The test the canonical constructors use for a constant factor
 /// (`sin² 1 + cos² 1 − 1`) on their rare paths, through the `Arena`.
 pub(crate) fn vanishes_by_identity(arena: &mut Arena, e: ExprId) -> bool {
@@ -800,7 +854,7 @@ fn undefined_skeleton(arena: &mut Arena, expr: ExprId) -> Option<ExprId> {
 /// negative power.
 ///
 /// An argument that is `zoo` at every point (`1/s` for a denominator `s`
-/// zero by an identity, [`identically_zero::vanishing_by_identity`](crate::simplify::identically_zero::vanishing_by_identity))
+/// zero by an identity, [`identically_zero::vanishing_by_identity`])
 /// is replaced by `zoo` when the function stands in a product beside a
 /// factor that may vanish identically (the residue test of
 /// [`may_vanish_identically_as_factor`](crate::base::canon::may_vanish_identically_as_factor)):

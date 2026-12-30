@@ -1159,6 +1159,15 @@ impl Expr<Numeric> {
     ///    `Props::ZERO`, which proves a zero by the exact tests of the limit
     ///    engine (`Γ(1/3)·Γ(2/3) − 2π/√3` is 0 by the reflection formula;
     ///    `None` up to 0.49).
+    /// 4. For an expression with symbols, the identities between values of
+    ///    one family of functions, each with its condition proved from the
+    ///    declared facts: `Γ(x + n)` and `Γ(x)`, `asin x` and `acos x`,
+    ///    `atan x` and `atan(1/x)` for an `x` of known sign, `erf x` and
+    ///    `erfc x`, the Bessel functions of half-integer order and their
+    ///    elementary forms (`None` up to 0.61).  Zero wherever the
+    ///    expression is defined, the reading of [`query`](Self::query).
+    ///    Other identities (`sin²x + cos²x − 1`) are found by
+    ///    [`simplify`](Self::simplify) and [`equals`](Self::equals).
     ///
     /// Returns `Some(true)` if provably zero, `Some(false)` if provably
     /// nonzero, or `None` if unknown.
@@ -1169,6 +1178,8 @@ impl Expr<Numeric> {
     /// let k = ctx.parse("gamma(1/3)*gamma(2/3) - 2*pi/sqrt(3)").unwrap();
     /// assert_eq!(k.is_zero(), Some(true));
     /// assert_eq!(ctx.parse("pi - 22/7").unwrap().is_zero(), Some(false));
+    /// let shifted = ctx.parse("gamma(x + 1) - x*gamma(x)").unwrap();
+    /// assert_eq!(shifted.is_zero(), Some(true));
     /// ```
     #[must_use]
     pub fn is_zero(&self) -> Option<bool> {
@@ -1282,7 +1293,14 @@ impl Expr<Numeric> {
             Truth::Unknown
         };
         if !by_value.is_empty() {
-            let facts = self.constant_facts();
+            let mut facts = self.constant_facts();
+            if by_value.intersects(Props::ZERO | Props::NONZERO)
+                && facts.query(Props::ZERO).is_none()
+                && self.vanishes_by_function_identity()
+            {
+                facts.known_true |= Props::ZERO;
+                facts.forward_chain();
+            }
             for p in by_value.iter() {
                 all = all.and(Truth::from(facts.query(p)));
             }
@@ -1341,6 +1359,26 @@ impl Expr<Numeric> {
         .union(Props::NONPOSITIVE)
         .union(Props::ZERO)
         .union(Props::NONZERO);
+
+    /// Is this expression with symbols proved 0 by an identity between the
+    /// values of functions in it (`Γ(x + 1) − x·Γ(x)`)?  `false` for a
+    /// constant, which [`constant_facts`](Self::constant_facts) decides.
+    fn vanishes_by_function_identity(&self) -> bool {
+        {
+            let inner = self.inner.read();
+            let arena = &inner.arena;
+            if arena.is_symbol_free(self.raw_id())
+                || !crate::simplify::zero_identities::applies(arena, self.raw_id())
+            {
+                return false;
+            }
+        }
+        let mut inner = self.inner.write();
+        crate::simplify::identically_zero::vanishes_by_function_identity(
+            &mut inner.arena,
+            self.raw_id(),
+        )
+    }
 
     /// The facts `eval` decides about this expression when it is a constant
     /// ([`constant_facts`](crate::transforms::eval::constant_facts),

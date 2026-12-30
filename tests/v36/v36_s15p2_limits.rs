@@ -40,31 +40,36 @@ fn hidden_zero_inside_a_function_of_a_parameter_is_not_a_nonzero_value() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let zero = ctx.int(0);
-    assert!(
+    // Since 0.62 the zero test proves `J = 0`, and two of the limits have their value: `+∞` for
+    // `y > 0`, `−∞` for `y < 0`, and 1.
+    let at_pole = p(&ctx, "tan(pi/2 + y*besselj(-1/2, pi/2 + x))")
+        .try_limit_dir(&x, &zero, Direction::Right)
+        .unwrap();
+    for (y, value) in [("7/10", "oo"), ("-7/10", "-oo")] {
+        let v = at_pole.subs(&ctx.symbol("y"), &p(&ctx, y));
+        assert_eq!(v.simplify().to_string(), value, "y = {y}: {v}");
+    }
+    assert_eq!(
         lim(
             &ctx,
-            "tan(pi/2 + y*besselj(-1/2, pi/2 + x))",
+            "x/(x + sin(y*besselj(-1/2, pi/2)))",
             "0",
             Direction::Right
         )
-        .is_err()
+        .unwrap(),
+        "1"
     );
-    assert!(
-        lim(
-            &ctx,
-            "tan(pi/2 + y*besselj(-1/2, pi/2) + x)",
-            "0",
-            Direction::Both
-        )
-        .is_err()
-    );
-    for f in [
-        "x/(x + sin(y*besselj(-1/2, pi/2)))",
-        "1/(x + sin(y*besselj(-1/2, pi/2)))",
+    // A zero that no test proves (DLMF 10.6.1 at `ν = 1/3`, `z = 1`) is refused as before.
+    let z = "(besselj(4/3, 1) + besselj(-2/3, 1) - 2/3*besselj(1/3, 1))";
+    for (f, direction) in [
+        ("tan(pi/2 + y*Z + x)", Direction::Both),
+        ("x/(x + sin(y*Z))", Direction::Right),
+        ("1/(x + sin(y*Z))", Direction::Right),
     ] {
-        assert!(lim(&ctx, f, "0", Direction::Right).is_err(), "{f}");
+        let f = f.replace('Z', z);
+        assert!(lim(&ctx, &f, "0", direction).is_err(), "{f}");
     }
-    let s = p(&ctx, "1/(x + sin(y*besselj(-1/2, pi/2)))").series(&x, &zero, 3);
+    let s = p(&ctx, &format!("1/(x + sin(y*{z}))")).series(&x, &zero, 3);
     assert!(s.has_unevaluated(), "{s}");
     assert!(
         lim(
