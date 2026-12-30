@@ -161,8 +161,8 @@ interface work for 1.0.
 - An `f64` NaN or infinity as an operand (`&x * f64::NAN`) silently becomes the `nan` or `oo` node,
   and a number where a variable belongs is not always refused (`sin(x).limit(&zero, &x)` builds
   `Limit(sin(x), 0, x)`).
-- `dim!(ctx, Dimensionless: sin(len))` compiles for a `Length`; `sym!` works only in a function that
-  returns `Result`.
+- `dim!` checks dimensions, not kinds: `Energy` and `Torque`, and `AngularVelocity` and `Frequency`
+  (a factor 2π), are one dimension. `sym!` works only in a function that returns `Result`.
 - `ntheory::mod_pow` with a modulus `≤ 0` or a negative exponent of a base without an inverse,
   `totient(0)`, `mobius(0)`, `divisors(0)`, `multiplicity(p, 0)` and `is_quad_residue(a, 0)` return
   a documented stand-in instead of an error.

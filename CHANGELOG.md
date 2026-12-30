@@ -8,6 +8,115 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+`symplex-macros` is 0.4.0.
+
+### Breaking
+
+Each entry says what was wrong, what is right now, and what to change in a
+program.
+
+- **`expr!`, `eq!` and `matrix!` have no reserved names.**  Before: `pi`,
+  `Pi`, `PI`, `E`, `I`, `oo` and `inf` were the constants even where a
+  variable of that name was in scope.  `expr!(ctx, E - I*R)` with a voltage
+  `E = 10`, a current `I = 2` and a resistance `R = 3` was `e - 3*i`.  After:
+  every name is the Rust variable of that name, and the result is 4.  What to
+  do: a program that meant the constant gets the error "cannot find value
+  `pi` in this scope"; write `let pi = ctx.pi();` before the macro
+  (`ctx.e()`, `ctx.i_unit()`, `ctx.infinity()` for the others).  An imported
+  `std::f64::consts::PI` is that `f64`.  `rule!` keeps its constants.
+- **Declaring a symbol again only adds facts.**  Before:
+  `ctx.symbol_with("n", &[Real])` on an integer `n` took the integer away, but
+  expressions built earlier had used it: `cos(pi*n)`, built as `(-1)^n`, was
+  `i` at `n = 1/2`, where the cosine is 0.  After: `n` stays an integer.  A
+  contradiction (`Negative` on a `Positive` symbol) is
+  `Err(ContradictoryAssumptions)` and changes nothing.  The same for `sym!`.
+  What to do: for other facts use another name or another context.
+- **Properties that nothing read are removed.**  Before: with `A` and `B`
+  declared `NotCommutative`, `A*B - B*A` was 0.  After: symplex says that it
+  has no symbols that do not commute.  Gone are `Assumption::Commutative`,
+  `NotCommutative`, `Hermitian`, `NotHermitian`, `AntiHermitian` and
+  `NotAntiHermitian`, `Props::COMMUTATIVE`, `HERMITIAN` and `ANTIHERMITIAN`,
+  and `Ex::is_hermitian`.  `Matrix::is_hermitian` stays.  `Assumption` is
+  `#[non_exhaustive]`.  What to do: delete the declarations, they had no
+  effect; give a `match` on `Assumption` a wildcard arm.
+- **A quantity is no longer multiplied or divided by a raw expression.**
+  Before: `10 N` times the raw `Ex` of `3 m` was `30 N`.  After: it does not
+  compile.  Integers stay (`2 * &f`, `f / 2`).  What to do: say that the factor
+  is a pure number, `let k = Dimensionless::from_ex(ex);`, and write
+  `dim!(ctx, Force: k * f)`.
+- **`dim!` refuses what it cannot check.**  Before: `sin(length)`,
+  `exp(mass)`, `ln(mass / length)`, `sqrt(area)`, `abs(length)`, `length^9`,
+  `area^(1/2)` and `2^length` all compiled as pure numbers.  After: a function
+  needs a pure number or an angle; `abs`, `sqrt` and every power with a
+  literal exponent have the dimension that follows from the operand; any
+  other power needs pure numbers on both sides.  Of 4,500 random formulas
+  912 were accepted with a wrong dimension and none is.  What to do: correct
+  the output type, or divide by a unit first.
+- **`dim!` has no reserved names either.**  Before: a voltage named `E` was
+  2.718….  After: `pi`, `Pi`, `PI` and `E` are your variables.  What to do: for
+  the constant write `let pi = Dimensionless::from_ex(ctx.pi());`.
+- **An order relation with a side that is proved not real is false.**
+  Before: `I < 1` stayed a relation and `I.is_less_than(1)` was `None`.
+  After: `False` and `Some(false)`, from `eval`, `simplify`, `is_tautology`,
+  `is_contradiction`, `satisfiable`, `Piecewise` and `eval_f64` alike.
+  `not (I < 1)` is true and is no longer rewritten to `I >= 1`.  `±oo` keep
+  their order, a relation with `nan` stays, and `=` and `!=` answer as before.
+  What to do: where `None` was read as "not real", ask `is_real`.
+- **`Momentum::diff_wrt(&Length)` is a `Damping` (kg/s).**  It was typed
+  `Stiffness` (N/m).  What to do: change the type at the call.
+- **`infer_dimension` refuses a physical constant that is not in the map.**
+  Before: `m·c²` with only `m` in the map was a `Mass`.  After: an error that
+  names the constant; `checked_from_ex`, `check_dimensions` and
+  `assert_dimension` do the same.  What to do: start from
+  `physical_constants_dimmap()`.
+- **Two methods of `symplex::base::truth::Truth` have new names.**
+  `to_option` is `known`, and `or_else` is `if_unknown`.  It prints `True`,
+  `False`, `Unknown` (was lower case).
+
+### Added
+
+- **`Symbol`, a variable as a type of its own**: an expression that is known
+  to be a symbol.  It dereferences to `Ex`, so every expression method and
+  every `&Ex` parameter takes it, and it has the operators of `Ex`.
+  `Ex::as_symbol`, `Ex::is_symbol` and `Symbol::try_from` make or recognise
+  one.  Nothing in the library returns or takes it yet: `Context::symbol`
+  still returns an `Ex`.  A later release changes that.
+- `FunctionSymbol` and `Context::function`: the name of an undefined
+  function, checked once; `f.apply(&[&x])` is `f(x)`.  `UnknownFunction` is
+  what a differential equation is solved for; no function takes it yet.
+- **`symplex::Truth`, the three-valued answer** (`True`, `False`, `Unknown`),
+  at the crate root and in the prelude.  It has no conversion to `bool` and no
+  comparison with one: read it with `is_true()`, `is_false()` or a `match`.
+  `is_unknown` and `Default` (`Unknown`) are new.  No query returns it yet.
+- **`symplex::Found<T>` and `symplex::Missing`**: a list that says whether it
+  is complete.  `all()` gives every item or an error, `found()` what there is.
+  No function returns it yet.
+- **`dim!` computes roots and fractional powers**
+  (`dim!(ctx, Time: 2 * pi * sqrt(l / g))`) and integer powers of every size
+  and sign.  It gives `Torque`, `Frequency` and `Angle`, knows `asinh`,
+  `acosh` and `atanh`, and takes a `Qty<D>` as a variable.
+- `expr!`, `eq!` and `matrix!` take a variable of any type that dereferences
+  to `Ex` (`Symbol`, `Arc<Ex>`) as the argument of a function, a side of a
+  relation or a cell.  Until now only an `Ex` or a `&Ex` compiled there.
+
+### Fixed
+
+- **Orders read off a difference.**  `(1 + I).is_greater_than(I)` was
+  `Some(true)` and `compare_numeric` said `Greater`, because the difference is
+  1; they are `Some(false)` and `None`.  `sqrt(-p) + 1 > sqrt(-p)` for a
+  positive `p` was `True` and is `False`.  `exp(w) > -oo` for an imaginary `w`
+  simplified to `True` and stays as it is: at `w = i` it is false.
+- `nan.compare_numeric(nan)` was `Equal` and `nan.is_less_than(nan)` was
+  `Some(false)`; both are `None`.
+- The entropy of a binomial or hypergeometric law, the moment generating
+  function of a beta law, the law of a function of a random variable, line
+  integrals and arc lengths, and the inverse Laplace and z transforms no longer change the facts of a user's symbol named
+  `_k`, `_xr`, `__t` or `__rational_inverse_var`.
+- `diff_wrt` and `integrate_wrt` accept a converted variable: the derivative
+  of `τ²` by `Time::minutes(τ)` was `Derivative(τ^2, 60*τ)` and is `τ/30`.
+- The documentation of the physical constants says which are exact by
+  definition and that `G` is measured (CODATA 2018).
+
 ## [0.61.1] - 2026-12-30
 
 One repair.  Some numeric integrals that the library refuses took much longer

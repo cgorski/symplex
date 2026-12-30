@@ -442,6 +442,7 @@ code (see "Type rules that keep bug classes out").
 | `Arena` | `src/base/arena.rs` | Hash-consed expression storage. All nodes live here. |
 | `ExprId` | `src/base/node.rs` | A handle into the arena (equality and hashing only: no order — see "Identifiers have no order"). This is how expressions are referenced internally. |
 | `Func` / `FuncSpec` | `src/base/func.rs` | One identity for every function (dedicated nodes, `LibFn` library functions, internal helpers) and its table of facts: names, arity, sort bytes, the LaTeX, two-dimensional and MathML forms, conjugation, real domain, parity, poles, constant folding, numeric back ends. See "How to Add a New Function". |
+| `Found<T>`, `Missing` | `src/api/found.rs` | A list and whether it is all; nothing in the crate returns it yet. |
 | `Truth`, `SignSet`, `Evidence`, `Verdict<T>` | `src/base/truth.rs` | Three-valued decisions, the set of signs a finite value can have, and how a decision was established. See "Decisions: `Truth`, signs and evidence". |
 | `SolveCx`, `Domain`, `Solutions` | `src/transforms/solve/{context,outcome}.rs` | The domain of the unknown, passed explicitly through the solvers, and their outcome (`Complete` / `Partial` / `Refused`). See "Solving". |
 | `Work`, `WorkScope`, `BudgetKind` | `src/base/budget.rs` | Deterministic work budgets carried by the arena. See "Budgets count work". |
@@ -509,12 +510,11 @@ user session has its own context with its own assumptions). Expressions from
 different contexts **cannot be mixed** — this is enforced at compile time and
 runtime.
 
-### The Units Context
+### Units and contexts
 
-The `units` module has its own shared `OnceLock<Context>` for dimensional
-analysis expressions. This is the only hidden static context in the library.
-It's documented, justified, and guarded by `checked_id`. See
-`src/units/si.rs` for details.
+The `units` module has no context of its own: a quantity wraps an expression
+of the caller's context (`Length::symbol(&ctx, "x")`), and the library has no
+hidden static context.  See `src/units/si.rs` for details.
 
 ---
 
@@ -1676,10 +1676,12 @@ refuted, or a `match` over the three cases).  Combine answers with
 finite value can have are a `SignSet` ({< 0, 0, > 0, non-real}) with
 exhaustively tested `neg`/`add`/`mul`/`recip`/`pow_int`; infinities are not
 signs — decide finiteness first.  The public query API keeps `Option<bool>`
-(Pattern 4); convert at the boundary.  Since 0.60 that conversion has one
-name, `Truth::to_option`: a public query ends in `.to_option()` (the
+(Pattern 4); convert at the boundary.  `Truth` itself is public since 0.62
+(`symplex::Truth`), but no query returns it yet.  The conversion has one
+name, `Truth::known`: a public query ends in `.known()` (the
 `SetEx` queries), and an `Option`-returning internal function that
-propagates an undecided verdict writes `.to_option()?`.  A value from a
+propagates an undecided verdict writes `.known()?`.  `if_unknown` asks a
+second decider where the first did not decide.  A value from a
 decider that still returns `Option<bool>` (`Assumptions::query`,
 `solve::assumptions_hold`, `realness::constant_realness_as_declared`) is
 wrapped at the call: `Truth::from(q).is_true()`.  The set deciders answer
@@ -1718,7 +1720,12 @@ realness is undecided.  Whether a side is real is asked of
 `inequalities::real_points` (`where_real`, since 0.61): real wherever it is
 defined, real on a given set, or an error.  "The imaginary part was not
 found" is an error, never "real": up to 0.60.1 only a literal `i` was looked
-for, and `t + acos 2 > 2t + acos 2` held on `(−∞, 0)`.  In the sign chart
+for, and `t + acos 2 > 2t + acos 2` held on `(−∞, 0)`.  Every decider of a
+relation asks `logic::order_side_not_real` first (since 0.62): with a side
+proved not real an order is false.  Its negation is true and is not the
+opposite order, so a negated atom goes through `logic::negated_rel`, never
+through a mask complement alone.  An order read off a difference needs
+`logic::ordered_by_difference`: `(1 + i) − i = 1` orders nothing.  In the sign chart
 `±∞` is a value with a sign (`ValueSign::Infinite`) but no real number: it
 satisfies a relation and is no endpoint; only `ValueSign::Undefined`
 excludes a point.  Up to 0.59 the evaluator gave ℝ and the universal
@@ -2459,6 +2466,35 @@ point, an RNG seed) hashes structure — the sort key, a symbol's name — never
 `index()`: up to 0.52 `Ex::equals`' sampling depended on the order in which
 symbols were created.
 
+**A symbol's facts only grow** (`ContextInner::declare`; since 0.62).  A
+canonical form may have used a declared fact (`cos(π·n)` is `(−1)^n` for an
+integer `n`), so a fact is never taken away.  A public door that declares
+joins the old set and the new one under one write lock and stores the result
+with `ContextInner::declare`; a contradiction is
+`Err(ContradictoryAssumptions)` and changes nothing.
+`Arena::set_symbol_assumptions` replaces the set and is for the crate only.
+A dummy that must carry exactly some facts comes from `Context::stand_in` or
+`Arena::fresh_internal_symbol`, never from `symbol_with` on a fixed name.
+
+**`dim!` never unwraps** (`units::dim_ops`; since 0.62).  No arm of
+`generate_dim_expr` may take the inner `Ex` of an operand and wrap the
+result in a type itself: `sin(length)` was a pure number that way.  What is
+not `+ - * /` is a function of `units::dim_ops`, whose signature states the
+dimension of the result.  A new function in `dim!` needs a rule there, a
+value test and a `tests/ui/dim_*.rs` case.  The entries of the tables in
+`units/calculus.rs` are checked by the compiler.
+
+**`Symbol` is transparent** (`src/api/symbol.rs`; since 0.62).  `Symbol`
+dereferences to `Ex`, and two rules keep `x.f()` and `g(&x)` the same for
+both.  S-1: no method of `Symbol`, inherent or from a trait, has the name of
+an inherent method of `Ex` (method lookup finds it first: a `PartialOrd`
+would turn `x.lt(&y)` from a relation into a `bool`), and no method of `Ex`
+but `assume` takes `self` by value.  S-2: every trait bound that `Ex`
+satisfies, `Symbol` and `&Symbol` satisfy; an `impl … for Ex` or `impl
+Trait<Ex> for …` gets its twin in `src/api/symbol.rs`.
+`tests/v36/v36_s20v_symbol.rs` checks both against the sources; what user
+code must and must not compile is `tests/ui_symbol/`.
+
 **A bound variable is another variable** (`src/calculus/transform_util.rs`;
 since 0.60).  The integral transforms (`calculus/{laplace, z_transform,
 fourier_transform, mellin}.rs`) keep their shared helpers in
@@ -3135,13 +3171,16 @@ They all take an explicit first argument:
 | `expr!` | `expr!(ctx, x^2 + 1)` | Context variable |
 | `matrix!` | `matrix![ctx, [1,2], [3,4]]` | Context variable |
 | `eq!` | `eq!(ctx, x^2 = 1)` | Context variable |
-| `dim!` | `dim!(ctx, Force: &m * &a)` | Context variable |
+| `dim!` | `dim!(ctx, Force: m * a)` | Context variable |
 | `rule!` | `rule!(arena, "name", LHS => RHS)` | Arena variable (inside `ctx.with_arena_mut`; wrap with `RuleSet::from_macro_rules`) |
 | `syms!` / `vars!` | `syms!(ctx; x, y, z)` | Context (semicolon separator) |
 | `sym!` | `sym!(ctx; t, Positive)` | Context (semicolon separator) |
 
-Note that `expr!` requires every identifier to be a local `Ex` variable of the
-same name.  `matrix!` checks its shape at compile time (non-empty,
+Every identifier in `expr!`, `eq!`, `matrix!` and `dim!` is the caller's
+variable of that name; there are no reserved names, so a constant is bound
+first (`let pi = ctx.pi();`, for `dim!` `let pi =
+Dimensionless::from_ex(ctx.pi());`).  Only `rule!`, which has no variables
+besides its wildcards, knows constants.  `matrix!` checks its shape at compile time (non-empty,
 rectangular) and expands to an infallible construction; the `trybuild`
 snapshots in `tests/ui/` pin the error messages.  `symplex-macros` depends
 on `syn` with an explicit minimal feature set (`rule!`'s `if <closure>`
@@ -3160,9 +3199,8 @@ different contexts would fail only at run time inside the expansion, and a
 reader could no longer tell which arena a literal is interned into.  We
 prefer one explicit rule ("the first argument is where the literals live")
 over an implicit one that is right most of the time.  The same reasoning
-rules out a global or thread-local default context (the units context is the
-single documented exception).  Ergonomics improvements to `expr!` must be
-explicit in the same way — for example splicing an arbitrary Rust expression
+rules out a global or thread-local default context.  Ergonomics improvements
+to `expr!` must be explicit in the same way — for example splicing an arbitrary Rust expression
 with visible delimiters rather than guessing at identifiers.
 
 ---

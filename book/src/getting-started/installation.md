@@ -46,7 +46,7 @@ symplex has no optional feature flags, by design: every capability is always pre
 
 | Crate | Version | Purpose |
 |-------|---------|---------|
-| `symplex-macros` | 0.3.5 | The `expr!`, `matrix!`, `eq!`, `dim!`, `rule!` procedural macros (a dependency of `symplex`; you do not add it yourself) |
+| `symplex-macros` | 0.4.0 | The `expr!`, `matrix!`, `eq!`, `dim!`, `rule!` procedural macros (a dependency of `symplex`; you do not add it yourself) |
 | [`symplex-build`](https://github.com/cgorski/symplex/tree/main/symplex-build) | 0.61 (released with `symplex`) | Build-time code generation: run the CAS in `build.rs` and emit `no_std` Rust for firmware |
 | [`symplex-wasm`](https://github.com/cgorski/symplex/tree/main/symplex-wasm) | not published on crates.io | `wasm-bindgen` bindings with a persistent `Session` for browser notebooks and demos; build it from the repository |
 
