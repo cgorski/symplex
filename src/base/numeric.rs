@@ -148,10 +148,14 @@ pub fn f64_to_ratio_approx(x: f64, max_denom: u64) -> Option<Ratio<BigInt>> {
 /// Best rational approximation to `target` with denominator `≤ max_denom`,
 /// via continued-fraction convergents and the final semiconvergent.
 ///
-/// `max_denom` must be `≥ 1`.
+/// A `max_denom` below `1` is read as `1`, the smallest denominator there is
+/// (as [`Rational::best_approximation`](crate::num::Rational::best_approximation)
+/// reads it): the result is the closest integer.  Up to 0.61 such a bound
+/// panicked.
 #[must_use]
 pub fn best_rational_approx(target: &Ratio<BigInt>, max_denom: &BigInt) -> Ratio<BigInt> {
-    debug_assert!(max_denom.is_positive());
+    let one = BigInt::one();
+    let max_denom = max_denom.max(&one);
     if target.denom() <= max_denom {
         return target.clone();
     }

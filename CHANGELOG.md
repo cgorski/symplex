@@ -210,6 +210,9 @@ program.
   (`DiracDelta(1 - x)`) it stepped down instead of up.  Where one root is double,
   or the roots are not proved to be all (`x*DiracDelta(tan(x) - 1)` has infinitely
   many, and one was counted), the integral is left unevaluated.
+- `best_rational_approx` with a bound below 1 for the denominator panicked; the
+  bound is read as 1, as `Rational::best_approximation` does, and the result is
+  the nearest integer.
 - **Numeric integrals that 0.61.0 refused have their values again**: with a
   logarithm or a square root inside a function at an end of the range
   (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel

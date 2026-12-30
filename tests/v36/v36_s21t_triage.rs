@@ -430,7 +430,6 @@ fn a_term_order_conversion_that_is_too_large_is_refused() {
 /// Before: "attempt to divide by zero" in a release build, a failed `debug_assert` otherwise.
 /// Oracle: its neighbour, `f64_to_ratio_approx(0.5, 0)` = `None`.
 #[test]
-#[ignore = "B-C14-12: best_rational_approx panics for the denominator bound 0"]
 fn a_denominator_bound_of_zero_does_not_panic() {
     use symplex::num_bigint::BigInt;
     use symplex::numeric::{best_rational_approx, f64_to_ratio_approx};
@@ -440,6 +439,28 @@ fn a_denominator_bound_of_zero_does_not_panic() {
         best_rational_approx(&half, &BigInt::from(0))
     }));
     assert!(r.is_ok());
+}
+
+/// B-C14-12, the class: a bound below 1 is read as 1, as `Rational::best_approximation` reads it.
+/// Before: a panic for each.
+/// Oracle: Python 3 `Fraction(355, 113).limit_denominator(1)` = 3, `Fraction(-7, 4)` gives -2,
+/// `Fraction(1, 2)` gives 0.
+#[test]
+fn a_denominator_bound_below_one_gives_the_nearest_integer() {
+    use symplex::num_bigint::BigInt;
+    use symplex::num_rational::Ratio;
+    use symplex::numeric::best_rational_approx;
+    for (n, d, want) in [(355, 113, 3), (3, 1, 3), (-7, 4, -2), (1, 2, 0), (0, 1, 0)] {
+        for bound in [0, -1, -1_000_000, 1] {
+            let q = Ratio::new(BigInt::from(n), BigInt::from(d));
+            let best = best_rational_approx(&q, &BigInt::from(bound));
+            assert_eq!(
+                best,
+                Ratio::from_integer(BigInt::from(want)),
+                "{n}/{d}, {bound}"
+            );
+        }
+    }
 }
 
 /// B-C18-09.  A deep expression is turned into a tree, printed for debugging and written as JSON.
