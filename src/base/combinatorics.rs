@@ -122,6 +122,9 @@ fn binomial_nonnegative(n: &BigInt, k: &BigInt) -> BigInt {
         // word operations, the prime-power product a sieve to n.
         let (jf, nf) = (j as f64, n_u64 as f64);
         let product_cost = jf * jf * (std::f64::consts::E * nf / jf).log2() / 64.0;
+        // For the caller's budget: some 8 ns per word operation or integer
+        // of the sieve.
+        crate::base::budget::charge((product_cost.min(nf) / 128.0) as u64);
         if product_cost > nf {
             return binomial_by_prime_powers(n_u64, j);
         }

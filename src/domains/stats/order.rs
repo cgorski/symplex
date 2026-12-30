@@ -456,7 +456,7 @@ fn finite_table(dist: &Distribution) -> Result<Option<Vec<(Ex, Ex)>>, SymplexErr
     };
     let mut keyed: Vec<(f64, Ex)> = Vec::with_capacity(values.len());
     for v in values {
-        let key = v.eval_f64().map_err(|_| {
+        let key = crate::base::budget::aside(|| v.eval_f64()).map_err(|_| {
             invalid(format!(
                 "the values of a finite parent must be numeric to order them, got `{v}`"
             ))

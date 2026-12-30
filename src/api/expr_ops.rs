@@ -1682,7 +1682,8 @@ impl Ex {
         if d.is_constant()
             && Truth::from(self.is_real()).is_true()
             && Truth::from(other.is_real()).is_true()
-            && let (Ok(a), Ok(b)) = (self.eval_complex64(), other.eval_complex64())
+            && let (Ok(a), Ok(b)) =
+                crate::base::budget::aside(|| (self.eval_complex64(), other.eval_complex64()))
         {
             let scale = 1.0_f64.max(a.re.abs()).max(b.re.abs());
             let diff = a.re - b.re;
@@ -1892,7 +1893,7 @@ impl Ex {
                 continue;
             }
             // Numeric path.
-            match (a.eval_complex64(), b.eval_complex64()) {
+            match crate::base::budget::aside(|| (a.eval_complex64(), b.eval_complex64())) {
                 (Ok(ca), Ok(cb)) => {
                     if clearly_different(ca, cb) {
                         return Some(false);

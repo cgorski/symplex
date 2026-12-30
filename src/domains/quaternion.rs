@@ -380,7 +380,7 @@ impl Quaternion {
             ))
         };
 
-        let numeric = r.eval_f64().ok();
+        let numeric = crate::base::budget::aside(|| r.eval_f64()).ok();
         if let Some(v) = numeric {
             // det R = ±1 for an orthogonal R: decided exactly when the
             // floating-point value is not 1.
@@ -631,7 +631,8 @@ impl Quaternion {
                         let v = r.get(i, j);
                         let maybe_zero = v.is_constant()
                             && !v.is_zero_structural()
-                            && v.eval_f64().map_or(true, |f| f == 0.0);
+                            && crate::base::budget::aside(|| v.eval_f64())
+                                .map_or(true, |f| f == 0.0);
                         if maybe_zero && ex_is_zero(v).is_true() {
                             zero.clone()
                         } else {

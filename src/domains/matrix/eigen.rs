@@ -5,8 +5,13 @@ use super::*;
 /// Sort `vals` in descending numeric order if *every* entry evaluates to
 /// an `f64`; otherwise leave the order unchanged (a partial comparator
 /// would not be a total order).
+///
+/// A caller's spent budget does not cut the evaluation short: "not
+/// comparable" would leave the order of the factorization, and
+/// [`Matrix::condition_number`] takes the first value over the last.
 pub(super) fn sort_descending_numeric(vals: &mut [Ex]) {
-    let keys: Option<Vec<f64>> = vals.iter().map(|v| v.eval_f64().ok()).collect();
+    let keys: Option<Vec<f64>> =
+        crate::base::budget::aside(|| vals.iter().map(|v| v.eval_f64().ok()).collect());
     let Some(keys) = keys else { return };
     let mut order: Vec<usize> = (0..vals.len()).collect();
     order.sort_by(|&a, &b| keys[b].total_cmp(&keys[a]));
@@ -657,14 +662,14 @@ fn quartic_roots_verified(coeffs: &[Ex], roots: &[Ex]) -> bool {
         let subs: Vec<(&Ex, &Ex)> = syms.iter().zip(vals.iter()).collect();
         let Ok(c) = coeffs
             .iter()
-            .map(|e| e.subs_map(&subs).eval_complex64())
+            .map(|e| crate::base::budget::aside(|| e.subs_map(&subs).eval_complex64()))
             .collect::<Result<Vec<_>, _>>()
         else {
             return false;
         };
         let Ok(z) = roots
             .iter()
-            .map(|e| e.subs_map(&subs).eval_complex64())
+            .map(|e| crate::base::budget::aside(|| e.subs_map(&subs).eval_complex64()))
             .collect::<Result<Vec<_>, _>>()
         else {
             return false;

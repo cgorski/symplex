@@ -70,7 +70,10 @@ pub(crate) fn is_lattice_point(v: &Ex) -> Truth {
     if known.is_known() || !v.free_symbols().is_empty() {
         return known;
     }
-    let Some(f) = v.eval_f64().ok().filter(|f| f.abs() < EXACT) else {
+    let Some(f) = crate::base::budget::deciding(|| v.eval_f64())
+        .ok()
+        .filter(|f| f.abs() < EXACT)
+    else {
         return Truth::Unknown;
     };
     let nearest = f.round();

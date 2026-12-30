@@ -372,6 +372,10 @@ pub(crate) fn gcd_big(a: &BigInt, b: &BigInt) -> BigInt {
         let (x, y) = (big.to_u128().unwrap_or(0), small.to_u128().unwrap_or(0));
         return BigInt::from(gcd_u128(x, y));
     }
+    // For the caller's budget: about 1 µs at 512 bits, 100 µs at 8,000
+    // (quadratic in the length of the smaller).
+    let limbs = small.bits() / 64;
+    crate::base::budget::charge(limbs * limbs / 128 + limbs / 16);
     BigInt::from_biguint(Sign::Plus, uint_gcd(big, small))
 }
 

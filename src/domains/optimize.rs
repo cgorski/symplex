@@ -55,6 +55,7 @@
 
 use crate::api::context::Context;
 use crate::api::expr::Ex;
+use crate::base::budget;
 use crate::base::dense_f64;
 use crate::base::errors::SymplexError;
 use crate::base::interval::{Bounds, Interval, IntervalKind};
@@ -308,6 +309,18 @@ pub fn brent_root(
     b: f64,
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
+    budget::numeric("brent_root", || {
+        brent_root_steps(|x| budget::of_user(|| f(x)), a, b, opts)
+    })
+}
+
+/// The steps of [`brent_root`], each counted for the caller's budget.
+pub(crate) fn brent_root_steps(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    opts: &RootOpts,
+) -> Result<f64, SymplexError> {
     const OP: &str = "brent_root";
     check_root_opts(OP, opts)?;
     check_endpoints(OP, a, b)?;
@@ -325,6 +338,7 @@ pub fn brent_root(
     let mut e = d;
     // `max_iter` steps, each followed by the convergence test.
     for iteration in 0..=opts.max_iter {
+        budget::check_call(1, OP)?;
         if (fb > 0.0) == (fc > 0.0) {
             c = a;
             fc = fa;
@@ -468,6 +482,18 @@ pub fn bisect(
     b: f64,
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
+    budget::numeric("bisect", || {
+        bisect_steps(|x| budget::of_user(|| f(x)), a, b, opts)
+    })
+}
+
+/// The steps of [`bisect`], each counted for the caller's budget.
+fn bisect_steps(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    opts: &RootOpts,
+) -> Result<f64, SymplexError> {
     const OP: &str = "bisect";
     check_root_opts(OP, opts)?;
     check_endpoints(OP, a, b)?;
@@ -484,6 +510,7 @@ pub fn bisect(
     // succeed with a step to spare even at the smaller end's tolerance.
     let mut splitting_floats = false;
     for iteration in 0..opts.max_iter {
+        budget::check_call(1, OP)?;
         let remaining = opts.max_iter - iteration;
         let width = (hi - lo).abs();
         let halve = if splitting_floats {
@@ -581,6 +608,23 @@ pub fn newton_root(
     x0: f64,
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
+    budget::numeric("newton_root", || {
+        newton_root_steps(
+            |x| budget::of_user(|| f(x)),
+            |x| budget::of_user(|| df(x)),
+            x0,
+            opts,
+        )
+    })
+}
+
+/// The steps of [`newton_root`], each counted for the caller's budget.
+fn newton_root_steps(
+    f: impl Fn(f64) -> f64,
+    df: impl Fn(f64) -> f64,
+    x0: f64,
+    opts: &RootOpts,
+) -> Result<f64, SymplexError> {
     const OP: &str = "newton_root";
     check_root_opts(OP, opts)?;
     if !x0.is_finite() {
@@ -591,6 +635,7 @@ pub fn newton_root(
     }
     let mut x = x0;
     for _ in 0..opts.max_iter {
+        budget::check_call(2, OP)?;
         let fx = f(x);
         if !fx.is_finite() {
             return Err(failed(
@@ -685,6 +730,19 @@ pub fn grow_bracket(
     bounds: Bounds<f64>,
     max_doublings: usize,
 ) -> Result<Interval<f64>, SymplexError> {
+    budget::numeric("grow_bracket", || {
+        grow_bracket_steps(|x| budget::of_user(|| f(x)), a, b, bounds, max_doublings)
+    })
+}
+
+/// The steps of [`grow_bracket`], each counted for the caller's budget.
+pub(crate) fn grow_bracket_steps(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    bounds: Bounds<f64>,
+    max_doublings: usize,
+) -> Result<Interval<f64>, SymplexError> {
     const OP: &str = "grow_bracket";
     let (mut a, mut b) = check_interval(OP, a, b)?;
     if !bounds.contains(&a) || !bounds.contains(&b) {
@@ -705,6 +763,7 @@ pub fn grow_bracket(
     // Float evidence: a sign change (or an exact root) of the f64 function.
     let bracketed = |fa: f64, fb: f64| fa == 0.0 || fb == 0.0 || (fa > 0.0) != (fb > 0.0);
     for _ in 0..max_doublings {
+        budget::check_call(1, OP)?;
         if bracketed(fa, fb) {
             return Ok(Interval::closed(a, b));
         }
@@ -940,6 +999,17 @@ pub fn nelder_mead(
     x0: &[f64],
     opts: &MinimizeOpts,
 ) -> Result<MinimizeResult, SymplexError> {
+    budget::numeric("nelder_mead", || {
+        nelder_mead_steps(|x: &[f64]| budget::of_user(|| f(x)), x0, opts)
+    })
+}
+
+/// The steps of [`nelder_mead`], each counted for the caller's budget.
+fn nelder_mead_steps(
+    mut f: impl FnMut(&[f64]) -> f64,
+    x0: &[f64],
+    opts: &MinimizeOpts,
+) -> Result<MinimizeResult, SymplexError> {
     const OP: &str = "nelder_mead";
     let n = x0.len();
     if n == 0 {
@@ -1004,6 +1074,7 @@ pub fn nelder_mead(
     let mut iterations = 0usize;
     let mut converged = false;
     loop {
+        budget::check_call(2, OP)?;
         vertices.sort_by(|a, b| a.1.total_cmp(&b.1));
         if vertices[0].1 == f64::NEG_INFINITY {
             return Err(failed(
@@ -1164,6 +1235,18 @@ pub fn minimize_scalar(
     b: f64,
     opts: &MinimizeOpts,
 ) -> Result<ScalarMinimum, SymplexError> {
+    budget::numeric("minimize_scalar", || {
+        minimize_scalar_steps(|x| budget::of_user(|| f(x)), a, b, opts)
+    })
+}
+
+/// The steps of [`minimize_scalar`], each counted for the caller's budget.
+fn minimize_scalar_steps(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    opts: &MinimizeOpts,
+) -> Result<ScalarMinimum, SymplexError> {
     const OP: &str = "minimize_scalar";
     let (mut a, mut b) = check_interval(OP, a, b)?;
     check_minimize_opts(OP, opts)?;
@@ -1182,6 +1265,7 @@ pub fn minimize_scalar(
     let mut e = 0.0_f64; // step before last
 
     for _ in 0..max_iter {
+        budget::check_call(1, OP)?;
         let xm = 0.5 * (a + b);
         let tol1 = sqrt_eps * x.abs() + opts.xtol / 3.0;
         let tol2 = 2.0 * tol1;
@@ -1282,6 +1366,18 @@ pub fn golden_section(
     b: f64,
     opts: &MinimizeOpts,
 ) -> Result<ScalarMinimum, SymplexError> {
+    budget::numeric("golden_section", || {
+        golden_section_steps(|x| budget::of_user(|| f(x)), a, b, opts)
+    })
+}
+
+/// The steps of [`golden_section`], each counted for the caller's budget.
+fn golden_section_steps(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    opts: &MinimizeOpts,
+) -> Result<ScalarMinimum, SymplexError> {
     const OP: &str = "golden_section";
     let (mut a, mut b) = check_interval(OP, a, b)?;
     check_minimize_opts(OP, opts)?;
@@ -1294,6 +1390,7 @@ pub fn golden_section(
     let mut f1 = eval_finite(OP, &f, x1)?;
     let mut f2 = eval_finite(OP, &f, x2)?;
     for _ in 0..max_iter {
+        budget::check_call(1, OP)?;
         let mid = 0.5 * (a + b);
         if (b - a).abs() <= opts.xtol + sqrt_eps * mid.abs() {
             return Ok(if f1 <= f2 {
@@ -1446,6 +1543,17 @@ pub fn differential_evolution(
     bounds: &[Interval<f64>],
     opts: &DeOpts,
 ) -> Result<MinimizeResult, SymplexError> {
+    budget::numeric("differential_evolution", || {
+        differential_evolution_steps(|x: &[f64]| budget::of_user(|| f(x)), bounds, opts)
+    })
+}
+
+/// The steps of [`differential_evolution`], each counted for the caller's budget.
+fn differential_evolution_steps(
+    mut f: impl FnMut(&[f64]) -> f64,
+    bounds: &[Interval<f64>],
+    opts: &DeOpts,
+) -> Result<MinimizeResult, SymplexError> {
     const OP: &str = "differential_evolution";
     let n = bounds.len();
     if n == 0 {
@@ -1531,6 +1639,7 @@ pub fn differential_evolution(
             break;
         }
         generations += 1;
+        budget::check_call(np as u64, OP)?;
         for i in 0..np {
             let r1 = rng.below_excluding(np, &mut [i]);
             let r2 = rng.below_excluding(np, &mut [i, r1]);

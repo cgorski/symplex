@@ -404,6 +404,7 @@ pub(super) fn hurwitz(s: &Complex, a: &Complex, w: &mut Wp<'_>) -> Result<Sum, S
         // A large order: the direct sum alone.
         let mut sum = Sum::new(wp);
         for k in 0..n {
+            super::pace(k as u64, wp)?;
             let ak = (
                 a.0.add(&BigFloat::from_u64(k as u64, 64), exact, RM),
                 a.1.clone(),
@@ -462,6 +463,7 @@ fn hurwitz_at(
         let spf = smallest_prime_factors(n);
         let mut powers: Vec<Complex> = Vec::with_capacity(n);
         for k in 1..=n {
+            super::pace(k as u64, wp)?;
             let p = if k == 1 {
                 c_one(wp)
             } else if spf[k] as usize == k {
@@ -479,6 +481,7 @@ fn hurwitz_at(
         }
     } else {
         for k in 0..n {
+            super::pace(k as u64, wp)?;
             let ak = (
                 a.0.add(&BigFloat::from_u64(k as u64, 64), exact, RM),
                 a.1.clone(),
@@ -532,6 +535,7 @@ fn em_corrections(
     let mut lpoch = 0.0f64; // log₂ abs((s)_{2j})
     let max_m = 2 * max_corrections(target, sr.hypot(si)) + 16;
     for j in 1..=max_m {
+        super::pace(j as u64, wp)?;
         if j > 1 {
             let f1 = (plus_int(&s.0, 2 * j as i64 - 3, wp), s.1.clone());
             let f2 = (plus_int(&s.0, 2 * j as i64 - 2, wp), s.1.clone());
@@ -585,6 +589,7 @@ fn digamma_em(z: &Complex, wpc: &mut Wp<'_>) -> Result<Sum, SymplexError> {
     let exact = super::exact_bits(&z.0, wp);
     let mut sum = Sum::new(wp);
     for k in 0..n {
+        super::pace(k as u64, wp)?;
         let zk = (
             z.0.add(&BigFloat::from_u64(k as u64, 64), exact, RM),
             z.1.clone(),

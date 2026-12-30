@@ -63,11 +63,12 @@ use super::numdist::norm::{pdf as norm_pdf, sf as norm_sf};
 use super::regression::{centered_interval, ols, sqrt_to_f64};
 use crate::api::context::Context;
 use crate::api::expr::Ex;
+use crate::base::budget;
 use crate::base::errors::{Degeneracy, SymplexError};
 use crate::base::interval::{Bounds, Interval};
 use crate::base::numeric::ratio_to_f64;
 use crate::domains::exact_matrix::QMatrix;
-use crate::domains::optimize::{RootOpts, brent_root, grow_bracket};
+use crate::domains::optimize::{RootOpts, brent_root_steps, grow_bracket_steps};
 use crate::output::codegen::numeric_rt::{erf, erfc};
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2144,7 +2145,9 @@ pub fn studentized_range_sf(q: f64, k: usize, df: f64) -> Result<f64, SymplexErr
 pub fn studentized_range_quantile(p: f64, k: usize, df: f64) -> Result<f64, SymplexError> {
     check_studentized_range_args("studentized_range_quantile", k, df)?;
     check_unit_open("studentized_range_quantile", "p", p)?;
-    studentized_range_root(p, k, df, None)
+    budget::numeric("studentized_range_quantile", || {
+        studentized_range_root(p, k, df, None)
+    })
 }
 
 /// [`studentized_range_quantile`] for checked arguments, the upper tail of
@@ -2173,7 +2176,7 @@ fn studentized_range_root(
         Ok(v) => v.ln().max(-1e4) - ln_level,
         Err(_) => f64::NAN,
     };
-    let bracket = grow_bracket(g, 0.0, 1.0, Bounds::free(), 64).map_err(|e| {
+    let bracket = grow_bracket_steps(g, 0.0, 1.0, Bounds::free(), 64).map_err(|e| {
         failed(
             OP,
             format!("no bracket for the studentized range quantile: {e}"),
@@ -2183,7 +2186,7 @@ fn studentized_range_root(
         xtol: 1e-14,
         ..RootOpts::default()
     };
-    let root = brent_root(g, bracket.lower, bracket.upper, &opts)
+    let root = brent_root_steps(g, bracket.lower, bracket.upper, &opts)
         .map_err(|e| failed(OP, e.to_string()))?
         .exp();
     // Float evidence: a sanity check of the f64 root (it can only refuse).

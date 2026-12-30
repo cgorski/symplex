@@ -1075,6 +1075,7 @@ impl Table {
         zero: Option<usize>,
         at: &mut [Signed],
     ) {
+        crate::base::budget::charge(1 + nodes.len() as u64 / 16);
         let mut near = self.near.borrow_mut();
         near.clear();
         near.resize(self.ops.len(), None);

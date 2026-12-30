@@ -67,6 +67,7 @@
 //! # Ok::<(), symplex::prelude::SymplexError>(())
 //! ```
 
+use crate::base::budget;
 use crate::base::errors::SymplexError;
 use crate::base::truth::Truth;
 use crate::output::codegen::numeric_rt::{erfc as erfc_cody, erfcinv, lgamma};
@@ -620,12 +621,23 @@ fn gamma_pref(a: f64, x: f64) -> Scaled {
 // Regularised incomplete gamma
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Counts the work of term `k` of a series in `f64` for the caller's budget:
+/// 1,024 terms are some 4 µs.  (The result is an `f64`, in which a stop has no
+/// form: the caller's next step sees it.)
+#[inline]
+fn charge_terms(k: u64) {
+    if k % 1024 == 1023 {
+        budget::charge(4);
+    }
+}
+
 /// `P(a, x) / r` with `r = xᵃe⁻ˣ/Γ(a)`: `Σ_{n≥0} xⁿ / (a(a+1)⋯(a+n))`.
 fn gamma_p_series_over_r(a: f64, x: f64) -> f64 {
     let mut term = 1.0 / a;
     let mut sum = term;
     let mut ap = a;
-    for _ in 0..GAMMA_MAX_ITER {
+    for k in 0..GAMMA_MAX_ITER {
+        charge_terms(k as u64);
         ap += 1.0;
         term *= x / ap;
         sum += term;
@@ -664,7 +676,8 @@ fn gamma_q_cf_scaled_by(a: f64, x: f64, s: f64) -> f64 {
     let mut d = 1.0 / b;
     let mut h = d;
     let mut i = 1.0;
-    for _ in 0..GAMMA_MAX_ITER {
+    for k in 0..GAMMA_MAX_ITER {
+        charge_terms(k as u64);
         let an = -i * (i - a) / s / s;
         b += step;
         d = an * d + b;
@@ -2021,6 +2034,17 @@ fn solve_increasing(
     lo: f64,
     hi: f64,
 ) -> Result<Root, SymplexError> {
+    budget::numeric(op, || increasing_root(op, g, v0, lo, hi))
+}
+
+/// The steps of [`solve_increasing`], each counted for the caller's budget.
+fn increasing_root(
+    op: &'static str,
+    g: impl Fn(f64) -> Eval,
+    v0: f64,
+    lo: f64,
+    hi: f64,
+) -> Result<Root, SymplexError> {
     const MAX_ITER: usize = 200;
     const TOL: f64 = 16.0 * EPS;
     const QUADRATIC_PHASE: f64 = 1e-6;
@@ -2059,6 +2083,9 @@ fn solve_increasing(
         }
     };
     for _ in 0..MAX_ITER {
+        // One evaluation of an incomplete gamma or beta function in `f64`
+        // (its long series charge themselves).
+        budget::check_call(1, op)?;
         let Eval { g: gv, dg } = g(v);
 
         if gv.is_nan() {

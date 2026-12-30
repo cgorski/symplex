@@ -175,7 +175,7 @@ impl<'a> RealAxis<'a> {
         if !(self.hermitian || self.real) || !crate::domains::matrix::has_nested_higher_root(lam) {
             return None;
         }
-        let z = lam.eval_complex64().ok()?;
+        let z = crate::base::budget::aside(|| lam.eval_complex64()).ok()?;
         if !(z.re < 0.0 && z.im.abs() <= 1e-9 * z.re.abs()) {
             return None;
         }
@@ -184,7 +184,7 @@ impl<'a> RealAxis<'a> {
                 let pairs = self.matrix.eigenvals_with_multiplicity().ok()?;
                 pairs
                     .iter()
-                    .map(|(v, _)| v.eval_complex64().ok())
+                    .map(|(v, _)| crate::base::budget::aside(|| v.eval_complex64()).ok())
                     .collect::<Option<Vec<_>>>()
             });
             let near = values

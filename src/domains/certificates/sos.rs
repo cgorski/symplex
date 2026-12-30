@@ -1822,15 +1822,17 @@ fn refute_by_descent(goal: &Poly, best: Option<(Vec<Q>, Q)>) -> Option<(Vec<Q>, 
         let refs: Vec<&Ex> = vals.iter().collect();
         goal.eval(&refs)
             .ok()
-            .and_then(|e| e.eval_f64().ok())
+            .and_then(|e| crate::base::budget::aside(|| e.eval_f64()).ok())
             .unwrap_or(f64::INFINITY)
     };
     let x0: Vec<f64> = start.iter().map(q_to_f64).collect();
-    let Ok(res) = crate::domains::optimize::nelder_mead(
-        f,
-        &x0,
-        &crate::domains::optimize::MinimizeOpts::default(),
-    ) else {
+    let Ok(res) = crate::base::budget::aside(|| {
+        crate::domains::optimize::nelder_mead(
+            f,
+            &x0,
+            &crate::domains::optimize::MinimizeOpts::default(),
+        )
+    }) else {
         return None;
     };
     if res.fun < -1e-9 {

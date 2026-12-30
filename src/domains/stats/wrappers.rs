@@ -1763,7 +1763,7 @@ fn inverts_at_a_point(g: &Ex, x: &Ex, h: &Ex, y: &Ex, lo: &Ex, hi: &Ex) -> Truth
     if Truth::from(diff.simplify().is_zero()).is_true() {
         return Truth::True;
     }
-    match (diff.eval_f64(), reach.eval_f64()) {
+    match crate::base::budget::deciding(|| (diff.eval_f64(), reach.eval_f64())) {
         (Ok(d), Ok(r)) if d.is_finite() && r.is_finite() && r > 0.0 => {
             Truth::from_bool(2.0 * d.abs() < r)
         }
@@ -2469,7 +2469,7 @@ fn alike_values(
     // Beside each value that is not a rational, the integer its `f64` may be.
     let mut valued: Vec<(Option<f64>, Ex)> = Vec::with_capacity(forms.len());
     for v in forms {
-        let f = v.eval_f64().ok();
+        let f = crate::base::budget::deciding(|| v.eval_f64()).ok();
         if v.as_rational().is_none()
             && let Some(f) = f
             && f.abs() < 9_007_199_254_740_992.0
@@ -2727,7 +2727,7 @@ const HUGE_LOG: f64 = 709.79;
 const TINY_LOG: f64 = -708.41;
 
 fn value_key(image: &Ex) -> Option<ValueKey> {
-    let v = image.eval_f64().ok()?;
+    let v = crate::base::budget::deciding(|| image.eval_f64()).ok()?;
     if v.is_normal() {
         return Some(ValueKey {
             scale: Scale::Normal,
@@ -2740,7 +2740,7 @@ fn value_key(image: &Ex) -> Option<ValueKey> {
     // `0`, subnormal or `±∞`: the logarithm decides, and an image in the
     // sliver between a bound of the doubles and its widening has no key
     // (it is compared with every entry).
-    let l = image.abs().ln().eval_f64().ok()?;
+    let l = crate::base::budget::deciding(|| image.abs().ln().eval_f64()).ok()?;
     let scale = if v.is_finite() && l < TINY_LOG {
         Scale::Tiny
     } else if v.is_infinite() && l > HUGE_LOG {

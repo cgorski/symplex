@@ -679,6 +679,7 @@ fn direct_sum(
     let mut k = lo.clone();
     let mut count: u64 = 0;
     while &k < hi {
+        super::pace(count, wp)?;
         let bk = eval_int(&b, &k);
         if bk.is_zero() {
             return Err(unevaluable(format!(
@@ -832,6 +833,7 @@ fn zeta_tail_with(
     }
     let mut big_c: Vec<BigInt> = Vec::with_capacity(terms);
     for i in 0..terms {
+        super::pace(i as u64, wp)?;
         let mut acc = gamma(i) * &beta0_pow[i];
         for l in 1..=i.min(deg_b) {
             acc -= &beta[l] * &big_c[i - l] * &beta0_pow[l - 1];

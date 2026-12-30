@@ -349,6 +349,7 @@ fn series(
     let mut top = mag(&term);
     let threshold = -(wp as f64) - 2.0;
     for k in 0..MAX_TERMS {
+        super::pace(k as u64, wp)?;
         // t_{k+1} = t_k·Π(aᵢ + k)/Π(bᵢ + k)·z/(k + 1)
         let kb = BigFloat::from_u64(k as u64, wp);
         for x in a {
@@ -460,7 +461,8 @@ fn gamma_ratio(
                 .and_then(crate::base::cast::f64_to_i64)
                 .and_then(|v| usize::try_from(v).ok())
                 .unwrap_or(0);
-            for _ in 0..steps {
+            for step in 0..steps {
+                super::pace(step as u64, wp)?;
                 if up {
                     acc = acc.mul(&t, wp, RM);
                     t = t.add(&int(1, wp), wp, RM);
@@ -625,6 +627,7 @@ fn laguerre(
         let (s, top) = f11(&kf.sub(nu, wp, RM), &kf.add(&one, wp, RM), x, w)?;
         let mut pref = one.clone();
         for j in 1..=k {
+            super::pace(j, wp)?;
             pref = pref
                 .mul(&x.neg(), wp, RM)
                 .div(&BigFloat::from_u64(j, wp), wp, RM);
@@ -762,6 +765,7 @@ fn series_c(
     let mut top = cmag(&term);
     let threshold = -(wp as f64) - 2.0;
     for k in 0..MAX_TERMS {
+        super::pace(k as u64, wp)?;
         let kb = (BigFloat::from_u64(k as u64, wp), BigFloat::new(wp));
         let num = c_add(a, &kb, wp, RM);
         let den = c_add(b, &kb, wp, RM);
@@ -854,6 +858,7 @@ fn laguerre_c(
         let mut pref = one.clone();
         let mz = (z.0.neg(), z.1.neg());
         for j in 1..=k {
+            super::pace(j, wp)?;
             let jb = BigFloat::from_u64(j, wp);
             pref = c_mul(&pref, &mz, wp, RM);
             pref = (pref.0.div(&jb, wp, RM), pref.1.div(&jb, wp, RM));

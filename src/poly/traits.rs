@@ -345,6 +345,14 @@ impl Ring for Ratio<BigInt> {
         let (an, ad) = over_common_denominator(a);
         let (bn, bd) = over_common_denominator(b);
         let den = ad * bd;
+        // For the caller's budget: about 10 ns per product of short
+        // coefficients, 1 µs per reduction, and both grow with their length
+        // (the gcd of two long numbers counts itself).
+        let limbs = 1 + den.bits() / 64;
+        crate::base::budget::charge(
+            (a.len() as u64 * b.len() as u64) * (8 + limbs) / 512
+                + (a.len() + b.len()) as u64 * (limbs / 4 + limbs * limbs / 256),
+        );
         let out = integer_convolution(&an, &bn);
         Some(out.into_iter().map(|c| reduce_over(c, &den)).collect())
     }

@@ -3,6 +3,7 @@
 use tracing::debug_span;
 
 use crate::api::expr::{Ex, Expr, Numeric};
+use crate::base::budget;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::base::node::ExprNode;
@@ -459,6 +460,20 @@ impl Expr<Numeric> {
         hi: &Ex,
         opts: &QuadOpts,
     ) -> Result<QuadResult, SymplexError> {
+        let _call = self.inner.enter();
+        budget::numeric("integrate_numeric", || {
+            self.integrate_numeric_routes(var, lo, hi, opts)
+        })
+    }
+
+    /// The routes of [`integrate_numeric_with`](Self::integrate_numeric_with).
+    fn integrate_numeric_routes(
+        &self,
+        var: &Ex,
+        lo: &Ex,
+        hi: &Ex,
+        opts: &QuadOpts,
+    ) -> Result<QuadResult, SymplexError> {
         let var_id = self.checked_id(var);
         let lo_id = self.checked_id(lo);
         let hi_id = self.checked_id(hi);
@@ -705,17 +720,19 @@ impl Expr<Numeric> {
         };
         let run = |aim: &QuadOpts| {
             if a <= b {
-                definite::quadrature_split(&f, a, b, &points, aim)
+                budget::evaluating(|| definite::quadrature_split(&f, a, b, &points, aim))
             } else {
-                definite::quadrature_split(&f, b, a, &points, aim).map(|(r, ok)| {
-                    (
-                        QuadResult {
-                            value: -r.value,
-                            ..r
-                        },
-                        ok,
-                    )
-                })
+                budget::evaluating(|| definite::quadrature_split(&f, b, a, &points, aim)).map(
+                    |(r, ok)| {
+                        (
+                            QuadResult {
+                                value: -r.value,
+                                ..r
+                            },
+                            ok,
+                        )
+                    },
+                )
             }
             .map(|(r, ok)| (with_bounds(stated(r)), ok))
         };
@@ -1001,13 +1018,9 @@ impl Expr<Numeric> {
             }
             let unit = f64::from(scale).exp2();
             let tail = |y: f64| unit * f(cut + sign * unit * y);
-            add(definite::quadrature_split(
-                &tail,
-                0.0,
-                f64::INFINITY,
-                &[],
-                &share,
-            ))?;
+            add(budget::evaluating(|| {
+                definite::quadrature_split(&tail, 0.0, f64::INFINITY, &[], &share)
+            }))?;
             if sign < 0.0 {
                 from = cut;
             } else {
@@ -1016,7 +1029,9 @@ impl Expr<Numeric> {
         }
         inner.retain(|&c| from < c && c < to);
         if from < to {
-            add(definite::quadrature_split(&f, from, to, &inner, &share))?;
+            add(budget::evaluating(|| {
+                definite::quadrature_split(&f, from, to, &inner, &share)
+            }))?;
         }
         let allowed = opts.abs_tol.max(opts.rel_tol * total.value.abs());
         crate::transforms::evalf::f64_quadrature_visited(
@@ -1177,14 +1192,17 @@ impl Expr<Numeric> {
                 reason: "at least two points (the bounds) are required".into(),
             });
         };
-        let evaled = total.eval();
-        let guard = evaled.inner.read();
-        crate::transforms::evalf::evalf_quadrature(
-            &guard.arena,
-            evaled.raw_id(),
-            digits,
-            rule == QuadRule::GaussLegendre,
-        )
+        let _call = self.inner.enter();
+        budget::numeric("integrate_numeric_decimal", || {
+            let evaled = total.eval();
+            let guard = evaled.inner.read();
+            crate::transforms::evalf::evalf_quadrature(
+                &guard.arena,
+                evaled.raw_id(),
+                digits,
+                rule == QuadRule::GaussLegendre,
+            )
+        })
     }
 
     /// Residue of `self` at `var = ∞`, defined as

@@ -358,6 +358,7 @@ fn asymptotic_bracket(a: &Complex, z: &Complex, wp: usize) -> Option<Sum> {
     let mut t = c_one(p);
     let mut exact = false;
     for k in 0..n {
+        super::pace_on(k as u64, wp);
         add_term(&mut sum, &t, p);
         let f = shift(a, -(k as i64) - 1, p);
         t = c_div(&c_mul(&t, &f, p, RM), z, p, RM);
@@ -482,6 +483,7 @@ fn lower_series(a: &Complex, z: &Complex, w: &mut Wp<'_>) -> Result<Sum, Symplex
         let mz = c_neg(z);
         let mut t = c_one(p);
         for k in 0..max {
+            super::pace(k as u64, p)?;
             let d = shift(a, k as i64, p);
             add_term(&mut sum, &c_div(&t, &d, p, RM), p);
             t = div_u(&c_mul(&t, &mz, p, RM), k as u64 + 1, p);
@@ -499,6 +501,7 @@ fn lower_series(a: &Complex, z: &Complex, w: &mut Wp<'_>) -> Result<Sum, Symplex
         // Σ s_k, s_0 = 1/a, s_{k+1} = s_k·z/(a + k + 1).
         let mut s = c_div(&c_one(p), &shift(a, 0, p), p, RM);
         for k in 0..max {
+            super::pace(k as u64, p)?;
             add_term(&mut sum, &s, p);
             s = c_div(&c_mul(&s, z, p, RM), &shift(a, k as i64 + 1, p), p, RM);
             let dmin = ar + k as f64 + 2.0;
@@ -536,6 +539,7 @@ fn e1_series(z: &Complex, w: &mut Wp<'_>) -> Result<Sum, SymplexError> {
     let mut t = mz.clone(); // (−z)^k/k!
     let mut converged = false;
     for k in 1..max {
+        super::pace(k as u64, p)?;
         add_term(&mut sum, &div_u(&t, k as u64, p), p);
         t = div_u(&c_mul(&t, &mz, p, RM), k as u64 + 1, p);
         let q = abs_z / (k as f64 + 2.0);
@@ -576,6 +580,7 @@ fn upper_negint(m: u64, z: &Complex, w: &mut Wp<'_>) -> Result<Sum, SymplexError
     let mut s = new_sum(p);
     let mut t = c_div(&c_one(p), z, p, RM);
     for k in 0..m {
+        super::pace(k, p)?;
         add_term(&mut s, &t, p);
         t = c_neg(&c_div(&mul_u(&t, k + 1, p), z, p, RM));
     }
@@ -609,6 +614,7 @@ fn upper_posint(n: u64, z: &Complex, w: &mut Wp<'_>) -> Result<Sum, SymplexError
     let mut s = new_sum(p);
     let mut t = c_one(p);
     for k in 0..n {
+        super::pace(k, p)?;
         add_term(&mut s, &t, p);
         t = div_u(&c_mul(&t, z, p, RM), k + 1, p);
     }
@@ -949,6 +955,7 @@ fn trig_series(kind: TrigInt, z: &Complex, wpc: &mut Wp<'_>) -> Result<Sum, Symp
         // c_k = z^(2k+1)/(2k+1)!, term c_k/(2k+1).
         let mut c = z.clone();
         for k in 0..max as u64 {
+            super::pace(k, p)?;
             add_term(&mut sum, &div_u(&c, 2 * k + 1, p), p);
             c = div_u(&c_mul(&c, &w, p, RM), (2 * k + 2) * (2 * k + 3), p);
             let q = aw / ((2 * k + 4) as f64 * (2 * k + 5) as f64);
@@ -964,6 +971,7 @@ fn trig_series(kind: TrigInt, z: &Complex, wpc: &mut Wp<'_>) -> Result<Sum, Symp
         // d_k = z^(2k)/(2k)!, term d_k/(2k), k ≥ 1.
         let mut d = div_u(&w, 2, p);
         for k in 1..max as u64 {
+            super::pace(k, p)?;
             add_term(&mut sum, &div_u(&d, 2 * k, p), p);
             d = div_u(&c_mul(&d, &w, p, RM), (2 * k + 1) * (2 * k + 2), p);
             let q = aw / ((2 * k + 3) as f64 * (2 * k + 4) as f64);

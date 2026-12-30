@@ -41,6 +41,8 @@ pub(super) fn ln_beta_wp(
         .max(ab_f * ab_f.ln().abs() + ab_f + 2.0);
     let p = wp + magnitude_bits(mag) + 8;
     let a_plus_b = a.add(b, p, RM);
+    // Three series of Stirling, some 40 µs each at 128 bits.
+    crate::base::budget::check(super::pace_units(p), "evalf")?;
     let la = log_gamma_abs(a, wp + 8, w)?;
     let lb = log_gamma_abs(b, wp + 8, w)?;
     let lab = log_gamma_abs(&a_plus_b, wp + 8, w)?;
@@ -170,6 +172,7 @@ fn betainc_cf(
         d.mul(c, wp, RM)
     };
     for m in 1..=max_iter {
+        super::pace(m as u64, wp)?;
         let m_bf = BigFloat::from_i128(m as i128, wp);
         let m2_bf = BigFloat::from_i128(2 * m as i128, wp);
         // Even step: d_{2m} = m (b−m) x / ((a+2m−1)(a+2m)).
@@ -484,6 +487,7 @@ fn betainc_tails_central(
     let mut c_abs = vec![0.0f64; terms];
     c_abs[0] = 1.0;
     for k in 1..terms {
+        super::pace(k as u64, wp)?;
         let s: f64 = (3..=k).map(|j| j as f64 * d_abs[j] * c_abs[k - j]).sum();
         c_abs[k] = s / k as f64;
     }
@@ -494,6 +498,7 @@ fn betainc_tails_central(
         a_abs[1] = 1.0;
     }
     for k in 2..terms {
+        super::pace(k as u64, wp)?;
         a_abs[k] = (k - 1) as f64 * a_abs[k - 2] + z.abs().powi((k - 1) as i32) * e_f;
     }
     let outside: f64 = (0..terms)
@@ -540,6 +545,7 @@ fn betainc_tails_central(
     let mut c = vec![BigFloat::new(q); terms];
     c[0] = one.clone();
     for k in 1..terms {
+        super::pace(k as u64, wp)?;
         let mut acc = BigFloat::new(q);
         for j in 3..=k {
             let t = d[j]
@@ -570,6 +576,7 @@ fn betainc_tails_central(
     }
     let mut vpow = v.mul(&e, q, RM);
     for k in 2..terms {
+        super::pace(k as u64, wp)?;
         let km1 = BigFloat::from_i128((k - 1) as i128, q);
         lower_m[k] = km1.mul(&lower_m[k - 2], q, RM).sub(&vpow, q, RM);
         upper_m[k] = km1.mul(&upper_m[k - 2], q, RM).add(&vpow, q, RM);
@@ -867,6 +874,7 @@ fn betainc_piece(
     let mut lost = 0usize;
     let limit = 4 * wp + 4 * (qf as usize) + 64;
     for j in 0..limit {
+        super::pace(j as u64, wp)?;
         let jb = BigFloat::from_u64(j as u64, wp);
         let s = p.add(&jb, wp + 64, RM);
         let ij = if s.is_zero() {

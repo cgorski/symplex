@@ -30,8 +30,14 @@
 //! it already has; nothing is ever interrupted from outside, so no lock, no
 //! memo and no half-built state is left behind.  **A result that a stop cut
 //! short is never remembered**: a memo that outlives the call must not be
-//! written once `stop` is `Some`, or the engine that fills it must not see
-//! the stop (`Arena::heed_stop`).
+//! written once `cut_short` is true, or the engine that fills it must not see
+//! the stop (`Arena::heed_stop`, `aside`).
+//!
+//! Numeric code stops only inside `numeric`, the body of a numeric call of
+//! the user, which drops its result after a stop.  Within it the evaluator
+//! stops when the call itself asked for the value (`evaluating`), not when
+//! symbolic code did (`symbolic`): a zero test reads an error as "no
+//! evidence of a zero".
 //!
 //! # Deterministic work budgets
 //!
@@ -108,30 +114,42 @@ use crate::base::errors::SymplexError;
 /// # What a unit of work is
 ///
 /// One expression node asked for: a sum, a product, a function value, a
-/// number is built, or found because it exists already.  The count depends
+/// number is built, or found because it exists already.  Numeric code, which
+/// builds none, counts what takes about as long (of the order of a
+/// microsecond), from the sizes it works on: the nodes it evaluates and their
+/// bits, the terms of a series, the points of a quadrature, the steps of a
+/// root search.  The count depends
 /// neither on the machine nor on the time: in a new context, a budget of work
 /// alone gives the same outcome everywhere.  A context that has computed
 /// before can need less, because it remembers what it found out about
 /// constants ("this is 0").  The count of a call may change between versions
 /// of the library.
 ///
-/// # What the meter does not see yet
+/// # Which calls stop
 ///
 /// A budget in force can only stop a call at a *checkpoint*.  In this
 /// release:
 ///
-/// * **Loops that build no nodes are not counted**: the numeric evaluation
-///   (`eval_f64`, `eval_decimal`, quadrature), arithmetic of big integers
-///   and polynomials, exact matrices and linear programs, compiled
-///   functions, the statistics in `f64`.  They spend no work, and a deadline
-///   or a token is not looked at while one runs.
-/// * **Symbolic integration is the engine that stops**, and with it the
+/// * **Numeric calls stop**: `eval_f64`, `eval_decimal`, `eval_complex64`,
+///   `integrate_numeric` and its forms, the quantiles and samplers of
+///   distributions, and the root finders and minimizers of
+///   [`optimize`](crate::optimize).  They return
+///   [`SymplexError::BudgetExhausted`] with [`BudgetKind::Work`]
+///   ([`SymplexError::ComputationFailed`] for a deadline or a cancellation),
+///   never a value with fewer digits.  Once the budget of a block is spent,
+///   every further one is refused at once.
+/// * **Symbolic integration stops**, and with it the
 ///   operations that integrate (the solver of differential equations, for
 ///   example): they give the refusal they give for an integral without a
-///   closed form.  Every other operation is counted, but runs to its end;
-///   its result is complete.
-/// * **The closed form of an integral sought by its numeric evaluation** is
-///   counted and does not stop, because the outcome is remembered.
+///   closed form.
+/// * **Every other operation is counted, but runs to its end**; its result is
+///   complete.  That includes the numeric values it decides by: a zero test
+///   (`is_zero`, `simplify`, the rank of a matrix) is not cut short, because
+///   "not decided in time" would read as "not zero".
+/// * **Exact arithmetic is counted in part** (the gcds of long integers,
+///   products of dense polynomials) and stops nothing itself; compiled
+///   functions, exact matrices and linear programs are not counted.  A
+///   deadline or a token is not looked at while one runs.
 ///
 /// So a budget does not yet bound every call.  What it reports is right in
 /// either case: a limit that has run out by the end of the block is reported
@@ -250,7 +268,7 @@ impl Budget {
         }
     }
 
-    /// A budget with only an allowance of `units` of work: at most that many
+    /// A budget with only an allowance of `units` of work: about that many
     /// expression nodes asked for (see [the type](Self#what-a-unit-of-work-is)).
     /// Deterministic: it never reads the clock.
     ///
@@ -349,7 +367,7 @@ impl Budget {
     /// If `f` panics the budget goes out of force and the panic continues.
     ///
     /// Which calls stop in this release is said
-    /// [above](Self#what-the-meter-does-not-see-yet).
+    /// [above](Self#which-calls-stop).
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -423,7 +441,7 @@ impl Budget {
 /// Cancelling is final — a token does not become fresh again, so use a new
 /// one for the next computation.  It takes no lock and never waits for the
 /// computation, which returns at its next checkpoint (see
-/// [what the meter does not see yet](Budget#what-the-meter-does-not-see-yet)).
+/// [which calls stop](Budget#which-calls-stop)).
 ///
 /// Two tokens are equal if cancelling one cancels the other.
 ///
@@ -783,19 +801,27 @@ pub(crate) fn in_force() -> bool {
 /// Counts one unit of work on this thread.
 #[inline]
 pub(crate) fn tick() {
-    FUSE.with(|fuse| match fuse.get().checked_sub(1) {
+    charge(1);
+}
+
+/// Counts `units` of work on this thread: a loop that builds no nodes
+/// charges about one unit per microsecond, from the sizes it works on
+/// (terms, bits), never from a clock.
+#[inline]
+pub(crate) fn charge(units: u64) {
+    FUSE.with(|fuse| match fuse.get().checked_sub(units) {
         Some(left) => fuse.set(left),
-        None => checkpoint(),
+        None => checkpoint(units),
     });
 }
 
-/// The fuse has burnt down: count the unit that found it so, and look.
+/// The fuse has burnt down: count the units that found it so, and look.
 #[cold]
 #[inline(never)]
-fn checkpoint() {
+fn checkpoint(units: u64) {
     let looked = Meter::with(|m| {
         m.settle();
-        m.spent = m.spent.saturating_add(1);
+        m.spent = m.spent.saturating_add(units);
         m.look();
         m.arm();
     });
@@ -809,6 +835,168 @@ fn checkpoint() {
 /// engine that sees one takes its refusal, and remembers nothing.
 pub(crate) fn stop() -> Option<BudgetHit> {
     STOP.with(Cell::get)
+}
+
+/// What a stop may do to the numeric code that runs now (see
+/// [`numeric`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Standing {
+    /// Nothing: no numeric call of the user is around it.  An evaluation runs
+    /// to its end; a numeric call that begins here can be stopped.
+    Free,
+    /// Nothing, and a numeric call that begins here runs to its end too:
+    /// library code decides something by its value ([`aside`]).
+    Aside,
+    /// A numeric call of the user is around it and will drop its result
+    /// after a stop.  The loops of the call itself stop ([`check_call`]); an
+    /// evaluation asked for by symbolic code (a zero test, a sign) does not,
+    /// because its reader takes an error for an answer.
+    Gated,
+    /// The evaluator works for that call: it stops ([`check`]).
+    Evaluating,
+}
+
+impl Standing {
+    /// Is a numeric call around it that drops its result after a stop?
+    const fn in_call(self) -> bool {
+        matches!(self, Standing::Gated | Standing::Evaluating)
+    }
+}
+
+thread_local! {
+    static STANDING: Cell<Standing> = const { Cell::new(Standing::Free) };
+}
+
+/// Restores the standing it replaced, also when a panic unwinds.
+struct StandingGuard(Standing);
+
+impl StandingGuard {
+    #[inline]
+    fn set(standing: Standing) -> Self {
+        StandingGuard(STANDING.with(|s| s.replace(standing)))
+    }
+}
+
+impl Drop for StandingGuard {
+    #[inline]
+    fn drop(&mut self) {
+        STANDING.with(|s| s.set(self.0));
+    }
+}
+
+/// Runs `f`, the body of a numeric call of the user (`eval_f64`,
+/// `quantile_f64`, …) with an error to refuse by: the one way a stop reaches
+/// numeric code.  A result found when a limit of the budget had run out by
+/// the end is dropped for the refusal, whatever it is — so no step inside
+/// needs to know whether an error it turned into a verdict, a `NaN` or
+/// another route was a stop.
+///
+/// Library code that asks for a number to *decide* something puts the call
+/// [`aside`]: a stop is then no answer it could misread.
+pub(crate) fn numeric<T>(
+    operation: &'static str,
+    f: impl FnOnce() -> Result<T, SymplexError>,
+) -> Result<T, SymplexError> {
+    if !in_force() || STANDING.with(Cell::get) == Standing::Aside {
+        return f();
+    }
+    if let Some(hit) = stop() {
+        return Err(hit.refusal(operation));
+    }
+    let result = {
+        let _gated = StandingGuard::set(Standing::Gated);
+        f()
+    };
+    match stop() {
+        Some(hit) => Err(hit.refusal(operation)),
+        None => result,
+    }
+}
+
+/// Runs the evaluator (`f`) so that it stops, if a numeric call of the user
+/// asked for the value ([`numeric`]).
+#[inline]
+pub(crate) fn evaluating<T>(f: impl FnOnce() -> T) -> T {
+    let _evaluating = (STANDING.with(Cell::get) == Standing::Gated)
+        .then(|| StandingGuard::set(Standing::Evaluating));
+    f()
+}
+
+/// Runs symbolic code (`f`) that the evaluator calls: its zero and sign
+/// tests evaluate to their end.  Below an evaluation that a stop ends, a
+/// search in a private arena may end too (`Arena::stopped_by_caller`), and
+/// what comes of it is dropped with the rest.  Below any other evaluation
+/// (one that a zero test asked for, inside a numeric call or not) nothing is
+/// cut short: its reader decides by it.
+#[inline]
+pub(crate) fn symbolic<T>(f: impl FnOnce() -> T) -> T {
+    let _standing = StandingGuard::set(match STANDING.with(Cell::get) {
+        Standing::Evaluating => Standing::Gated,
+        Standing::Gated | Standing::Free | Standing::Aside => Standing::Aside,
+    });
+    f()
+}
+
+/// Runs `f` to its end whatever is around it: a number that library code
+/// decides something by, an answer kept beyond the call.
+#[inline]
+pub(crate) fn aside<T>(f: impl FnOnce() -> T) -> T {
+    let _aside = StandingGuard::set(Standing::Aside);
+    f()
+}
+
+/// Runs `f`, a numeric call by whose value library code decides something, in
+/// code that numeric and symbolic calls share: inside a numeric call of the
+/// user it stops like any other (the call drops what was decided), and
+/// otherwise it runs to its end, as [`aside`].
+#[inline]
+pub(crate) fn deciding<T>(f: impl FnOnce() -> T) -> T {
+    let _aside =
+        (STANDING.with(Cell::get) == Standing::Free).then(|| StandingGuard::set(Standing::Aside));
+    f()
+}
+
+/// Runs a function of the user's that a numeric call evaluates: what it does
+/// with an error is not known here, so it stands as if called alone.
+#[inline]
+pub(crate) fn of_user<T>(f: impl FnOnce() -> T) -> T {
+    let _free = StandingGuard::set(Standing::Free);
+    f()
+}
+
+/// Charges `units` and refuses `operation` when a limit has run out and the
+/// evaluator works for a numeric call of the user; anywhere else it only
+/// counts.
+#[inline]
+pub(crate) fn check(units: u64, operation: &'static str) -> Result<(), SymplexError> {
+    charge(units);
+    refuse_if(operation, |standing| standing == Standing::Evaluating)
+}
+
+/// [`check`] for the loops of a numeric call itself (a search for a quantile
+/// or a root), which ask the evaluator for one value after another.
+#[inline]
+pub(crate) fn check_call(units: u64, operation: &'static str) -> Result<(), SymplexError> {
+    charge(units);
+    refuse_if(operation, Standing::in_call)
+}
+
+#[inline]
+fn refuse_if(
+    operation: &'static str,
+    stops: impl FnOnce(Standing) -> bool,
+) -> Result<(), SymplexError> {
+    match stop() {
+        Some(hit) if stops(STANDING.with(Cell::get)) => Err(hit.refusal(operation)),
+        _ => Ok(()),
+    }
+}
+
+/// Has a stop reached the numeric call around this code?  What was computed
+/// since may be cut short: it is not remembered beyond the call.
+#[inline]
+pub(crate) fn cut_short() -> bool {
+    stop().is_some() && STANDING.with(Cell::get).in_call()
 }
 
 impl Meter {
@@ -1092,6 +1280,86 @@ mod tests {
         assert!(stop().is_none() && !in_force());
         let left = FUSE.with(Cell::get);
         assert!(left > u64::MAX / 2, "{left}");
+    }
+
+    /// Which code a stop ends: the evaluator only for a numeric call, the
+    /// loops of the call itself, never what library code decides by; and the
+    /// call drops its result whatever became of the refusal inside.
+    #[test]
+    fn a_stop_reaches_numeric_code_inside_a_numeric_call_only() {
+        let asked = || {
+            (
+                check(0, "t").is_err(),
+                check_call(0, "t").is_err(),
+                cut_short(),
+            )
+        };
+        let refused = |r: Result<i32, SymplexError>| {
+            matches!(
+                r,
+                Err(SymplexError::BudgetExhausted {
+                    kind: BudgetKind::Work,
+                    operation: "call",
+                })
+            )
+        };
+        assert_eq!(asked(), (false, false, false));
+        assert_eq!(
+            numeric("call", || Ok(asked())).ok(),
+            Some((false, false, false))
+        );
+        let run = Budget::work(10).run(|| {
+            assert_eq!(numeric("call", || Ok(1)).ok(), Some(1));
+            // The stop comes inside the call, which hides it.
+            let hidden = numeric("call", || {
+                charge(11);
+                assert_eq!(asked(), (false, true, true), "the call");
+                assert_eq!(evaluating(asked), (true, true, true), "its evaluation");
+                assert_eq!(
+                    evaluating(|| symbolic(asked)),
+                    (false, true, true),
+                    "symbolic code below the evaluator"
+                );
+                assert_eq!(
+                    symbolic(asked),
+                    (false, false, false),
+                    "symbolic code below the evaluation of a zero test"
+                );
+                assert_eq!(aside(asked), (false, false, false), "a decision");
+                assert_eq!(aside(|| evaluating(asked)), (false, false, false));
+                assert_eq!(aside(|| numeric("inner", || Ok(3))).ok(), Some(3));
+                assert_eq!(deciding(|| evaluating(asked)), (true, true, true));
+                assert_eq!(of_user(asked), (false, false, false), "the user's function");
+                assert_eq!(asked(), (false, true, true), "each guard restores");
+                Ok(2)
+            });
+            assert!(refused(hidden));
+            // Afterwards: no call begins, and nothing else is stopped.
+            assert!(refused(numeric("call", || Ok(4))));
+            assert_eq!(asked(), (false, false, false));
+            assert_eq!(evaluating(asked), (false, false, false));
+            assert_eq!(deciding(|| numeric("call", || Ok(5))).ok(), Some(5));
+        });
+        assert_eq!(run.hit(), Some(BudgetHit::Work));
+        assert_eq!(numeric("call", || Ok(6)).ok(), Some(6));
+    }
+
+    /// A charge of many units is seen at once, and the standing is restored
+    /// when a panic unwinds.
+    #[test]
+    fn charges_and_panics() {
+        let run = Budget::work(5).run(|| {
+            charge(5);
+            assert_eq!(stop(), None);
+            charge(u64::MAX);
+            assert_eq!(stop(), Some(BudgetHit::Work));
+        });
+        assert_eq!(run.hit(), Some(BudgetHit::Work));
+        let panicked = Budget::work(5).run(|| {
+            std::panic::catch_unwind(|| numeric::<()>("call", || panic!("inside"))).is_err()
+        });
+        assert!(panicked.into_value());
+        assert_eq!(STANDING.with(Cell::get), Standing::Free);
     }
 
     #[test]

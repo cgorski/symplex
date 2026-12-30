@@ -424,7 +424,9 @@ pub struct Arena {
     /// has run out ([`budget::stop`](crate::base::budget::stop))?  Only in
     /// the arena of a context.  A private arena serves a search whose
     /// outcome is remembered beyond the call (the quadrature's memo of
-    /// closed forms): cut short, "none found" would be remembered too.
+    /// closed forms): cut short, "none found" would be remembered too.  (A
+    /// search for a numeric call that a stop has reached ends in any arena:
+    /// that memo is not written then, `budget::cut_short`.)
     heed_stop: bool,
 
     /// Is each `intern` counted on the thread's meter
@@ -683,6 +685,11 @@ impl Arena {
         key: FactKey,
         signs: crate::base::truth::SignSet,
     ) {
+        // A fact read off an evaluation that the caller's budget cut short is
+        // no fact.
+        if crate::base::budget::cut_short() {
+            return;
+        }
         self.constant_facts.lock().insert((x, key), signs);
     }
 }
@@ -1130,7 +1137,13 @@ fn write_decimal(q: &Q, out: &mut Vec<u8>) {
     let _ = match (q.numer().to_i64(), q.denom().to_i64()) {
         (Some(n), Some(1)) => write!(out, "{n}"),
         (Some(n), Some(d)) => write!(out, "{n}/{d}"),
-        _ => write!(out, "{q}"),
+        _ => {
+            // For the caller's budget: the conversion is quadratic in the
+            // length, some 200 µs for 12,000 digits.
+            let limbs = q.numer().bits().max(q.denom().bits()) / 64;
+            crate::base::budget::charge(limbs * limbs / 1024);
+            write!(out, "{q}")
+        }
     };
 }
 
@@ -1412,9 +1425,14 @@ impl Arena {
             .rev()
             .find(|(k, _)| *k == kind)
             .is_some_and(|&(_, end)| self.interns > end)
-            || (kind == BudgetKind::Integration
-                && self.heed_stop
-                && crate::base::budget::stop().is_some())
+            || (kind == BudgetKind::Integration && self.stopped_by_caller())
+    }
+
+    /// Has the caller's budget run out, for the engines that work in this
+    /// arena (see `heed_stop`)?
+    pub(crate) fn stopped_by_caller(&self) -> bool {
+        crate::base::budget::stop().is_some()
+            && (self.heed_stop || crate::base::budget::cut_short())
     }
 
     /// Makes this the arena of a context (see `heed_stop` and `metered`).

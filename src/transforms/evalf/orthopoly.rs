@@ -47,6 +47,7 @@ pub(super) fn arb_orthopoly(kind: OrthoPoly, n: u64, x: &BigFloat, w: &mut Wp<'_
     };
     let mut seen = Recurred::new(&[&p_prev, &p_curr]);
     for k in 1..n {
+        super::pace_on(k, wp);
         let k_bf = BigFloat::from_i128(k as i128, wp);
         let kp1 = BigFloat::from_i128(k as i128 + 1, wp);
         let next = match kind {
@@ -138,6 +139,7 @@ pub(super) fn arb_gegenbauer(
     // `C_1 = 2ax`, so that a small `a` keeps a bound of the values' size.)
     let mut seen = Recurred::new(&[&curr]);
     for k in 1..deg {
+        super::pace(k, wp)?;
         let k_bf = BigFloat::from_i128(k as i128, wp);
         let t1 = two
             .mul(&k_bf.add(a, wp, RM), wp, RM)
@@ -304,6 +306,7 @@ fn jacobi_sum(
     let mut sum = BigFloat::new(wp);
     let mut largest: Option<i32> = None;
     for s in first..=deg {
+        super::pace(s as u64, wp)?;
         if s > first {
             pa = pa.div(&a.add(&int(s), wp, RM), wp, RM);
             pb = pb.mul(&b.add(&int(deg - s + 1), wp, RM), wp, RM);
@@ -399,6 +402,7 @@ pub(super) fn arb_assoc_legendre(
     // `arb_orthopoly`.
     let mut seen = Recurred::new(&[&prev, &curr]);
     for k in (mu + 1)..deg_u {
+        super::pace(k as u64, wp)?;
         let t1 = BigFloat::from_i128(2 * k as i128 + 1, wp)
             .mul(x, wp, RM)
             .mul(&curr, wp, RM);
@@ -450,6 +454,7 @@ pub(super) fn arb_assoc_laguerre(
     let a_f = f64_of(a).unwrap_or(f64::NAN);
     let mut seen = Recurred::new(&[&prev, &curr]);
     for k in 1..deg {
+        super::pace(k, wp)?;
         let k_bf = BigFloat::from_i128(k as i128, wp);
         let coeff = BigFloat::from_i128(2 * k as i128 + 1, wp)
             .add(a, wp, RM)

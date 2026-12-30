@@ -74,6 +74,7 @@ use astro_float::{BigFloat, Consts, Sign};
 use num_complex::Complex64;
 
 use crate::base::arena::Arena;
+use crate::base::budget;
 use crate::base::errors::SymplexError;
 use crate::base::libfn::LibFn;
 use crate::base::node::{ExprId, ExprNode};
@@ -256,7 +257,7 @@ pub(crate) fn evalf_quadrature(
     gauss_legendre: bool,
 ) -> Result<String, SymplexError> {
     let _rule = quad::RuleGuard::set(gauss_legendre);
-    evalf(arena, expr, digits)
+    budget::evaluating(|| evalf(arena, expr, digits))
 }
 
 /// [`const_value`] with every definite integral evaluated by the quadrature
@@ -268,7 +269,7 @@ pub(crate) fn const_value_quadrature(
     gauss_legendre: bool,
 ) -> Result<ConstValue, SymplexError> {
     let _rule = quad::RuleGuard::set(gauss_legendre);
-    const_value(arena, expr, digits)
+    budget::evaluating(|| const_value(arena, expr, digits))
 }
 
 /// A bound on what the integrand `body` (in `var`) holds next to the finite
@@ -283,7 +284,7 @@ pub(crate) fn f64_piece_ends_bound(
     hi: f64,
 ) -> f64 {
     with_eval_consts(F64_DIGITS, |cc| {
-        Ok(improper::held_at_ends(arena, body, var, lo, hi, cc))
+        budget::evaluating(|| Ok(improper::held_at_ends(arena, body, var, lo, hi, cc)))
     })
     .map_or(f64::INFINITY, |held| {
         if accuracy::is_unknown(held) {
@@ -317,9 +318,11 @@ pub(crate) fn f64_quadrature_visited(
         mass::widened(range.upper, rounding.upper, true),
     );
     with_eval_consts(F64_DIGITS, |cc| {
-        Ok(mass::f64_run_trusted(
-            arena, body, var, lo, hi, cuts, units, nodes, value, allowed, cc,
-        ))
+        budget::evaluating(|| {
+            Ok(mass::f64_run_trusted(
+                arena, body, var, lo, hi, cuts, units, nodes, value, allowed, cc,
+            ))
+        })
     })
     .is_ok_and(|trusted| trusted)
 }
@@ -338,16 +341,18 @@ pub(crate) fn f64_quadrature_rounding(
     nodes: &[f64],
     compiled: &dyn Fn(f64) -> f64,
 ) -> f64 {
-    f64_error::integrated_bound(
-        arena,
-        body,
-        var,
-        range.lower,
-        range.upper,
-        cuts,
-        nodes,
-        compiled,
-    )
+    budget::evaluating(|| {
+        f64_error::integrated_bound(
+            arena,
+            body,
+            var,
+            range.lower,
+            range.upper,
+            cuts,
+            nodes,
+            compiled,
+        )
+    })
 }
 
 /// Can an `f64` quadrature of `body` (in `var`) from `a` to `b` (`±∞`
@@ -372,10 +377,12 @@ pub(crate) fn f64_quadrature_tail_trusted(
         return true;
     }
     with_eval_consts(F64_DIGITS, |cc| {
-        Ok((high != f64::INFINITY
-            || improper::f64_tail_trusted(arena, body, var, true, compiled, allowed, cc))
-            && (low != f64::NEG_INFINITY
-                || improper::f64_tail_trusted(arena, body, var, false, compiled, allowed, cc)))
+        budget::evaluating(|| {
+            Ok((high != f64::INFINITY
+                || improper::f64_tail_trusted(arena, body, var, true, compiled, allowed, cc))
+                && (low != f64::NEG_INFINITY
+                    || improper::f64_tail_trusted(arena, body, var, false, compiled, allowed, cc)))
+        })
     })
     .unwrap_or(false)
 }
@@ -392,7 +399,7 @@ pub(crate) fn f64_quadrature_cuts(
     cuts: &[f64],
 ) -> Option<(Vec<f64>, [i32; 2])> {
     with_eval_consts(F64_DIGITS, |cc| {
-        Ok(mass::f64_cuts(arena, body, var, lo, hi, cuts, cc))
+        budget::evaluating(|| Ok(mass::f64_cuts(arena, body, var, lo, hi, cuts, cc)))
     })
     .ok()
     .flatten()
@@ -1696,6 +1703,63 @@ fn eval_node_with_error(
     eval_ball(arena, id, Cache::Split(cache, Some(errs)), w)
 }
 
+/// The units of work ([`budget`]) of one node evaluated at `prec` bits: a
+/// sum or a product takes 1 to 3 µs at 128 bits; a power or an elementary
+/// function 5 to 15 µs, some 100 µs at 1,024 and a few ms at 10,000; a
+/// special function (`Γ`, `ζ`, `erf`, …) 20 to 100 µs at 128 bits, before the
+/// terms that its series charge themselves ([`pace`]).
+fn node_units(node: &ExprNode, prec: usize) -> u64 {
+    let words = (prec / 64) as u64;
+    let arithmetic = 1 + words + words * words / 16;
+    match node {
+        ExprNode::Num(_)
+        | ExprNode::Symbol(_)
+        | ExprNode::Add(_)
+        | ExprNode::Mul(_)
+        | ExprNode::Neg(_)
+        | ExprNode::Abs(_) => arithmetic,
+        ExprNode::Pow(..)
+        | ExprNode::Exp(_)
+        | ExprNode::Ln(_)
+        | ExprNode::Sin(_)
+        | ExprNode::Cos(_) => 4 * arithmetic,
+        n if n.children().is_empty() || is_condition(n) => arithmetic,
+        _ => 16 * arithmetic,
+    }
+}
+
+/// Terms of a series between two checkpoints.  A series that ends before
+/// has cost no more than its node has been charged.
+const PACE: u64 = 64;
+
+/// The units of work of [`PACE`] terms at `prec` bits.  A term is some six
+/// operations with a quotient or two among them: 1.5 to 2 µs at 128 bits, 7 µs
+/// at 1,024, 150 µs at 10,000.
+const fn pace_units(prec: usize) -> u64 {
+    let words = (prec / 64) as u64;
+    64 + 20 * words + words * words / 4
+}
+
+/// Term `k` of a series at `prec` bits: every [`PACE`] terms their work is
+/// charged to the budget of the caller, and a numeric call whose budget is
+/// spent is refused.
+#[inline]
+fn pace(k: u64, prec: usize) -> Result<(), SymplexError> {
+    if k % PACE == PACE - 1 {
+        budget::check(pace_units(prec), "evalf")?;
+    }
+    Ok(())
+}
+
+/// [`pace`] in a loop that has no error to refuse by: its work is charged,
+/// and the next checkpoint sees it.
+#[inline]
+fn pace_on(k: u64, prec: usize) {
+    if k % PACE == PACE - 1 {
+        budget::charge(pace_units(prec));
+    }
+}
+
 /// Evaluate node `id` from its children's values and error bounds
 /// (`cache`): its value and error bound.
 ///
@@ -1716,6 +1780,7 @@ fn eval_ball(
     w: &mut Wp<'_>,
 ) -> Result<CBall, SymplexError> {
     let prec = w.bits();
+    budget::check(node_units(arena.node(id), prec), "evalf")?;
     // What a route charges to its value is this node's (`wp.rs`, "A route's
     // own error").
     w.clear_own();

@@ -465,6 +465,7 @@ fn nonpositive(n: u64, z: &Complex, wp: usize) -> Result<Sum, SymplexError> {
     let mut w_pow = w.clone();
     let mut sum = Sum::new(wp);
     for k in 0..=n {
+        super::pace(k, wp)?;
         if k > 0 {
             k_fact *= BigInt::from(k);
             w_pow = c_mul(&w_pow, &w, wp, RM);
@@ -586,6 +587,7 @@ fn series(
     let mut sum = Sum::new(wp);
     let target = |largest: f64| largest - wp as f64 - 4.0;
     for k in 1..=max_terms {
+        super::pace(k as u64, wp)?;
         if k > 1 {
             zk = c_mul(&zk, z, wp, RM);
         }
@@ -810,6 +812,7 @@ fn complex_mu_expansion(
     let pi = w.cc.pi(wp + 16, RM).clone();
     let two_pi = pi.mul(&BigFloat::from_i32(2, 64), wp + 16, RM);
     for k in 0..max_terms {
+        super::pace(k as u64, wp)?;
         if k > 0 {
             mk = div_int(&c_mul(&mk, &mu, wp, RM), k as u64, wp);
         }
@@ -1009,6 +1012,7 @@ fn complex_series(
     let mut zk = z.clone();
     let mut sum = Sum::new(wp);
     for k in 1..=max_terms {
+        super::pace(k as u64, wp)?;
         if k > 1 {
             zk = c_mul(&zk, z, wp, RM);
         }
@@ -1290,6 +1294,7 @@ fn mu_expansion(
     let mut mk = c_one(wp); // μ^k/k!
     let mu_abs = lmu.exp2();
     for k in 0..max_terms {
+        super::pace(k as u64, wp)?;
         // Before the terms of order `s − k ≤ 2`: stop where the rest of the
         // sum, bounded term by term ([`mu_tail`]), is below the precision.
         // Before 0.37 every `ζ(s − k)`, `k < s`, was summed: `polylog(300,
@@ -1586,6 +1591,7 @@ fn hurwitz(sigma: &BigFloat, a: &Complex, wpc: &mut Wp<'_>) -> Result<Sum, Sympl
     let neg_sigma = sigma.neg();
     let mut sum = Sum::new(wp);
     for k in 0..n {
+        super::pace(k as u64, wp)?;
         let ak = (
             a.0.add(&BigFloat::from_u64(k as u64, 64), exact, RM),
             a.1.clone(),

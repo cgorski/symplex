@@ -727,8 +727,7 @@ pub fn pca(ctx: &Context, cov: &QMatrix) -> Result<Pca, SymplexError> {
                 ),
             ));
         }
-        value
-            .eval_f64()
+        crate::base::budget::aside(|| value.eval_f64())
             .map_err(|e| failed(OP, format!("cannot order eigenvalue {value}: {e}")))?;
         let raw: Vec<Vec<Ex>> = vecs.iter().map(|v| v.col(0)).collect();
         for v in gram_schmidt(ctx, &raw) {
@@ -811,7 +810,7 @@ fn gram_schmidt(ctx: &Context, vecs: &[Vec<Ex>]) -> Vec<Vec<Ex>> {
 fn is_negative_constant(e: &Ex) -> bool {
     match e.is_negative() {
         Some(b) => b,
-        None => e.eval_f64().is_ok_and(|v| v < 0.0),
+        None => crate::base::budget::deciding(|| e.eval_f64()).is_ok_and(|v| v < 0.0),
     }
 }
 

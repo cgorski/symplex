@@ -832,6 +832,7 @@ fn normalised_series(
     let mut tail_factor: Option<i64> = tail_factor_exp(p, q, &k);
     let mut next_check: u64 = 1;
     let tail = loop {
+        super::pace(steps, wp)?;
         let Some(um) = mag(&u) else {
             break accuracy::EXACT; // every later term is 0
         };

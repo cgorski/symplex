@@ -3382,7 +3382,9 @@ impl Matrix {
             .singular_values()
             .map_err(|e| reop(e, "condition_number"))?;
         let ctx = self.ctx();
-        let numeric = sv.iter().all(|v| v.eval_f64().is_ok());
+        let numeric = sv
+            .iter()
+            .all(|v| crate::base::budget::aside(|| v.eval_f64()).is_ok());
         // A singular value in Cardano radicals (a symbolic 3×3 or 4×4 Gram
         // matrix) is real, but its imaginary part cancels only exactly, so
         // `max`/`min` would not evaluate ("min requires real arguments");

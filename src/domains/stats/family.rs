@@ -17,6 +17,7 @@ use std::sync::Arc;
 use crate::api::context::Context;
 use crate::api::expr::{BoolEx, Ex};
 use crate::api::poly_ex::Poly;
+use crate::base::budget;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::base::truth::{SignSet, Truth};
@@ -974,7 +975,7 @@ fn lattice_end(e: &Ex) -> Result<f64, SymplexError> {
     } else if is_pos_inf(e) {
         Ok(f64::INFINITY)
     } else {
-        e.eval_f64()
+        crate::base::budget::deciding(|| e.eval_f64())
     }
 }
 
@@ -1753,13 +1754,13 @@ impl Distribution {
     /// tail is then read off the non-cancelling forms themselves; 0.28 took
     /// such a point for a central one and kept the classic form.)
     fn tail_of(&self, x: &Ex, classic: &Ex) -> Tail {
-        match classic.eval_f64() {
+        match crate::base::budget::deciding(|| classic.eval_f64()) {
             Ok(p) if p.is_finite() && p < FAR_TAIL => Tail::Lower,
             Ok(p) if p.is_finite() && p > 1.0 - FAR_TAIL => Tail::Upper,
             Ok(_) => Tail::Neither,
             Err(_) => {
                 let far = |form: Option<Ex>| {
-                    form.and_then(|f| f.eval_f64().ok())
+                    form.and_then(|f| crate::base::budget::deciding(|| f.eval_f64()).ok())
                         .is_some_and(|v| v.is_finite() && v < FAR_TAIL)
                 };
                 if far(self.0.cdf_lower(x)) {
@@ -1798,7 +1799,7 @@ impl Distribution {
             Tail::Neither => return false,
         };
         if let Some(tail) = form
-            .and_then(|f| f.eval_f64().ok())
+            .and_then(|f| crate::base::budget::deciding(|| f.eval_f64()).ok())
             .filter(|v| v.is_finite())
         {
             return tail < FAR_TAIL;
@@ -1863,7 +1864,11 @@ impl Distribution {
             {
                 return below;
             }
-            let xf = if numeric { x.eval_f64().ok() } else { None };
+            let xf = if numeric {
+                crate::base::budget::deciding(|| x.eval_f64()).ok()
+            } else {
+                None
+            };
             let mut acc = self.context().zero();
             for v in &values {
                 let p = self.0.density(v);
@@ -1872,7 +1877,7 @@ impl Distribution {
                     _ if numeric => {
                         let vf = table
                             .and_then(|t| t.atom_f64(v))
-                            .or_else(|| v.eval_f64().ok());
+                            .or_else(|| crate::base::budget::deciding(|| v.eval_f64()).ok());
                         match (xf, vf) {
                             (Some(a), Some(b))
                                 if super::wrappers::certified_apart(Some(a), Some(b)) =>
@@ -2368,7 +2373,9 @@ impl Distribution {
     /// symbolic parameters; [`SymplexError::ComputationFailed`] if no
     /// bracket is found.
     pub fn quantile_f64(&self, p: f64) -> Result<f64, SymplexError> {
-        self.quantile_at(Level::Lower(p))
+        let ctx = self.context();
+        let _call = ctx.inner.enter();
+        budget::numeric("quantile_f64", || self.quantile_at(Level::Lower(p)))
     }
 
     /// The upper-tail quantile at `q ∈ (0, 1)` as an `f64`: the `x` with
@@ -2417,12 +2424,16 @@ impl Distribution {
     ///
     /// As [`quantile_f64`](Self::quantile_f64), for `q` outside `(0, 1)`.
     pub fn isf_f64(&self, q: f64) -> Result<f64, SymplexError> {
-        self.quantile_at(Level::Upper(q)).map_err(|e| match e {
-            SymplexError::ComputationFailed {
-                operation: "quantile_f64",
-                reason,
-            } => SymplexError::computation_failed("isf_f64", reason),
-            other => other,
+        let ctx = self.context();
+        let _call = ctx.inner.enter();
+        budget::numeric("isf_f64", || {
+            self.quantile_at(Level::Upper(q)).map_err(|e| match e {
+                SymplexError::ComputationFailed {
+                    operation: "quantile_f64",
+                    reason,
+                } => SymplexError::computation_failed("isf_f64", reason),
+                other => other,
+            })
         })
     }
 
@@ -2694,7 +2705,7 @@ impl Distribution {
             rtol: 4.0 * f64::EPSILON,
             max_iter: QUANTILE_ROOT_STEPS,
         };
-        crate::domains::optimize::brent_root(probe, a, b, &opts)
+        crate::domains::optimize::brent_root_steps(probe, a, b, &opts)
             .map_err(|e| SymplexError::computation_failed("quantile_f64", e.to_string()))
     }
 
@@ -2723,7 +2734,7 @@ impl Distribution {
                     xtol: f64::MIN_POSITIVE,
                     ..Default::default()
                 };
-                return crate::domains::optimize::brent_root(g, a, b, &opts)
+                return crate::domains::optimize::brent_root_steps(g, a, b, &opts)
                     .ok()
                     .filter(|v| v.is_finite());
             }
@@ -2761,7 +2772,9 @@ impl Distribution {
         use super::numdist;
         let num = |e: &Ex| -> Option<f64> {
             if e.free_symbols().is_empty() {
-                e.eval_f64().ok().filter(|v| v.is_finite())
+                crate::base::budget::deciding(|| e.eval_f64())
+                    .ok()
+                    .filter(|v| v.is_finite())
             } else {
                 None
             }
@@ -2987,7 +3000,7 @@ impl Distribution {
     fn mean_f64(&self) -> Option<f64> {
         self.0
             .mean()
-            .and_then(|m| m.eval_f64().ok())
+            .and_then(|m| crate::base::budget::deciding(|| m.eval_f64()).ok())
             .filter(|v| v.is_finite())
     }
 
@@ -3045,7 +3058,11 @@ impl Distribution {
         }
         let ctx = self.context();
         let inner = &truncated.inner;
-        let value = |e: Ex| e.eval_f64().ok().filter(|v| v.is_finite());
+        let value = |e: Ex| {
+            crate::base::budget::deciding(|| e.eval_f64())
+                .ok()
+                .filter(|v| v.is_finite())
+        };
         let below = ctx.from_f64(lo - 1.0).ok()?;
         let top = if hi.is_finite() {
             Some(ctx.from_f64(hi).ok()?)
@@ -3226,7 +3243,9 @@ impl Distribution {
         use super::discrete::{Geometric, Hypergeometric, NegativeBinomial, Poisson};
         let num = |e: &Ex| -> Option<f64> {
             if e.free_symbols().is_empty() {
-                e.eval_f64().ok().filter(|v| v.is_finite())
+                crate::base::budget::deciding(|| e.eval_f64())
+                    .ok()
+                    .filter(|v| v.is_finite())
             } else {
                 None
             }
@@ -4081,6 +4100,13 @@ impl Distribution {
 
     /// A sampler for repeated draws (the quantile is compiled once).
     pub fn sampler(&self) -> Result<Sampler, SymplexError> {
+        let ctx = self.context();
+        let _call = ctx.inner.enter();
+        budget::numeric("sampler", || self.new_sampler())
+    }
+
+    /// The sampler of the family, or one by its quantile or its table.
+    fn new_sampler(&self) -> Result<Sampler, SymplexError> {
         if let Some(own) = self.0.sampler() {
             return own;
         }

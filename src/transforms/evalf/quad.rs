@@ -1526,6 +1526,7 @@ impl<'a> Quad<'a> {
         let mut underflow: Option<ErrExp> = None;
         loop {
             self.work.charge(1, "evalf")?;
+            crate::base::budget::check(super::pace_units(p) / 32, "evalf")?;
             let placed = self.place(piece, half, side, node, k, &mut Wp::new(p, cc))?;
             let f = match placed.which.and_then(|i| self.variants.get_mut(i)) {
                 Some((_, _, g)) => g,
@@ -1995,6 +1996,10 @@ impl<'a> Quad<'a> {
         };
         let mut rel_hist: Vec<ErrExp> = Vec::new();
         for m in 2..=MAX_GL_DEGREE {
+            // The rule's nodes: `n/2` roots of a recurrence of `n` steps, each
+            // by some five Newton steps (charged also when they are known).
+            let n = 3u64 << m.saturating_sub(1);
+            crate::base::budget::check(n * n / 48 * super::pace_units(pw) / 64, "evalf")?;
             let nodes = self.gl_nodes(m, pw);
             let (ref list, node_rel) = *nodes;
             if 2 * list.len() as u64 > self.work.left() {
@@ -2879,6 +2884,9 @@ pub(super) fn remember(
     prec: usize,
     outcome: Result<(Complex, ErrExp, bool), QuadError>,
 ) {
+    if crate::base::budget::cut_short() {
+        return;
+    }
     FAILURES.with(|f| {
         let mut f = f.borrow_mut();
         f.retain(|e| e.key != key);
@@ -2931,8 +2939,11 @@ pub(super) fn closed_form(
     SEEKING.with(|s| s.set(true));
     let found = {
         let _seeking = Seeking;
-        std::rc::Rc::new(seek())
+        std::rc::Rc::new(crate::base::budget::symbolic(seek))
     };
+    if crate::base::budget::cut_short() {
+        return Some(found);
+    }
     CLOSED_FORMS.with(|m| {
         let mut m = m.borrow_mut();
         if m.len() >= CLOSED_FORM_CAP {

@@ -151,6 +151,7 @@ fn uppergamma_cf_fraction(
     let mut h = d.clone();
     let mut converged = false;
     for i in 1..=max_iter {
+        super::pace(i as u64, wp)?;
         let i_bf = BigFloat::from_i128(i as i128, wp);
         // a_i = −i (i − s)
         let an = i_bf.mul(&i_bf.sub(s, wp, RM), wp, RM).neg();
@@ -248,6 +249,7 @@ fn lowergamma_series_sum(
     let mut sum = term.clone();
     let mut converged = false;
     for k in 1..=max_terms {
+        super::pace(k as u64, wp)?;
         let s_plus_k = s.add(&BigFloat::from_i128(k as i128, wp), wp, RM);
         term = term.mul(x, wp, RM).div(&s_plus_k, wp, RM);
         sum = sum.add(&term, wp, RM);
@@ -486,7 +488,8 @@ impl Bridge {
         let mut shape = s.clone();
         let mut u = BigFloat::from_i32(1, wp);
         let mut sum = BigFloat::new(wp);
-        for _ in 0..self.m {
+        for step in 0..self.m {
+            super::pace(step as u64, wp)?;
             sum = sum.add(&u, wp, RM);
             shape = shape.sub(&one, exact, RM);
             u = u.mul(&shape, wp, RM).mul(&inv_x, wp, RM);
@@ -667,7 +670,8 @@ fn uppergamma_downward(
         };
         let one = BigFloat::from_i32(1, wp2);
         let mut lost = 0usize;
-        for _ in 0..steps {
+        for step in 0..steps {
+            super::pace(step as u64, wp2)?;
             let next_s = cur_s.sub(&one, wp2, RM);
             let t = gamma_prefactor(&next_s, &xw, &mut w.at(wp2))?;
             let diff = t.sub(&val, wp2, RM);
@@ -873,6 +877,7 @@ pub(super) fn arb_shi_chi(
             let mut t = xw.clone();
             let mut sum = BigFloat::new(wp);
             for k in 0..max_terms {
+                super::pace(k as u64, wp)?;
                 if k > 0 {
                     let d = BigFloat::from_i128((2 * k as i128) * (2 * k as i128 + 1), wp);
                     t = t.mul(&x2, wp, RM).div(&d, wp, RM);
@@ -892,6 +897,7 @@ pub(super) fn arb_shi_chi(
             let mut sum = BigFloat::new(wp);
             let mut terms = 0usize;
             for k in 1..max_terms {
+                super::pace(k as u64, wp)?;
                 let d = BigFloat::from_i128((2 * k as i128 - 1) * (2 * k as i128), wp);
                 u = u.mul(&x2, wp, RM).div(&d, wp, RM);
                 let term = u.div(&BigFloat::from_i128(2 * k as i128, wp), wp, RM);
@@ -975,6 +981,7 @@ pub(super) fn arb_fresnel(
         let mut g_sum = BigFloat::new(wp);
         let mut prev: Option<BigFloat> = None;
         for m in 0..(wp * 2 + 100) {
+            super::pace(m as u64, wp)?;
             if m > 0 {
                 // (4m−1)!!/(4m−5)!! = (4m−3)(4m−1); (4m+1)!!/(4m−3)!! = (4m−1)(4m+1)
                 let a = BigFloat::from_i128((4 * m as i128 - 3) * (4 * m as i128 - 1), wp);
@@ -1051,6 +1058,7 @@ pub(super) fn arb_fresnel(
         let max_terms = (arg_f * 2.0) as usize + wp + 40;
         let mut converged = false;
         for k in 0..max_terms {
+            super::pace(k as u64, wp)?;
             if k > 0 {
                 let d = if want_s {
                     BigFloat::from_i128((2 * k as i128) * (2 * k as i128 + 1), wp)

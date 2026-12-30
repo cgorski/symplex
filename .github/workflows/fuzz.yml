@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   fuzz:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.name || matrix.target }}
     runs-on: ubuntu-latest
     # Build, ten minutes of fuzzing, and at most twelve of decoding.
     timeout-minutes: 45
@@ -39,7 +39,6 @@ jobs:
       matrix:
         target:
           - fuzz_numdist
-          - fuzz_stats
           - fuzz_exact_matrix
           - fuzz_poly
           - fuzz_simplify
@@ -51,7 +50,22 @@ jobs:
           - fuzz_evalf
           - fuzz_calculus
           - fuzz_roundtrip
+        # `fuzz_stats` is two jobs, one per tier of the laws it draws
+        # (fuzz/README.md, "The two tiers of `fuzz_stats`").  In both a failed
+        # check, a crash or an input out of memory fails the job.  A slow
+        # input fails the stable one only: libFuzzer goes on after a timeout
+        # in fork mode alone, hence `-fork=1`.
+        include:
+          - target: fuzz_stats
+            name: fuzz_stats
+            tier: stable
+          - target: fuzz_stats
+            name: fuzz_stats_experimental
+            tier: experimental
+            flags: -fork=1 -ignore_timeouts=1 -ignore_crashes=0 -ignore_ooms=0
     env:
+      # Read by `fuzz_stats` alone (empty for the others).
+      FUZZ_STATS_TIER: ${{ matrix.tier }}
       SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '600' }}
       # cargo-fuzz defaults `--target` to the triple it was built for, and
       # the prebuilt binary is a musl build (no sanitizer, no musl std here).
@@ -76,12 +90,15 @@ jobs:
         with:
           tool: cargo-fuzz
       # The corpus grows across nights: restore the newest one for this
-      # target, save the grown one under a fresh key.
+      # target, save the grown one under a fresh key.  (The experimental tier
+      # starts from the corpus the two tiers shared up to 0.61.)
       - uses: actions/cache@v6
         with:
           path: fuzz/corpus/${{ matrix.target }}
-          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
-          restore-keys: fuzz-corpus-${{ matrix.target }}-
+          key: fuzz-corpus-${{ matrix.name || matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-corpus-${{ matrix.name || matrix.target }}-
+            fuzz-corpus-${{ matrix.target }}-
       - name: Build
         run: cargo fuzz build --target "$FUZZ_TARGET_TRIPLE" ${{ matrix.target }}
       - name: Fuzz for ${{ env.SECONDS_PER_TARGET }} s
@@ -89,7 +106,7 @@ jobs:
           mkdir -p fuzz/corpus/${{ matrix.target }}
           cargo fuzz run --target "$FUZZ_TARGET_TRIPLE" ${{ matrix.target }} -- \
             -max_total_time=${SECONDS_PER_TARGET} -timeout=30 -rss_limit_mb=4096 \
-            -print_final_stats=1
+            -print_final_stats=1 ${{ matrix.flags }}
       # The input is saved before anything replays it: a replay of an input
       # that hangs has no limit of its own, and up to 0.57 the decoding step
       # ran first, was cancelled with the job after 30 minutes, and the
@@ -98,7 +115,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-${{ matrix.target }}
+          name: fuzz-${{ matrix.name || matrix.target }}
           path: fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
           retention-days: 30
@@ -114,7 +131,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-corpus-${{ matrix.target }}
+          name: fuzz-corpus-${{ matrix.name || matrix.target }}
           path: fuzz/corpus/${{ matrix.target }}
           if-no-files-found: ignore
           retention-days: 7
@@ -130,9 +147,9 @@ jobs:
             exit 0
           fi
           {
-            echo "### ${{ matrix.target }} failed"
+            echo "### ${{ matrix.name || matrix.target }} failed"
             echo
-            echo "Download the \`fuzz-${{ matrix.target }}\` artifact (or decode the base64 line of the log), then:"
+            echo "Download the \`fuzz-${{ matrix.name || matrix.target }}\` artifact (or decode the base64 line of the log), then:"
             echo
             echo '```sh'
             echo "cargo +nightly fuzz build -s none ${{ matrix.target }}"

@@ -407,7 +407,7 @@ fn solve_ode_system_eigen(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec
             continue;
         }
         // One of each conjugate pair: β > 0.
-        let b = beta.eval_f64().ok()?;
+        let b = crate::base::budget::aside(|| beta.eval_f64()).ok()?;
         if b < 0.0 {
             continue;
         }

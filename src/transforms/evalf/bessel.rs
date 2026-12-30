@@ -50,6 +50,7 @@ fn hankel_pq(
     let mut converged = false;
 
     for k in 0..max_terms {
+        super::pace_on(k as u64, prec);
         if k > 0 {
             // a_k = a_{k-1} · (4ν² - (2k-1)²) / (8k)
             let two_km1 = BigFloat::from_i32((2 * k as i32) - 1, prec);
@@ -483,7 +484,8 @@ fn arb_bessel_j_classic(
             // Compute (x/2)^ν.  For integer order, use repeated multiplication.
             let prefix = if is_int_order && order_int >= 0 {
                 let mut p = BigFloat::from_i32(1, wp);
-                for _ in 0..order_int {
+                for step in 0..order_int {
+                    super::pace(step as u64, wp)?;
                     p = p.mul(&x_half, wp, RM);
                 }
                 p
@@ -509,6 +511,7 @@ fn arb_bessel_j_classic(
         // `|x| + wp` comfortably covers the tail down to 2^{-wp}.
         let max_terms = (x_f64.abs() * 1.5) as usize + wp + 40;
         for k in 1..=max_terms {
+            super::pace(k as u64, wp)?;
             // term *= (-x²/4) / (k · (ν + k))
             let k_bf = BigFloat::from_i32(k as i32, wp);
             let nu_plus_k = order.add(&k_bf, wp, RM);
@@ -718,6 +721,7 @@ fn arb_bessel_y_classic(
         let mut f = NeumannCoefficients::new(n);
         let mut pow = one.clone();
         for k in 0..n {
+            super::pace(k as u64, wp)?;
             if k > 0 {
                 pow = pow.mul(&x_half_sq, wp, RM);
             }
@@ -741,6 +745,7 @@ fn arb_bessel_y_classic(
     let mut h_k = BigFloat::new(wp);
     let mut h_nk = BigFloat::new(wp);
     for m in 1..=n {
+        super::pace(m as u64, wp)?;
         h_nk = h_nk.add(
             &one.div(&BigFloat::from_i128(m as i128, wp), wp, RM),
             wp,
@@ -757,6 +762,7 @@ fn arb_bessel_y_classic(
     // What enters the series (`wp.rs`, "A route's own error").
     let mut seen = Summed::new();
     for k in 0..=max_terms {
+        super::pace(k as u64, wp)?;
         if k > 0 {
             let k_bf = BigFloat::from_i128(k as i128, wp);
             let nk_bf = BigFloat::from_i128((n + k) as i128, wp);
@@ -960,6 +966,7 @@ fn bessel_i_series(
     seen.term(&term);
     let max_terms = (x_f64 * 2.0) as usize + wp + 40;
     for k in 1..=max_terms {
+        super::pace(k as u64, wp)?;
         let k_bf = BigFloat::from_i128(k as i128, wp);
         let nu_plus_k = eff_order.add(&k_bf, wp, RM);
         let denom = k_bf.mul(&nu_plus_k, wp, RM);
@@ -1007,6 +1014,7 @@ fn bessel_i_asymptotic(order: &BigFloat, x: &BigFloat, w: &mut Wp<'_>) -> Option
     let mut prev = one.clone();
     let mut converged = false;
     for k in 1..(4 * wp + 100) {
+        super::pace_on(k as u64, wp);
         let two_km1 = BigFloat::from_i128(2 * k as i128 - 1, wp);
         let numer = four_nu_sq.sub(&two_km1.mul(&two_km1, wp, RM), wp, RM);
         let denom = eight.mul(&BigFloat::from_i128(k as i128, wp), wp, RM);
@@ -1136,6 +1144,7 @@ fn bessel_k_asymptotic(order: &BigFloat, x: &BigFloat, w: &mut Wp<'_>) -> Option
     let mut converged = false;
     let max_terms = wp * 2 + 100;
     for k in 1..max_terms {
+        super::pace_on(k as u64, wp);
         let two_km1 = BigFloat::from_i128(2 * k as i128 - 1, wp);
         let two_km1_sq = two_km1.mul(&two_km1, wp, RM);
         let numer = four_nu_sq.sub(&two_km1_sq, wp, RM);
@@ -1315,6 +1324,7 @@ fn arb_bessel_k_classic(
         let mut pow = one.clone(); // (−x²/4)^k
         let neg_x_half_sq = x_half_sq.neg();
         for k in 0..n {
+            super::pace(k as u64, wp)?;
             if k > 0 {
                 pow = pow.mul(&neg_x_half_sq, wp, RM);
             }
@@ -1338,6 +1348,7 @@ fn arb_bessel_k_classic(
     let mut h_k = BigFloat::new(wp); // H_0 = 0
     let mut h_nk = BigFloat::new(wp); // H_n
     for m in 1..=n {
+        super::pace(m as u64, wp)?;
         h_nk = h_nk.add(
             &one.div(&BigFloat::from_i128(m as i128, wp), wp, RM),
             wp,
@@ -1352,6 +1363,7 @@ fn arb_bessel_k_classic(
     let two_gamma = gamma.mul(&two, wp, RM);
     let max_terms = (x_f64 * 2.0) as usize + wp + 40;
     for k in 0..=max_terms {
+        super::pace(k as u64, wp)?;
         if k > 0 {
             let k_bf = BigFloat::from_i128(k as i128, wp);
             let nk_bf = BigFloat::from_i128((n + k) as i128, wp);

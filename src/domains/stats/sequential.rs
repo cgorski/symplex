@@ -609,7 +609,8 @@ fn wald_h(
         max_iter: 200,
         ..RootOpts::default()
     };
-    bisect(phi, lo, hi, &tight).map_err(|e| SymplexError::computation_failed(op, e.to_string()))
+    crate::base::budget::aside(|| bisect(phi, lo, hi, &tight))
+        .map_err(|e| SymplexError::computation_failed(op, e.to_string()))
 }
 
 /// Wald's approximations at a true success probability `p`.

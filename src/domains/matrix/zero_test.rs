@@ -47,7 +47,7 @@ pub(crate) fn ex_is_zero(e: &Ex) -> Truth {
     if t.is_known() {
         return t;
     }
-    if s.eval_complex64().is_ok() {
+    if crate::base::budget::aside(|| s.eval_complex64()).is_ok() {
         let mut inner = s.inner.write();
         return Truth::from(crate::poly::algebraic::is_zero_checked(
             &mut inner.arena,

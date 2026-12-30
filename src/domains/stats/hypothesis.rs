@@ -74,6 +74,7 @@ use super::family::Distribution;
 use super::sample::Rng;
 use crate::api::context::Context;
 use crate::api::expr::Ex;
+use crate::base::budget;
 use crate::base::errors::{Degeneracy, SymplexError};
 use crate::base::interval::Interval;
 use crate::calculus::definite::{QuadOpts, quadrature};
@@ -2910,6 +2911,8 @@ fn tied_rank_sum_frequencies(groups: &[TieGroup], m: usize) -> Option<Vec<BigInt
         for j in (1..=m).rev() {
             let (lower, upper) = table.split_at_mut(j);
             let target = &mut upper[0];
+            // About 10 ns per cell of the table.
+            budget::check_call(t.min(j) as u64 * size as u64 / 128, "rank test").ok()?;
             for c in 1..=t.min(j) {
                 let shift = c * r2;
                 let source = &lower[j - c];
@@ -2945,6 +2948,7 @@ fn tied_signed_rank_frequencies(groups: &[TieGroup]) -> Option<Vec<BigInt>> {
     {
         let ways = binomial_row(t, t);
         reach += t * r2;
+        budget::check_call(t as u64 * reach as u64 / 128, "rank test").ok()?;
         // Descending `s`: `table[s − c·2r]` (`c ≥ 1`) is not yet updated.
         for s in (r2..=reach).rev() {
             let mut add = BigInt::zero();
@@ -3100,8 +3104,9 @@ pub fn mann_whitney_u(
                 // The exact permutation distribution given the ties, of
                 // 2R₁ = 2U₁ + n₁(n₁ + 1).
                 let groups = doubled_rank_groups(&pooled);
-                let freq = tied_rank_sum_frequencies(&groups, n1)
-                    .ok_or_else(|| exact_ties_too_large(OP))?;
+                let freq = budget::numeric(OP, || {
+                    tied_rank_sum_frequencies(&groups, n1).ok_or_else(|| exact_ties_too_large(OP))
+                })?;
                 let k = rank_statistic_to_index(OP, &(&u1 * qi(2) + pronic(n1)))?;
                 let total = sum_big(&freq);
                 let (le, ge) = (cdf_of(&freq, &total, k), sf_of(&freq, &total, k));
@@ -3225,8 +3230,10 @@ pub fn wilcoxon_signed_rank(
             if !data::tie_sizes(&abs).is_empty() {
                 // The exact distribution of 2T⁺ over the sign patterns of
                 // the average ranks.
-                let freq = tied_signed_rank_frequencies(&doubled_rank_groups(&abs))
-                    .ok_or_else(|| exact_ties_too_large(OP))?;
+                let freq = budget::numeric(OP, || {
+                    tied_signed_rank_frequencies(&doubled_rank_groups(&abs))
+                        .ok_or_else(|| exact_ties_too_large(OP))
+                })?;
                 let k = rank_statistic_to_index(OP, &(&r_plus * qi(2)))?;
                 let total = BigInt::one() << n;
                 let (le, ge) = (cdf_of(&freq, &total, k), sf_of(&freq, &total, k));

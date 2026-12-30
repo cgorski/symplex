@@ -132,8 +132,8 @@ fn numeric_bounds(domain: &SetEx) -> Option<Interval<f64>> {
     if first.lower == ctx.neg_infinity() || last.upper == ctx.infinity() {
         return None;
     }
-    let lo = first.lower.eval_f64().ok()?;
-    let hi = last.upper.eval_f64().ok()?;
+    let lo = crate::base::budget::aside(|| first.lower.eval_f64()).ok()?;
+    let hi = crate::base::budget::aside(|| last.upper.eval_f64()).ok()?;
     (lo.is_finite() && hi.is_finite()).then_some(Interval {
         lower: lo,
         upper: hi,
@@ -225,7 +225,9 @@ fn enumerate_family(
         Truth::False => return Ok(()),
         Truth::Unknown => return Err(undecided()),
     }
-    let (Ok(step_f), Ok(offset_f)) = (step.eval_f64(), offset.eval_f64()) else {
+    let (Ok(step_f), Ok(offset_f)) =
+        crate::base::budget::aside(|| (step.eval_f64(), offset.eval_f64()))
+    else {
         return Err(computation_failed(
             op,
             format!("cannot locate the members of the family `{member}` numerically"),
@@ -412,7 +414,7 @@ fn compare(a: &Ex, b: &Ex) -> Option<Ordering> {
         return None;
     }
     // Proven distinct constants: order numerically.
-    let v = d.eval_f64().ok()?;
+    let v = crate::base::budget::aside(|| d.eval_f64()).ok()?;
     if v > 0.0 {
         Some(Ordering::Greater)
     } else if v < 0.0 {

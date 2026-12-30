@@ -66,6 +66,7 @@ fn si_ci_asymptotic_fg(x: &BigFloat, wp: usize) -> (BigFloat, BigFloat) {
     let mut prev_f: Option<BigFloat> = None;
     let max_terms = wp * 2 + 100;
     for k in 0..max_terms {
+        super::pace_on(k as u64, wp);
         if k > 0 {
             // (2k)! / (2k-2)! = (2k-1)(2k);  (2k+1)!/(2k-1)! = (2k)(2k+1)
             let a = BigFloat::from_i128((2 * k as i128 - 1) * (2 * k as i128), wp);
@@ -201,6 +202,7 @@ pub(super) fn arb_si_ci(
         let mut t = xw.clone();
         let mut sum = BigFloat::new(wp);
         for k in 0..max_terms {
+            super::pace(k as u64, wp)?;
             if k > 0 {
                 let d = BigFloat::from_i128((2 * k as i128) * (2 * k as i128 + 1), wp);
                 t = t.mul(&x2, wp, RM).div(&d, wp, RM);
@@ -232,6 +234,7 @@ pub(super) fn arb_si_ci(
         let mut u = BigFloat::from_i32(1, wp);
         let mut seen = Summed::new();
         for k in 1..max_terms {
+            super::pace(k as u64, wp)?;
             let d = BigFloat::from_i128((2 * k as i128 - 1) * (2 * k as i128), wp);
             u = u.mul(&x2, wp, RM).div(&d, wp, RM);
             let term = u.div(&BigFloat::from_i128(2 * k as i128, wp), wp, RM);
@@ -329,6 +332,7 @@ pub(super) fn arb_ei(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexEr
         let mut sum = BigFloat::new(wp);
         let max_terms = (x_abs * 3.0) as usize + wp + 40;
         for k in 1..max_terms {
+            super::pace(k as u64, wp)?;
             let k_bf = BigFloat::from_i128(k as i128, wp);
             v = v.mul(&xw, wp, RM).div(&k_bf, wp, RM);
             let term = v.div(&k_bf, wp, RM);
@@ -374,6 +378,7 @@ pub(super) fn ei_asymptotic_series(x: &BigFloat, wp: usize) -> (BigFloat, BigFlo
     let mut prev: Option<BigFloat> = None;
     let max_terms = wp * 2 + 100;
     for k in 0..max_terms {
+        super::pace_on(k as u64, wp);
         if k > 0 {
             term = term
                 .mul(&BigFloat::from_i128(k as i128, wp), wp, RM)

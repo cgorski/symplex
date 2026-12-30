@@ -269,6 +269,11 @@ impl Sigs {
                 for c in children.iter() {
                     match self.mono_of(*c) {
                         Some(m) => {
+                            // For the caller's budget: the quotient is reduced by
+                            // binary gcds, quadratic in the longer operand.
+                            let bits = |q: &Q| q.numer().bits().max(q.denom().bits());
+                            let limbs = (bits(&acc.coef) + bits(&m.coef)) / 64;
+                            crate::base::budget::charge(limbs * limbs / 128 + limbs / 16);
                             acc.coef *= m.coef;
                             acc.k += m.k;
                             acc.factors.extend(m.factors);

@@ -10,6 +10,7 @@ use tracing::debug_span;
 
 use crate::api::expr::{BoolEx, Ex, Expr, Numeric, SetEx, SetValued};
 use crate::base::assumptions::{Assumption, Props};
+use crate::base::budget;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::base::node::ExprNode;
@@ -4560,12 +4561,17 @@ impl Expr<Numeric> {
     #[must_use = "returns the numerical value as a string"]
     pub fn eval_decimal(&self, digits: u32) -> Result<String, SymplexError> {
         let _span = debug_span!("eval_decimal", expr = ?self.raw_id(), digits = digits).entered();
-        // Reduce exact values before numerical evaluation.
-        // This ensures e.g. Gamma(5) → 24 (exact) rather than
-        // computing 23.9999... via Stirling series.
-        let evaled = self.eval();
-        let guard = evaled.inner.read();
-        crate::transforms::evalf::evalf(&guard.arena, evaled.raw_id(), digits)
+        let _call = self.inner.enter();
+        budget::numeric("eval_decimal", || {
+            // Reduce exact values before numerical evaluation.
+            // This ensures e.g. Gamma(5) → 24 (exact) rather than
+            // computing 23.9999... via Stirling series.
+            let evaled = self.eval();
+            let guard = evaled.inner.read();
+            budget::evaluating(|| {
+                crate::transforms::evalf::evalf(&guard.arena, evaled.raw_id(), digits)
+            })
+        })
     }
 
     /// Convenience: evaluate to an `f64`.
@@ -4621,11 +4627,16 @@ impl Expr<Numeric> {
     /// ```
     pub fn eval_f64(&self) -> Result<f64, SymplexError> {
         let _span = debug_span!("eval_f64", expr = ?self.raw_id()).entered();
-        // eval() first to reduce exact values (sin(0)→0, Gamma(5)→24, etc.)
-        // before numerical computation.
-        let evaled = self.eval();
-        let guard = evaled.inner.read();
-        crate::transforms::evalf::evalf_f64(&guard.arena, evaled.raw_id())
+        let _call = self.inner.enter();
+        budget::numeric("eval_f64", || {
+            // eval() first to reduce exact values (sin(0)→0, Gamma(5)→24, etc.)
+            // before numerical computation.
+            let evaled = self.eval();
+            let guard = evaled.inner.read();
+            budget::evaluating(|| {
+                crate::transforms::evalf::evalf_f64(&guard.arena, evaled.raw_id())
+            })
+        })
     }
 
     /// Evaluates the expression to a [`Complex64`] (`re + im·i`).
@@ -4655,9 +4666,14 @@ impl Expr<Numeric> {
     /// ```
     pub fn eval_complex64(&self) -> Result<Complex64, SymplexError> {
         let _span = debug_span!("eval_complex64", expr = ?self.raw_id()).entered();
-        let evaled = self.eval();
-        let guard = evaled.inner.read();
-        crate::transforms::evalf::evalf_complex64(&guard.arena, evaled.raw_id())
+        let _call = self.inner.enter();
+        budget::numeric("eval_complex64", || {
+            let evaled = self.eval();
+            let guard = evaled.inner.read();
+            budget::evaluating(|| {
+                crate::transforms::evalf::evalf_complex64(&guard.arena, evaled.raw_id())
+            })
+        })
     }
 
     // ── Code generation ────────────────────────────────────────────
@@ -6336,7 +6352,9 @@ impl Expr<Numeric> {
                 let var = var.clone();
                 let ctx = self.context();
                 Ok(Box::new(move |x: f64| match ctx.from_f64(x) {
-                    Ok(v) => expr.subs(&var, &v).eval().eval_f64().unwrap_or(f64::NAN),
+                    Ok(v) => {
+                        budget::aside(|| expr.subs(&var, &v).eval().eval_f64()).unwrap_or(f64::NAN)
+                    }
                     Err(_) => f64::NAN,
                 }))
             }

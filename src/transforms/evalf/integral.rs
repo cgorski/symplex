@@ -128,7 +128,9 @@ pub(super) fn eval_definite_integral(
         return Ok(known);
     }
     let value = eval_definite_integral_anew(arena, body, var, lo, hi, cache, w)?;
-    if let Some(key) = key {
+    if let Some(key) = key
+        && !crate::base::budget::cut_short()
+    {
         VALUES.with(|v| {
             if let Ok(mut v) = v.try_borrow_mut() {
                 v.keep(key, &value);
@@ -334,6 +336,9 @@ fn large_constant(arena: &Arena, root: ExprId, w: &mut Wp<'_>) -> Option<CBall> 
                 let Ok(CBall { mid, err }) = eval_node_with_error(own, n, values, errs, w) else {
                     continue;
                 };
+                if crate::base::budget::cut_short() {
+                    return None;
+                }
                 if exponent_range_error(own, n, &mid, values, errs).is_none() {
                     values.insert(n, mid);
                     errs.insert(n, err);
@@ -398,6 +403,8 @@ fn eval_definite_integral_anew(
         Err(e) if !matches!(e, SymplexError::Divergent { .. }) => e,
         done => return done,
     };
+    // Not a refusal of the caller's budget: that ends the call.
+    crate::base::budget::check(0, "evalf")?;
     let closed = quad::closed_form(key, seek);
     match closed.as_ref().and_then(|closed| serve(closed, w)) {
         Some(Ok(ball)) => Ok(ball),
@@ -830,8 +837,10 @@ fn eval_definite_integral_by_rule(
         Err(e) => {
             // Terms that do not decay, or an integrand without a value at a
             // far node (`eˣ` overflows): a proof of divergence is sought.
-            let e = if e.may_diverge() {
-                match improper::divergence(&mut pa, body_p, var_p, &approaches) {
+            let e = if e.may_diverge() && crate::base::budget::check(0, "evalf").is_ok() {
+                match crate::base::budget::symbolic(|| {
+                    improper::divergence(&mut pa, body_p, var_p, &approaches)
+                }) {
                     Some(reason) => quad::QuadError::Failed(SymplexError::Divergent {
                         operation: "evalf",
                         reason: format!("the definite integral diverges: {reason}"),
@@ -898,8 +907,9 @@ fn quadrature_breakpoints(
     let hi_x = hi.and_then(|e| e.exact(pa));
     let exact = lo_x.zip(hi_x).map(|(l, h)| Interval::closed(l, h));
     let bits = u32::try_from(prec.saturating_add(16)).unwrap_or(u32::MAX);
-    let points =
-        crate::calculus::definite::quadrature_breakpoints(pa, body, var, range, exact, Some(bits))?;
+    let points = crate::base::budget::symbolic(|| {
+        crate::calculus::definite::quadrature_breakpoints(pa, body, var, range, exact, Some(bits))
+    })?;
     Ok(points
         .into_iter()
         .map(|(p, _)| match pa.as_num(p) {
@@ -964,7 +974,9 @@ fn eval_definite_integral_f64(
     // (all located), or leave the integral to the arbitrary-precision
     // quadrature.
     let kinks = if crate::calculus::definite::has_kink(arena, body, var) {
-        match crate::calculus::definite::f64_pieces(arena, body, var, a.min(b), a.max(b)) {
+        match crate::base::budget::symbolic(|| {
+            crate::calculus::definite::f64_pieces(arena, body, var, a.min(b), a.max(b))
+        }) {
             Some(p) if !smoothing => Some(p),
             _ => return Ok(None),
         }

@@ -112,7 +112,7 @@ fn positive_root(v: &Ex) -> Ex {
     let s = v.sqrt().simplify();
     if let [u] = s.args().as_slice()
         && s == u.abs()
-        && let Ok(value) = u.eval_f64()
+        && let Ok(value) = crate::base::budget::deciding(|| u.eval_f64())
     {
         if value > 0.0 {
             return u.clone();

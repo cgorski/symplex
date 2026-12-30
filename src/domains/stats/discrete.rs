@@ -104,7 +104,7 @@ fn power_beyond_range(a: &Ex, k: &Ex) -> bool {
     if !(a.free_symbols().is_empty() && k.free_symbols().is_empty()) {
         return false;
     }
-    match (a.eval_f64(), k.eval_f64()) {
+    match crate::base::budget::deciding(|| (a.eval_f64(), k.eval_f64())) {
         (Ok(a), Ok(k)) => a > 0.0 && (k * a.log2()).abs() > f64::from(1u32 << 26),
         _ => false,
     }
@@ -558,7 +558,9 @@ impl Finite {
                 (0..self.table.len())
                     .map(|j| {
                         let p = &self.table.get(self.position(order, j))?.1;
-                        p.eval_f64().ok().filter(|m| m.is_finite())
+                        crate::base::budget::aside(|| p.eval_f64())
+                            .ok()
+                            .filter(|m| m.is_finite())
                     })
                     .collect()
             })
@@ -589,7 +591,7 @@ impl Finite {
                     self.known_f64
                         .get(&value_key(v))
                         .copied()
-                        .or_else(|| v.eval_f64().ok())
+                        .or_else(|| crate::base::budget::aside(|| v.eval_f64()).ok())
                 })
                 .collect()
         });
@@ -669,13 +671,13 @@ impl Family for Finite {
                     .and_then(|i| self.table.get(i))
                     .map_or_else(|| self.ctx.zero(), |(_, p)| p.clone());
             }
-            let kf = k.eval_f64().ok();
+            let kf = crate::base::budget::deciding(|| k.eval_f64()).ok();
             let floats = self.values_f64();
             let mut decided = true;
             for (i, (v, p)) in self.table.iter().enumerate() {
                 let vf = match floats {
                     Some(f) => f.get(i).copied().flatten(),
-                    None => v.eval_f64().ok(),
+                    None => crate::base::budget::deciding(|| v.eval_f64()).ok(),
                 };
                 let same = match (&kq, v.as_rational()) {
                     (Some(a), Some(b)) => Truth::from_bool(*a == b),

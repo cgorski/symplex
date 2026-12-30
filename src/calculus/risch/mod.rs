@@ -379,6 +379,46 @@ pub(crate) fn try_risch_rational_params(
     param_rational::integrate_param_rational(arena, expr, var)
 }
 
+/// Counts the work of gcds and divisions of dense polynomials of degree
+/// `degree`, whose coefficients grow with it, for the caller's budget: they
+/// build no nodes, and nothing in them stops.  Has the budget run out, so that
+/// they are not begun?  (Without a budget: no.)
+fn dense_work_spent(arena: &Arena, degree: u64) -> bool {
+    crate::base::budget::charge(degree.saturating_pow(3) / 8);
+    arena.stopped_by_caller()
+}
+
+/// [`dense_work_spent`] for the denominator of the integrand `expr`: its
+/// degree is what the negative powers (integers and halves, which a
+/// substitution makes integers) add up to.  Nearly every rule of the
+/// integrator expands them, some seconds each at a degree of 1,000.
+///
+/// A single power `x^(−n)` is not counted: the power rule takes it.
+pub(crate) fn denominator_work_spent(arena: &Arena, expr: ExprId) -> bool {
+    if !crate::base::budget::in_force() {
+        return false;
+    }
+    let alone = matches!(arena.node(expr), ExprNode::Pow(..));
+    let degree = crate::base::walk::post_order_ids(arena, expr)
+        .into_iter()
+        .filter_map(|id| match arena.node(id) {
+            ExprNode::Pow(b, e) if !alone || matches!(arena.node(*b), ExprNode::Add(_)) => {
+                arena.as_num(*e)
+            }
+            _ => None,
+        })
+        .filter(|q| {
+            num_traits::Signed::is_negative(*q)
+                && num_traits::ToPrimitive::to_u64(q.denom()).is_some_and(|d| d <= 2)
+        })
+        .map(|q| {
+            num_traits::ToPrimitive::to_u64(&num_traits::Signed::abs(&q.ceil().to_integer()))
+                .unwrap_or(u64::MAX)
+        })
+        .fold(0u64, u64::saturating_add);
+    dense_work_spent(arena, degree)
+}
+
 /// The integrand `expr = N/D` as a polynomial in its transcendental
 /// subexpressions that depend on `var` (`sin x`, `e^{2x}`, `ln(a·x + 2)`)
 /// whose coefficients are reduced fractions in `ℚ(x, parameters, …)` —
@@ -455,6 +495,12 @@ pub(super) fn integrate_rational_function(
     label: ExprId,
 ) -> Option<ExprId> {
     let expr = label;
+
+    // The reductions below are gcds and divisions of dense polynomials: some
+    // 60 s at degree 858 (the mean of a Student t with 857 degrees of freedom).
+    if dense_work_spent(arena, denom_poly.degree().unwrap_or(0) as u64) {
+        return None;
+    }
 
     // ── x^(k−1)·F(x^k): u = x^k gives ∫ F(u) du / k, of lower degree ──
     // `∫ x³/(x⁸ + 1) dx = ¼ ∫ du/(u² + 1) = atan(x⁴)/4` instead of eight

@@ -418,8 +418,7 @@ fn identically_zero(e: &Ex, vars: &[&Ex]) -> Truth {
         if !at.free_symbols().is_empty() {
             return Truth::Unknown; // depends on parameters: leave it undecided
         }
-        if at
-            .eval_complex64()
+        if crate::base::budget::aside(|| at.eval_complex64())
             .is_ok_and(|z| z.re.is_finite() && z.im.is_finite() && z.norm() > 0.0)
             && ex_is_zero(&at).is_false()
         {

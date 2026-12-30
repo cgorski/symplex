@@ -216,9 +216,9 @@ impl Context {
     /// the unevaluated expression, its `try_` form an error.  Nothing of the
     /// short attempt is remembered.
     ///
-    /// Two limits of this release: only symbolic integration stops (see
-    /// [what the meter does not see yet](Budget#what-the-meter-does-not-see-yet));
-    /// and an operation made of several steps on the context — the
+    /// Two limits of this release: only numeric calls and symbolic
+    /// integration stop (see [which calls stop](Budget#which-calls-stop));
+    /// and a symbolic operation made of several steps on the context — the
     /// determinant of a symbolic matrix, for example — gets the allowance
     /// for each step, not for the whole.  [`Budget::run`] bounds the whole.
     ///

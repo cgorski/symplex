@@ -273,12 +273,18 @@ fn tail_decay(arena: &Arena, body: ExprId, var: ExprId, upper: bool) -> TailDeca
     if let Some(known) = DECAYS.with(|m| m.borrow().iter().find(|e| e.0 == key).map(|e| e.1)) {
         return known;
     }
-    let decay = limit_of_x_f(arena, body, var, upper);
+    if crate::base::budget::check(0, "evalf").is_err() {
+        return TailDecay::Unknown;
+    }
+    let decay = crate::base::budget::symbolic(|| limit_of_x_f(arena, body, var, upper));
     debug!(
         upper,
         ?decay,
         "evalf: the integrand's decay at an infinite end"
     );
+    if crate::base::budget::cut_short() {
+        return decay;
+    }
     DECAYS.with(|m| {
         let mut m = m.borrow_mut();
         if m.len() >= DECAY_MEMO_CAP {

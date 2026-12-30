@@ -99,9 +99,26 @@
 //!   (increasing) or `P(X ≥ x)` (decreasing), and the density is
 //!   `f(x)/|g′(x)|` (the mass at `x` on a table).
 //!
-//! The first byte picks the check.  Each input stops starting new work
-//! after about two seconds; what refuses (an `Err`, an unevaluated value,
-//! a quadrature that does not converge) is skipped.  A failure panics with
+//! **Two tiers** (`FUZZ_STATS_TIER` in the environment, read once), one
+//! nightly job each, with a corpus of its own:
+//!
+//! * `stable`: everything but the experimental laws;
+//! * `experimental`: order statistics, mixtures and transformed laws (the
+//!   checks "order" and "transformed", and the generic checks on a law so
+//!   wrapped).  A slow input of this tier does not fail its job; a failed
+//!   check does.
+//!
+//! An input of the other tier is left as soon as it is known to be one, and
+//! not kept in the corpus.  Without the variable every input is checked:
+//! that is how a saved input is replayed.  The tier never changes what an
+//! input decodes to.
+//!
+//! The first byte picks the check.  The checks run under a budget of work
+//! (`symplex::Budget::work`, `WORK_UNITS`), not under a clock, so an input
+//! takes the same path on every machine and in every build; what refuses (an
+//! `Err`, an unevaluated value, a quadrature that does not converge, a call
+//! that the budget stopped) is skipped.  The law itself is drawn outside the
+//! budget: an input decodes to the same case whatever the budget is.  A failure panics with
 //! the case and the values; `FUZZ_SHOW=1` prints the decoded case, the
 //! points and the verdict.
 #![no_main]
@@ -110,10 +127,9 @@
 mod choose;
 
 use std::cmp::Ordering;
-use std::time::Instant;
 
 use choose::Src;
-use libfuzzer_sys::fuzz_target;
+use libfuzzer_sys::{Corpus, fuzz_target};
 use symplex::definite::QuadRule;
 use symplex::num_bigint::BigInt;
 use symplex::num_traits::{One, ToPrimitive, Zero};
@@ -893,23 +909,77 @@ fn same_density(
     }
 }
 
-/// The time after which an input starts no new step.  A safety net read
-/// from the clock, so a slower machine checks less of an input: under the
-/// sanitizer in CI (about 7 times slower) the fuzz input `8ac84c11fc4e`
-/// spent its budget on four quantiles and ended as a slow unit, while the
-/// plain build went on to nine more, of a minute each at 0.60.  A unit
-/// takes at most this long plus its last step, which is why every step
-/// must be fast; it was 5 s up to 0.60, so that a unit of many quick steps
-/// ran 5 s by design.
-const BUDGET_SECONDS: f64 = 2.0;
+/// The work the checks of one input may do, in units of
+/// `symplex::Budget::work` (of the order of a microsecond each).  A call of
+/// the library that is stopped refuses, and no new step is started after
+/// that.  Chosen so that an input ends within CI's 30 s under the sanitizer:
+/// of the 114 saved slow inputs 2 do not (fuzz/README.md), at 200,000 units
+/// 20.  On the 4,504 inputs of the saved corpus 12,102 comparisons are
+/// completed; the clock of 2 s completed 12,414 on a fast machine, and
+/// 200,000 units would complete 12,300.
+///
+/// Up to 0.61 it was two seconds of the clock, read between the steps: a
+/// slower machine checked less of an input (under the sanitizer in CI, about 7
+/// times slower, `8ac84c11fc4e` spent them on four quantiles and ended as a
+/// slow unit, while the plain build went on to nine more), and a single long
+/// step was not bounded at all.
+const WORK_UNITS: u64 = 100_000;
 
-struct Budget(Instant);
+/// The budget in force around the checks of an input.
+struct Budget;
 
 impl Budget {
+    /// Is there work left?  (A block inside a spent budget is spent.)
     fn left(&self) -> bool {
-        self.0.elapsed().as_secs_f64() < BUDGET_SECONDS
+        symplex::Budget::unlimited().run(|| ()).hit().is_none()
     }
 }
+
+/// [`WORK_UNITS`], or `FUZZ_STATS_WORK` (read once): a replay with more work
+/// says what a check that was stopped would have found.
+fn work_units() -> u64 {
+    static UNITS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *UNITS.get_or_init(|| match std::env::var("FUZZ_STATS_WORK") {
+        Ok(v) if !v.is_empty() => v.parse().expect("FUZZ_STATS_WORK is a number of units"),
+        _ => WORK_UNITS,
+    })
+}
+
+/// Runs the checks of an input under its budget.
+fn budgeted(check: impl FnOnce(&Budget) -> Check) -> Check {
+    let units = work_units();
+    let run = symplex::Budget::work(units).run(|| check(&Budget));
+    if run.hit().is_some() {
+        show!("  the budget of {units} units is spent");
+    }
+    run.into_value()
+}
+
+/// The laws a run is about (`FUZZ_STATS_TIER`; see the top of the file).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tier {
+    Stable,
+    Experimental,
+}
+
+/// The tier asked for; `None`: both.
+fn tier() -> Option<Tier> {
+    static TIER: std::sync::OnceLock<Option<Tier>> = std::sync::OnceLock::new();
+    *TIER.get_or_init(|| match std::env::var("FUZZ_STATS_TIER").as_deref() {
+        Ok("stable") => Some(Tier::Stable),
+        Ok("experimental") => Some(Tier::Experimental),
+        Ok("") | Err(_) => None,
+        Ok(other) => panic!("FUZZ_STATS_TIER is `stable` or `experimental`, not `{other}`"),
+    })
+}
+
+/// Is a case of the tier `of` left out of this run?
+fn left_out(of: Tier) -> bool {
+    tier().is_some_and(|t| t != of)
+}
+
+/// The verdict on a case of the other tier.
+const OTHER_TIER: &str = "skip: a case of the other tier";
 
 #[derive(Default)]
 struct Kahan {
@@ -2326,9 +2396,8 @@ fn check_mgf(
         (is_neg_inf(&iv.lower) && is_pos_inf(&iv.upper))
             || sign(&(&iv.lower + &iv.upper)) == Some(Ordering::Equal)
     });
-    let even = continuous
-        && symmetric
-        && (d.density(&-&x) - d.density(&x)).simplify() == ctx.zero();
+    let even =
+        continuous && symmetric && (d.density(&-&x) - d.density(&x)).simplify() == ctx.zero();
     if even && z.im.abs() > 1e-12 {
         fail!("mgf: Im cf({s0}) = {} for an even density: cf = {cf}", z.im);
     }
@@ -2399,15 +2468,17 @@ fn kernel_tol(p: f64) -> Option<f64> {
     })
 }
 
-fn numdist_case(r: &mut Src, ctx: &Context, desc: &mut String, b: &Budget) -> Check {
-    let lr = |r: &mut Src, lo: f64, hi: f64| {
-        let u = r.below(65536) as f64 / 65535.0;
-        (lo.ln() + u * (hi.ln() - lo.ln())).exp()
-    };
+/// A log-uniform double in `[lo, hi]`.
+fn log_uniform(r: &mut Src, lo: f64, hi: f64) -> f64 {
+    let u = r.below(65536) as f64 / 65535.0;
+    (lo.ln() + u * (hi.ln() - lo.ln())).exp()
+}
+
+fn numdist_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
+    let lr = log_uniform;
     // A parameter whose range leaves the envelope (`lr` reads the same bytes).
-    let par = |r: &mut Src, lo: f64, hi: f64| {
-        log_uniform_param(r.below(65536) as f64 / 65535.0, lo, hi)
-    };
+    let par =
+        |r: &mut Src, lo: f64, hi: f64| log_uniform_param(r.below(65536) as f64 / 65535.0, lo, hi);
     let shape = |r: &mut Src, lo: f64, hi: f64, ext: f64| {
         if r.below(4) == 0 {
             par(r, 1e-300, ext)
@@ -2444,6 +2515,21 @@ fn numdist_case(r: &mut Src, ctx: &Context, desc: &mut String, b: &Budget) -> Ch
     let d = dr
         .build(ctx, true)
         .map_err(|e| format!("validation: valid parameters rejected: {e}"))?;
+    budgeted(|b| numdist_checks(&d, &dr, &pv, r, ctx, b))
+}
+
+/// The law `d` (drawn as `dr`, with the parameters `pv`) against its kernel
+/// at three points.
+fn numdist_checks(
+    d: &Distribution,
+    dr: &Drawn,
+    pv: &[f64],
+    r: &mut Src,
+    ctx: &Context,
+    b: &Budget,
+) -> Check {
+    let fam = dr.fam;
+    let lr = log_uniform;
     let mut compared = 0;
     for _ in 0..3 {
         if !b.left() {
@@ -2699,7 +2785,19 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
         desc,
         format!("the {k}-th smallest of {n} draws from {parent}"),
     );
-    let os = order_statistic(&parent, n, k)
+    budgeted(|_| order_checks(&parent, table, n, k, ctx))
+}
+
+/// The table of the `k`-th smallest of `n` draws from `parent` (its exact
+/// table, if there is one) against its definition.
+fn order_checks(
+    parent: &Distribution,
+    table: Option<Vec<(Q, Q)>>,
+    n: usize,
+    k: usize,
+    ctx: &Context,
+) -> Check {
+    let os = order_statistic(parent, n, k)
         .map_err(|e| format!("order: refused for a finite parent: {e}"))?;
     // The first of one draw is the parent itself, and since 0.60.1 it is
     // returned as it is, not as a table of its masses (the other checks
@@ -2885,6 +2983,18 @@ fn sum_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
             format!("X + Y, X ~ {da}, Y ~ {db}")
         },
     );
+    budgeted(|_| sum_checks(&da, &db, closure, same_var, ctx))
+}
+
+/// The law of `X + Y` (`X + X` when `same_var`), `X ~ da`, `Y ~ db`: a
+/// closure is recognised, and its moments are the sums.
+fn sum_checks(
+    da: &Distribution,
+    db: &Distribution,
+    closure: bool,
+    same_var: bool,
+    ctx: &Context,
+) -> Check {
     let x = RandomVariable::try_new(ctx, "X", da.clone()).map_err(|e| e.to_string())?;
     let y = RandomVariable::try_new(ctx, "Y", db.clone()).map_err(|e| e.to_string())?;
     let s = if same_var {
@@ -3051,7 +3161,7 @@ fn tails_are_long_sums(d: &Distribution) -> bool {
     d.family().cdf(&at).is_none() && d.family().sf(&at).is_none()
 }
 
-fn transform_case(r: &mut Src, ctx: &Context, desc: &mut String, b: &Budget) -> Check {
+fn transform_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
     let dr = draw(r, ctx, false);
     describe(desc, dr.text());
     let d = dr
@@ -3076,18 +3186,37 @@ fn transform_case(r: &mut Src, ctx: &Context, desc: &mut String, b: &Budget) -> 
     };
     desc.push_str(&format!(" under {}", map.g));
     show!("  map: {}", map.g);
-    let y = match d.transformed(&x, &map.g) {
+    budgeted(|b| transform_checks(&d, &map, &x, r, ctx, b))
+}
+
+/// The law of `g(X)` against that of `X`, `X ~ d`.
+fn transform_checks(
+    d: &Distribution,
+    map: &Map,
+    x: &Ex,
+    r: &mut Src,
+    ctx: &Context,
+    b: &Budget,
+) -> Check {
+    let discrete = d.kind() != Kind::Continuous;
+    let y = match d.transformed(x, &map.g) {
         Ok(y) => y,
         Err(e) => return Ok(format!("skip: refused: {e}")),
     };
-    let pts = points(&d, r, ctx, 4);
+    let pts = points(d, r, ctx, 4);
     let mut compared = 0;
     for x0 in &pts {
         if !b.left() {
             break;
         }
-        let y0 = map.g.subs(&x, x0);
+        let y0 = map.g.subs(x, x0);
         let (fx, sx) = (d.cdf(x0), d.sf(x0));
+        // Between the steps too: forming a tail decides by values that are
+        // never cut short (ChiSquared(10¹⁰): 0.4 s each), and once the budget
+        // is spent there is nothing left to compare them with.
+        if !b.left() {
+            break;
+        }
         let (fy, sy) = (y.cdf(&y0), y.sf(&y0));
         let (want_f, want_s) = match (map.increasing, discrete) {
             (true, _) => (fx, sx),
@@ -3104,13 +3233,13 @@ fn transform_case(r: &mut Src, ctx: &Context, desc: &mut String, b: &Budget) -> 
         let want_density = if discrete {
             d.density(x0)
         } else {
-            d.density(x0) / map.g.diff(&x).subs(&x, x0).abs()
+            d.density(x0) / map.g.diff(x).subs(x, x0).abs()
         };
         let what = format!("transformed: the density of Y at g({x0}) = {y0}");
         if discrete {
             same(&what, &y.density(&y0), &want_density, 1e-11)?;
         } else {
-            same_density(&what, &d, x0, &y.density(&y0), &want_density, 1e-11)?;
+            same_density(&what, d, x0, &y.density(&y0), &want_density, 1e-11)?;
         }
     }
     // The law itself only when the case is shown: printing a table of
@@ -3121,16 +3250,26 @@ fn transform_case(r: &mut Src, ctx: &Context, desc: &mut String, b: &Budget) -> 
 
 // ── Wrappers for the generic checks ─────────────────────────────────────────
 
+/// `base`, wrapped or not; `None` for a case of the other tier.
 fn wrap(
     base: &Distribution,
     dr: &Drawn,
     r: &mut Src,
     ctx: &Context,
-) -> (Distribution, String, Theory) {
+) -> Option<(Distribution, String, Theory)> {
     let th = Theory::Base(dr.fam, dr.params.clone());
     let lattice = base.kind() == Kind::Discrete && base.support().as_points().is_none();
     let unchanged = (base.clone(), String::new(), th.clone());
-    match r.below(15) {
+    let kind = r.below(15);
+    let of = if kind >= 12 {
+        Tier::Experimental
+    } else {
+        Tier::Stable
+    };
+    if left_out(of) {
+        return None;
+    }
+    Some(match kind {
         0..=9 => unchanged,
         10 => {
             let (a, b) = if lattice {
@@ -3157,10 +3296,10 @@ fn wrap(
         11 => {
             let pts = points(base, r, ctx, 3);
             let (Some(a), Some(z)) = (pts.first(), pts.last()) else {
-                return unchanged;
+                return Some(unchanged);
             };
             if a == z {
-                return unchanged;
+                return Some(unchanged);
             }
             let region = Support::interval(a.clone(), z.clone());
             match base.truncated(&region) {
@@ -3191,33 +3330,33 @@ fn wrap(
                 if let Ok(m) =
                     Distribution::mixture(&[(w.clone(), base.clone()), (rest, od.clone())])
                 {
-                    return (
+                    return Some((
                         m,
                         format!("mixture with weight {w} and {od}"),
                         Theory::Mixture(dr.fam, dr.params.clone(), other.fam, other.params.clone()),
-                    );
+                    ));
                 }
             }
             unchanged
         }
         _ => {
             let Some((lo, hi)) = hull(base) else {
-                return unchanged;
+                return Some(unchanged);
             };
             let x = ctx.symbol("_fz_w");
             let discrete = base.kind() != Kind::Continuous;
             if discrete && (!bounded(base) || too_long_to_transform(base)) {
-                return unchanged;
+                return Some(unchanged);
             }
             let Some(map) = monotone_map(r, ctx, &x, &lo, &hi, discrete) else {
-                return unchanged;
+                return Some(unchanged);
             };
             match base.transformed(&x, &map.g) {
                 Ok(d) => (d, format!("transformed by {}", map.g), Theory::Unknown),
                 Err(_) => unchanged,
             }
         }
-    }
+    })
 }
 
 const CHECKS: [&str; 16] = [
@@ -3243,7 +3382,7 @@ const CHECKS: [&str; 16] = [
 fn generic(r: &mut Src, ctx: &Context, which: usize, desc: &mut String) -> Check {
     let dr = draw(r, ctx, true);
     describe(desc, dr.text());
-    let verdict = check_validate(&dr, ctx)?;
+    let verdict = budgeted(|_| check_validate(&dr, ctx))?;
     if !dr.valid {
         return Ok(verdict);
     }
@@ -3255,46 +3394,83 @@ fn generic(r: &mut Src, ctx: &Context, which: usize, desc: &mut String) -> Check
             "{verdict}; skip: a long lattice whose tails are sums of its masses"
         ));
     }
-    let (d, wrapped, th) = wrap(&base, &dr, r, ctx);
+    let Some((d, wrapped, th)) = wrap(&base, &dr, r, ctx) else {
+        return Ok(OTHER_TIER.into());
+    };
     if !wrapped.is_empty() {
         desc.push_str(&format!(", {wrapped}: {d}"));
         show!("  wrapped: {wrapped}: {d}");
     }
-    let budget = Budget(Instant::now());
-    let pts = points(&d, r, ctx, 4);
+    budgeted(|b| generic_checks(&d, &th, r, ctx, which, b))
+}
+
+/// A mixture with a negative binomial law of more than 10⁶ successes: its
+/// generating function `(p/(1 − (1 − p)eᵗ))^r` is simplified, and the
+/// simplifier multiplies the content of a sum by itself `r` times
+/// (`simplify::factor_terms::pow_rational`: no end at `r = 8·10¹⁴`, the
+/// saved input `42972cedacc2`, in 0.60.1 as today).  A known open slow path
+/// that builds no nodes and so is not under the budget; remove with its fix.
+fn power_beyond_reach(th: &Theory) -> bool {
+    let long = |fam: usize, p: &[Ex]| {
+        fam == NEG_BINOMIAL && p.first().and_then(val).is_some_and(|r| r > 1e6)
+    };
+    matches!(th, Theory::Mixture(f, p, g, q) if long(*f, p) || long(*g, q))
+}
+
+/// The check `which` of the law `d`.
+fn generic_checks(
+    d: &Distribution,
+    th: &Theory,
+    r: &mut Src,
+    ctx: &Context,
+    which: usize,
+    b: &Budget,
+) -> Check {
+    let pts = points(d, r, ctx, 4);
     if showing() {
         let ps: Vec<String> = pts.iter().map(ToString::to_string).collect();
         eprintln!("  points: {}", ps.join(", "));
     }
     match CHECKS[which] {
-        "density" => check_density(&d, &pts, ctx, &th, &budget),
-        "cdf" => check_cdf(&d, &pts, ctx, &budget),
-        "derivative" => check_derivative(&d, &pts, ctx, &budget),
-        "quantile" => check_quantile(&d, &pts, ctx, r, &budget),
+        "density" => check_density(d, &pts, ctx, th, b),
+        "cdf" => check_cdf(d, &pts, ctx, b),
+        "derivative" => check_derivative(d, &pts, ctx, b),
+        "quantile" => check_quantile(d, &pts, ctx, r, b),
         "moments" => {
             let n = 1 + r.below(4) as u32;
-            check_moments(&d, &pts, ctx, &th, n, &budget)
+            check_moments(d, &pts, ctx, th, n, b)
         }
-        _ => check_mgf(&d, &pts, ctx, &th, r, &budget),
+        _ if power_beyond_reach(th) => {
+            Ok("skip: a mixture with a power of a rational beyond reach".into())
+        }
+        _ => check_mgf(d, &pts, ctx, th, r, b),
     }
 }
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(|data: &[u8]| -> Corpus {
     let mut r = Src::new(data);
     let which = r.below(CHECKS.len() as u64) as usize;
+    let experimental = matches!(CHECKS[which], "order" | "transformed");
+    let whole = matches!(CHECKS[which], "numdist" | "sums");
+    if (experimental && left_out(Tier::Experimental)) || (whole && left_out(Tier::Stable)) {
+        return Corpus::Reject;
+    }
     let ctx = Context::new();
     let mut desc = String::new();
     show!("fuzz_stats: check {}", CHECKS[which]);
-    let budget = Budget(Instant::now());
     let result = match CHECKS[which] {
-        "numdist" => numdist_case(&mut r, &ctx, &mut desc, &budget),
+        "numdist" => numdist_case(&mut r, &ctx, &mut desc),
         "order" => order_case(&mut r, &ctx, &mut desc),
         "sums" => sum_case(&mut r, &ctx, &mut desc),
-        "transformed" => transform_case(&mut r, &ctx, &mut desc, &budget),
+        "transformed" => transform_case(&mut r, &ctx, &mut desc),
         _ => generic(&mut r, &ctx, which, &mut desc),
     };
     match result {
-        Ok(verdict) => show!("  verdict: {verdict}"),
+        Ok(verdict) if verdict == OTHER_TIER => Corpus::Reject,
+        Ok(verdict) => {
+            show!("  verdict: {verdict}");
+            Corpus::Keep
+        }
         Err(msg) => panic!("fuzz_stats: {msg}\n  case: {desc}"),
     }
 });

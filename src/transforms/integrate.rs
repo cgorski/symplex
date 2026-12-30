@@ -402,6 +402,9 @@ fn exponentials_back_to_powers(arena: &mut Arena, e: ExprId, bases: &[ExprId]) -
 /// at most once.
 fn integrate_stages(arena: &mut Arena, expr: ExprId, var: ExprId, var_sym: SymbolId) -> ExprId {
     let result = integrate_stages_once(arena, expr, var, var_sym);
+    if arena.stopped_by_caller() {
+        return result;
+    }
     let result = if let ExprNode::Integral(_, _) = arena.node(result)
         && let Some(reduced) = crate::calculus::risch::reduced_fraction_terms(arena, expr, var)
     {
@@ -508,6 +511,10 @@ fn integrate_stages_once(
     // without being so structurally — undefined everywhere.
     let result = integrate_node(arena, expr, var, var_sym, 20);
     let result = accept_or_unevaluated(arena, expr, result, var, var_sym);
+    // The caller's budget is spent: no further stage is begun.
+    if arena.stopped_by_caller() {
+        return result;
+    }
 
     // Substitution-based strategies (u = e^{ax}, x = s^q, hyperbolic → exp,
     // piecewise-defined integrands).  Each one re-enters the full pipeline
@@ -523,6 +530,10 @@ fn integrate_stages_once(
     } else {
         result
     };
+
+    if arena.stopped_by_caller() {
+        return result;
+    }
 
     // If the rule-based integrator returned an unevaluated Integral node,
     // try the Risch tower (exact method for exp/ln integrands) before
@@ -1222,7 +1233,11 @@ fn integrate_node_uncached(
 ) -> ExprId {
     tracing::trace!(depth = depth, "integrate_node entered");
 
-    if depth == 0 || node_budget_exhausted() || arena_budget_exhausted(arena) {
+    if depth == 0
+        || node_budget_exhausted()
+        || arena_budget_exhausted(arena)
+        || crate::calculus::risch::denominator_work_spent(arena, expr)
+    {
         return arena.intern(ExprNode::Integral(expr, var));
     }
 

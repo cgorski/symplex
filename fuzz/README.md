@@ -101,6 +101,54 @@ the variable set (`FUZZ_STATS_BEYOND=1 FUZZ_SHOW=1 $B/fuzz_stats
 <input>`).  The modes differ in one block of the harness ("the envelope",
 at the top of its number generators).
 
+### The two tiers of `fuzz_stats`, and its budget of work
+
+The nightly run is two jobs, each with its own corpus, chosen by
+`FUZZ_STATS_TIER` in the environment (read once):
+
+| `FUZZ_STATS_TIER` | Job | Cases | A slow input |
+|---|---|---|---|
+| `stable` | `fuzz_stats` | every law but the experimental ones | fails the job (30 s) |
+| `experimental` | `fuzz_stats_experimental` | order statistics, mixtures and transformed laws: the checks "order" and "transformed", and the other checks on a law so wrapped | does not fail it (`-ignore_timeouts=1`, which libFuzzer heeds in fork mode only) |
+| not set | a replay by hand | all | |
+
+A failed check, a crash and an input out of memory fail both jobs.  An
+input of the other tier is left as soon as it is known to be one, and is
+not added to the corpus.  The tier changes nothing in what an input decodes
+to, so a saved input is replayed without the variable.
+
+The checks of one input run under a budget of work
+(`symplex::Budget::work(WORK_UNITS)`), not under a clock: the same input
+takes the same path on every machine, under the sanitizer and without it.
+A call that the budget stops refuses, and a refusal is not a failed check;
+a *value* it gives is checked like any other, so the target also tests that
+a stopped call never makes a wrong answer.  The law is drawn outside the
+budget: an input decodes to the same case whatever `WORK_UNITS` is.
+`FUZZ_SHOW=1` says when the budget is spent, and `FUZZ_STATS_WORK=1000000`
+gives a replay more of it.  Up to 0.61 an input started no new step after
+two seconds, read from the clock, and a single long step ran to its end.
+
+How much is checked, counted as comparisons that had a value on both sides
+(plain build; the clock of 0.61 on an idle build machine, so CI under the
+sanitizer checked less than its row says):
+
+| | 4,504 inputs of the corpus | inputs whose budget is spent | 114 saved slow inputs | of these over 30 s under the sanitizer |
+|---|---|---|---|---|
+| 0.61, 2 s of the clock | 12,414 | – | 36 (740 s of CPU) | not measured |
+| **100,000 units** | **12,102** | 128 | 60 (107 s) | 2 |
+| 200,000 units | 12,300 | 34 | 65 (173 s) | 20 |
+| 300,000 units | 12,331 | 31 | 85 (237 s) | not measured |
+
+The two: `81b288e2` (87 s; the moments of an order statistic of a
+hypergeometric law) and `7416fa41` (32 s; a mixture), both of the
+experimental tier, where a slow input does not fail the job.  Each is one
+symbolic step that the budget does not stop.
+
+The slow inputs are slow because they spend the budget: most of them end as
+"budget" or as a skip, before as now.
+
+### The campaign
+
 The nightly job stops at its first finding and says nothing about the
 next.  Before a release, run the same build for longer on one of the
 project's build machines, in both modes.  The script for it,
@@ -221,12 +269,14 @@ and their examples above have parameters inside the envelope (the
 hypergeometric draw does not depend on the mode), as has a Student t with
 `ν ≤ 3`, whose skip prints nothing and was not counted.
 
-Each input stops starting new steps after 2 s (`BUDGET_SECONDS`; 5 s up to
-0.60).  That is a clock, so a slower machine checks less of an input: under
-the sanitizer in CI the input `AAoAAADOzs7Ozis=` spent its budget on four
-quantiles and ended as a slow unit, while the plain build went on to nine
-more, of a minute each.  An input takes at most the 2 s plus its last
-step, which is why every single step must be fast.
+The checks of an input stop when its budget of work is spent (`WORK_UNITS`,
+above), the same on every machine.  Up to 0.61 no new step was started
+after 2 s of the clock (5 s up to 0.60), so a slower machine checked less of
+an input: under the sanitizer in CI the input `AAoAAADOzs7Ozis=` spent them
+on four quantiles and ended as a slow unit, while the plain build went on to
+nine more, of a minute each.  What the budget does not stop yet (exact sums
+of masses, symbolic zero tests, drawing the law) is bounded by the skips
+above.
 
 The nightly runs on the tree before 0.58 found no wrong answer, only inputs
 that are right and slow: seconds in a fuzz build without the sanitizer, and

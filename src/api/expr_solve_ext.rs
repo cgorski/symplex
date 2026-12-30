@@ -1332,7 +1332,7 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
         }
     }
     let finite = |e: &Ex| {
-        e.eval_complex64()
+        crate::base::budget::aside(|| e.eval_complex64())
             .is_ok_and(|z| z.re.is_finite() && z.im.is_finite())
     };
     let mut holds = Truth::True;

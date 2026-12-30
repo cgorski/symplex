@@ -121,7 +121,8 @@ fn run(p: &Pair, mu1: &BigFloat, x: &BigFloat, steps: usize, wp: usize) -> (BigF
     // The orders `μ + 1 + j` exactly, at the bits of `μ + 1` (and room for
     // the steps).
     let po = super::exact_bits(mu1, 64);
-    for _ in 0..steps {
+    for step in 0..steps {
+        super::pace_on(step as u64, wp);
         let c = order.mul(&inv, wp, RM);
         let next = c.mul(&cur, wp, RM).sub(&prev, wp, RM);
         let local = lsum(lg_up(&c) + lg_up(&cur) + 1.01, lg_up(&next) + 0.015) - wp as f64;

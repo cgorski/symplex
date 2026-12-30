@@ -324,6 +324,7 @@ pub(super) fn arb_eta_borwein(s: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, 
             let v = if m == 1 {
                 BigFloat::from_i32(1, wp)
             } else if spf[m] == m {
+                crate::base::budget::check(super::pace_units(wp) / 16, "evalf")?;
                 bf_pow(&BigFloat::from_i128(m as i128, wp), s, &mut w.at(wp + 8))
             } else {
                 table[spf[m]].mul(&table[m / spf[m]], wp + 8, RM)
@@ -333,6 +334,7 @@ pub(super) fn arb_eta_borwein(s: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, 
         table
     };
     for k in 0..n {
+        super::pace(k as u64, wp)?;
         let coeff = ratio_to_bigfloat(&(&d[k] - &d[n]), wp);
         let kp1 = BigFloat::from_i128(k as i128 + 1, wp);
         let kp1_pow_s = if s_is_int {
@@ -492,6 +494,7 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
     let mut prev_term_exp: Option<i32> = None;
     let max_terms = wp / 2 + 20;
     for k in 1..=max_terms {
+        super::pace(k as u64, wp)?;
         if k > 1 {
             // multiply by (2k+n−2)(2k+n−1) / ((2k−1)(2k))
             let a =

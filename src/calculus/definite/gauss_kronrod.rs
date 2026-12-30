@@ -1710,6 +1710,8 @@ fn quadrature_finite_report(
                 operation: "integrate_numeric",
                 reason: "empty work queue".into(),
             })?;
+        // Two segments of 15 nodes each.
+        crate::base::budget::check(2, "integrate_numeric")?;
         let worst = segments.swap_remove(idx);
         if too_narrow(worst.a, worst.b) {
             if !worst.peak.is_finite() {

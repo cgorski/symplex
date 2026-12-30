@@ -194,7 +194,7 @@ fn entry_is_zero(e: &Ex) -> crate::base::truth::Truth {
     }
     // Purely numeric (no free symbols) but not folded: the certified zero
     // test (before 0.30, `|f64 value| < 10⁻¹²` counted as zero).
-    if s.free_symbols().is_empty() && s.eval_complex64().is_ok() {
+    if s.free_symbols().is_empty() && crate::base::budget::aside(|| s.eval_complex64()).is_ok() {
         let mut inner = s.inner.write();
         return Truth::from(crate::poly::algebraic::is_zero_checked(
             &mut inner.arena,
@@ -2299,8 +2299,7 @@ fn kp_rational_roots(p: &[Mp]) -> Vec<Q> {
 /// refused one root in a hundred of the quartics over `ℚ(√2, √3)` before
 /// this choice; `−x` lies on the positive axis, away from the cut.
 fn any_sqrt(x: &Ex) -> Ex {
-    let on_cut = x
-        .eval_complex64()
+    let on_cut = crate::base::budget::aside(|| x.eval_complex64())
         .is_ok_and(|z| z.re < 0.0 && z.im.abs() <= 1e-6 * z.re.abs());
     if on_cut {
         &x.context().i_unit() * &(-x).sqrt()

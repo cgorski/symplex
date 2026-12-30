@@ -40,6 +40,7 @@ pub(super) fn erfc_asymptotic_series(ax: &BigFloat, w: &mut Wp<'_>) -> (BigFloat
     // stops, so `wp + 40` is only reached when the terms are already tiny.
     let max_terms = wp + 40;
     for n in 1..=max_terms {
+        super::pace_on(n as u64, wp);
         // term *= −(2n−1) / (2x²)
         let factor = BigFloat::from_i128(2 * n as i128 - 1, wp);
         term = term.mul(&factor, wp, RM).div(&two_x_sq, wp, RM).neg();
@@ -109,6 +110,7 @@ pub(super) fn arb_erf(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexE
         let max_terms = (6.0 * x_sq_f) as usize + wpt + 60;
         let mut converged = false;
         for n in 1..=max_terms {
+            super::pace(n as u64, wp)?;
             // prod *= -x² / n
             prod = prod.mul(&neg_x_sq, wpt, RM);
             prod = prod.div(&BigFloat::from_i128(n as i128, wpt), wpt, RM);
@@ -177,6 +179,7 @@ pub(super) fn arb_erfi(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, Symplex
         let mut term = BigFloat::from_i32(1, wp);
         let mut prev: Option<BigFloat> = None;
         for k in 1..(wp * 2 + 100) {
+            super::pace(k as u64, wp)?;
             let f = BigFloat::from_i128(2 * k as i128 - 1, wp);
             term = term.mul(&f, wp, RM).div(&two_x_sq, wp, RM);
             if let Some(ref p) = prev
@@ -203,6 +206,7 @@ pub(super) fn arb_erfi(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, Symplex
     let max_terms = (3.0 * ax * ax) as usize + wp + 60;
     let mut converged = false;
     for n in 1..=max_terms {
+        super::pace(n as u64, wp)?;
         let n_bf = BigFloat::from_i128(n as i128, wp);
         prod = prod.mul(&x_sq, wp, RM).div(&n_bf, wp, RM);
         let d = BigFloat::from_i128(2 * n as i128 + 1, wp);
