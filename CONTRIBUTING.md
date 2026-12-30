@@ -1989,7 +1989,12 @@ the residue for a real `n > 1`, the split at `1 − m sin²θ = 0`), never by a
 numerical initial integral; what they do not reach is refused.  `K(m)`,
 `E(m)` for real `m > 1` use the reciprocal-modulus transformation (DLMF
 19.7.3), each part a real integral; Carlson's `R_F`/`R_D`/`R_J` sum the
-degree-5 series of the remainder with a proven bound.  An
+degree-5 series of the remainder with a proven bound.  A route whose bound
+is derived says so in its doc comment, `Bound: proved, …`, with the theorem,
+its hypotheses and the rounding in the module's documentation, and has a test
+that a wrong term count lies outside the bound.  Check that the theorem is
+about the algorithm the code runs: the constant of Brent and Johansson's
+theorem belongs to algorithm B3, the crate uses B1.  An
 argument that is infinite or undefined only to the working precision is a
 domain error the precision search retries, never a non-convergence.
 **Underflow and infinity are outcomes, not zeros.**  A value below the

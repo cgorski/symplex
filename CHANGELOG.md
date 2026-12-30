@@ -130,6 +130,9 @@ program.
 - `eigenvects`, `diagonalize` and `is_diagonalizable` no longer simplify a
   discriminant of any size: a 3×3 matrix with functions in its entries could
   take minutes.
+- The error bounds of the constants `EulerGamma` and `Catalan`, of `ln Γ` at
+  real arguments and of Carlson's series behind the elliptic integrals are
+  derived from cited theorems; they were estimates.  No printed digit changes.
 
 ## [0.61.1] - 2026-12-30
 

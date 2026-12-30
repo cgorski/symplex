@@ -137,6 +137,11 @@ pub(super) fn series_did_not_converge(operation: &'static str, max_terms: usize)
 }
 
 /// The cached values of `args`, all required to be real.
+///
+/// Bound: proved, 0: each value is a copy at the precision it was cached
+/// with, no operation is applied to it, and an argument whose imaginary part
+/// is not 0 is refused.  (How far the cached value is from the argument is
+/// the argument's own bound, which the node's sensitivity carries.)
 fn real_args(name: &str, args: &[ExprId], cache: Cache<'_>) -> Result<Vec<BigFloat>, SymplexError> {
     let mut out = Vec::with_capacity(args.len());
     for &a in args {

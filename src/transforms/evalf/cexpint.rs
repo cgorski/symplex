@@ -159,14 +159,10 @@ fn mul_u(z: &Complex, n: u64, p: usize) -> Complex {
 }
 
 /// `z/2` exactly.
+///
+/// Bound: proved, 0 ([`super::cbessel::ldexp`]).
 fn half(z: &Complex) -> Complex {
-    let mut v = z.clone();
-    for x in [&mut v.0, &mut v.1] {
-        if let Some(e) = x.exponent() {
-            x.set_exponent(e - 1);
-        }
-    }
-    v
+    super::cbessel::ldexp(z, -1)
 }
 
 /// `z·x` for a real `x`.

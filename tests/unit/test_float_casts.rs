@@ -60,7 +60,6 @@ const ROUNDED_ALLOWLIST: &[(&str, usize)] = &[
     ("transforms/evalf/bessel_order.rs", 2),
     ("transforms/evalf/bessel_recur.rs", 2),
     ("transforms/evalf/cerf.rs", 1),
-    ("transforms/evalf/constants.rs", 1),
     ("transforms/evalf/emsum.rs", 1),
     ("transforms/evalf/erf.rs", 1),
     ("transforms/evalf/expint.rs", 1),

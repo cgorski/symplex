@@ -126,11 +126,23 @@ fn scale(z: &Complex, x: &BigFloat, p: usize) -> Complex {
 }
 
 /// `z·2^k` exactly.
-fn ldexp(z: &Complex, k: i32) -> Complex {
+///
+/// Bound: proved, 0: the mantissa is copied and the exponent moved.  Only a
+/// result outside the exponent range is rounded, by one correctly rounded
+/// product (`±∞`, a subnormal number or 0; up to 0.61 the exponent wrapped
+/// around there).
+pub(super) fn ldexp(z: &Complex, k: i32) -> Complex {
     let mut v = z.clone();
     for x in [&mut v.0, &mut v.1] {
         if let Some(e) = x.exponent() {
-            x.set_exponent(e + k);
+            match e.checked_add(k) {
+                Some(moved) => x.set_exponent(moved),
+                None => {
+                    let mut power = BigFloat::from_i32(1, 64);
+                    power.set_exponent(k.saturating_add(1));
+                    *x = x.mul(&power, x.mantissa_max_bit_len().unwrap_or(64), RM);
+                }
+            }
         }
     }
     v
@@ -954,4 +966,33 @@ pub(super) fn airy(kind: AiryKind, z: &Complex, w: &mut Wp<'_>) -> Result<Comple
         }
         airy_series(kind, z, &mut Wp::new(wp, cc))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`ldexp`] moves the exponent and leaves every mantissa bit; a result
+    /// outside the exponent range is `∞` or 0 there.  Up to 0.61 the
+    /// exponent wrapped around: `2·(½·2^(2³¹−1))` was `½·2^(−2³¹)` in a release
+    /// build.  (No evaluation is known to have reached that.)
+    #[test]
+    fn ldexp_is_exact_and_does_not_wrap() {
+        let mut x = BigFloat::from_i32(1, 192).div(&BigFloat::from_i32(3, 64), 192, RM);
+        let z = (x.clone(), x.neg());
+        for k in [-2, -1, 1, 2] {
+            let v = ldexp(&z, k);
+            assert_eq!(v.0.mantissa_digits(), z.0.mantissa_digits());
+            assert_eq!(v.0.exponent(), z.0.exponent().map(|e| e + k));
+            assert_eq!(v.1, v.0.neg());
+        }
+        let zero = (BigFloat::new(64), BigFloat::new(64));
+        assert!(ldexp(&zero, 1).0.is_zero());
+        x.set_exponent(astro_float::EXPONENT_MAX);
+        let v = ldexp(&(x.clone(), x.neg()), 1);
+        assert!(v.0.is_inf_pos() && v.1.is_inf_neg());
+        x.set_exponent(astro_float::EXPONENT_MIN);
+        let v = ldexp(&(x.clone(), x.neg()), -1).0;
+        assert!(v.is_zero() || (v.is_subnormal() && v < x));
+    }
 }

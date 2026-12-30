@@ -366,6 +366,8 @@ fn deviations(vals: &[&Complex], a: &Complex, wp: usize) -> Option<Vec<Complex>>
 }
 
 /// The elementary symmetric functions `E₂ … E₅` of `ws` (`E₁ = 0` here).
+/// At most five products and sums lie behind each: the error of `Eⱼ` is below
+/// `30·C(5, j)·rʲ·2^−wp`, `r = max |w|`.
 fn elementary(ws: &[&Complex], wp: usize) -> [Complex; 6] {
     let mut e: [Complex; 6] = std::array::from_fn(|_| real(0, wp));
     e[0] = real(1, wp);
@@ -379,6 +381,33 @@ fn elementary(ws: &[&Complex], wp: usize) -> [Complex; 6] {
 }
 
 /// `Σ (num/den)·t` over the terms.
+///
+/// Bound: proved, for the two series that are its only users ([`rf_series`],
+/// [`rj_series`]) at deviations that passed [`series_ready`].  With `u =
+/// 2^−wp` and the assumptions of the module `constants` on astro-float:
+///
+/// * **The terms left out** (degree 6 and more).  [`series_ready`] gives `r =
+///   max |Wᵢ| < 2^(−k−½)`, `k = ⌊wp/6⌋ + 2`, so `r⁶ < 2^(−wp−10)`.  The
+///   degree-`N` part of Carlson's series is at most `(a)_N/N!·rᴺ` (DLMF
+///   19.19.7, for `|Wᵢ| < 1` and `Σ Wᵢ = 0`: `(a)_N/(n/2)_N·T_N(½, W)` with
+///   `n = 3` for `R_F` and `n = 5`, `p` counted twice, for `R_J`; the
+///   coefficients of `T_N` in 19.19.1 are positive and sum to `(n/2)_N/N!`,
+///   so `|T_N| ≤ (n/2)_N/N!·rᴺ`).  `(a)_N/N!`
+///   is at most `0.226` for `a = ½` and `2.94` at `N = 6` for `a = 3/2`,
+///   growing by less than `1.08` a degree: together below `u/2¹²` for `R_F`
+///   and `u/2⁸` for `R_J`.
+/// * **The rounding.**  The first term is 1 and exact.  The others are
+///   `O(r²)`, and with `r < 2^(−7.5)` (`wp ≥ 33`) their own errors (the
+///   coefficient, the product, [`elementary`]) sum to less than `0.01·u`.
+///   Each partial sum is `1 + O(r²)` and rounded once, by at most `u`: with
+///   `n` terms `(n − 1)·u` on the real part.
+///
+/// So [`rf_series`] is within `4.1·u`, and [`rj_series`] within `6.1·u`, of
+/// `A^a·R(A(1 − Wᵢ))` on each part, for deviations `Wᵢ` with weighted sum 0.
+/// Deviations and a mean `A` that are themselves within `δ` move the value by
+/// at most `3a·δ·1.1` relative (the first-order part of the series is
+/// `(a/n)·Σ Wᵢ`): that belongs to the duplication that formed them, whose own
+/// rounding this does not bound.
 fn rational_sum(terms: &[(i32, i32, &Complex)], wp: usize) -> Complex {
     let mut acc = real(0, wp);
     for (num, den, t) in terms {
@@ -391,6 +420,8 @@ fn rational_sum(terms: &[(i32, i32, &Complex)], wp: usize) -> Complex {
 /// Carlson's series of `R_F` truncated after degree 5 (DLMF 19.36.1): `1 −
 /// E₂/10 + E₃/14 + E₂²/24 − 3E₂E₃/44` for the deviations `X`, `Y`, `Z` of
 /// `x`, `y`, `z` from `A = (x + y + z)/3`; `R_F ≈ A^{−1/2}` times it.
+///
+/// Bound: proved, `4.1·2^−wp` on each part ([`rational_sum`]).
 pub(super) fn rf_series(devs: &[&Complex], wp: usize) -> Complex {
     let e = elementary(devs, wp);
     let e22 = c_mul(&e[2], &e[2], wp, RM);
@@ -412,6 +443,8 @@ pub(super) fn rf_series(devs: &[&Complex], wp: usize) -> Complex {
 /// `1 − 3E₂/14 + E₃/6 + 9E₂²/88 − 3E₄/22 − 9E₂E₃/52 + 3E₅/26` for the
 /// deviations of `(x, y, z, p, p)` from `A = (x + y + z + 2p)/5` (`p = z`
 /// for `R_D`); the remainder times `A^{−3/2}`.
+///
+/// Bound: proved, `6.1·2^−wp` on each part ([`rational_sum`]).
 pub(super) fn rj_series(devs: &[&Complex], wp: usize) -> Complex {
     let e = elementary(devs, wp);
     let e22 = c_mul(&e[2], &e[2], wp, RM);
@@ -1453,4 +1486,114 @@ fn f_cut_undecided(phi: &Complex, bp: Bound, m: &Complex, bm: Bound, w: &mut Wp<
         || (!y_exactly_real
             && accuracy::part_contains_zero(&y.1, r)
             && (y.0.is_negative() || accuracy::part_contains_zero(&y.0, r)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n·2^(−e)`, exactly.
+    fn dyadic(n: i64, e: i64) -> BigFloat {
+        let mut x = BigFloat::from_i64(n, 64);
+        if let Some(k) = x.exponent().filter(|_| !x.is_zero()) {
+            x.set_exponent(i32::try_from(i64::from(k) - e).unwrap());
+        }
+        x
+    }
+
+    /// Deviations with sum 0 (the weights of `R_F`, of `R_J` with its last
+    /// one twice) as large as [`series_ready`] lets through at `wp` bits:
+    /// numerators over `2^(k + 11)` below `2¹⁰`.
+    fn deviations_at_the_switch(wp: usize) -> Vec<[Complex; 4]> {
+        let e = i64::try_from(wp / 6 + 2).unwrap() + 11;
+        let c = |re: i64, im: i64| (dyadic(re, e), dyadic(im, e));
+        [
+            ([1023, 0], [-1023, 0], [0, 0]),
+            ([1023, 0], [-511, 0], [-512, 0]),
+            ([1022, 0], [1, 0], [-1023, 0]),
+            ([1000, 1000], [-1000, -23], [0, -977]),
+            ([0, 1023], [0, -500], [0, -523]),
+            ([-700, 300], [1000, -1000], [-300, 700]),
+        ]
+        .iter()
+        .map(|(x, y, z)| {
+            // For `R_J`: `x + y + z' + 2p = 0` with `z' = −z`, `p = z`.
+            let neg = c(-z[0], -z[1]);
+            [c(x[0], x[1]), c(y[0], y[1]), c(z[0], z[1]), neg]
+        })
+        .collect()
+    }
+
+    /// `log₂` of the larger part of `a − b`.
+    fn lg_off(a: &Complex, b: &Complex, p: usize) -> f64 {
+        let d = c_sub(a, b, p, RM);
+        accuracy::part_lg(&d.0).max(accuracy::part_lg(&d.1))
+    }
+
+    /// Carlson's two series, truncated after degree 5, are within the bound
+    /// of [`rational_sum`]'s documentation at deviations just below the
+    /// switch, and outside it when their terms of degree 5 are left out: the
+    /// bound tells a wrong term count.
+    ///
+    /// Oracle: `R_F`, `R_J` at the arguments `1 − W` by the duplication at
+    /// four times the precision (its own switch then lies four times as deep).
+    /// The series were also compared with mpmath's `elliprf` and `elliprj` at
+    /// 6,000 random deviations of 96 to 10,000 bits: at most 3.4 and 2.9 units.
+    #[test]
+    fn carlsons_series_are_within_their_bound_and_a_shorter_one_is_not() {
+        let mut cc = astro_float::Consts::new().unwrap();
+        for wp in [33usize, 38, 64, 96, 160, 167, 288] {
+            let high = 4 * wp + 128;
+            let one = real(1, high);
+            let u = -(wp as f64);
+            // How often leaving out degree 5 can be told from the bound (`E₃` is
+            // 0 or tiny for two of the six).
+            let (mut told_f, mut told_j) = (0, 0);
+            for [x, y, z, neg_z] in deviations_at_the_switch(wp) {
+                let at = |w: &Complex| c_sub(&one, w, high, RM);
+                let devs = [&x, &y, &z];
+                assert!(series_ready(&devs, wp));
+                let exact = rf(&at(&x), &at(&y), &at(&z), high).unwrap();
+                let v = rf_series(&devs, wp);
+                assert!(lg_off(&v, &exact, high) <= u + 4.1f64.log2(), "R_F at {wp}");
+                let e = elementary(&devs, high);
+                let left_out = rational_sum(&[(-3, 44, &c_mul(&e[2], &e[3], high, RM))], high);
+                if accuracy::lg_abs(&left_out) > u + 4.0 {
+                    let short = c_sub(&v, &left_out, high, RM);
+                    assert!(
+                        lg_off(&short, &exact, high) > u + 4.1f64.log2(),
+                        "R_F at {wp}"
+                    );
+                    told_f += 1;
+                }
+
+                // `x + y + z' + 2p = 0`.
+                let devs = [&x, &y, &neg_z, &z, &z];
+                let exact = rj(
+                    &at(&x),
+                    &at(&y),
+                    &at(&neg_z),
+                    &at(&z),
+                    &mut Wp::new(high, &mut cc),
+                )
+                .unwrap();
+                let v = rj_series(&devs, wp);
+                assert!(lg_off(&v, &exact, high) <= u + 6.1f64.log2(), "R_J at {wp}");
+                let e = elementary(&devs, high);
+                let e23 = c_mul(&e[2], &e[3], high, RM);
+                let left_out = rational_sum(&[(-9, 52, &e23), (3, 26, &e[5])], high);
+                if accuracy::lg_abs(&left_out) > u + 4.0 {
+                    let short = c_sub(&v, &left_out, high, RM);
+                    assert!(
+                        lg_off(&short, &exact, high) > u + 6.1f64.log2(),
+                        "R_J at {wp}"
+                    );
+                    told_j += 1;
+                }
+            }
+            if wp >= 160 {
+                assert!(told_f >= 3 && told_j >= 3, "{wp}: {told_f}, {told_j}");
+            }
+        }
+    }
 }

@@ -215,6 +215,12 @@ thread_local! {
 }
 
 /// `B₂ⱼ` (`j ≥ 1`) rounded to `wp` bits.
+///
+/// Bound: proved, `(1 + 2⁻⁶²)·2^−wp` relative: the number is an exact
+/// rational (tangent numbers, integer arithmetic), its numerator and
+/// denominator are rounded to `wp + 64` bits and divided once
+/// (`numeric::ratio_to_bigfloat`); the cache holds values of one precision
+/// and is emptied when another is asked for.
 fn bernoulli(j: usize, wp: usize) -> BigFloat {
     BERNOULLI.with(|cache| {
         let mut cache = cache.borrow_mut();

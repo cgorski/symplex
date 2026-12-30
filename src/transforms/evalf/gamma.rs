@@ -15,25 +15,42 @@
 //! in `…4717` (truly `…4705`, 12.3 units of the last digit), and the same
 //! through `x!`, `binomial` and `beta`, which are quotients of such values.
 //!
-//! What the sum is known to is derived from what was summed, not assumed:
+//! What the sum is known to is derived from what was summed, not assumed.
+//! The derivation is one a reader can check, not a machine-checked proof; it
+//! assumes of astro-float that `+ − · /` are correctly rounded (`u =
+//! 2^(−wp)` relative) and `ln`, `π` within two units in the last place
+//! (`4u`), as `accuracy::ulp2` does.
 //!
-//! * **The terms.**  With `s = z + shift ≥ wp/2` the summands are `(s −
-//!   ½)·ln s`, `−s`, `½·ln 2π`, the terms `B₂ₖ/(2k(2k−1)s^(2k−1))` and, for a
-//!   shifted argument, `−ln Π_{i<shift}(z + i)`.  Each is within
-//!   `100·(k + 1)·2^(−wp)` of itself: the first three are a handful of
-//!   correctly rounded operations on `s` (rounded once) and on `π`; the
-//!   `k`-th term of the series is `k − 1` products by `s²`, a product and
-//!   a quotient, `(5k + 3)·2^(−wp)` at most; the product of the `shift`
-//!   factors is within `shift·2^(−wp)` of itself, so its logarithm is
-//!   within `(shift + 1)·2^(−wp)` *absolutely* — charged as `shift` more
-//!   steps on every summand ([`Summed::steps`]), which covers it because
-//!   the summands include `s ≥ 10`.
+//! * **The terms.**  With `s = z + shift ≥ 10` (`shift` is chosen from the
+//!   `f64` next to `z` so that `s ≥ wp/2`; a unit less there costs terms,
+//!   not truth: what follows reads `s` and the terms themselves) the
+//!   summands are `(s − ½)·ln s`, `−s`, `½·ln 2π`, the terms
+//!   `B₂ₖ/(2k(2k−1)s^(2k−1))` and, for a shifted argument, `−ln Π_{i<shift}(z
+//!   + i)`.  Each is within `100·(k + 1)·u` of itself: `s` is rounded once,
+//!   which moves `(s − ½)·ln s − s` by `u·s·ln s`, and the first three are a
+//!   handful of operations on it and on `π`; the `k`-th term of the series
+//!   takes `2k − 1` from `s`, `2k − 2` from the powers and three more
+//!   roundings, `(5k + 3)·u` at most; the product of the `shift` factors
+//!   takes two roundings for each and is within `2.01·shift·u` of itself, so
+//!   its logarithm is within that and `4u` of its own size *absolutely* —
+//!   charged as `shift` more steps on every summand ([`Summed::steps`]),
+//!   which covers it because the summands include `s ≥ 10`.
 //! * **The sum.**  `n` summands, each partial sum rounded once: with the
-//!   above, `2^(−wp)·2⁷·(n + shift + 1)·Σ 2^(e_k)` ([`Summed::error`]).
-//! * **The tail.**  For real `z > 0` the remainder of Stirling's series is
-//!   smaller than the first term left out and has its sign (DLMF 5.11(ii)):
-//!   the term at which the loop stops, doubled for its own rounding.  A
-//!   loop that ends without having stopped at a term has no bound.
+//!   above, `u·2⁷·(n + shift + 1)·Σ 2^(e_k)` ([`Summed::error`]).
+//! * **The tail.**  If Stirling's series is ended before its `k`-th term and
+//!   the argument is real and positive, the remainder is bounded in
+//!   magnitude by that term and has its sign (DLMF 5.11(ii)).  The argument
+//!   is `s > 0`; no `B₂ₖ` is 0, so the terms summed are the first `k − 1`
+//!   without a gap; the bound is the `k`-th, doubled for its own rounding
+//!   (`4k·u < 1`).  (It is not a 0 from below the exponent range: the term
+//!   before it was not below `u` times the sum, and a term is at least
+//!   `s^(−2)/30` times the one before, with `s < 2^(wp+1)` since the first
+//!   term already stops the loop otherwise.)  A loop that ends without
+//!   having stopped at a term has no bound.
+//!
+//! (For a complex `s` the same paragraph of DLMF has the factor `sec^(2k)(½
+//! ph s)`, at most `2^k` in the right half-plane: `loggamma::stirling_series`
+//! stops by it.  [`stirling_log_gamma`] takes real arguments only.)
 //!
 //! [`stirling_log_gamma`] charges the sum of the three to the [`Wp`] it was
 //! called with ([`Wp::charge`]): an absolute error of `ln Γ(z)`.  A caller
@@ -83,7 +100,20 @@ use super::*;
 /// (see the module documentation), is charged to `w` ([`Wp::charge`]) and
 /// is about `2^(−prec − 20)·100·n·(z + r)·ln(z + r)`.  A caller that needs
 /// an absolute error uses [`log_gamma_abs`].
+///
+/// Bound: proved, the charge (DLMF 5.11(ii) for the terms left out, the
+/// rounding of the terms summed; the module documentation).
 pub(super) fn stirling_log_gamma(z: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
+    stirling_sum(z, None, w)
+}
+
+/// [`stirling_log_gamma`]; with `cut = Some(k)` the series is ended before
+/// its `k`-th term whatever that term is (for the test of the remainder).
+fn stirling_sum(
+    z: &BigFloat,
+    cut: Option<usize>,
+    w: &mut Wp<'_>,
+) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     tracing::debug!(prec, "stirling_log_gamma: entry");
 
@@ -115,7 +145,8 @@ pub(super) fn stirling_log_gamma(z: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloa
 
     // Main Stirling formula:
     //   log Γ(z) = (z − 1/2)·ln(z) − z + (1/2)·ln(2π) + Σ ...
-    let half = BigFloat::from_f64(0.5, wp);
+    // (The small constants at 64 bits, exactly: at `wp < 32` they were NaN.)
+    let half = BigFloat::from_f64(0.5, 64);
     let z_minus_half = z_shifted.sub(&half, wp, RM);
     let log_z = z_shifted.ln(wp, RM, w.cc);
 
@@ -125,7 +156,7 @@ pub(super) fn stirling_log_gamma(z: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloa
     result = result.sub(&z_shifted, wp, RM);
 
     // (1/2) · ln(2π) at working precision.
-    let two = BigFloat::from_i32(2, wp);
+    let two = BigFloat::from_i32(2, 64);
     let pi_val = w.cc.pi(wp, RM).clone();
     let two_pi = two.mul(&pi_val, wp, RM);
     let half_log_2pi = two_pi.ln(wp, RM, w.cc).mul(&half, wp, RM);
@@ -160,6 +191,10 @@ pub(super) fn stirling_log_gamma(z: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloa
         let denom = BigFloat::from_i128(denom_int, int_bits);
         let denom_full = denom.mul(&z_pow, wp, RM);
         let term = b2k_bf.div(&denom_full, wp, RM);
+        if cut == Some(k) {
+            tail = accuracy::part_lg(&term) + 1.0;
+            break;
+        }
 
         // Divergence / convergence detection via binary exponents.
         if let Some(t_exp) = term.exponent() {
@@ -193,7 +228,7 @@ pub(super) fn stirling_log_gamma(z: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloa
     // roundings of its factors, `shift·2^−wp` relative, as the sum of
     // logarithms did.
     if shift > 0 {
-        let mut product = BigFloat::from_i32(1, wp);
+        let mut product = BigFloat::from_i32(1, 64);
         for i in 0..shift {
             let z_plus_i = z.add(&BigFloat::from_i128(i as i128, int_bits), wp, RM);
             product = product.mul(&z_plus_i, wp, RM);
@@ -512,6 +547,47 @@ mod tests {
                     close(&v, &r, prec),
                     "gamma({x}) at {prec} bits: {v} for {r}"
                 );
+            }
+        }
+    }
+
+    /// The remainder of Stirling's series: ended before its `k`-th term, the
+    /// sum is off by less than that term and by more than half of it, which
+    /// is far outside what the full sum is charged with — the charge tells a
+    /// wrong term count — and inside the charge that counts the term.
+    ///
+    /// Oracle: the full sum with 400 more bits (the tests above compare it
+    /// with mpmath).
+    #[test]
+    fn a_wrong_term_count_of_the_stirling_series_is_outside_the_charge() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for x in [
+            dyadic(1, 2),
+            dyadic(3, 1),
+            dyadic(2001, 1),
+            dyadic(100_001, 2),
+        ] {
+            for prec in [128usize, 300] {
+                let full = stirling_log_gamma(&x, &mut Wp::new(prec + 400, &mut cc)).unwrap();
+                let mut w = Wp::new(prec, &mut cc);
+                stirling_log_gamma(&x, &mut w).unwrap();
+                let charge = w.take_own();
+                // (The fourth term at `s = 25000` is the size of the charge.)
+                for k in 1..=3 {
+                    let mut w = Wp::new(prec, &mut cc);
+                    let v = stirling_sum(&x, Some(k), &mut w).unwrap();
+                    let counted = w.take_own();
+                    let off = accuracy::part_lg(&v.sub(&full, prec + 440, RM));
+                    assert!(off > charge, "x = {x}, {prec} bits, k = {k}: {off}");
+                    assert!(off <= counted, "x = {x}, {prec} bits, k = {k}: {off}");
+                    // (`counted` is twice the term, and the rounding.)
+                    assert!(
+                        off >= counted - 2.01,
+                        "x = {x}, {prec} bits, k = {k}: {off}"
+                    );
+                }
             }
         }
     }
