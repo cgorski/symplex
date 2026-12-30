@@ -64,12 +64,14 @@ macro_rules! vars {
 ///
 /// The first argument is the context, the second is the symbol name,
 /// and any additional identifiers are assumption variants applied to
-/// the symbol.
+/// the symbol.  A name declared before keeps its facts and gets the new
+/// ones besides.
 ///
 /// The declaration goes through [`Context::symbol_with`] and propagates
-/// its error with `?` (contradictory assumptions such as
-/// `sym!(ctx; t, Positive, Negative)`), so use the macro in a function
-/// returning `Result<_, E>` with `E: From<SymplexError>`.
+/// its error with `?` (assumptions that contradict each other, such as
+/// `sym!(ctx; t, Positive, Negative)`, or those declared before), so use
+/// the macro in a function returning `Result<_, E>` with
+/// `E: From<SymplexError>`.
 ///
 /// [`Context::symbol_with`]: crate::api::context::Context::symbol_with
 ///

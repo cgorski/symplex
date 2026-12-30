@@ -149,20 +149,15 @@ reporting.
 Each of these is confirmed by a test; the fix changes a public signature and comes with the
 interface work for 1.0.
 
-- Declaring a symbol again with other assumptions (`symbol_with` on an existing name) leaves the
-  expressions built before: for an integer `n`, `cos(pi*n)` is built as `(-1)^n` and stays so after
-  `n` is declared merely real.
 - A symbol named `i`, `e`, `pi`, `oo`, `nan` … prints as the constant of that name, and `parse`
-  reads the text back as the constant (JSON keeps the symbol). `expr!` reads `E` and `I` as the
-  constants even when variables of those names are in scope.
+  reads the text back as the constant (JSON keeps the symbol). `rule!` has no variables besides its
+  wilds and reads `pi`, `E`, `I`, `oo` as the constants.
 - `Distribution::kurtosis` is `E[(X - μ)⁴]/σ⁴`; `stats::data::kurtosis` is that minus 3.
 - The plain distribution constructors do not check their parameters (`Distribution::normal(0, -1)`
   has a negative density); the `try_` constructors do. `logit` returns a fit that did not converge
   as `Ok` with `converged == false`.
 - `solve` reports "no root in the declared domain" as `Ok([])` for a polynomial and as
   `Err(NoSolution)` for any other equation.
-- `Assumption::NotCommutative` and five more flags are accepted and read by nothing: `A*B - B*A` is
-  `0`.
 - An `f64` NaN or infinity as an operand (`&x * f64::NAN`) silently becomes the `nan` or `oo` node,
   and a number where a variable belongs is not always refused (`sin(x).limit(&zero, &x)` builds
   `Limit(sin(x), 0, x)`).

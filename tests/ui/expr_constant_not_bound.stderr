@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `pi` in this scope
+ --> tests/ui/expr_constant_not_bound.rs:4:43
+  |
+4 |     let _circle = symplex::expr!(ctx, 2 * pi);
+  |                                           ^^ not found in this scope

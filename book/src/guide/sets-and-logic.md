@@ -152,6 +152,12 @@ fn main() {
 }
 ```
 
+## Declaring a symbol twice
+
+A second declaration of a name in the same context only **adds** facts. `ctx.symbol_with("n", &[Assumption::Positive])` on a symbol that is an `Integer` makes it a positive integer; declaring it `Real` afterwards, or with no assumption at all, changes nothing: it stays a positive integer. A declaration that contradicts the first (`Negative` on a `Positive` symbol) is `Err(ContradictoryAssumptions)` and leaves the symbol as it was. So an expression built before, such as `cos(pi*n)` folded to `(-1)^n`, stays true. For a symbol with other facts use another name or another `Context`. `Ex::assume` and `sym!` follow the same rule.
+
+A symbol stands for a number, so products commute: symplex has no non-commutative symbols (use `Matrix` for matrices).
+
 ## Assumptions as values
 
 `Assumptions` is a pair of `Props` bitflags (known true / known false) with forward-chaining inference. `implies` compares two assumption sets; `Assumption::negate` gives the `Not*` variant; `Props::EXTENDED_REAL` is the real line with `±∞`: `is_real` and `is_finite` are both `None` for an `ExtendedReal` symbol, since it may be ±∞. The bare flag `Props::POSITIVE` implies extended-real, not finite (`oo` is positive); a *symbol* declared `Assumption::Positive` is finite and real as well.
@@ -162,7 +168,7 @@ use symplex::prelude::*;
 fn main() {
     let mut positive = Assumptions::default();
     positive.assert_true(Props::POSITIVE);
-    println!("{positive}");   // commutative, positive, nonnegative, nonzero, extended_real, !imaginary, !negative, !nonpositive, !zero
+    println!("{positive}");   // positive, nonnegative, nonzero, extended_real, !imaginary, !negative, !nonpositive, !zero
     let nonneg = Assumptions { known_true: Props::NONNEGATIVE, ..Assumptions::default() };
     assert!(positive.implies(&nonneg));
     println!("{:?}", Assumption::Positive.negate());     // NotPositive

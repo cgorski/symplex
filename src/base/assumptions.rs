@@ -18,8 +18,7 @@
 //! When a property is asserted, [`Assumptions::forward_chain`] applies
 //! implication rules until a fixpoint is reached.  For example, asserting
 //! `integer = true` immediately deduces `rational = true`, `real = true`,
-//! `complex = true`, `finite = true`, `commutative = true`, and
-//! `algebraic = true`.
+//! `complex = true`, `finite = true` and `algebraic = true`.
 //!
 //! The rules are derived from the same mathematical ontology as SymPy's
 //! assumption system, but compiled into bitmask operations for speed.
@@ -68,10 +67,13 @@ bitflags! {
     ///
     /// Used as both a "known true" mask and a "known false" mask inside
     /// [`Assumptions`].
+    ///
+    /// Every property is one that some part of the library reads.  Bits 0,
+    /// 21 and 22 were `COMMUTATIVE`, `HERMITIAN` and `ANTIHERMITIAN` up to
+    /// 0.61, which nothing read; they stay unused, so that the others keep
+    /// their values.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct Props: u32 {
-        /// Commutes with all other objects under multiplication.
-        const COMMUTATIVE     = 1 << 0;
         /// Element of ℂ.
         const COMPLEX         = 1 << 1;
         /// Element of ℝ.
@@ -112,18 +114,13 @@ bitflags! {
         const FINITE          = 1 << 19;
         /// Unbounded (±∞).
         const INFINITE        = 1 << 20;
-        /// Equal to its own conjugate transpose.
-        const HERMITIAN       = 1 << 21;
-        /// Equal to the negation of its conjugate transpose.
-        const ANTIHERMITIAN   = 1 << 22;
         /// Element of ℝ ∪ {−∞, +∞} (every real is an extended real; so are `±oo`).
         const EXTENDED_REAL   = 1 << 23;
     }
 }
 
 /// `(flag, lowercase name)` for every property, in bit order.
-const PROP_NAMES: [(Props, &str); 24] = [
-    (Props::COMMUTATIVE, "commutative"),
+const PROP_NAMES: [(Props, &str); 21] = [
     (Props::COMPLEX, "complex"),
     (Props::REAL, "real"),
     (Props::RATIONAL, "rational"),
@@ -144,8 +141,6 @@ const PROP_NAMES: [(Props, &str); 24] = [
     (Props::COMPOSITE, "composite"),
     (Props::FINITE, "finite"),
     (Props::INFINITE, "infinite"),
-    (Props::HERMITIAN, "hermitian"),
-    (Props::ANTIHERMITIAN, "antihermitian"),
     (Props::EXTENDED_REAL, "extended_real"),
 ];
 
@@ -182,10 +177,22 @@ impl std::fmt::Display for Props {
 
 /// A user-facing assumption specifier for the [`sym!`](crate::sym) macro
 /// and [`Context::symbol_with`](crate::api::context::Context::symbol_with).
+///
+/// A symbol stands for a number, so products always commute: symplex has no
+/// non-commutative symbols.  Matrices have a type of their own, `Matrix`.
+///
+/// ```compile_fail,E0599
+/// use symplex::prelude::*;
+/// let ctx = Context::new();
+/// // Up to 0.61 this compiled, and `A*B - B*A` was 0 all the same.
+/// let a = ctx.symbol_with("A", &[Assumption::NotCommutative]);
+/// ```
+///
+/// More variants may be added: a `match` outside the crate needs a wildcard
+/// arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Assumption {
-    /// Commutes under multiplication.
-    Commutative,
     /// Element of ℂ.
     Complex,
     /// Element of ℝ.
@@ -226,10 +233,6 @@ pub enum Assumption {
     Finite,
     /// Unbounded (±∞).
     Infinite,
-    /// Equal to its own conjugate transpose.
-    Hermitian,
-    /// Equal to the negation of its conjugate transpose.
-    AntiHermitian,
     /// Element of ℝ ∪ {−∞, +∞}.
     ExtendedReal,
     // Negated forms
@@ -249,8 +252,6 @@ pub enum Assumption {
     NotZero,
     /// Assert not finite.
     NotFinite,
-    /// Assert not commutative.
-    NotCommutative,
     /// Assert not algebraic.
     NotAlgebraic,
     /// Assert not transcendental.
@@ -275,10 +276,6 @@ pub enum Assumption {
     NotComposite,
     /// Assert not infinite.
     NotInfinite,
-    /// Assert not Hermitian.
-    NotHermitian,
-    /// Assert not anti-Hermitian.
-    NotAntiHermitian,
     /// Assert not an extended real.
     NotExtendedReal,
 }
@@ -288,7 +285,6 @@ impl Assumption {
     /// whether it's being asserted true or false.
     pub fn to_prop_value(self) -> (Props, bool) {
         match self {
-            Assumption::Commutative => (Props::COMMUTATIVE, true),
             Assumption::Complex => (Props::COMPLEX, true),
             Assumption::Real => (Props::REAL, true),
             Assumption::Rational => (Props::RATIONAL, true),
@@ -309,8 +305,6 @@ impl Assumption {
             Assumption::Composite => (Props::COMPOSITE, true),
             Assumption::Finite => (Props::FINITE, true),
             Assumption::Infinite => (Props::INFINITE, true),
-            Assumption::Hermitian => (Props::HERMITIAN, true),
-            Assumption::AntiHermitian => (Props::ANTIHERMITIAN, true),
             Assumption::ExtendedReal => (Props::EXTENDED_REAL, true),
             Assumption::NotReal => (Props::REAL, false),
             Assumption::NotComplex => (Props::COMPLEX, false),
@@ -320,7 +314,6 @@ impl Assumption {
             Assumption::NotNegative => (Props::NEGATIVE, false),
             Assumption::NotZero => (Props::ZERO, false),
             Assumption::NotFinite => (Props::FINITE, false),
-            Assumption::NotCommutative => (Props::COMMUTATIVE, false),
             Assumption::NotAlgebraic => (Props::ALGEBRAIC, false),
             Assumption::NotTranscendental => (Props::TRANSCENDENTAL, false),
             Assumption::NotIrrational => (Props::IRRATIONAL, false),
@@ -333,8 +326,6 @@ impl Assumption {
             Assumption::NotPrime => (Props::PRIME, false),
             Assumption::NotComposite => (Props::COMPOSITE, false),
             Assumption::NotInfinite => (Props::INFINITE, false),
-            Assumption::NotHermitian => (Props::HERMITIAN, false),
-            Assumption::NotAntiHermitian => (Props::ANTIHERMITIAN, false),
             Assumption::NotExtendedReal => (Props::EXTENDED_REAL, false),
         }
     }
@@ -355,7 +346,6 @@ impl Assumption {
     /// ```
     pub fn negate(self) -> Assumption {
         match self {
-            Assumption::Commutative => Assumption::NotCommutative,
             Assumption::Complex => Assumption::NotComplex,
             Assumption::Real => Assumption::NotReal,
             Assumption::Rational => Assumption::NotRational,
@@ -376,8 +366,6 @@ impl Assumption {
             Assumption::Composite => Assumption::NotComposite,
             Assumption::Finite => Assumption::NotFinite,
             Assumption::Infinite => Assumption::NotInfinite,
-            Assumption::Hermitian => Assumption::NotHermitian,
-            Assumption::AntiHermitian => Assumption::NotAntiHermitian,
             Assumption::ExtendedReal => Assumption::NotExtendedReal,
             Assumption::NotReal => Assumption::Real,
             Assumption::NotComplex => Assumption::Complex,
@@ -387,7 +375,6 @@ impl Assumption {
             Assumption::NotNegative => Assumption::Negative,
             Assumption::NotZero => Assumption::Zero,
             Assumption::NotFinite => Assumption::Finite,
-            Assumption::NotCommutative => Assumption::Commutative,
             Assumption::NotAlgebraic => Assumption::Algebraic,
             Assumption::NotTranscendental => Assumption::Transcendental,
             Assumption::NotIrrational => Assumption::Irrational,
@@ -400,8 +387,6 @@ impl Assumption {
             Assumption::NotPrime => Assumption::Prime,
             Assumption::NotComposite => Assumption::Composite,
             Assumption::NotInfinite => Assumption::Infinite,
-            Assumption::NotHermitian => Assumption::Hermitian,
-            Assumption::NotAntiHermitian => Assumption::AntiHermitian,
             Assumption::NotExtendedReal => Assumption::ExtendedReal,
         }
     }
@@ -723,38 +708,26 @@ impl Assumptions {
 
             // ── Alpha rules: single-trigger implications ──────────
 
-            // integer → rational, algebraic, real, complex, finite, commutative, hermitian
+            // integer → rational, algebraic, real, complex, finite
             if self.known_true.contains(Props::INTEGER) {
                 self.known_true |= Props::RATIONAL
                     | Props::ALGEBRAIC
                     | Props::REAL
                     | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                    | Props::FINITE;
                 self.known_false |= Props::INFINITE | Props::IMAGINARY | Props::TRANSCENDENTAL;
             }
 
-            // rational → algebraic, real, complex, finite, commutative, hermitian
+            // rational → algebraic, real, complex, finite
             if self.known_true.contains(Props::RATIONAL) {
-                self.known_true |= Props::ALGEBRAIC
-                    | Props::REAL
-                    | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                self.known_true |= Props::ALGEBRAIC | Props::REAL | Props::COMPLEX | Props::FINITE;
                 self.known_false |=
                     Props::INFINITE | Props::IMAGINARY | Props::TRANSCENDENTAL | Props::IRRATIONAL;
             }
 
             // irrational → real, nonzero, !rational, !integer
             if self.known_true.contains(Props::IRRATIONAL) {
-                self.known_true |= Props::REAL
-                    | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN
-                    | Props::NONZERO;
+                self.known_true |= Props::REAL | Props::COMPLEX | Props::FINITE | Props::NONZERO;
                 self.known_false |= Props::RATIONAL
                     | Props::INTEGER
                     | Props::INFINITE
@@ -766,36 +739,28 @@ impl Assumptions {
                     | Props::COMPOSITE;
             }
 
-            // algebraic → complex, finite, commutative
+            // algebraic → complex, finite
             if self.known_true.contains(Props::ALGEBRAIC) {
-                self.known_true |= Props::COMPLEX | Props::FINITE | Props::COMMUTATIVE;
+                self.known_true |= Props::COMPLEX | Props::FINITE;
                 self.known_false |= Props::INFINITE | Props::TRANSCENDENTAL;
             }
 
             // transcendental → complex, !algebraic
             if self.known_true.contains(Props::TRANSCENDENTAL) {
-                self.known_true |= Props::COMPLEX | Props::FINITE | Props::COMMUTATIVE;
+                self.known_true |= Props::COMPLEX | Props::FINITE;
                 self.known_false |=
                     Props::ALGEBRAIC | Props::RATIONAL | Props::INTEGER | Props::INFINITE;
             }
 
-            // real → extended_real, complex, finite, commutative, hermitian, !imaginary
+            // real → extended_real, complex, finite, !imaginary
             if self.known_true.contains(Props::REAL) {
-                self.known_true |= Props::EXTENDED_REAL
-                    | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                self.known_true |= Props::EXTENDED_REAL | Props::COMPLEX | Props::FINITE;
                 self.known_false |= Props::IMAGINARY | Props::INFINITE;
             }
 
-            // imaginary → complex, finite, nonzero, commutative, antihermitian, !real
+            // imaginary → complex, finite, nonzero, !real
             if self.known_true.contains(Props::IMAGINARY) {
-                self.known_true |= Props::COMPLEX
-                    | Props::FINITE
-                    | Props::NONZERO
-                    | Props::COMMUTATIVE
-                    | Props::ANTIHERMITIAN;
+                self.known_true |= Props::COMPLEX | Props::FINITE | Props::NONZERO;
                 self.known_false |= Props::REAL
                     | Props::EXTENDED_REAL
                     | Props::INFINITE
@@ -813,15 +778,14 @@ impl Assumptions {
                     | Props::COMPOSITE;
             }
 
-            // complex → commutative, finite
+            // complex → finite
             if self.known_true.contains(Props::COMPLEX) {
-                self.known_true |= Props::COMMUTATIVE | Props::FINITE;
+                self.known_true |= Props::FINITE;
                 self.known_false |= Props::INFINITE;
             }
 
-            // extended_real → commutative, !imaginary
+            // extended_real → !imaginary
             if self.known_true.contains(Props::EXTENDED_REAL) {
-                self.known_true |= Props::COMMUTATIVE;
                 self.known_false |= Props::IMAGINARY;
             }
 
@@ -832,29 +796,27 @@ impl Assumptions {
 
             // positive → nonnegative, nonzero, extended_real, !negative, !zero, !nonpositive
             if self.known_true.contains(Props::POSITIVE) {
-                self.known_true |=
-                    Props::NONNEGATIVE | Props::NONZERO | Props::EXTENDED_REAL | Props::COMMUTATIVE;
+                self.known_true |= Props::NONNEGATIVE | Props::NONZERO | Props::EXTENDED_REAL;
                 self.known_false |=
                     Props::NEGATIVE | Props::ZERO | Props::NONPOSITIVE | Props::IMAGINARY;
             }
 
             // negative → nonpositive, nonzero, extended_real, !positive, !zero, !nonnegative
             if self.known_true.contains(Props::NEGATIVE) {
-                self.known_true |=
-                    Props::NONPOSITIVE | Props::NONZERO | Props::EXTENDED_REAL | Props::COMMUTATIVE;
+                self.known_true |= Props::NONPOSITIVE | Props::NONZERO | Props::EXTENDED_REAL;
                 self.known_false |=
                     Props::POSITIVE | Props::ZERO | Props::NONNEGATIVE | Props::IMAGINARY;
             }
 
             // nonnegative → extended_real, !negative
             if self.known_true.contains(Props::NONNEGATIVE) {
-                self.known_true |= Props::EXTENDED_REAL | Props::COMMUTATIVE;
+                self.known_true |= Props::EXTENDED_REAL;
                 self.known_false |= Props::NEGATIVE | Props::IMAGINARY;
             }
 
             // nonpositive → extended_real, !positive
             if self.known_true.contains(Props::NONPOSITIVE) {
-                self.known_true |= Props::EXTENDED_REAL | Props::COMMUTATIVE;
+                self.known_true |= Props::EXTENDED_REAL;
                 self.known_false |= Props::POSITIVE | Props::IMAGINARY;
             }
 
@@ -868,9 +830,7 @@ impl Assumptions {
                     | Props::INTEGER
                     | Props::RATIONAL
                     | Props::ALGEBRAIC
-                    | Props::COMPLEX
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                    | Props::COMPLEX;
                 self.known_false |= Props::NONZERO
                     | Props::POSITIVE
                     | Props::NEGATIVE
@@ -895,9 +855,7 @@ impl Assumptions {
                     | Props::ALGEBRAIC
                     | Props::REAL
                     | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                    | Props::FINITE;
                 self.known_false |= Props::ODD
                     | Props::IMAGINARY
                     | Props::INFINITE
@@ -913,9 +871,7 @@ impl Assumptions {
                     | Props::ALGEBRAIC
                     | Props::REAL
                     | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                    | Props::FINITE;
                 self.known_false |= Props::EVEN
                     | Props::ZERO
                     | Props::IMAGINARY
@@ -934,9 +890,7 @@ impl Assumptions {
                     | Props::ALGEBRAIC
                     | Props::REAL
                     | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                    | Props::FINITE;
                 self.known_false |= Props::COMPOSITE
                     | Props::ZERO
                     | Props::NEGATIVE
@@ -957,9 +911,7 @@ impl Assumptions {
                     | Props::ALGEBRAIC
                     | Props::REAL
                     | Props::COMPLEX
-                    | Props::FINITE
-                    | Props::COMMUTATIVE
-                    | Props::HERMITIAN;
+                    | Props::FINITE;
                 self.known_false |= Props::PRIME
                     | Props::ZERO
                     | Props::NEGATIVE
@@ -1011,9 +963,7 @@ impl Assumptions {
                     | Props::EVEN
                     | Props::ODD
                     | Props::PRIME
-                    | Props::COMPOSITE
-                    | Props::HERMITIAN
-                    | Props::ANTIHERMITIAN;
+                    | Props::COMPOSITE;
             }
 
             // !real → !rational, !integer, !irrational, !zero, …
@@ -1537,14 +1487,9 @@ impl AssumptionCache {
     fn rational_assumptions(val: &Q) -> Assumptions {
         let mut a = Assumptions::default();
 
-        // All rationals are rational, real, algebraic, complex, finite, commutative.
-        a.known_true |= Props::RATIONAL
-            | Props::ALGEBRAIC
-            | Props::REAL
-            | Props::COMPLEX
-            | Props::FINITE
-            | Props::COMMUTATIVE
-            | Props::HERMITIAN;
+        // All rationals are rational, real, algebraic, complex, finite.
+        a.known_true |=
+            Props::RATIONAL | Props::ALGEBRAIC | Props::REAL | Props::COMPLEX | Props::FINITE;
         a.known_false |=
             Props::INFINITE | Props::IMAGINARY | Props::TRANSCENDENTAL | Props::IRRATIONAL;
 
@@ -1634,7 +1579,6 @@ impl AssumptionCache {
         let mut all_real = true;
         let mut all_complex = true;
         let mut all_finite = true;
-        let mut all_commutative = true;
 
         let mut all_nonneg = true;
         let mut any_positive = false;
@@ -1685,9 +1629,6 @@ impl AssumptionCache {
             }
             if child_a.query(Props::FINITE) != Some(true) {
                 all_finite = false;
-            }
-            if child_a.query(Props::COMMUTATIVE) != Some(true) {
-                all_commutative = false;
             }
 
             if child_a.query(Props::POSITIVE) == Some(true) {
@@ -1742,9 +1683,6 @@ impl AssumptionCache {
             a.known_true |= Props::NONZERO;
             a.known_false |= Props::REAL;
         }
-        if all_commutative {
-            a.known_true |= Props::COMMUTATIVE;
-        }
 
         // Sign deduction: all nonneg with at least one positive → positive.
         if all_nonneg && any_positive {
@@ -1778,7 +1716,6 @@ impl AssumptionCache {
         let mut all_real = true;
         let mut all_complex = true;
         let mut all_finite = true;
-        let mut all_commutative = true;
         let mut any_zero = false;
         let mut negative_count = 0u32;
         let mut all_nonzero = true;
@@ -1844,9 +1781,6 @@ impl AssumptionCache {
             }
             if child_a.query(Props::FINITE) != Some(true) {
                 all_finite = false;
-            }
-            if child_a.query(Props::COMMUTATIVE) != Some(true) {
-                all_commutative = false;
             }
 
             if child_a.query(Props::ZERO) == Some(true) {
@@ -1919,9 +1853,6 @@ impl AssumptionCache {
         if all_finite {
             a.known_true |= Props::FINITE;
         }
-        if all_commutative {
-            a.known_true |= Props::COMMUTATIVE;
-        }
 
         if any_zero && all_finite {
             a.known_true |= Props::ZERO;
@@ -1975,7 +1906,6 @@ impl AssumptionCache {
         // `0^e` for `e < 0` is `zoo` wherever it is taken (`x⁻¹` for `x`
         // declared zero was rational, real and finite up to 0.40).
         if base_a.query(Props::ZERO) == Some(true) && exp_a.query(Props::NEGATIVE) == Some(true) {
-            a.known_true |= Props::COMMUTATIVE;
             return a;
         }
 
@@ -2079,7 +2009,6 @@ impl AssumptionCache {
             a.known_true |= Props::FINITE;
         }
 
-        a.known_true |= Props::COMMUTATIVE;
         a.forward_chain();
         a
     }
@@ -2147,7 +2076,6 @@ impl AssumptionCache {
             a.known_true |= Props::FINITE;
         }
 
-        a.known_true |= Props::COMMUTATIVE;
         a.forward_chain();
         a
     }
@@ -2169,7 +2097,6 @@ impl AssumptionCache {
             a.known_true |= Props::FINITE | Props::NONZERO;
         }
 
-        a.known_true |= Props::COMMUTATIVE;
         a.forward_chain();
         a
     }
@@ -2181,7 +2108,6 @@ impl AssumptionCache {
         // `ln 0 = zoo` (SymPy `log(0)`); complex and finite up to 0.40 for
         // an argument declared zero.
         if inner_a.query(Props::ZERO) == Some(true) {
-            a.known_true |= Props::COMMUTATIVE;
             return a;
         }
 
@@ -2203,7 +2129,6 @@ impl AssumptionCache {
             a.known_true |= Props::FINITE;
         }
 
-        a.known_true |= Props::COMMUTATIVE;
         a.forward_chain();
         a
     }
@@ -2235,7 +2160,6 @@ impl AssumptionCache {
             a.known_true |= Props::INTEGER;
         }
 
-        a.known_true |= Props::COMMUTATIVE;
         a.forward_chain();
         a
     }
@@ -2247,7 +2171,6 @@ impl AssumptionCache {
         // `atanh`): `sinh oo = oo`; up to 0.40 finite whatever the argument.
         let inner_a = self.compute(arena, inner);
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if !self.may_be_infinite(arena, inner) {
             a.known_true |= Props::FINITE;
         }
@@ -2269,7 +2192,6 @@ impl AssumptionCache {
         // a finite argument (`cosh oo = oo`).
         let inner_a = self.compute(arena, inner);
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if !self.may_be_infinite(arena, inner) {
             a.known_true |= Props::FINITE;
         }
@@ -2290,7 +2212,6 @@ impl AssumptionCache {
         // Finite for a finite argument (`asin oo = −oo·i`).
         let inner_a = self.compute(arena, inner);
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if !self.may_be_infinite(arena, inner) {
             a.known_true |= Props::FINITE;
         }
@@ -2317,7 +2238,6 @@ impl AssumptionCache {
         // Finite for a finite argument (`acosh oo = oo`).
         let inner_a = self.compute(arena, inner);
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if !self.may_be_infinite(arena, inner) {
             a.known_true |= Props::FINITE;
         }
@@ -2424,7 +2344,6 @@ impl AssumptionCache {
     fn compute_conjugate(&mut self, arena: &Arena, inner: ExprId) -> Assumptions {
         let inner_a = self.compute(arena, inner);
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         for p in [
             Props::REAL,
             Props::COMPLEX,
@@ -2543,7 +2462,6 @@ impl AssumptionCache {
             | RealOn::Unclaimed => (false, false),
         };
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if real {
             a.known_true |= Props::REAL;
         }
@@ -2638,7 +2556,7 @@ impl AssumptionCache {
             return compute_real_valued();
         }
         let mut a = Assumptions::default();
-        a.known_true |= Props::EXTENDED_REAL | Props::COMMUTATIVE;
+        a.known_true |= Props::EXTENDED_REAL;
         a.known_false |= Props::IMAGINARY;
         a.forward_chain();
         a
@@ -2648,7 +2566,6 @@ impl AssumptionCache {
     fn compute_real_to_integer(&mut self, arena: &Arena, inner: ExprId) -> Assumptions {
         let inner_a = self.compute(arena, inner);
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if inner_a.query(Props::REAL) == Some(true) {
             a.known_true |= Props::INTEGER | Props::REAL | Props::FINITE;
         }
@@ -2673,7 +2590,6 @@ impl AssumptionCache {
             }
         }
         let mut a = Assumptions::default();
-        a.known_true |= Props::COMMUTATIVE;
         if all_real {
             a.known_true |= Props::REAL;
         }
@@ -2829,9 +2745,7 @@ fn compute_positive_real_constant() -> Assumptions {
         | Props::NONZERO
         | Props::REAL
         | Props::COMPLEX
-        | Props::FINITE
-        | Props::COMMUTATIVE
-        | Props::HERMITIAN;
+        | Props::FINITE;
     a.known_false |= Props::NEGATIVE
         | Props::NONPOSITIVE
         | Props::ZERO
@@ -2855,10 +2769,8 @@ fn compute_golden_ratio() -> Assumptions {
         | Props::REAL
         | Props::COMPLEX
         | Props::FINITE
-        | Props::COMMUTATIVE
         | Props::ALGEBRAIC
-        | Props::IRRATIONAL
-        | Props::HERMITIAN;
+        | Props::IRRATIONAL;
     a.known_false |= Props::NEGATIVE
         | Props::NONPOSITIVE
         | Props::ZERO
@@ -2877,7 +2789,7 @@ fn compute_golden_ratio() -> Assumptions {
 /// `re`, `im`, `arg`: real-valued by definition.
 fn compute_real_valued() -> Assumptions {
     let mut a = Assumptions::default();
-    a.known_true |= Props::REAL | Props::COMPLEX | Props::COMMUTATIVE | Props::HERMITIAN;
+    a.known_true |= Props::REAL | Props::COMPLEX;
     a.known_false |= Props::IMAGINARY;
     a
 }
@@ -2885,7 +2797,7 @@ fn compute_real_valued() -> Assumptions {
 /// `δᵢⱼ ∈ {0, 1}`: a non-negative integer.
 fn compute_kronecker_delta() -> Assumptions {
     let mut a = Assumptions::default();
-    a.known_true |= Props::INTEGER | Props::NONNEGATIVE | Props::FINITE | Props::COMMUTATIVE;
+    a.known_true |= Props::INTEGER | Props::NONNEGATIVE | Props::FINITE;
     a.known_false |= Props::NEGATIVE;
     a.forward_chain();
     a
@@ -2896,13 +2808,8 @@ fn compute_kronecker_delta() -> Assumptions {
 // ═══════════════════════════════════════════════════════════════════════════
 
 fn compute_symbol(arena: &Arena, sid: SymbolId) -> Assumptions {
-    // Symbols get default assumptions from the symbol table.
-    // The base assumption for all symbols is commutative = true (like SymPy).
-    let mut a = arena.symbol_assumptions(sid);
-    if a.query(Props::COMMUTATIVE).is_none() {
-        a.assert_true(Props::COMMUTATIVE);
-    }
-    a
+    // What was declared on it, in the symbol table.
+    arena.symbol_assumptions(sid)
 }
 
 fn compute_pi() -> Assumptions {
@@ -2914,10 +2821,8 @@ fn compute_pi() -> Assumptions {
         | Props::EXTENDED_REAL
         | Props::COMPLEX
         | Props::FINITE
-        | Props::COMMUTATIVE
         | Props::TRANSCENDENTAL
-        | Props::IRRATIONAL
-        | Props::HERMITIAN;
+        | Props::IRRATIONAL;
     a.known_false |= Props::NEGATIVE
         | Props::NONPOSITIVE
         | Props::ZERO
@@ -2942,10 +2847,8 @@ fn compute_e() -> Assumptions {
         | Props::EXTENDED_REAL
         | Props::COMPLEX
         | Props::FINITE
-        | Props::COMMUTATIVE
         | Props::TRANSCENDENTAL
-        | Props::IRRATIONAL
-        | Props::HERMITIAN;
+        | Props::IRRATIONAL;
     a.known_false |= Props::NEGATIVE
         | Props::NONPOSITIVE
         | Props::ZERO
@@ -2963,13 +2866,8 @@ fn compute_e() -> Assumptions {
 
 fn compute_imaginary_unit() -> Assumptions {
     let mut a = Assumptions::default();
-    a.known_true |= Props::IMAGINARY
-        | Props::ALGEBRAIC
-        | Props::COMPLEX
-        | Props::FINITE
-        | Props::COMMUTATIVE
-        | Props::NONZERO
-        | Props::ANTIHERMITIAN;
+    a.known_true |=
+        Props::IMAGINARY | Props::ALGEBRAIC | Props::COMPLEX | Props::FINITE | Props::NONZERO;
     a.known_false |= Props::REAL
         | Props::EXTENDED_REAL
         | Props::RATIONAL
@@ -2985,8 +2883,7 @@ fn compute_imaginary_unit() -> Assumptions {
         | Props::EVEN
         | Props::ODD
         | Props::PRIME
-        | Props::COMPOSITE
-        | Props::HERMITIAN;
+        | Props::COMPOSITE;
     a
 }
 
@@ -2999,8 +2896,7 @@ fn compute_infinity() -> Assumptions {
         | Props::EXTENDED_REAL
         | Props::POSITIVE
         | Props::NONNEGATIVE
-        | Props::NONZERO
-        | Props::COMMUTATIVE;
+        | Props::NONZERO;
     a.known_false |= Props::FINITE
         | Props::REAL
         | Props::COMPLEX
@@ -3029,8 +2925,7 @@ fn compute_neg_infinity() -> Assumptions {
         | Props::EXTENDED_REAL
         | Props::NEGATIVE
         | Props::NONPOSITIVE
-        | Props::NONZERO
-        | Props::COMMUTATIVE;
+        | Props::NONZERO;
     a.known_false |= Props::FINITE
         | Props::REAL
         | Props::COMPLEX
@@ -3055,7 +2950,7 @@ fn compute_neg_infinity() -> Assumptions {
 /// `zoo`: infinite with no direction — not extended real, so no sign.
 fn compute_complex_infinity() -> Assumptions {
     let mut a = Assumptions::default();
-    a.known_true |= Props::INFINITE | Props::NONZERO | Props::COMMUTATIVE;
+    a.known_true |= Props::INFINITE | Props::NONZERO;
     a.known_false |= Props::FINITE
         | Props::EXTENDED_REAL
         | Props::REAL
@@ -3080,12 +2975,9 @@ fn compute_complex_infinity() -> Assumptions {
     a
 }
 
-/// `nan`: nothing numeric can be said about it (it is not even
-/// `infinite`); only `commutative` holds.
+/// `nan`: nothing can be said about it (it is not even `infinite`).
 fn compute_nan() -> Assumptions {
-    let mut a = Assumptions::default();
-    a.known_true |= Props::COMMUTATIVE;
-    a
+    Assumptions::default()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -3292,7 +3184,6 @@ mod tests {
         assert_eq!(a.query(Props::REAL), Some(true));
         assert_eq!(a.query(Props::COMPLEX), Some(true));
         assert_eq!(a.query(Props::FINITE), Some(true));
-        assert_eq!(a.query(Props::COMMUTATIVE), Some(true));
         assert_eq!(a.query(Props::ALGEBRAIC), Some(true));
         assert_eq!(a.query(Props::IMAGINARY), Some(false));
         assert_eq!(a.query(Props::INFINITE), Some(false));
@@ -3528,7 +3419,6 @@ mod tests {
         assert_eq!(a.query(Props::NONNEGATIVE), Some(true));
         assert_eq!(a.query(Props::NONZERO), Some(true));
         assert_eq!(a.query(Props::EXTENDED_REAL), Some(true));
-        assert_eq!(a.query(Props::COMMUTATIVE), Some(true));
         assert_eq!(a.query(Props::NONPOSITIVE), Some(false));
         assert_eq!(a.query(Props::NEGATIVE), Some(false));
         assert_eq!(a.query(Props::ZERO), Some(false));
@@ -3684,7 +3574,6 @@ mod tests {
     #[test]
     fn negate_is_an_involution_and_flips_value() {
         let all = [
-            Assumption::Commutative,
             Assumption::Complex,
             Assumption::Real,
             Assumption::Rational,
@@ -3705,8 +3594,6 @@ mod tests {
             Assumption::Composite,
             Assumption::Finite,
             Assumption::Infinite,
-            Assumption::Hermitian,
-            Assumption::AntiHermitian,
             Assumption::ExtendedReal,
         ];
         for a in all {
@@ -3736,10 +3623,7 @@ mod tests {
         let mut chained = Assumptions::default();
         chained.assert_true(Props::PRIME);
         let s = chained.to_string();
-        assert!(
-            s.starts_with("commutative, complex, real, rational, integer"),
-            "{s}"
-        );
+        assert!(s.starts_with("complex, real, rational, integer"), "{s}");
         assert!(s.contains("prime") && s.contains("!composite"), "{s}");
         assert_eq!(Props::empty().to_string(), "none");
         assert_eq!((Props::EVEN | Props::INTEGER).to_string(), "integer, even");
@@ -3886,12 +3770,10 @@ mod tests {
     fn nan_assumptions() {
         let arena = Arena::new();
         let mut cache = AssumptionCache::new();
-        // NaN: almost everything is unknown.
-        assert_eq!(cache.query(&arena, arena.nan, Props::REAL), None);
-        assert_eq!(
-            cache.query(&arena, arena.nan, Props::COMMUTATIVE),
-            Some(true)
-        );
+        // NaN: everything is unknown.
+        for (prop, name) in PROP_NAMES {
+            assert_eq!(cache.query(&arena, arena.nan, prop), None, "{name}");
+        }
     }
 
     // ── Add propagation ─────────────────────────────────────────────

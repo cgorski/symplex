@@ -67,6 +67,7 @@ fn expr_macro_symbolic_forms_unchanged() {
     );
     assert_eq!(expr!(ctx, -x), -&x);
     assert_eq!(expr!(ctx, x / y), &x / &y);
+    let pi = ctx.pi();
     assert_eq!(expr!(ctx, 2 * pi), ctx.pi() * 2);
     assert_eq!(expr!(ctx, x ^ -1), x.powi(-1));
 }

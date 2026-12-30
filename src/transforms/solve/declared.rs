@@ -17,8 +17,8 @@ use super::*;
 // root and are not filtered.
 
 /// The properties of a value compared with the declared assumptions of the
-/// unknown ([`assumptions_hold`]).  Not `commutative`, `complex`, `finite`,
-/// `hermitian`, …: every candidate is a finite complex number.
+/// unknown ([`assumptions_hold`]).  Not `complex`, `finite`, …: every
+/// candidate is a finite complex number.
 const DOMAIN_PROPS: [crate::base::assumptions::Props; 17] = {
     use crate::base::assumptions::Props;
     [

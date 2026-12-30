@@ -595,31 +595,23 @@ fn definite(g: &Ex, t: &Ex, t_user: &Ex, a: &Ex, b: &Ex) -> Ex {
 /// `(sin t, 0)` over `[0, π]` stayed an unevaluated integral).
 ///
 /// The stand-in has a reserved-looking name (`__t`, `__t_1`, …: the first
-/// one absent from `avoid`), so repeated calls reuse it.
+/// one absent from `avoid` that carries no fact but `real`), so repeated
+/// calls reuse it.
 fn real_parameter(t: &Ex, avoid: &[&Ex]) -> Ex {
     if Truth::from(t.is_real()).is_true() {
         return t.clone();
     }
-    let ctx = t.context();
-    let real = crate::base::assumptions::Assumptions::default()
-        .with(crate::base::assumptions::Assumption::Real);
-    let mut k = 0usize;
-    loop {
-        let name = if k == 0 {
-            "__t".to_string()
-        } else {
-            format!("__t_{k}")
-        };
-        let plain = ctx.symbol(&name);
-        if !avoid.iter().any(|e| e.contains(&plain)) {
-            match plain.is_real() {
-                Some(true) => return plain,
-                None => return ctx.declare_symbol(&name, real),
-                Some(false) => {} // declared non-real elsewhere: skip it
+    t.context().stand_in(
+        |k| {
+            if k == 0 {
+                "__t".to_string()
+            } else {
+                format!("__t_{k}")
             }
-        }
-        k += 1;
-    }
+        },
+        &[crate::base::assumptions::Assumption::Real],
+        avoid,
+    )
 }
 
 /// `e` on the curve: every variable replaced by its curve component

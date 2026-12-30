@@ -121,9 +121,12 @@ println!("{}", f.to_latex());       // x^{2} + 2x + 1
 let a = ctx.int(5).factorial().eval();
 println!("{a}");   // 120
 
+let pi = ctx.pi();
 let b = expr!(ctx, sin(pi)).eval();
 println!("{b}");   // 0
 ```
+
+Every identifier inside `expr!` (and `eq!`, `matrix!`) is the Rust variable of that name; no name is reserved, so a constant is bound first: `ctx.pi()`, `ctx.e()`, `ctx.i_unit()`, `ctx.infinity()`.
 
 ### Numerical evaluation
 

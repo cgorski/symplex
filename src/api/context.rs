@@ -53,6 +53,35 @@ pub(crate) struct ContextInner {
     pub(crate) assumptions: Mutex<AssumptionCache>,
 }
 
+impl ContextInner {
+    /// The facts declared on the symbol `name`; none for a name that is new.
+    fn declared_facts(&self, name: &str) -> crate::base::assumptions::Assumptions {
+        self.arena
+            .symbols
+            .get(name)
+            .map(|sid| self.arena.symbol_assumptions(sid))
+            .unwrap_or_default()
+    }
+
+    /// Store `facts` as the declaration of the symbol `name`: on the symbol
+    /// table, and on the expression in the assumption cache.  `facts` is
+    /// consistent and contains what [`declared_facts`](Self::declared_facts)
+    /// says: a declaration only adds.
+    pub(crate) fn declare(
+        &mut self,
+        name: &str,
+        facts: crate::base::assumptions::Assumptions,
+    ) -> ExprId {
+        let symbol = self.arena.symbols.intern(name);
+        let id = self
+            .arena
+            .intern(crate::base::node::ExprNode::Symbol(symbol));
+        self.arena.set_symbol_assumptions(symbol, facts);
+        self.assumptions.lock().set_symbol_assumptions(id, facts);
+        id
+    }
+}
+
 /// The lock around the state of a context, and the budget of the calls on it.
 ///
 /// Taking the lock starts a call: the default budget comes into force on the
@@ -264,7 +293,7 @@ impl Context {
 
     /// Helper — wrap an [`ExprId`] into a user-facing [`Ex`](crate::api::expr::Ex) handle.
     #[inline]
-    fn make_ex(&self, id: ExprId) -> crate::api::expr::Ex {
+    pub(crate) fn make_ex(&self, id: ExprId) -> crate::api::expr::Ex {
         crate::api::expr::Ex::from_raw_parts(self.id, Arc::clone(&self.inner), id)
     }
 
@@ -376,19 +405,30 @@ impl Context {
 
     /// Create a symbol with mathematical assumptions.
     ///
-    /// The assumptions replace any declared earlier on a symbol of the same
-    /// name in this context.
+    /// A name that is already declared in this context keeps what it has:
+    /// the result carries the facts declared before **and** the new ones.
+    /// A second declaration can therefore only add facts.  Declaring fewer
+    /// facts than before (`Real` on a symbol that is an `Integer`), or
+    /// none, leaves the symbol as it was; it does **not** take facts away.
+    /// Every expression built before stays true for every value the symbol
+    /// may still take.  For a symbol with other facts use another name or
+    /// another [`Context`].
+    ///
+    /// A symbol declared with a sign is finite unless its finiteness was
+    /// declared with it, so `Infinite` after `Positive` is a contradiction,
+    /// while `[Positive, Infinite]` in one declaration is not.
     ///
     /// # Errors
     ///
     /// - [`SymplexError::InvalidArgument`](crate::base::errors::SymplexError::InvalidArgument)
     ///   if `name` is empty;
     /// - [`SymplexError::ContradictoryAssumptions`](crate::base::errors::SymplexError::ContradictoryAssumptions)
-    ///   if the assumptions contradict each other once their consequences
-    ///   are drawn (`Positive` with `Negative`, `Integer` with `Irrational`,
-    ///   `Positive` with `Zero`, …).
+    ///   if the assumptions contradict each other or those declared before
+    ///   once their consequences are drawn (`Positive` with `Negative`,
+    ///   `Integer` with `Irrational`, `Positive` with `Zero`, …).
     ///
-    /// Nothing is declared when an error is returned.
+    /// When an error is returned nothing is declared, and a symbol declared
+    /// before keeps its facts.
     ///
     /// # Examples
     ///
@@ -401,6 +441,17 @@ impl Context {
     /// assert_eq!(ctx.query(&t, Props::REAL), Some(true));
     /// // Inferred by forward-chaining:
     /// assert_eq!(ctx.query(&t, Props::COMPLEX), Some(true));
+    ///
+    /// // Again, with another fact: `t` is now a positive integer.
+    /// let again = ctx.symbol_with("t", &[Assumption::Integer]).unwrap();
+    /// assert_eq!(again, t);
+    /// assert_eq!((t.is_positive(), t.is_integer()), (Some(true), Some(true)));
+    /// // With fewer facts: nothing is taken away.
+    /// ctx.symbol_with("t", &[Assumption::Real]).unwrap();
+    /// assert_eq!((t.is_positive(), t.is_integer()), (Some(true), Some(true)));
+    /// // With a fact that contradicts them: an error, and `t` is as before.
+    /// assert!(ctx.symbol_with("t", &[Assumption::Negative]).is_err());
+    /// assert_eq!(t.is_positive(), Some(true));
     ///
     /// let err = ctx.symbol_with("u", &[Assumption::Positive, Assumption::Negative]).unwrap_err();
     /// assert_eq!(err.to_string(), "contradictory assumptions for 'u': cannot be both positive and negative");
@@ -417,35 +468,55 @@ impl Context {
                 "symbol name cannot be empty",
             ));
         }
-        let declared = crate::base::assumptions::Assumptions::declare(
-            name,
-            crate::base::assumptions::Assumptions::default(),
-            assumptions,
-        )?;
-        Ok(self.declare_symbol(name, declared))
+        let mut inner = self.inner.write();
+        // The old facts are read, joined and stored under one lock.
+        let known = inner.declared_facts(name);
+        let declared = crate::base::assumptions::Assumptions::declare(name, known, assumptions)?;
+        let id = inner.declare(name, declared);
+        drop(inner);
+        Ok(self.make_ex(id))
     }
 
-    /// Declare the symbol `name` with `assumptions`, replacing any earlier
-    /// declaration.  For the crate's own constant, consistent sets and a
-    /// non-empty name; [`symbol_with`](Self::symbol_with) validates both.
-    pub(crate) fn declare_symbol(
+    /// A symbol for the crate's own use that carries exactly `assumptions`
+    /// and occurs in none of `avoid`: the first of the names `name(0)`,
+    /// `name(1)`, … that is new to the context or carries nothing beyond
+    /// `assumptions` (what it lacks is added).  A name on which a user has
+    /// declared another fact is passed over: a bound variable that is even
+    /// or negative besides would give a wrong sum, and facts are never
+    /// taken away.  The set must be consistent.
+    pub(crate) fn stand_in(
         &self,
-        name: &str,
-        assumptions: crate::base::assumptions::Assumptions,
+        name: impl Fn(u32) -> String,
+        assumptions: &[Assumption],
+        avoid: &[&crate::api::expr::Ex],
     ) -> crate::api::expr::Ex {
+        let mut wanted = assumptions
+            .iter()
+            .fold(crate::base::assumptions::Assumptions::default(), |a, &x| {
+                a.with(x)
+            });
+        wanted.normalize_declared();
+        let avoid: Vec<ExprId> = avoid.iter().map(|e| self.own_id(e)).collect();
+        // One lock from the question to the declaration.
         let mut inner = self.inner.write();
-        let sym_id = inner.arena.symbols.intern(name);
-        let expr_id = inner
-            .arena
-            .intern(crate::base::node::ExprNode::Symbol(sym_id));
-        // On the symbol table, and on the expression in the assumption cache.
-        inner.arena.set_symbol_assumptions(sym_id, assumptions);
-        inner
-            .assumptions
-            .lock()
-            .set_symbol_assumptions(expr_id, assumptions);
-        drop(inner);
-        self.make_ex(expr_id)
+        let mut n = 0u32;
+        loop {
+            let candidate = name(n);
+            n += 1;
+            if !wanted.implies(&inner.declared_facts(&candidate)) {
+                continue;
+            }
+            let symbol = inner.arena.symbol(&candidate);
+            if avoid
+                .iter()
+                .any(|&e| crate::base::walk::contains(&inner.arena, e, symbol))
+            {
+                continue;
+            }
+            let symbol = inner.declare(&candidate, wanted);
+            drop(inner);
+            return self.make_ex(symbol);
+        }
     }
 
     /// Query a mathematical property of an expression.

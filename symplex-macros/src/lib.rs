@@ -49,8 +49,8 @@ pub fn derive_node_shape(input: TokenStream) -> TokenStream {
 
 /// Build a symbolic expression using natural math syntax.
 ///
-/// All identifiers are treated as existing Rust variables of type `Ex`
-/// (or `&Ex`).  They are automatically borrowed with `&`.
+/// Every identifier is the Rust variable of that name, of type `Ex` (or
+/// `&Ex`), whatever the name is.  It is automatically borrowed with `&`.
 ///
 /// # Syntax
 ///
@@ -63,11 +63,23 @@ pub fn derive_node_shape(input: TokenStream) -> TokenStream {
 ///
 /// # Constants
 ///
-/// The following identifiers are recognized as mathematical constants:
-/// - `pi`, `Pi`, `PI` → π
-/// - `E` → Euler's number e
-/// - `I` → imaginary unit i
-/// - `oo`, `inf` → positive infinity
+/// No name is reserved: `E - I*R` with a voltage `E` and a current `I` is
+/// made of those two variables.  A constant is a variable like any other;
+/// bind it before the macro:
+///
+/// ```ignore
+/// let pi = ctx.pi();
+/// let e = ctx.e();
+/// let i = ctx.i_unit();
+/// let oo = ctx.infinity();
+/// let euler = expr!(ctx, exp(i*pi) + 1);
+/// ```
+///
+/// Without the binding the program does not compile ("cannot find value
+/// `pi` in this scope").  Up to symplex 0.61 the names `pi`, `Pi`, `PI`,
+/// `E`, `I`, `oo` and `inf` were the constants even where a variable of
+/// that name was in scope.  An imported `std::f64::consts::PI` is that
+/// `f64`, not the exact π.
 ///
 /// # Rationals
 ///
@@ -125,16 +137,8 @@ fn generate_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
     match expr {
         MathExpr::Int(n, _span) => Ok(quote! { #n }),
 
-        MathExpr::Ident(id) => {
-            let name = id.to_string();
-            match name.as_str() {
-                "pi" | "Pi" | "PI" => Ok(quote! { #ctx.pi() }),
-                "E" => Ok(quote! { #ctx.e() }),
-                "I" => Ok(quote! { #ctx.i_unit() }),
-                "oo" | "inf" => Ok(quote! { #ctx.infinity() }),
-                _ => Ok(quote! { (&#id) }),
-            }
-        }
+        // No reserved names: `E`, `I`, `pi` are the caller's variables.
+        MathExpr::Ident(id) => Ok(quote! { (&#id) }),
 
         MathExpr::Neg(inner) => {
             let inner_code = generate_expr(ctx, inner)?;
@@ -810,7 +814,9 @@ fn generate_dim_pow(ctx: &Ident, base: &MathExpr, p: i64, q: i64) -> syn::Result
 /// - `"rule_name"` — a string literal used for tracing.
 /// - Identifiers ending in `_` are **wilds** (pattern variables):
 ///   they match any sub-expression and bind it.
-/// - Known constants: `pi`, `E`, `I`, `oo`, `nan`, `zoo`.
+/// - Known constants: `pi`, `E`, `I`, `oo`, `nan`, `zoo`.  A rule has no
+///   variables besides its wilds, so these names are always the constants
+///   (in `expr!`, `eq!` and `matrix!` they are the caller's variables).
 /// - Integer literals: `0`, `1`, `2`, `-3`, etc.
 /// - Functions: `sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`, `abs`.
 /// - `=>` separates the pattern (LHS) from the template (RHS).
@@ -1174,6 +1180,10 @@ impl RuleCodeGen {
 
 /// Build a symbolic matrix using natural math syntax.
 ///
+/// The entries are written as in [`expr!`]: every identifier is the Rust
+/// variable of that name, and a constant is bound first
+/// (`let pi = ctx.pi();`).
+///
 /// # Examples
 ///
 /// ```ignore
@@ -1217,6 +1227,10 @@ fn generate_matrix(ctx: &Ident, input: &MatrixMacroInput) -> syn::Result<TokenSt
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Build a symbolic equation using natural math syntax.
+///
+/// The two sides are written as in [`expr!`]: every identifier is the Rust
+/// variable of that name, and a constant is bound first
+/// (`let pi = ctx.pi();`).
 ///
 /// # Examples
 ///

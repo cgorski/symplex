@@ -314,30 +314,22 @@ impl GeneralSolution {
 /// Tries `base`, then `base1`, `base2`, … and attaches the given
 /// assumptions.
 pub(crate) fn fresh_symbol(ctx: &Context, base: &str, assumptions: &[Assumption]) -> Ex {
-    let name = {
-        let inner = ctx.inner.read();
-        let taken = |name: &str| -> bool { inner.arena.symbols.get(name).is_some() };
-        if !taken(base) {
-            base.to_string()
-        } else {
-            let mut k = 1usize;
-            loop {
-                let candidate = format!("{base}{k}");
-                if !taken(&candidate) {
-                    break candidate;
-                }
-                k += 1;
-            }
-        }
-    };
-    // A fresh, non-empty name; `assumptions` are the crate's own constant,
-    // consistent lists.
+    // `assumptions` are the crate's own constant, consistent lists.
     let declared = assumptions
         .iter()
         .fold(crate::base::assumptions::Assumptions::default(), |a, &x| {
             a.with(x)
         });
-    ctx.declare_symbol(&name, declared)
+    let mut inner = ctx.inner.write();
+    let mut name = base.to_string();
+    let mut k = 1usize;
+    while inner.arena.symbols.get(&name).is_some() {
+        name = format!("{base}{k}");
+        k += 1;
+    }
+    let id = inner.declare(&name, declared);
+    drop(inner);
+    ctx.make_ex(id)
 }
 
 impl Ex {

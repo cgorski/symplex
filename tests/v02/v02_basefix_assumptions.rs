@@ -29,8 +29,7 @@ fn q_primed(build: fn(&Context) -> Ex, first: Props, prop: Props) -> Option<bool
     ctx.query(&e, prop)
 }
 
-const ALL: [Props; 24] = [
-    Props::COMMUTATIVE,
+const ALL: [Props; 21] = [
     Props::COMPLEX,
     Props::REAL,
     Props::RATIONAL,
@@ -51,8 +50,6 @@ const ALL: [Props; 24] = [
     Props::COMPOSITE,
     Props::FINITE,
     Props::INFINITE,
-    Props::HERMITIAN,
-    Props::ANTIHERMITIAN,
     Props::EXTENDED_REAL,
 ];
 
@@ -123,11 +120,7 @@ fn nan_knows_nothing_numeric() {
     let ctx = fresh();
     let n = ctx.nan();
     for &p in &ALL {
-        if p == Props::COMMUTATIVE {
-            assert_eq!(ctx.query(&n, p), Some(true));
-        } else {
-            assert_eq!(ctx.query(&n, p), None, "nan should not decide {p}");
-        }
+        assert_eq!(ctx.query(&n, p), None, "nan should not decide {p}");
     }
 }
 

@@ -54,7 +54,7 @@ const ALLOWLIST: &[(&str, [usize; 5])] = &[
     // `base/{arena,canon}.rs` (W12, byte identity), `base/{assumptions,complex}.rs`,
     // `poly/**` (W10c), `transforms/{eval,evalf,solve}` (B3 / evalf).
     ("base/arena.rs", [1, 0, 1, 1, 0]),
-    ("base/assumptions.rs", [98, 0, 0, 0, 0]),
+    ("base/assumptions.rs", [96, 0, 0, 0, 0]),
     ("base/canon.rs", [14, 0, 0, 2, 0]),
     ("base/canon/assumed.rs", [26, 0, 1, 0, 0]),
     ("base/canon/mul_vanishing.rs", [1, 2, 0, 0, 0]),

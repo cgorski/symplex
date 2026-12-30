@@ -1534,12 +1534,6 @@ impl Expr<Numeric> {
         self.query(Props::IRRATIONAL)
     }
 
-    /// Returns whether this expression is known to be hermitian.
-    #[must_use]
-    pub fn is_hermitian(&self) -> Option<bool> {
-        self.query(Props::HERMITIAN)
-    }
-
     // ── Assumption mutation ────────────────────────────────────────
 
     /// Set a mathematical assumption on this expression (must be a symbol).

@@ -1374,7 +1374,13 @@ impl Arena {
         self.symbols.get_assumptions(id)
     }
 
-    /// Set assumptions for a symbol.
+    /// Set assumptions for a symbol: `a` replaces what it had.
+    ///
+    /// The declarations that users can make (`Context::symbol_with`,
+    /// `Ex::assume`) only add facts: they pass the old set joined with the
+    /// new one.  `Ex::refine_with` takes its temporary hypotheses back
+    /// through here, and a copy into another arena sets the facts of the
+    /// original.
     ///
     /// The set is normalised with
     /// [`Assumptions::normalize_declared`](crate::base::assumptions::Assumptions::normalize_declared)

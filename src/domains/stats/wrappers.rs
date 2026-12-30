@@ -1674,13 +1674,11 @@ fn real_and_continuous_on_image(g: &Ex, x: &Ex, h: &Ex, y: &Ex, lo: &Ex, hi: &Ex
         return Truth::Unknown;
     };
     let ctx = g.context();
-    let plain = super::family::fresh_symbol(&ctx, "xr", &[g, h, lo, hi]);
-    let Ok(xr) = ctx.symbol_with(
-        &plain.to_string(),
+    let xr = ctx.stand_in(
+        |n| super::family::numbered("xr", n),
         &[crate::base::assumptions::Assumption::Real],
-    ) else {
-        return Truth::Unknown;
-    };
+        &[g, h, lo, hi],
+    );
     let (zero, one) = (ctx.zero(), ctx.one());
     // `a need 0` for every real x in the support: the set where it fails is empty.
     let holds = |a: &Ex, need: Need| -> Truth {

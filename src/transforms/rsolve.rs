@@ -1664,7 +1664,19 @@ pub(crate) fn rational_inverse_into(
         (c, e)
     };
     let scratch = crate::api::context::Context::new();
-    let v = scratch.symbol("__rational_inverse_var");
+    // The copy into `arena` brings the facts of the scratch symbol, none, so
+    // its name is one without facts there: a user's facts are not cleared.
+    let name = (0u32..)
+        .map(|k| match k {
+            0 => "__rational_inverse_var".to_owned(),
+            _ => format!("__rational_inverse_var_{k}"),
+        })
+        .find(|name| {
+            arena.symbols.get(name).is_none_or(|sid| {
+                arena.symbol_assumptions(sid) == crate::base::assumptions::Assumptions::default()
+            })
+        })?;
+    let v = scratch.symbol(&name);
     let sol = solve_constant_coefficient_ivp(&coeffs, &data, &v, continuous).ok()?;
     if sol.has_unevaluated() {
         return None;
@@ -1678,7 +1690,7 @@ pub(crate) fn rational_inverse_into(
         arena.last_compact_size = saved;
         id
     };
-    let tmp = arena.symbol("__rational_inverse_var");
+    let tmp = arena.symbol(&name);
     let id = crate::transforms::subs::subs(arena, id, tmp, var);
     Some(crate::transforms::eval::eval(arena, id))
 }

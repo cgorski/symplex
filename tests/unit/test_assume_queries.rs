@@ -88,14 +88,6 @@ fn is_algebraic_for_integer() {
 }
 
 #[test]
-fn is_hermitian_for_real_symbol() {
-    let ctx = Context::new();
-    let x = ctx.symbol("x").assume(Assumption::Real).unwrap();
-    // real values are hermitian
-    assert_eq!(x.is_hermitian(), Some(true));
-}
-
-#[test]
 fn is_even_unknown_for_bare_symbol() {
     // Use a fresh context to avoid cross-test pollution from the default context.
     let ctx = Context::new();
@@ -104,13 +96,6 @@ fn is_even_unknown_for_bare_symbol() {
     assert_eq!(x.is_odd(), None);
     assert_eq!(x.is_prime(), None);
     assert_eq!(x.is_composite(), None);
-}
-
-#[test]
-fn is_hermitian_for_assumed_hermitian() {
-    let ctx = Context::new();
-    let x = ctx.symbol("x").assume(Assumption::Hermitian).unwrap();
-    assert_eq!(x.is_hermitian(), Some(true));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

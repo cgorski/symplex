@@ -713,26 +713,32 @@ fn replace_with_a_value_built_before_the_call() {
     assert_eq!(replaced.to_string(), "(x + 1)^2 + sin(x + 1)");
 }
 
-/// W04 (review E F5, §7-12d; stable).  `symbol_with` on an existing name replaces the
-/// assumptions that canonical forms have already used.  Today, with `n` an integer,
-/// `cos(pi*n)` is built as `(-1)^n`; after `ctx.symbol_with("n", &[Real])` the handle is
-/// still `(-1)^n`, the same text builds `cos(n*pi)`, the two are unequal (`equals` is
-/// `None`), and at the now admissible `n = 1/2` the old handle is `I` where `cos(π/2) = 0`.
+/// W04 (review E F5, §7-12d; stable).  `symbol_with` on an existing name replaced the
+/// assumptions that canonical forms had already used.  Up to 0.61, with `n` an integer,
+/// `cos(pi*n)` was built as `(-1)^n`; after `ctx.symbol_with("n", &[Real])` the handle was
+/// still `(-1)^n`, the same text built `cos(n*pi)`, the two were unequal (`equals` was
+/// `None`), and at the then admissible `n = 1/2` the old handle was `I` where `cos(π/2) = 0`.
 /// (21 constructor folds depend on an assumption: `floor(n)`, `sqrt(n^2)`, `abs(n)`, `n/n`
-/// …)  Right: the second declaration is refused (the 1.0 design, question Q-S1), or nothing
-/// built before it is wrong after it.
+/// …)  Fixed in 0.62.0: a second declaration only adds facts, so `n` stays an integer and
+/// `n = 1/2` stays outside its domain.
 ///
-/// Oracle: `cos(π/2) = 0`.
+/// Oracle: `cos(πn) = (−1)ⁿ` for every integer `n`; the old handle and the new text are one
+/// expression.
 #[test]
-#[ignore = "known bug: symbol_with on an existing name leaves canonical forms built under the old assumptions"]
 fn a_redeclared_symbol_leaves_no_stale_canonical_form() {
     let ctx = Context::new();
     let n = ctx.symbol_with("n", &[Assumption::Integer]).unwrap();
     let before = ctx.parse("cos(pi*n)").unwrap();
-    if ctx.symbol_with("n", &[Assumption::Real]).is_ok() {
-        let half = ctx.rational(1, 2);
-        assert_eq!(before.subs(&n, &half).eval(), ctx.int(0));
-        assert_eq!(before, ctx.parse("cos(pi*n)").unwrap());
+    assert_eq!(ctx.symbol_with("n", &[Assumption::Real]).unwrap(), n);
+    assert_eq!(n.is_integer(), Some(true));
+    assert_eq!(before, ctx.parse("cos(pi*n)").unwrap());
+    for k in -3..=3 {
+        let direct = (ctx.pi() * k).cos();
+        assert_eq!(
+            before.subs(&n, &ctx.int(k)).eval(),
+            direct.eval(),
+            "n = {k}"
+        );
     }
 }
 
@@ -856,14 +862,13 @@ fn a_symbol_named_like_a_constant_survives_print_and_parse() {
 }
 
 /// W34 (review A findings M2, M3; stable).  In `expr!` an identifier that is a constant's
-/// name is the constant, whatever is in scope.  Today `expr!(ctx, E - I*R)` with variables
-/// `E`, `I`, `R` is `e − i·R` (at `E = 10, I = 2, R = 3` it is `E − 3i`, not 4).  (Also
+/// name was the constant, whatever is in scope.  Up to 0.61 `expr!(ctx, E - I*R)` with variables
+/// `E`, `I`, `R` was `e − i·R` (at `E = 10, I = 2, R = 3` it was `E − 3i`, not 4).  (Also
 /// seen: `expr!(ctx, n*m + 1)` with `n, m: i64` is an `i64`, which overflows.)  Right: the
-/// variables, or a compile error.
+/// variables, or a compile error.  Fixed in 0.62.0: `expr!` reserves no names.
 ///
 /// Oracle: `10 − 2·3 = 4`.
 #[test]
-#[ignore = "known bug: expr! reads E and I as the constants e and i although variables of those names are in scope"]
 #[allow(non_snake_case)]
 fn expr_macro_uses_the_variables_in_scope() {
     let ctx = Context::new();
@@ -896,26 +901,6 @@ fn compiled_fibonacci_agrees_with_eval_f64() {
     let compiled = ctx.parse("fibonacci(x)").unwrap().compile(&["x"]).unwrap();
     let value = compiled.call(&[0.5]);
     assert!((value - exact).abs() < 1e-14, "compiled: {value}");
-}
-
-/// W36 (review G N-G2, §7.4; stable).  Six assumption flags are accepted and read by no
-/// engine.  Today, with `A` and `B` declared `NotCommutative`, `query(COMMUTATIVE)` is
-/// `Some(false)` and yet `A*B == B*A`, `A*B - B*A` is `0` and `(A*B)^2` is `A^2*B^2`.
-/// Right: products that do not commute, or the declaration refused (the review removes the
-/// six variants).
-///
-/// Oracle: the meaning of the flag.
-#[test]
-#[ignore = "known bug: Assumption::NotCommutative is accepted and ignored (A*B - B*A is 0)"]
-fn a_noncommutative_symbol_does_not_commute() {
-    let ctx = Context::new();
-    let declared = (
-        ctx.symbol_with("A", &[Assumption::NotCommutative]),
-        ctx.symbol_with("B", &[Assumption::NotCommutative]),
-    );
-    if let (Ok(a), Ok(b)) = declared {
-        assert_ne!(&a * &b, &b * &a);
-    }
 }
 
 /// W37 (review G R10, §7.4; stable).  `mellin_transform` returns the transform and its

@@ -3,12 +3,13 @@
 use symplex::prelude::*;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// expr! with constants
+// expr! with constants (bound by the caller: no name is reserved)
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
 fn expr_pi() {
     let ctx = Context::new();
+    let pi = ctx.pi();
     let result = expr!(ctx, pi);
     assert_eq!(format!("{result}"), "pi");
 }
@@ -16,20 +17,23 @@ fn expr_pi() {
 #[test]
 fn expr_e_constant() {
     let ctx = Context::new();
-    let result = expr!(ctx, E);
+    let e = ctx.e();
+    let result = expr!(ctx, e);
     assert_eq!(format!("{result}"), "E");
 }
 
 #[test]
 fn expr_imaginary_unit() {
     let ctx = Context::new();
-    let result = expr!(ctx, I);
+    let i = ctx.i_unit();
+    let result = expr!(ctx, i);
     assert_eq!(format!("{result}"), "I");
 }
 
 #[test]
 fn expr_sin_pi() {
     let ctx = Context::new();
+    let pi = ctx.pi();
     let result = expr!(ctx, sin(pi)).eval();
     assert_eq!(format!("{result}"), "0");
 }
@@ -37,6 +41,7 @@ fn expr_sin_pi() {
 #[test]
 fn expr_cos_pi() {
     let ctx = Context::new();
+    let pi = ctx.pi();
     let result = expr!(ctx, cos(pi)).eval();
     assert_eq!(format!("{result}"), "-1");
 }
@@ -44,21 +49,24 @@ fn expr_cos_pi() {
 #[test]
 fn expr_exp_i_pi() {
     let ctx = Context::new();
-    let result = expr!(ctx, exp(I * pi)).eval();
+    let (i, pi) = (ctx.i_unit(), ctx.pi());
+    let result = expr!(ctx, exp(i * pi)).eval();
     assert_eq!(format!("{result}"), "-1");
 }
 
 #[test]
 fn expr_euler_identity() {
     let ctx = Context::new();
-    let result = expr!(ctx, exp(I * pi) + 1).eval();
+    let (i, pi) = (ctx.i_unit(), ctx.pi());
+    let result = expr!(ctx, exp(i * pi) + 1).eval();
     assert_eq!(format!("{result}"), "0");
 }
 
 #[test]
 fn expr_i_squared() {
     let ctx = Context::new();
-    let result = expr!(ctx, I ^ 2);
+    let i = ctx.i_unit();
+    let result = expr!(ctx, i ^ 2);
     assert_eq!(format!("{result}"), "-1");
 }
 
@@ -66,6 +74,7 @@ fn expr_i_squared() {
 fn expr_pi_in_expression() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
+    let pi = ctx.pi();
     let result = expr!(ctx, x + pi);
     let s = format!("{result}");
     assert!(s.contains("pi") && s.contains("x"), "got: {s}");
@@ -232,7 +241,8 @@ fn matrix_with_expressions() {
 #[test]
 fn matrix_with_constants() {
     let ctx = Context::new();
-    let m = matrix![ctx, [pi, E], [I, 0]];
+    let (pi, e, i) = (ctx.pi(), ctx.e(), ctx.i_unit());
+    let m = matrix![ctx, [pi, e], [i, 0]];
     assert_eq!(format!("{}", m.get(0, 0)), "pi");
     assert_eq!(format!("{}", m.get(0, 1)), "E");
     assert_eq!(format!("{}", m.get(1, 0)), "I");
@@ -309,7 +319,8 @@ fn workflow_rational_solve() {
 #[test]
 fn workflow_euler_in_matrix() {
     let ctx = Context::new();
-    let m = matrix![ctx, [exp(I * pi), 0], [0, 1]];
+    let (i, pi) = (ctx.i_unit(), ctx.pi());
+    let m = matrix![ctx, [exp(i * pi), 0], [0, 1]];
     let evald = m.eval();
     assert_eq!(format!("{}", evald.get(0, 0)), "-1");
 }

@@ -5,9 +5,8 @@
 
 use symplex::prelude::*;
 
-/// The 24 properties.
-const PROPS: [Props; 24] = [
-    Props::COMMUTATIVE,
+/// The 21 properties.
+const PROPS: [Props; 21] = [
     Props::COMPLEX,
     Props::REAL,
     Props::RATIONAL,
@@ -28,8 +27,6 @@ const PROPS: [Props; 24] = [
     Props::COMPOSITE,
     Props::FINITE,
     Props::INFINITE,
-    Props::HERMITIAN,
-    Props::ANTIHERMITIAN,
     Props::EXTENDED_REAL,
 ];
 
@@ -301,8 +298,8 @@ fn a_point_outside_the_declared_domain_refutes_nothing() {
 }
 
 /// W13: what is neither proved nor refuted stays `None`.  An undefined function has no value
-/// at a point; a symbol whose declared domain holds none of the values tried (a
-/// non-commutative one) is not given one; a point at which a side has no finite value (`1/x`
+/// at a point; a symbol whose declared domain holds none of the values tried (an
+/// infinite one) is not given one; a point at which a side has no finite value (`1/x`
 /// at 0) is skipped, and the next point refutes.
 ///
 /// Oracle: for `1/x = x`, substitution at 2: `1/2 != 2`.
@@ -313,8 +310,8 @@ fn an_equation_without_a_usable_point_stays_undecided() {
     let f = ctx.apply("f", &[&x]).unwrap();
     assert_eq!(Equation::new(f.clone(), ctx.int(3)).is_identity(), None);
     assert_eq!(Equation::new(f, x.clone()).is_identity(), None);
-    let a = ctx.symbol_with("A", &[Assumption::NotCommutative]).unwrap();
-    assert_eq!(Equation::new(a, ctx.int(3)).is_identity(), None);
+    let a = ctx.symbol_with("A", &[Assumption::Infinite]).unwrap();
+    assert_eq!(Equation::new(a, ctx.infinity()).is_identity(), None);
     assert_eq!(
         Equation::new(ctx.one() / &x, x.clone()).is_identity(),
         Some(false)

@@ -1258,19 +1258,24 @@ pub(crate) fn fresh_symbol(ctx: &Context, prefix: &str, avoid: &[&Ex]) -> Ex {
     }
 }
 
-/// A summation index (`_k`, `_k1`, …; declared a non-negative integer)
-/// that occurs in none of `avoid`.
+/// The `n`-th of the names `_{prefix}`, `_{prefix}1`, `_{prefix}2`, ….
+pub(crate) fn numbered(prefix: &str, n: u32) -> String {
+    if n == 0 {
+        format!("_{prefix}")
+    } else {
+        format!("_{prefix}{n}")
+    }
+}
+
+/// A summation index (`_k`, `_k1`, …; a non-negative integer and nothing
+/// else) that occurs in none of `avoid`.
 pub(crate) fn fresh_index(ctx: &Context, avoid: &[&Ex]) -> Ex {
-    let plain = fresh_symbol(ctx, "k", avoid);
-    let name = plain.to_string();
-    ctx.symbol_with(
-        &name,
-        &[
-            crate::base::assumptions::Assumption::Integer,
-            crate::base::assumptions::Assumption::NonNegative,
-        ],
+    use crate::base::assumptions::Assumption;
+    ctx.stand_in(
+        |n| numbered("k", n),
+        &[Assumption::Integer, Assumption::NonNegative],
+        avoid,
     )
-    .unwrap_or(plain)
 }
 
 fn not_implemented(msg: impl Into<String>) -> SymplexError {

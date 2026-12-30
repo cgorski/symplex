@@ -265,7 +265,8 @@ fn matrix_macro_symbolic() {
 #[test]
 fn matrix_macro_constants() {
     let ctx = Context::new();
-    let m = matrix![ctx, [pi, 0], [0, E]];
+    let (pi, e) = (ctx.pi(), ctx.e());
+    let m = matrix![ctx, [pi, 0], [0, e]];
     assert_eq!(format!("{}", m.get(0, 0)), "pi");
     assert_eq!(format!("{}", m.get(1, 1)), "E");
 }
