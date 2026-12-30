@@ -8,6 +8,22 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-30
+
+A release about surprises in ordinary use, and it breaks programs on purpose
+where the old meaning was silently wrong.  **In `expr!` a variable named `E`, `I` or
+`pi` was read as the constant of that name**: Ohm's law written with a voltage
+`E` and a current `I` computed with e and i.  The macros have no reserved names
+now, and a program that meant the constant gets a compile error and not another
+number.  Declaring a symbol a second time replaced its facts but not the formulas
+built with the first ones; it only adds facts now.  Six properties that could be
+declared and that nothing read, "not commutative" among them, are gone.  The
+macro `dim!` accepted `sin(length)` as a pure number and refuses it.  A value that
+holds only on a part of the parameters' range (`Heaviside(y)/Heaviside(y)` is 1 for
+`y >= 0` and undefined below) carries its condition.  New beside the old: the types
+`Symbol`, `Truth` and `Found`, one way to ask an error for its kind, and budgets
+that also stop numeric calls.
+
 `symplex-macros` is 0.4.0.
 
 ### Breaking

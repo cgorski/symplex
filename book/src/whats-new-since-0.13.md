@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.61.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.62.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -12,7 +12,31 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.61 (this release)
+## 0.62 (this release)
+
+- **Breaking — no reserved names in the macros.**  In `expr!`, `eq!`, `matrix!` and `dim!` a name is the Rust
+  variable of that name.  Up to 0.61 `E`, `I`, `pi` and `oo` were the constants even when a variable of
+  that name was in scope: `expr!(ctx, E - I*R)` with a voltage `E` and a current `I` computed with e and i.  A program
+  that meant the constant binds it first: `let pi = ctx.pi();`.
+- **Breaking — a second declaration of a symbol only adds facts.**  A name declared `Integer` and later `Real`
+  stays an integer; a contradiction is an error.  Formulas built earlier therefore stay true.
+- **Breaking — "not commutative" and five more properties are gone.**  Nothing read them: `A*B - B*A` was 0
+  whatever was declared.  symplex has no non-commutative symbols, and says so now.
+- **Breaking — units.**  `dim!` refuses `sin(length)`, `exp(mass)`, `ln(mass/length)` and every root it cannot
+  track, and computes the roots it can; a quantity is no longer multiplied by an expression without a unit.
+- **Behaviour — `0^y` and step functions.**  `0*0^y`, `0^y - 0^y`, `Heaviside(y)/Heaviside(y)` and `floor(y)^2/floor(y)` carry
+  the condition under which they have a value; they were `0`, `0`, `1` and `floor(y)` for every `y`.
+- **Behaviour — comparisons.**  An order relation with a side that is proved not real is false.
+- **Behaviour — budgets.**  A `Budget` also stops numeric evaluation, numeric integrals, quantiles, root finders
+  and minimizers, with an error, never with fewer digits.
+- **New.**  `Symbol` (a variable as a type), `Truth` (true, false or unknown), `Found` (a list that says whether it is
+  complete), and `SymplexError::kind()`.  The library's own functions still return what they returned; the
+  next releases move them onto these types.
+- **Fixed.**  Zero is recognised in `gamma(x + 1) - x*gamma(x)`, `asin(x) + acos(x) - pi/2` and their relatives, and
+  `atanh(x)/x` and `elliptic_k(x)` have their numeric integrals over `[0, 1]` again.
+
+## 0.61
+
 
 - **Fixed — numeric integrals.**  `integrate_numeric`, `integrate_numeric_decimal` and `eval_f64` of an
   integral could miss a part of the integrand and return the rest: the density of two normal laws 64
