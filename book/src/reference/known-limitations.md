@@ -46,9 +46,8 @@ reporting.
   estimate decides no question: `is_zero`, `equals` and the comparisons of an expression that holds an
   unevaluated integral are undecided.
 - A numeric integral is refused where its mass cannot be reached or where it cannot be shown to have been
-  sampled, and some refused integrals have a value: `atanh(x)/x`, `elliptic_k(x)` and
-  `x^2/(1 - cos(x))` over `[0, 1]`, `1 - exp(-exp(-(x - 50)^2))` over the real line,
-  `ln(cosh(x/30)) - x/30 + ln(2)` over `[0, ∞)`. A refusal can take some
+  sampled, and some refused integrals have a value: `1 - exp(-exp(-(x - 50)^2))` over the real line,
+  `ln(cosh(x/30)) - x/30 + ln(2)` over `[0, ∞)`, `li(x)^2` over `[0, 1]`. A refusal can take some
   seconds; integrals of sums of 20 and more narrow terms can take more than 10 s.
 - `eval_decimal(n)` prints digits inside a tracked error bound or returns an error. The bound is
   proved for the elementary functions and most special-function kernels; for some kernels — among
@@ -84,8 +83,10 @@ reporting.
 - Two folds are applied too widely: `polylog(s, 1)` becomes `zeta(s)` for every `s` (true for
   `Re s > 1`; `polylog(0, 1)` gives `-1/2` although `Li₀` has a pole at 1), and `uppergamma(y, 0)`
   becomes `Gamma(y)` for a symbol without assumptions (true for `Re y > 0`).
-- Powers of 0 and step functions are generic in places: `0*0^y` is `0`, `Heaviside(y)/Heaviside(y)`
-  is `1`, `zoo*stirling2(0, 8)` is `zoo` (the second factor is 0).
+- `zoo*stirling2(0, 8)` is `zoo` although the second factor is 0. Since 0.62 powers of 0 and step functions
+  carry their condition: `0*0^y` and `Heaviside(y)/Heaviside(y)`, up to 0.61 `0` and `1`, are a `Piecewise`
+  that is undefined where a factor is.
+- `together` combines `1/(0^y + 1) + x` into one fraction, whose denominator is infinite for `re(y) < 0`.
 - A set expression stays unevaluated where a member is real or not real but not proved so: `{p + I} \
   ℝ` for a positive `p` stays `{p + I} \ (-oo, oo)` (it is `{p + I}`), and `reals.contains(p + I)` is
   `None`.
@@ -227,9 +228,10 @@ interface work for 1.0.
   801` and 9.7 s at 1999; `x^(n/2)·e^(-x/2)` times a polynomial for odd `n` from 13 to 61 takes 0.5
   to 2.1 s.
 - **A budget does not yet bound every call.** `Budget::run` and `Context::set_budget` (since 0.61)
-  count the work of every call, but only symbolic integration stops when the budget is spent. Every
-  other operation runs to its end, and numeric evaluation, big integers, exact matrices and the
-  statistics in `f64` are not counted at all, so a deadline is not looked at while one of them runs.
+  count the work of a call, but only symbolic integration and (since 0.62) numeric calls stop when the
+  budget is spent. Every other operation runs to its end: simplification, zero tests, exact sums of
+  masses. Compiled functions, exact matrices and linear programs are not counted at all, so a deadline is
+  not looked at while one of them runs.
 - The library bounds its work on the common paths, not on every path. For input you do not control,
   see `SECURITY.md`, "Running symplex on untrusted input".
 

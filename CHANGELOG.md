@@ -72,6 +72,35 @@ program.
 - **Two methods of `symplex::base::truth::Truth` have new names.**
   `to_option` is `known`, and `or_else` is `if_unknown`.  It prints `True`,
   `False`, `Unknown` (was lower case).
+- **A folded value no longer ignores a region of parameter values.**  Before:
+  `0*0^y`, `0^y - 0^y` and `x/0^y - x/0^y` were `0`.  After: `0*0^y` is
+  `Piecewise((0, re(y) > 0 | y = 0), (nan, True))`, because `0^y` is infinite for
+  `re(y) < 0`; the others likewise.  `Heaviside(y)/Heaviside(y)` was `1` and is 1
+  for `y >= 0` and undefined elsewhere, `floor(y)^2/floor(y)` was `floor(y)`, and
+  `1/Heaviside(y) - 1/Heaviside(y)`, `0/(Heaviside(y) - 1)`, `0/(floor(y) + 1)`,
+  `0/Heaviside(y)^x`, `0*Heaviside(y)^x` and `x*Heaviside(y)^x - x*Heaviside(y)^x`
+  were `0`: each carries its condition now.  Sums and functions that are never
+  0 on a region (`Heaviside(y) + 1`) get none.  What to do: declare what is known
+  of the exponent (`0*0^n` is `0` for a natural `n`), or read the value and its
+  condition from the `Piecewise`.
+- **`0^z` with a `z` that is not real follows the real part of `z`.**  Before:
+  `0^(1 + I)` and `0^(-1 + I)` were `nan`.  After: `0` and `zoo`; `0^I` stays
+  `nan`.  What to do: nothing, unless a program tested for `nan`.
+- **`expand` leaves `(x + 1)*0^y` as it is.**  Before: `x*0^y + 0^y`, which has no
+  value for `re(y) < 0`, where the product is infinite.  What to do: declare the
+  exponent positive to have it multiplied out.
+- **A budget also stops numeric calls.**  Before: under a `Budget`, `eval_f64`,
+  `eval_decimal`, `eval_complex64`, `integrate_numeric` and its forms, the
+  quantiles and samplers of distributions, and the root finders and minimizers
+  of `optimize` spent nothing and ran to their end: `eval_decimal(50)` of
+  `gamma(1/3)` under 5 units gave its 50 digits, and the mean of a truncated
+  Student t with 857 degrees of freedom took 156 s under any budget.  After:
+  they count their work and return `SymplexError::BudgetExhausted` when the
+  budget is spent.  A stopped call never gives a value with fewer digits, and
+  what decides by numbers (`is_zero`, `simplify`, `rank`, `condition_number`) is
+  not cut short.  Without a budget nothing changes.  What to do: where
+  `Budget::run` or `Context::set_budget` is used, expect that error from numeric
+  calls too, or give them more units.
 
 ### Added
 
@@ -98,6 +127,18 @@ program.
 - `expr!`, `eq!` and `matrix!` take a variable of any type that dereferences
   to `Ex` (`Symbol`, `Arc<Ex>`) as the argument of a function, a side of a
   relation or a cell.  Until now only an `Ex` or a `&Ex` compiled there.
+- **`SymplexError::kind()` says what kind of failure an error is** (`ErrorKind`, 24
+  kinds with stable names: `as_str`, `FromStr`), and `class()` what it claims:
+  proved, unknown, a limit, a bad call, a bug (`ErrorClass`).  `is_proved()` and
+  `is_refusal()` ask the two common questions, and accessors give the data:
+  `limit()` (`LimitExceeded`, `LimitKind`), `budget()`, `symbol()`,
+  `digits_requested()`, `digits_achieved()`, `position()`.
+- An implementation of `Family` or a closure builds an error with
+  `SymplexError::new(kind, operation, reason)`, `undetermined`, `unsupported`,
+  `size_limit` or `free_symbol`; `in_operation` and `with_source` give an error
+  a cause, which `source()` returns.  `symplex::Result<T>` is
+  `Result<T, SymplexError>`.  The enum has one more variant, `Opaque` (it is
+  `#[non_exhaustive]`), and is `#[must_use]`.  No message changed.
 
 ### Fixed
 
@@ -133,6 +174,56 @@ program.
 - The error bounds of the constants `EulerGamma` and `Catalan`, of `ln Γ` at
   real arguments and of Carlson's series behind the elliptic integrals are
   derived from cited theorems; they were estimates.  No printed digit changes.
+- A derivative claimed a value where its function has none:
+  `ln((x + 3)/ceiling(y))` had the derivative `1/(x + 3)` for every `y`, also for
+  `-1 < y <= 0`, where the function is `ln` of a division by 0.  The derivative
+  carries the condition.
+- `integrate(ln(floor(x)), x)` is `x*ln(floor(x))` again.
+- `limit(sin(x)/(x + abs(r) - r), x, 0)` for a real `r` was 0 for every `r` but 0;
+  for a positive `r` it is 1.  The 0 is claimed only where `abs(r) - r` is not 0
+  now.  `limit(1/(x + abs(r) - r), x, 0)` was `1/(abs(r) - r)`, a division by 0
+  for `r >= 0`, and has its condition.
+- `limit(x/floor(y), x, oo)` and similar limits are answered with their condition
+  instead of refused.
+- **Numeric integrals that 0.61.0 refused have their values again**: with a
+  logarithm or a square root inside a function at an end of the range
+  (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel
+  inside a function at 0 (`x^2/(1 - cos(x))`, 2.05727078443; `(1 - x/tan(x))/x^2`,
+  0.341196846048; `ln(sin(x)/x)/x^2`, -0.168593099779).
+
+### Infrastructure
+
+- The nightly statistics fuzz target runs on a budget of work instead of a clock
+  of two seconds, so an input takes the same path on every machine, and in two
+  tiers: a slow input among order statistics, mixtures and transformed laws no
+  longer fails the job, a failed check does.  See `fuzz/README.md`.
+
+### Known issues
+
+Those of 0.61.0 and 0.61.1 below hold, except these, which are repaired:
+
+- *Numeric integrals that 0.60.1 answered and this release refuses*: the five over
+  `[0, 1]` have their values again.  The two over an infinite range,
+  `1 - exp(-exp(-(x - 50)^2))` and `ln(cosh(x/30)) - x/30 + ln(2)`, are still refused.
+- *One of the 13 randomized targets was red*: the slow refusal behind it was
+  repaired in 0.61.1, and the target runs on a budget of work now.  Of the 114
+  saved slow inputs two take more than 30 s under the sanitizer (87 s and 32 s),
+  both in the tier in which a slow input does not fail the job.
+
+New, or not listed before:
+
+- **A budget does not stop every call.**  Simplification, zero tests, exact sums
+  of masses, `condition_number` and the forming of `cdf` and `sf` of a gamma or χ²
+  law with a huge parameter (0.4 s each) run to their end.
+- **Series that are refused.**  `series(1/(x + abs(r) - r), x)` for a real `r` had
+  coefficients that divide by 0 for `r >= 0` and is refused, as
+  `series(1/(x + Heaviside(y)), x)` was before.
+- `limit(floor(x)/floor(x), x, 0)` was 1 and is refused: `floor(x)` is 0 for
+  `0 <= x < 1`.
+- `together` combines `1/(0^y + 1) + x` into one fraction, whose denominator is
+  infinite for `re(y) < 0`.
+
+### Measured
 
 ## [0.61.1] - 2026-12-30
 

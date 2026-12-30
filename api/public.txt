@@ -195,6 +195,7 @@ variant  symplex::Missing::Count(usize)
 variant  symplex::Missing::Infinite
 variant  symplex::Missing::Unknown
 impls    symplex::Missing: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+type     symplex::Result<T, E = SymplexError> = Result<T, E>
 struct   symplex::SplitMix64(_)
 method   symplex::SplitMix64::below(&mut self, n: usize) -> usize
 method   symplex::SplitMix64::below_excluding(&mut self, n: usize, excluded: &mut [usize]) -> usize
@@ -1393,7 +1394,70 @@ variant  symplex::errors::Degeneracy::Separation
 variant  symplex::errors::Degeneracy::ZeroVariance
 method   symplex::errors::Degeneracy::describe(self) -> &'static str  [const] #[must_use]
 impls    symplex::errors::Degeneracy: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-enum     symplex::errors::SymplexError  #[non_exhaustive]
+enum     symplex::errors::ErrorClass  #[non_exhaustive]
+variant  symplex::errors::ErrorClass::Input
+variant  symplex::errors::ErrorClass::Internal
+variant  symplex::errors::ErrorClass::Limit
+variant  symplex::errors::ErrorClass::Proved
+variant  symplex::errors::ErrorClass::Unknown
+impls    symplex::errors::ErrorClass: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+enum     symplex::errors::ErrorKind  #[non_exhaustive]
+variant  symplex::errors::ErrorKind::BudgetExhausted
+variant  symplex::errors::ErrorKind::Cancelled
+variant  symplex::errors::ErrorKind::ContradictoryAssumptions
+variant  symplex::errors::ErrorKind::DeadlineExceeded
+variant  symplex::errors::ErrorKind::DegenerateData
+variant  symplex::errors::ErrorKind::Divergent
+variant  symplex::errors::ErrorKind::DoesNotExist
+variant  symplex::errors::ErrorKind::FreeSymbol
+variant  symplex::errors::ErrorKind::Infinite
+variant  symplex::errors::ErrorKind::InfiniteSolutions
+variant  symplex::errors::ErrorKind::Internal
+variant  symplex::errors::ErrorKind::InvalidArgument
+variant  symplex::errors::ErrorKind::NoSolution
+variant  symplex::errors::ErrorKind::NonElementary
+variant  symplex::errors::ErrorKind::NotConverged
+variant  symplex::errors::ErrorKind::NotDiagonalizable
+variant  symplex::errors::ErrorKind::Overflow
+variant  symplex::errors::ErrorKind::PrecisionExhausted
+variant  symplex::errors::ErrorKind::Singular
+variant  symplex::errors::ErrorKind::SizeLimit
+variant  symplex::errors::ErrorKind::Syntax
+variant  symplex::errors::ErrorKind::Underflow
+variant  symplex::errors::ErrorKind::Undetermined
+variant  symplex::errors::ErrorKind::Unsupported
+method   symplex::errors::ErrorKind::as_str(self) -> &'static str  [const] #[must_use]
+method   symplex::errors::ErrorKind::class(self) -> ErrorClass  [const] #[must_use]
+impl     FromStr for symplex::errors::ErrorKind { type Err = SymplexError }
+impls    symplex::errors::ErrorKind: Clone + Copy + Debug + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::errors::LimitExceeded  [private fields] #[must_use]
+method   symplex::errors::LimitExceeded::kind(&self) -> LimitKind  [const] #[must_use]
+method   symplex::errors::LimitExceeded::max(&self) -> u64  [const] #[must_use]
+method   symplex::errors::LimitExceeded::requested(&self) -> Option<u64>  [const] #[must_use]
+impls    symplex::errors::LimitExceeded: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+enum     symplex::errors::LimitKind  #[non_exhaustive]
+variant  symplex::errors::LimitKind::Degree
+variant  symplex::errors::LimitKind::DerivativeOrder
+variant  symplex::errors::LimitKind::Digits
+variant  symplex::errors::LimitKind::Exponent
+variant  symplex::errors::LimitKind::ExpressionNodes
+variant  symplex::errors::LimitKind::ListLength
+variant  symplex::errors::LimitKind::MatrixEntries
+variant  symplex::errors::LimitKind::MomentOrder
+variant  symplex::errors::LimitKind::NestingDepth
+variant  symplex::errors::LimitKind::Samples
+variant  symplex::errors::LimitKind::SequenceIndex
+variant  symplex::errors::LimitKind::SeriesTerms
+variant  symplex::errors::LimitKind::Symbols
+variant  symplex::errors::LimitKind::TableCells
+variant  symplex::errors::LimitKind::Terms
+variant  symplex::errors::LimitKind::ValueBits
+variant  symplex::errors::LimitKind::Variables
+impls    symplex::errors::LimitKind: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::errors::OpaqueError  [private fields]
+impls    symplex::errors::OpaqueError: Clone + Debug + Display + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe + core::error::Error
+use      symplex::errors::Result = symplex::Result
+enum     symplex::errors::SymplexError  #[must_use] #[non_exhaustive]
 variant  symplex::errors::SymplexError::BudgetExhausted { operation: &'static str, kind: BudgetKind }
 variant  symplex::errors::SymplexError::ComputationFailed { operation: &'static str, reason: String }
 variant  symplex::errors::SymplexError::ContradictoryAssumptions { symbol: String, a: String, b: String }
@@ -1407,12 +1471,30 @@ variant  symplex::errors::SymplexError::InvalidArgument { operation: &'static st
 variant  symplex::errors::SymplexError::NoSolution { operation: &'static str, reason: String }
 variant  symplex::errors::SymplexError::NotDiagonalizable { operation: &'static str, reason: String }
 variant  symplex::errors::SymplexError::NotImplemented(String)
+variant  symplex::errors::SymplexError::Opaque(OpaqueError)
 variant  symplex::errors::SymplexError::PrecisionExhausted { requested: u32, achieved: u32 }
 variant  symplex::errors::SymplexError::Unevaluable { reason: String }
+method   symplex::errors::SymplexError::budget(&self) -> Option<BudgetKind>  #[must_use]
+method   symplex::errors::SymplexError::class(&self) -> ErrorClass  #[must_use]
 method   symplex::errors::SymplexError::computation_failed(operation: &'static str, reason: impl Into<String>) -> Self
 method   symplex::errors::SymplexError::degeneracy(&self) -> Option<Degeneracy>  #[must_use]
 method   symplex::errors::SymplexError::degenerate(operation: &'static str, kind: Degeneracy, reason: impl Into<String>) -> Self
+method   symplex::errors::SymplexError::digits_achieved(&self) -> Option<u32>  #[must_use]
+method   symplex::errors::SymplexError::digits_requested(&self) -> Option<u32>  #[must_use]
+method   symplex::errors::SymplexError::free_symbol(name: impl Into<String>) -> Self
+method   symplex::errors::SymplexError::in_operation(self, operation: &'static str) -> Self
 method   symplex::errors::SymplexError::invalid_argument(operation: &'static str, reason: impl Into<String>) -> Self
+method   symplex::errors::SymplexError::is_proved(&self) -> bool  #[must_use]
+method   symplex::errors::SymplexError::is_refusal(&self) -> bool  #[must_use]
+method   symplex::errors::SymplexError::kind(&self) -> ErrorKind  #[must_use]
+method   symplex::errors::SymplexError::limit(&self) -> Option<LimitExceeded>  #[must_use]
+method   symplex::errors::SymplexError::new(kind: ErrorKind, operation: &'static str, reason: impl Into<String>) -> Self
+method   symplex::errors::SymplexError::position(&self) -> Option<usize>  #[must_use]
+method   symplex::errors::SymplexError::size_limit(operation: &'static str, kind: LimitKind, max: u64, requested: Option<u64>) -> Self
+method   symplex::errors::SymplexError::symbol(&self) -> Option<&str>  #[must_use]
+method   symplex::errors::SymplexError::undetermined(operation: &'static str, reason: impl Into<String>) -> Self
+method   symplex::errors::SymplexError::unsupported(what: impl Into<String>) -> Self
+method   symplex::errors::SymplexError::with_source(self, source: impl core::error::Error + Send + Sync + 'static) -> Self
 impls    symplex::errors::SymplexError: Clone + Debug + Display + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe + core::error::Error
 mod      symplex::expr
 use      symplex::expr! = ::symplex_macros::expr!  [extern macro]

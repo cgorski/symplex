@@ -4,7 +4,7 @@ symplex has one error type, `SymplexError` (in the prelude; `#[non_exhaustive]`,
 
 ## Variants
 
-The enum has fifteen variants (`src/base/errors.rs`); the two newest are `Infinite` (0.58) and `DegenerateData` (0.57).
+The enum has sixteen variants (`src/base/errors.rs`); the newest is `Opaque` (0.62).
 
 | Variant | Fields | Raised by |
 |---------|--------|-----------|
@@ -23,8 +23,28 @@ The enum has fifteen variants (`src/base/errors.rs`); the two newest are `Infini
 | `InvalidArgument { operation, reason }` | | malformed input: a non-symbol variable, duplicate parameter names, wrong shapes (`cholesky` on a non-symmetric matrix, `norm_p` on a non-vector), `linsolve` with a non-linear equation, `Rule::try_new` with an unbound wildcard, `CompiledFn::try_call` with the wrong arity |
 | `ContradictoryAssumptions { symbol, a, b }` | the two clashing facts | `Context::symbol_with`, `Ex::assume`, `Ex::refine_with` when the assumptions contradict each other once their consequences are drawn (`Positive` with `Negative`, `Integer` with `Irrational`, …); nothing is declared |
 | `DegenerateData { operation, kind, reason }` | `kind` is a `Degeneracy` (below); `reason` names the column, group or coefficient | the statistics on data, when the estimate or statistic asked for does not exist for these data (it is infinite or `0/0`): the regression, ANOVA, survival and Cox fits since 0.57 (they were `InvalidArgument` or `ComputationFailed`, with the same reason text), and since 0.58 the hypothesis tests, effect sizes and reliability coefficients on a zero variance (they were `InvalidArgument`).  A wrong shape (different lengths, no data) stays `InvalidArgument` |
+| `Opaque(..)` | private; read it with the methods below | an error with a cause (`in_operation`, `with_source`), and the kinds without a variant of their own |
 
 Because the enum is `#[non_exhaustive]`, always include a wildcard arm when matching.  `SymplexError` is `Clone`.  Match on variants, not on the text of `reason` — symplex itself never branches on error messages.
+
+## What kind of failure it is
+
+Since 0.62 `err.kind()` gives an `ErrorKind` (24 kinds with stable names: `as_str`, `FromStr`), and `err.class()` says what the error claims (`ErrorClass`): a proved fact, not known, a limit that was reached, a bad call, or a bug. `is_proved()` and `is_refusal()` ask the two common questions. The data of an error have accessors: `limit()`, `budget()`, `symbol()`, `digits_requested()`, `digits_achieved()`, `position()`, `degeneracy()`. Prefer `kind()` to a pattern on a variant: it also reads the errors that have no variant of their own.
+
+```rust
+use symplex::errors::ErrorKind;
+use symplex::prelude::*;
+
+fn main() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let err = (1 / &x).try_integrate_definite(&x, &ctx.int(0), &ctx.int(1)).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Divergent);
+    assert!(err.is_proved()); // the integral has no value
+}
+```
+
+Your own closures and implementations of `Family` build an error with `SymplexError::new(kind, operation, reason)`, `undetermined`, `unsupported`, `size_limit` or `free_symbol`; `in_operation` and `with_source` give it a cause, which `source()` returns. `symplex::Result<T>` is `Result<T, SymplexError>`.
 
 ## One call for each variant
 

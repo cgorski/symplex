@@ -245,7 +245,7 @@ fn main() {
 }
 ```
 
-One unit of work is one expression node asked for, so the count does not depend on the machine. **In this release only symbolic integration stops when a budget is spent**, and with it what integrates (the solver of differential equations). Every other operation is counted, runs to its end and is complete; `hit()` reports that it went over. Numeric evaluation, big integers, exact matrices and the statistics in `f64` are not counted yet, so a budget does not protect a program from every slow call.
+One unit of work is one expression node asked for, so the count does not depend on the machine. **Two kinds of calls stop when a budget is spent.** Symbolic integration does, and with it what integrates (the solver of differential equations). Since 0.62 numeric calls do too: `eval_f64`, `eval_decimal`, `eval_complex64`, `integrate_numeric` and its forms, the quantiles and samplers of distributions, and the root finders and minimizers of `optimize` return `SymplexError::BudgetExhausted`, never a value with fewer digits. Every other operation is counted, runs to its end and is complete, also the numeric values it decides by (`is_zero`, `simplify`, `rank`); `hit()` reports that it went over. Compiled functions, exact matrices and linear programs are not counted, so a budget does not protect a program from every slow call.
 
 ## Assumptions
 

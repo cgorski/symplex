@@ -343,7 +343,8 @@ with a glob, so a path such as `canon::at_infinity` or
   `canon_neg`, the radicals, the arithmetic of infinities and the
   predicates the constructors need (`may_vanish_on_a_region`,
   `at_complex_infinity`, `known_sign`).  `canon/`: `mul_vanishing` (sums
-  and factors that vanish identically; `with_pinned_values`),
+  and factors that vanish identically; `with_pinned_values`), `region` (the
+  values of step functions on regions of their arguments; `step_values`),
   `special_values` (`canon_function`: functions at exact special
   arguments), `assumed` (values under the assumptions on symbols;
   `lib_function_value`), `infinite_args` (library functions at `±∞` and
@@ -646,11 +647,12 @@ conflict; when they do, this is the order and the reasoning:
    existing ones are counted by `ASSERT_ALLOWLIST` and may only shrink).
 
 5. **Internal invariants: `debug_assert!`, never `assert!`/`unreachable!`.**
-   Release builds must degrade gracefully (return `ComputationFailed` with
+   Release builds must degrade gracefully (return an error with
    the invariant's name, or the unevaluated form), because a violated
    invariant deep in a simplifier must not take down a CAS server or a
-   proof-generation pipeline.  `SymplexError::ComputationFailed { operation,
-   reason }` is the right variant; put the invariant in `reason`.
+   proof-generation pipeline.  Build it with
+   `SymplexError::new(ErrorKind::Internal, operation, reason)`; put the
+   invariant in `reason`.
 
 6. **Locks and overflow.**  `Mutex::lock().unwrap()` is a panic on poisoning;
    use `parking_lot` (already a dependency; no poisoning) or
@@ -1658,7 +1660,8 @@ silent wrong answers with types, and freezes what is left with ratchet tests
 twelve parse the sources with `syn`, `test_layering` and `test_no_panics`
 scan the text; since 0.60 one more ratchet of this kind is one function of
 `test_matrix_linalg.rs`, `partial_root_lists_are_not_read_as_complete`, see
-"Solving").  A per-file ratchet table moves with the code (since 0.60,
+"Solving", and since 0.62 one is a function of `tests/v36/v36_s20r_errors.rs`,
+`errors_are_built_by_constructors`, see "Error Handling").  A per-file ratchet table moves with the code (since 0.60,
 when the eight largest files were split): when code moves from one file to
 another its rows move with it, and the sum over a parent and its children
 is conserved in every column by a pure move — a count that changes proves
@@ -2357,11 +2360,18 @@ is `0^(3y)`, `0^y·0^(−y)` is 1 at `y = 0` and `nan` elsewhere, `0^y·0^z`
 stays): never merge or cancel exponents of the base 0 by hand (`powsimp`
 takes `0^e` for its own base), and never treat a constant `0^e` as a finite
 nonzero factor of a limit (`limit::limit_by_zero_power_cases` takes the
-three cases of `re e` for the public limit; the internal generic limit
-still reads the power as a generic factor — a known gap: new code that
-calls it refuses an expression with a constant `0^e` first).  A
-factor `0^e` under a 0 coefficient keeps the generic `0·0^e = 0` unless a
-term of `e` has a negative coefficient (`reciprocal_zero_power`).  A sum
+three cases of `re e`; since 0.62 the internal `limit_dir_generic` refuses
+unless every case confirms its value).
+**A quotient `d/d`, a coefficient 0 and like terms that cancel** obey the
+region rule too (since 0.62): `canon::push_nonzero_conditions` and
+`push_finite_conditions` give the conditions, and `where_defined` builds the
+one form `Piecewise((v, c), (nan, True))`: `0·0^y` is 0 where `re(y) > 0 ∨ y =
+0`, `H(y)/H(y)` is 1 where `y ≥ 0`.  An engine that divides by a proved
+divisor uses `div_by` (no condition); one that carries its own conditions
+strips them with `without_guards`; a result whose rest has no finite value
+there goes through `without_idle_guards`.  Never drop a guard by hand.  A new
+step-like node needs a flag in `Arena::facts_of_new` and its values in
+`canon/region.rs: step_values`.  A sum
 of step parts vanishes on a region when it does at a value one of them
 takes on a region (`max(c, y)` at `c` and at `y`, `H(y)` at 0 and 1):
 `calculus_util::vanishes_at_a_step_value` makes such a constant undecided
@@ -2829,12 +2839,23 @@ expands (`ode/verify.rs`: `MAX_RESIDUAL_TERMS`); beyond, it proves nothing.
 **The caller's budget** (`Budget::run`, `Context::set_budget`; since 0.61)
 is above the engines' own budgets and counts on the thread, not in the
 arena: `Arena::intern` calls `budget::tick`, and a limit that has run out is
-`budget::stop()`.  In 0.61 only the integrator asks
-(`Arena::work_exhausted`).  An engine that sees a stop takes the refusal it
+`budget::stop()`.  The integrator asks
+(`Arena::work_exhausted`), and since 0.62 so does numeric code
+(`budget::check`, `evalf::pace`).  An engine that sees a stop takes the refusal it
 already has (`hit.refusal("operation")` where it returns a `Result`) and
-**writes no memo that outlives the call**.  Private arenas do not heed a stop
-(`Arena::heed_stop`) because the quadrature remembers what is sought in
-them.  A zero, sign or realness test never turns a stop into a verdict.
+**writes no memo that outlives the call**.  A private arena heeds a stop
+only when `budget::cut_short()` is true (`Arena::heed_stop`), because the
+quadrature remembers what is sought in it otherwise.  A zero, sign or realness
+test never turns a stop into a verdict.
+A numeric call of the user runs inside `budget::numeric`, which drops its
+result after a stop.  Library code that *decides*, *orders* or *chooses a
+route* by a number wraps the call in `budget::aside` (`budget::deciding`
+where numeric calls share the code): otherwise a stop reads as "no value",
+and `diag(2, 3, 4)` has the condition number 1/2.  A loop that builds no
+nodes charges about one unit per microsecond, from its sizes.  A memo that
+outlives a call is not written when `budget::cut_short()` is true; an engine
+that fills one from inside an evaluation runs under `budget::symbolic` or
+`budget::aside`, which cannot be stopped.
 Taking the lock of a context (`ContextLock`) starts a call under the
 context's default budget; an operation that takes it more than once opens
 the call itself with `let _call = self.inner.enter();`.
@@ -3142,6 +3163,16 @@ constant column).
 | Programming error (cross-context) | Panic with clear message |
 | Internal invariant violated | `debug_assert!` (stripped in release) |
 | Never use in library code | `.unwrap()`, `.expect()`, `panic!()` |
+
+**Errors are built by constructors** (since 0.62):
+`SymplexError::invalid_argument(op, reason)`, `undetermined`, `unsupported`,
+`SymplexError::new(kind, op, reason)`, …  A literal `SymplexError::V { .. }`
+stands in `base/errors.rs` only (ratchet
+`v36_s20r_errors::errors_are_built_by_constructors`; `scripts/codemod`
+rewrites a literal that slipped in: its README has the command).  New code
+does not call `computation_failed` or `unevaluable`: they mark sites whose
+kind nobody has decided.  Patterns may name variants until the error becomes
+opaque; `e.kind() == ErrorKind::V` is preferred.
 
 ### Locking
 
