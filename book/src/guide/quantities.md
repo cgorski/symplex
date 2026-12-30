@@ -112,7 +112,33 @@ fn main() {
 }
 ```
 
-Take care in products: a `Temperature` counts from absolute zero there, because the gas law needs it. With `20.0 * CELSIUS` the heat above would be 1227 kJ, and the compiler does not object.
+A `Temperature` does not go into a product. With `20.0 * CELSIUS` the heat above would be 1227 kJ, the heat from absolute zero to 20 °C, and the compiler refuses it: "a temperature on a scale: use `.absolute()` for kelvin above zero, or `CELSIUS_DEGREES` for a difference". The gas law, radiation and efficiencies do count from absolute zero, and say so:
+
+```rust
+use symplex::quantities::{unit::*, *};
+
+fn main() {
+    let (cold, hot) = (20.0 * CELSIUS, 100.0 * CELSIUS);
+
+    // The gas law: one mole in 24 litres.
+    let gas = 1.0 * MOLE * (1.0 * MOLAR_GAS_CONSTANT) * cold.absolute();
+    let p = Pressure::of(gas / (24.0 * LITER));
+    assert_eq!(format!("{:.4}", p.in_unit(BAR)), "1.0156");
+
+    // Carnot's efficiency.
+    let best = 1.0 - cold.absolute() / hot.absolute();
+    assert_eq!(format!("{:.1}", best.in_unit(PERCENT)), "21.4");
+
+    // Radiation: σ·T⁴.
+    let sigma = 5.670374419e-8 * (WATT / (SQUARE_METER * KELVIN.pow::<4>()));
+    let glow = HeatFlux::of(sigma * hot.absolute().pow::<4>());
+    assert_eq!(format!("{glow:.0}"), "1099 W/m²");
+}
+```
+
+What `absolute()` gives is a `ThermodynamicTemperature`. It cannot be read in °C, where 20 °C would come out as 293.15; `Temperature::above_zero(…)` is the way back, for the result of a formula too.
+
+`AbsolutePressure` and `Pressure` are the same pair: a pressure above the vacuum, and a difference. Both are read in bar, `p.in_unit(BAR)`.
 
 ## Hertz and radians per second
 
@@ -128,6 +154,22 @@ fn main() {
     assert_eq!(mains.to_angular_velocity().in_unit(RPM), 3000.0);
 }
 ```
+
+A product forgets which of the two was counted. These lines compile and are wrong by 2π; the right one stands beside each:
+
+| wrong | right |
+|---|---|
+| `Frequency::cycles(3000.0 * (REVOLUTION / MINUTE))`, 314 Hz: a revolution is the angle 2π | `(3000.0 * RPM).to_frequency()`, 50 Hz |
+| `(f * t).sin()` | `(f.to_angular_velocity() * t).sin()` |
+| `Power::of(f * torque)` | `Power::of(f.to_angular_velocity() * torque)` |
+| `Velocity::of(f * radius)` | `Velocity::of(f.to_angular_velocity() * radius)` |
+
+## What the compiler says first
+
+- `expected Quantity<Velocity, f64>, found Quantity<_, f64>`: a product has no name yet, and a parameter or a field wants one. Write `Velocity::of(…)`.
+- `write the units in parentheses`: `40.0 * (NEWTON * METER)` and `90.0 * (KILOMETER / HOUR)`. A constant as a factor is a quantity, `1.0 * STANDARD_GRAVITY`.
+- `expected Quantity<_, f64>, found floating-point number` in `length > 0.0`: write `length > Length::ZERO`, and for a ratio `(a / b).number() > 0.5`.
+- In a formula, `2 * ctx.pi() * &q` does not compile: write `q.scaled(&(2 * ctx.pi()))`.
 
 ## Units and kinds of your own
 

@@ -848,7 +848,9 @@ impl<A: QuantityKind> Unit<A> {
         or_refuse!(self.quotient(b))
     }
 
-    /// A power, `METER.pow::<2>()`, usable in a `const`.
+    /// A power, `METER.pow::<2>()`, usable in a `const`.  The exponent goes
+    /// from −12 to 12, and no power in the dimension beyond ±16; more does
+    /// not compile.
     ///
     /// # Panics
     ///
@@ -883,7 +885,8 @@ impl<A: QuantityKind> Unit<A> {
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] if the product has more than eight
-    /// different parts, or a part a power beyond 63.
+    /// different parts.  A part that would get a power beyond 63 is written
+    /// twice while there is room, and is an error then.
     pub fn try_mul<B: QuantityKind>(self, b: Unit<B>) -> Result<Product<A, B>, SymplexError>
     where
         A::Dim: DimMul<B::Dim>,
@@ -896,7 +899,8 @@ impl<A: QuantityKind> Unit<A> {
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] if the quotient has more than eight
-    /// different parts, or a part a power beyond 63.
+    /// different parts.  A part that would get a power beyond 63 is written
+    /// twice while there is room, and is an error then.
     pub fn try_div<B: QuantityKind>(self, b: Unit<B>) -> Result<Quotient<A, B>, SymplexError>
     where
         A::Dim: DimDiv<B::Dim>,

@@ -38,16 +38,20 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   ```
 
   One type, `Quantity<K, V>`, is exact and symbolic (`Force`) or fast
-  (`Force<f64>`, eight bytes).  There are 69 kinds and 143 units with exact
+  (`Force<f64>`, eight bytes).  There are 73 kinds and 143 units with exact
   factors, among them the constants of CODATA 2022; derivatives, integrals,
   equations and compiled functions keep the dimension; a temperature and a
   difference of temperatures are two kinds, and so are hertz and radians per
   second; `quantity!` declares kinds of one's own.
 
+  A temperature on a scale enters no product: heating by 20 °C is
+  `m * c * (20.0 * CELSIUS_DEGREES)`, and what counts from absolute zero says
+  so, `n * r * t.absolute()`.  A ratio and a number add, `1.0 - (-t /
+  tau).exp()`.  What does not compile says what to write instead, as in
+  "write the units in parentheses: 40.0 * (NEWTON * METER)".
+
   What it does not do: radians count as a pure number, so a frequency in
-  hertz times a torque passes as a power and is wrong by 2π; a temperature in
-  a product counts from absolute zero, and heating by 20 °C is written
-  `20.0 * CELSIUS_DEGREES`; units known only at run time (`"9.81 m/s^2"` in a
+  hertz times a torque passes as a power and is wrong by 2π; units known only at run time (`"9.81 m/s^2"` in a
   file), vectors of quantities, decibels and uncertainties are not there;
   there is no `f32`.
 

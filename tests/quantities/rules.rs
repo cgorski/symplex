@@ -341,3 +341,44 @@ fn the_hypotenuse() {
     assert!(long.is_close(5e200 * METER, 1e-15), "{long}");
 }
 
+/// The lines of the page that compile and are wrong by 2π, with the right one
+/// beside each.  They hold what the page says.
+#[test]
+fn turns_and_radians_in_products() {
+    let (f, t) = (50.0 * HERTZ, 5.0 * MILLISECOND);
+    let w = f.to_angular_velocity();
+    let (torque, radius) = (Torque::of(1.0 * NEWTON * (1.0 * METER)), 1.0 * METER);
+    let hz = |x: Frequency<f64>| x.in_unit(HERTZ);
+    let watt = |x: Power<f64>| x.in_unit(WATT);
+    let speed = |x: Velocity<f64>| *x.si();
+    let rows = [
+        (
+            hz(Frequency::cycles(3000.0 * (REVOLUTION / MINUTE))),
+            314.159_265_358_979_3,
+            hz((3000.0 * RPM).to_frequency()),
+            50.0,
+        ),
+        (
+            (f * t).sin().number(),
+            0.247_403_959_254_522_93,
+            (w * t).sin().number(),
+            1.0,
+        ),
+        (
+            watt(Power::of(f * torque)),
+            50.0,
+            watt(Power::of(w * torque)),
+            314.159_265_358_979_3,
+        ),
+        (
+            speed(Velocity::of(f * radius)),
+            50.0,
+            speed(Velocity::of(w * radius)),
+            314.159_265_358_979_3,
+        ),
+    ];
+    for (wrong, says, right, want) in rows {
+        assert!((wrong - says).abs() < 1e-12 * says, "{wrong}, page: {says}");
+        assert!((right - want).abs() < 1e-12 * want, "{right}, page: {want}");
+    }
+}

@@ -449,10 +449,13 @@ impl<V: Storage> Frequency<V> {
     /// what it is and convert:
     ///
     /// ```
-    /// use symplex::quantities::{unit::*, AngularVelocity};
+    /// use symplex::quantities::{unit::*, AngularVelocity, Frequency};
     ///
-    /// let w = AngularVelocity::radians(3000.0 * (REVOLUTION / MINUTE));
-    /// assert_eq!(format!("{:.9}", w.to_frequency()), "50.000000000 Hz");
+    /// let turning = 3000.0 * (REVOLUTION / MINUTE);
+    /// let wrong = Frequency::cycles(turning);
+    /// assert_eq!(format!("{wrong:.1}"), "314.2 Hz");
+    /// let right = AngularVelocity::radians(turning).to_frequency();
+    /// assert_eq!(format!("{right:.1}"), "50.0 Hz");
     /// ```
     #[inline]
     pub fn cycles(q: Quantity<PerSecond, V>) -> Self {

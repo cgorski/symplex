@@ -120,19 +120,103 @@
 //! assert_eq!(format!("{:.6}", warmer.in_unit(CELSIUS)), "30.000000");
 //! ```
 //!
-//! In a product of *units* a degree is a distance: `WATT / (SQUARE_METER *
-//! CELSIUS)` is a W/(m²·K).  A *quantity* in a product counts from absolute
-//! zero, as the gas law `n * R * T` needs it: **20 °C is 293.15 K there.**
-//! What is heated *by* 20 °C takes a distance:
+//! **A place enters no product, no power and no root, and has no minus.**
+//! There are two ways to go on, and only the author of the formula knows
+//! which is meant:
+//!
+//! * What is heated *by* 20 °C takes a difference, `20.0 * CELSIUS_DEGREES`
+//!   (or `KELVINS`).
+//! * The gas law, Boltzmann's factor and radiation count from absolute zero:
+//!   [`t.absolute()`](Quantity::absolute) is the kelvin above it, and the
+//!   pressure above the vacuum for an [`AbsolutePressure`].
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
 //!
-//! let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS)); // water
-//! let heat = Energy::of(1.0 * KILOGRAM * c * (20.0 * CELSIUS_DEGREES));
+//! // m·c·ΔT: water heated by 20 °C, and from one temperature to another.
+//! let (m, c) = (1.0 * KILOGRAM, 4186.0 * (JOULE / (KILOGRAM * CELSIUS)));
+//! let heat = Energy::of(m * c * (20.0 * CELSIUS_DEGREES));
 //! assert_eq!(format!("{:.2}", heat.in_unit(KILOJOULE)), "83.72");
-//! // With `20.0 * CELSIUS` it would be 1227.13: from absolute zero to 20 °C.
+//! let (cold, hot) = (20.0 * CELSIUS, 100.0 * CELSIUS);
+//! let heat = Energy::of(m * c * (hot - cold));
+//! assert_eq!(format!("{:.2}", heat.in_unit(KILOJOULE)), "334.88");
+//!
+//! // n·R·T: the pressure of a mole in 24 litres at 20 °C.
+//! let (n, v) = (1.0 * MOLE, 24.0 * LITER);
+//! let p = Pressure::of(n * (1.0 * MOLAR_GAS_CONSTANT) * cold.absolute() / v);
+//! assert_eq!(format!("{:.4}", p.in_unit(BAR)), "1.0156");
+//!
+//! // k·T: the thermal energy at 20 °C.
+//! let kt = Energy::of(1.0 * BOLTZMANN * cold.absolute());
+//! assert_eq!(format!("{:.3}", kt.in_unit(ELECTRONVOLT)), "0.025");
+//!
+//! // Carnot: 1 − T_c/T_h.
+//! let best = 1.0 - cold.absolute() / hot.absolute();
+//! assert_eq!(format!("{:.1}", best.in_unit(PERCENT)), "21.4");
+//!
+//! // Stefan and Boltzmann: σ·T⁴.
+//! let sigma = 5.670374419e-8 * (WATT / (SQUARE_METER * KELVIN.pow::<4>()));
+//! let glow = HeatFlux::of(sigma * hot.absolute().pow::<4>());
+//! assert_eq!(format!("{glow:.0}"), "1099 W/m²");
+//!
+//! // The mean of temperatures, which have no sum: the first of them, plus
+//! // the mean distance from it.
+//! let day = [12.0 * CELSIUS, 18.0 * CELSIUS, 15.0 * CELSIUS];
+//! let above: TemperatureDifference<f64> = day.iter().map(|&t| t - day[0]).sum();
+//! let mean = day[0] + above / 3.0;
+//! assert_eq!(format!("{:.1}", mean.in_unit(CELSIUS)), "15.0");
 //! ```
+//!
+//! With `20.0 * CELSIUS` the first line would have been 1227 kJ, from
+//! absolute zero to 20 °C.  It does not compile:
+//!
+//! ```compile_fail,E0277
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let c = 4186.0 * (JOULE / (KILOGRAM * CELSIUS));
+//! let heat = 1.0 * KILOGRAM * c * (20.0 * CELSIUS);
+//! // error: a temperature on a scale: use `.absolute()` for kelvin above
+//! // zero, or `CELSIUS_DEGREES` for a difference
+//! ```
+//!
+//! In a product of *units* a degree is always a distance: `WATT /
+//! (SQUARE_METER * CELSIUS)` is a W/(m²·K).
+//!
+//! What `absolute` gives is a [`ThermodynamicTemperature`], and an ordinary
+//! kind.  It has no units of its own and cannot be read in °C, where 20 °C
+//! would come out as 293.15.  [`Temperature::above_zero`](Quantity::above_zero)
+//! is the way back, for a temperature that comes out of a product, too:
+//!
+//! ```
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let (p, v) = (1.0 * ATMOSPHERE, 25.0 * LITER);
+//! let t = Temperature::above_zero(p * v / (1.0 * MOLE * (1.0 * MOLAR_GAS_CONSTANT)));
+//! assert_eq!(format!("{:.1}", t.in_unit(CELSIUS)), "31.5");
+//!
+//! // A pressure has one zero in every unit: an absolute one is read in bar.
+//! let tyre = AbsolutePressure::above_zero(1.0 * ATMOSPHERE) + 2.2 * BAR;
+//! assert_eq!(format!("{:.2}", tyre.in_unit(BAR)), "3.21");
+//! ```
+//!
+//! In a formula the `T` of a gas law is a symbol of that kind:
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let ctx = Context::new();
+//! quantities!(ctx; p: Pressure, v: Volume, n: Amount, t: ThermodynamicTemperature);
+//! let gas = &n * &(ctx.int(1) * MOLAR_GAS_CONSTANT) * &t / &v;
+//! let found = p.solve_eq(&gas, &t)?[0]
+//!     .subs(&p, &(ctx.int(1) * ATMOSPHERE))
+//!     .subs(&v, &(ctx.int(25) * LITER))
+//!     .subs(&n, &(ctx.int(1) * MOLE));
+//! assert_eq!(Temperature::above_zero(found).show(CELSIUS, 3)?, "31.5 °C");
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! [`Point`] makes scales of one's own: heights above the sea, dates.
 //!
 //! # Twins: hertz and radians per second
 //!
@@ -150,8 +234,21 @@
 //! assert_eq!(f.to_angular_velocity().in_unit(RPM), 3000.0);
 //! ```
 //!
-//! A [`REVOLUTION`](unit::REVOLUTION) is an angle, 2π: `3000.0 * (REVOLUTION /
-//! MINUTE)` counts radians and is no argument for `cycles`.
+//! **The compiler cannot see everything here.**  An angle is a number, and a
+//! product forgets whether turns or radians were counted.  These lines
+//! compile and are wrong by 2π:
+//!
+//! | wrong | | right | |
+//! |---|---|---|---|
+//! | `Frequency::cycles(3000.0 * (REVOLUTION / MINUTE))` | 314 Hz | `(3000.0 * RPM).to_frequency()` | 50 Hz |
+//! | `(f * t).sin()` | 0.247 | `(f.to_angular_velocity() * t).sin()` | 1 |
+//! | `Power::of(f * torque)` | 50 W | `Power::of(f.to_angular_velocity() * torque)` | 314 W |
+//! | `Velocity::of(f * radius)` | 50 m/s | `Velocity::of(f.to_angular_velocity() * radius)` | 314 m/s |
+//!
+//! with `f = 50.0 * HERTZ`, `t = 5.0 * MILLISECOND`, a torque of 1 N·m and a
+//! radius of 1 m.  A [`REVOLUTION`](unit::REVOLUTION) is the angle 2π, not the
+//! number 1.  A frequency in a product is not refused, because `λ * f` is
+//! right.
 //!
 //! [`AbsorbedDose`] and [`DoseEquivalent`] are twins as well:
 //! [`choose`](Quantity::choose) is the word for every such kind.
@@ -186,7 +283,20 @@
 //!
 //! An exact number comes from the context, `ctx.int(5) * KILOMETER`; an exact
 //! quantity is multiplied by integers, `2 * &q`, and by other exact numbers
-//! with [`scaled`](Quantity::scaled), `q.scaled(&(2 * ctx.pi()))`.
+//! with [`scaled`](Quantity::scaled).  Every formula with a π needs it:
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::*;
+//!
+//! let ctx = Context::new();
+//! quantities!(ctx; l: Length, g: Acceleration);
+//! // 2π·√(l/g), the period of a pendulum
+//! let period = Time::of((&l / &g).sqrt().scaled(&(2 * ctx.pi())));
+//! assert_eq!(period.name(), Some("Time"));
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
 //! Comparisons of exact quantities have an answer that can be "unknown": [`lt`](Quantity::lt) is a condition, and
 //! [`is_less_than`](Quantity::is_less_than) a [`Truth`](crate::Truth).
 //!
@@ -205,13 +315,18 @@
 //! * `expected Quantity<Velocity, f64>, found Quantity<_, f64>`: a product has
 //!   no name yet, and a parameter or a field wants one.  Write
 //!   `Velocity::of(…)`.
-//! * `40.0 * NEWTON * METER`: units are multiplied in parentheses, `40.0 *
-//!   (NEWTON * METER)`; a constant as a factor is `1.0 * STANDARD_GRAVITY`.
+//! * `write the units in parentheses`: not `40.0 * NEWTON * METER` but `40.0 *
+//!   (NEWTON * METER)`, not `90.0 * KILOMETER / HOUR` but `90.0 * (KILOMETER /
+//!   HOUR)`; a constant as a factor is `1.0 * STANDARD_GRAVITY`.
 //! * `5 * METER`: a fast quantity is made from a float, `5.0 * METER`, an exact
 //!   one from the context, `ctx.int(5) * METER`.
-//! * `length > 0.0` and `a / b > 0.5`: compare with a quantity, `length >
-//!   Length::ZERO`, or with the number, `(a / b).number() > 0.5`.  The same
-//!   in `1.0 - (-t / tau).exp()`: `1.0 - (-t / tau).exp().number()`.
+//! * `length > 0.0` and `a / b > 0.5`, `expected Quantity<_, f64>, found
+//!   floating-point number`: compare with a quantity, `length >
+//!   Length::ZERO`, or with the number, `(a / b).number() > 0.5`.
+//!
+//! A pure number and a number without a unit do add, `1.0 - (-t /
+//! tau).exp()`, and the sum is a [`Ratio`].  An angle is no pure number there:
+//! `0.5 * RADIAN`.
 //!
 //! # Kinds of one's own
 //!
@@ -231,9 +346,7 @@
 //! * **Radians count as a pure number.**  `h * w` with an angular velocity
 //!   passes as an energy although it is wrong by 2π: the right formula is
 //!   `ħ * w` or `h * f`.  Hertz and radians per second are kept apart in sums,
-//!   in `of` and in `in_unit`, not in products.  With a frequency `f`,
-//!   `(f * t).sin()`, `Power::of(f * torque)` and `Velocity::of(f * radius)`
-//!   compile and are wrong by 2π: write `f.to_angular_velocity()` there.
+//!   in `of` and in `in_unit`, not in products: see the table under "Twins".
 //! * **The context remembers the dimension of a symbol, not its kind.**  A
 //!   `T` declared as a time cannot become a temperature: that is an error.
 //!   But an energy `E` and a torque `E`, or an `f` in hertz and an `f` in
