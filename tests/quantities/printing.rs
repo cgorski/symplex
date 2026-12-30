@@ -190,6 +190,16 @@ fn an_unnamed_product_is_not_taken_for_a_rare_kind() {
     // With the name they have their unit.
     assert_eq!(Illuminance::of(screen).to_string(), "250 lx");
     assert_eq!(CatalyticActivity::of(flow).to_string(), "5 kat");
+    assert_eq!(Luminance::of(screen).to_string(), "250 cd/m²");
+    assert_eq!(MolarFlow::of(flow).to_string(), "5 mol/s");
+}
+
+/// 800 W/m² was printed as `800 kg/s³`, which nobody reads as sunshine.
+#[test]
+fn sunshine() {
+    let sun = 800.0 * WATT / (1.0 * SQUARE_METER);
+    assert_eq!(sun.to_string(), "800 W/m²");
+    assert_eq!(HeatFlux::of(sun).to_string(), "800 W/m²");
 }
 
 /// The unit stood behind the last term of a sum: `x + 1\,\mathrm{m}`, which

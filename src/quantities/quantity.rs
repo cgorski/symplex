@@ -420,8 +420,7 @@ fn latex<V: Storage>(value: &V, unit: &str) -> String {
 /// An unnamed product is written in base units, `22.86 kg/m²`, or in the
 /// special unit if exactly one kind of the library has its dimension: a
 /// voltage times a current is `6 W`, a force times a length (an energy or a
-/// torque) is `6 kg·m²/s²`.  `lx` and `kat` need the name: cd/m² can be a
-/// luminance and mol/s a molar flow.
+/// torque) is `6 kg·m²/s²`.
 impl<K: QuantityKind> fmt::Display for Quantity<K, f64> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = text::number(self.value, f.precision());

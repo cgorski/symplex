@@ -18,9 +18,8 @@ pub struct KindInfo {
     /// The coherent SI unit: symbols with their powers in half steps; empty
     /// if it has no special name.
     pub unit: &'static [(&'static str, i8)],
-    /// Does its dimension leave a choice (rad/s or Hz), or belong to another
-    /// quantity too, for which the library has no kind (cd/m² is a
-    /// luminance and no illuminance)?  An unnamed product is not taken for it.
+    /// Does its dimension leave a choice (rad/s or Hz)?  An unnamed product is
+    /// not taken for it.
     pub is_choice: bool,
 }
 
@@ -87,11 +86,8 @@ macro_rules! kinds {
     };
     (@class plain) => { class::Plain };
     (@class twin) => { class::Twin };
-    // An ordinary kind whose name and unit an unnamed product does not get.
-    (@class only_named) => { class::Plain };
     (@class point) => { class::Absolute };
     (@choice twin) => { true };
-    (@choice only_named) => { true };
     (@choice $other:ident) => { false };
 }
 
@@ -216,14 +212,20 @@ kinds! {
     plain ThermalConductivity [P1 P1 N3 Z0 N1 Z0 Z0] [("W", 2), ("m", -2), ("K", -2)];
     /// A heat transfer coefficient.
     plain HeatTransferCoefficient [Z0 P1 N3 Z0 N1 Z0 Z0] [("W", 2), ("m", -4), ("K", -2)];
+    /// A power per area: a heat flux, sunshine, the intensity of a wave.
+    plain HeatFlux [Z0 P1 N3 Z0 Z0 Z0 Z0] [("W", 2), ("m", -4)];
     /// A mass per amount of substance.
     plain MolarMass [Z0 P1 Z0 Z0 Z0 N1 Z0] [];
     /// An amount of substance per volume.
     plain Concentration [N3 Z0 Z0 Z0 Z0 P1 Z0] [];
-    /// A catalytic activity.  An unnamed mol/s is printed as such: it can be a molar flow.
-    only_named CatalyticActivity [Z0 Z0 N1 Z0 Z0 P1 Z0] [("kat", 2)];
-    /// An illuminance.  An unnamed cd/m² is printed as such: it can be a luminance.
-    only_named Illuminance [N2 Z0 Z0 Z0 Z0 Z0 P1] [("lx", 2)];
+    /// A catalytic activity.  An unnamed mol/s is printed as such: it can be a [`MolarFlow`].
+    plain CatalyticActivity [Z0 Z0 N1 Z0 Z0 P1 Z0] [("kat", 2)];
+    /// A molar flow rate.
+    plain MolarFlow [Z0 Z0 N1 Z0 Z0 P1 Z0] [];
+    /// An illuminance: light that falls on an area.  An unnamed cd/m² is printed as such: it can be a [`Luminance`].
+    plain Illuminance [N2 Z0 Z0 Z0 Z0 Z0 P1] [("lx", 2)];
+    /// A luminance: light that an area sends in a direction, in cd/m².
+    plain Luminance [N2 Z0 Z0 Z0 Z0 Z0 P1] [];
     /// An energy per mass.
     plain SpecificEnergy [P2 Z0 N2 Z0 Z0 Z0 Z0] [("J", 2), ("kg", -2)];
     /// An absorbed dose of radiation.  Not a [`DoseEquivalent`], although the dimensions agree.
@@ -247,14 +249,15 @@ mod dim {
 /// One row per unit: the name, the kind, the symbol, and the factor to the
 /// coherent SI unit as `num/den`, a power of ten `e`, a power of π `pi`, for
 /// a scale `+` its zero in SI units, and for a measured constant its value
-/// with the uncertainty of the last digits.
+/// with the uncertainty of the last digits.  A doc comment above a row starts
+/// with an empty line and follows the generated one.
 ///
 /// No symbol may stand for two factors (a test checks it).  A unit whose
 /// symbol would be a formula is a product and stands apart: as a part of its
 /// own, the square of a `rad/s` would read `rad/s²`.
 macro_rules! units {
     (products { $($Product:ident $PK:ident = $product:expr;)* }
-     $($Name:ident $K:ident $(:: $Dim:ident)? $sym:literal $num:literal/$den:literal $(e $ten:literal)? $(pi $pi:literal)? $(+ $zero:literal/$zero_den:literal)? $(measured $value:literal)?;)*) => {
+     $($(#[$more:meta])* $Name:ident $K:ident $(:: $Dim:ident)? $sym:literal $num:literal/$den:literal $(e $ten:literal)? $(pi $pi:literal)? $(+ $zero:literal/$zero_den:literal)? $(measured $value:literal)?;)*) => {
         /// The units: `x * KILOMETER` makes a quantity, `q.in_unit(KILOMETER)` reads one.
         ///
         /// Exact definitions, except for the constants that are marked as measured
@@ -268,6 +271,7 @@ macro_rules! units {
             )*
             $(
                 #[doc = concat!("`", $sym, "`", units!(@doc $K $(:: $Dim)?), ".")]
+                $(#[$more])*
                 $(#[doc = concat!("\n\n**Measured**, not a definition: ", $value, " (CODATA 2022).")])?
                 pub const $Name: Unit<units!(@kind $K $(:: $Dim)?)> =
                     Unit::scaled($sym, $num, $den, 0 $(+ $ten)?, 0 $(+ $pi)?)
@@ -358,6 +362,11 @@ units! {
     DEGREE Angle "°" 1/180 pi 1;
     ARCMINUTE Angle "′" 1/10800 pi 1;
     ARCSECOND Angle "″" 1/648000 pi 1;
+    ///
+    /// **An angle, 2π, and not the number 1.**  `3000.0 * (REVOLUTION /
+    /// MINUTE)` counts radians: as `Frequency::cycles(…)` it is 314 Hz.  Right
+    /// are `(3000.0 * RPM).to_frequency()` and `Frequency::cycles(3000.0 / (1.0
+    /// * MINUTE))`, 50 Hz.
     REVOLUTION Angle "rev" 2/1 pi 1;
     STERADIAN SolidAngle "sr" 1/1;
     PERCENT Ratio "%" 1/100;
@@ -379,6 +388,9 @@ units! {
     KILOWATT_HOUR Energy "kWh" 36/1 e 5;
     CALORIE Energy "cal_th" 4184/1000;
     KILOCALORIE Energy "kcal_th" 4184/1;
+    ///
+    /// The one of the International Steam Table, 1055.055 852 62 J.  ISO 80000
+    /// rounds it to 1055.056 J.
     BTU Energy "Btu" 52752792631/5 e -7;
     ERG Energy "erg" 1/1 e -7;
     FOOT_POUND Energy "ft_lbf" 3389544870828501/25 e -14;
@@ -431,6 +443,11 @@ units! {
     GAUSS MagneticFluxDensity "Gs" 1/1 e -4;
     SIEMENS Conductance "S" 1/1;
     // Per second
+    ///
+    /// **Turns per second, and a product does not know it any more.**  In
+    /// `(f * t).sin()`, `Power::of(f * torque)` and `Velocity::of(f * radius)`
+    /// a frequency compiles and is wrong by 2π.  Right is
+    /// `f.to_angular_velocity()` in the place of `f`.
     HERTZ Frequency "Hz" 1/1;
     KILOHERTZ Frequency "kHz" 1/1 e 3;
     MEGAHERTZ Frequency "MHz" 1/1 e 6;
