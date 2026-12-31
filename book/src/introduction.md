@@ -36,7 +36,7 @@ symplex is designed for Rust developers who need symbolic computation as part of
 | Probability and statistics | Random variables over 22 distribution families and finite tables with exact moments, probabilities, CDF, quantile and entropy; statistics on data: hypothesis tests, estimation, ANOVA, regression, agreement and reliability, survival analysis, Markov chains |
 | Algebraic numbers | ℚ(α) field arithmetic with exact zero/sign testing, minimal polynomials; a `RootSum` with a polynomial body evaluates exactly (Vieta's formulas) |
 | Output | Rust and C99 code generation with CSE and an embedded special-function runtime, Python/NumPy/Julia expressions, compiled closures, LaTeX, MathML, Lean 4 terms, JSON serialization, plots (text/SVG/TikZ) |
-| Units | 73 kinds of physical quantities, checked by the compiler, exact or `f64`; 143 units and constants of nature with exact factors; kinds and units of your own |
+| Units | 73 kinds of physical quantities, checked by the compiler, exact or `f64`; 147 units and constants of nature with exact factors; kinds and units of your own |
 
 ## What It Does Not Provide
 

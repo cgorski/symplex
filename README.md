@@ -777,7 +777,7 @@ The book chapters [Statistics](book/src/guide/statistics.md) and [Response analy
 
 ### Physical Quantities
 
-With `symplex::quantities` a number says what it measures. Adding a length to a time does not compile, a product knows its dimension, and a result is read in any unit that fits. There are 73 kinds of quantities and 143 units with exact factors, and `quantity!` declares more. A quantity is an `f64` with a label that only the compiler sees (`Force<f64>`), or an exact formula with symbols, derivatives, integrals and equations (`Force`).
+With `symplex::quantities` a number says what it measures. Adding a length to a time does not compile, a product knows its dimension, and a result is read in any unit that fits. There are 73 kinds of quantities and 147 units with exact factors, and `quantity!` declares more. A quantity is an `f64` with a label that only the compiler sees (`Force<f64>`), or an exact formula with symbols, derivatives, integrals and equations (`Force`).
 
 ```rust
 use symplex::quantities::{unit::*, *};
@@ -788,7 +788,14 @@ let distance = Length::of(speed.pow::<2>() / (2.0 * braking));
 assert_eq!(distance.to_string(), "50 m");
 assert_eq!(format!("{:.1}", distance.in_unit(FOOT)), "164.0");
 // `speed + distance` does not compile
+
+// What arrives while the program runs is checked then.
+let speed: Velocity<f64> = "55 mi/h".parse()?;
+assert_eq!(speed.show(KILOMETER / HOUR, 3)?, "88.5 km/h");
+assert!("55 mi".parse::<Velocity<f64>>().is_err());
 ```
+
+Quantities are also read from settings files (`timeout = "5 min"`) and from tables whose headers name their units (`distance [km]`), and formulas that are text are checked by the dimensions of their symbols: `check_formulas(&ctx, &["E = m*g*h + v^2/2"])` says which term is no energy. This layer for run time is experimental.
 
 The book chapter [Physical Quantities](book/src/guide/quantities.md) is the introduction, and says what the types cannot see: radians count as a pure number, so a frequency in hertz where radians per second belong is wrong by 2π and compiles. The older module `symplex::units` with its macro `dim!` is replaced by this one and goes away in a later release.
 

@@ -28,6 +28,8 @@ Five ideas carry the module, and this page takes them in order:
 4. Hertz and radians per second are **twins**: both are 1/s, and you say which one is meant.
 5. A quantity is **fast**, with an `f64` inside, or **exact**, a formula with symbols.
 
+What arrives while the program runs has its own sections: [quantities from text](#quantities-from-text), [files and tables](#files-and-tables), and [checking formulas](#checking-formulas).
+
 This module replaces [`symplex::units`](./units.md), which goes away in a later release. The two do not mix. A program that needs both for a while writes `use symplex::units;` and `units::Length` for the older one: with `*` from both, `Length` is ambiguous.
 
 ## Labels and rulers: make, calculate, name, read
@@ -194,11 +196,98 @@ fn main() {
 }
 ```
 
+## Quantities from text
+
+What arrives while the program runs is checked then, by the same rules. A text is read with `parse`, and the kind that is asked for is checked:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
+
+fn main() -> Result<(), SymplexError> {
+    let v: Velocity<f64> = "90 km/h".parse()?;
+    assert_eq!(v.to_string(), "25 m/s");
+    let refused = "9.81 m/s^2".parse::<Velocity<f64>>().unwrap_err();
+    assert!(refused.to_string().contains("is an Acceleration (m/s²), expected a Velocity (m/s)"));
+
+    // The kind is not known either: an `AnyQuantity`.
+    let (mass, g): (AnyQuantity, AnyQuantity) = ("80 kg".parse()?, "9.81 m/s^2".parse()?);
+    let weight = mass.try_mul(&g)?;
+    assert_eq!(weight.show("lbf", 4)?, "176.4 lbf");
+    let weight: Force<f64> = weight.try_into()?;    // into the types, checked once
+    assert_eq!(format!("{weight:.1}"), "784.8 N");
+
+    // What a doubtful name means in your data.
+    assert!("3 ton".parse::<Mass<f64>>().is_err());
+    let names = UnitNames::standard().with("ton", SHORT_TON);
+    assert_eq!(names.quantity("3 ton")?.show("kg", 6)?, "2721.55 kg");
+    Ok(())
+}
+```
+
+An `AnyQuantity` has no operators, because each of them can fail: `a.try_mul(&b)?` stands for `a * b`. Doubtful names (`ton`, `cal`, `gal`), decimal commas and quantities of another kind are errors that say what to write. `Velocity::parse_in(&ctx, "9.81 m/s")` reads exactly, as 981/100.
+
+This layer, with files and formulas below, is experimental: it may still change after 1.0.
+
+## Files and tables
+
+With serde a fast quantity is read from a settings file as a person writes it, `"5 min"`, or as a map with a value and a unit. A `Table` takes the rows of a CSV file, and its headers name the units:
+
+```rust
+use symplex::quantities::{unit::*, *};
+
+#[derive(serde::Deserialize)]
+struct Settings {
+    timeout: Time<f64>,
+    speed: Velocity<f64>,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = r#"{"timeout": "5 min", "speed": {"value": 90, "unit": "km/h"}}"#;
+    let settings: Settings = serde_json::from_str(file)?;
+    assert_eq!(settings.timeout, 300.0 * SECOND);
+    assert_eq!(settings.speed.to_string(), "25 m/s");
+
+    let csv = "runner,distance [km],time [min]\nAda,10,42.5\nBen,5,20\n";
+    let table = Table::from_rows(csv.lines().map(|line| line.split(',')))?;
+    let distance = table.column::<kind::Length>("distance")?;
+    assert_eq!(distance.iter().sum::<Length<f64>>(), 15.0 * KILOMETER);
+    Ok(())
+}
+```
+
+A quantity is written in SI units, `{"value":300.0,"unit":"s"}`, or as a text with `#[serde(with = "symplex::quantities::as_text")]`. NaN and the infinities are not written into a text format: that is an error. A value that can be missing is an `Option<Length<f64>>`.
+
+## Checking formulas
+
+A formula from a paper is a text, and its symbols have dimensions. `check_formulas` says for each formula whether both sides agree, and if not, which term is wrong:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::*;
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m: Mass, v: Velocity, g: Acceleration, h: Length, E: Energy);
+    let answers = check_formulas(&ctx, &["E = m*g*h + ½·m·v²", "E = m*g*h + v^2/2"]);
+    assert!(answers[0].is_ok());
+    let wrong = answers[1].as_ref().unwrap_err().to_string();
+    assert!(wrong.contains("the term 1/2*v^2 is a quantity in m²/s²"));
+
+    // A parsed formula becomes a quantity, with a check.
+    let height = Length::try_from_ex(&ctx.parse("v^2/(2*g)")?)?;
+    assert_eq!(height.name(), Some("Length"));
+    Ok(())
+}
+```
+
+A name that was declared with a dimension is that symbol in a text: `E` is the energy here, and Euler's number where nothing is declared. A symbol without a dimension is an error, never a pure number. `dimension_of`, `find_exponents` and `dimensionless_groups` answer the related questions. The check sees dimensions only: a wrong factor 2 or a wrong sign passes.
+
 ## What it does not do
 
 - Radians count as a pure number, so Planck's constant times an angular velocity passes as an energy, although it is too large by 2π.
-- `x * METER` takes any expression `x` for a number; what is inside is not checked.
-- Units that are known only at run time, such as the text `"9.81 m/s^2"` in a file, and vectors of quantities are not there yet.
+- `x * METER` takes any expression `x` for a number; what is inside is checked by `Length::try_from_ex(&x)` only.
+- Vectors and matrices of quantities are not there yet.
 - Decibels, pH and measurement uncertainties are not covered.
 
 The documentation of the module `symplex::quantities` has the full list, the tables of kinds and units, and the rules for printing.

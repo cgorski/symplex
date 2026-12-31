@@ -177,7 +177,9 @@ The [`symplex-build`](https://github.com/cgorski/symplex/tree/main/symplex-build
 
 ## Other outputs
 
-`to_latex()`, `pretty()`/`pretty_ascii()`, `to_json()`/`Context::from_json` (with the facts declared about its symbols), and plotting (`textplot`, `to_svg`, `to_tikz`, `plot_data`, `eval_table` — all `Result`). See `cargo run --example latex_output`.
+`to_latex()`, `pretty()`/`pretty_ascii()`, `to_json()`/`Context::from_json` (with the facts and dimensions declared about its symbols; the JSON of a certificate has them too), and plotting (`textplot`, `to_svg`, `to_tikz`, `plot_data`, `eval_table` — all `Result`). See `cargo run --example latex_output`.
+
+Who saves an expression in a format of their own takes `to_tree()` and, beside it, `declarations()`: the tree has only the names of the symbols, and `Context::declare` puts what was said about them into the other context. How physical quantities are saved is in [Files and tables](./quantities.md#files-and-tables).
 
 ## More targets and interchange
 

@@ -14,7 +14,21 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 
 ## 0.64 (this release)
 
-@@UNITS_BOOK@@
+- **New — quantities from text, files and tables.**  `"90 km/h".parse::<Velocity<f64>>()` reads a quantity and checks
+  its kind; a settings file may say `timeout = "5 min"`; a `Table` takes the units from its headers, `distance [km]`.
+  `AnyQuantity` and `AnyUnit` hold what is known only when the program runs.  Doubtful names such as `ton` are refused
+  with the choices.  This layer is experimental.  See [Physical Quantities](./guide/quantities.md#quantities-from-text).
+- **New — checking formulas.**  `check_formulas` and `dimension_of` find the dimension of a formula from its symbols, and
+  an error quotes the two terms that do not fit.
+- **Breaking — NaN in files.**  Writing a quantity that is NaN or infinite to JSON is an error; 0.63 wrote `null`, which
+  could not be read back.  TOML's `nan` and `inf` are refused too.  Use `Option<Length<f64>>` for a value that can be
+  missing.
+- **Breaking — a declared letter is the symbol.**  With a current `i` declared, `ctx.parse("R*i^2")` was computed with the
+  imaginary unit: −10 W for 40 W.  A name declared with a dimension is that symbol now, also `E`, `e` and `I`.
+- **Breaking, small.**  `abs()` of a temperature does not compile, and the grain is written `grain`, not `gr`.
+- **Fixed — certificates.**  Five provers "proved" `z^2 >= 0` for an imaginary `z`, and a certificate for all reals could
+  be put together from two halves of one side.  Both are refused.  The JSON of a certificate keeps what is declared
+  about its symbols.
 - **Breaking — `solve` with a parameter.**  Only roots that hold for every value the declarations allow are returned:
   `ln(a*x) + ln(x) = 1` for a positive `a` had a second root at which the left side is `1 + 2*pi*I`.  Without a
   declaration of `a` the call is an error that names the roots and their conditions.  Declare the parameters, or

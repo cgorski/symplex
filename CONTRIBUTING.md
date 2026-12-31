@@ -531,6 +531,28 @@ dimensions are written by one function, `base::dimension::write`.  An operator
 that is refused with a message is an impl in `src/quantities/refused.rs`,
 whose bound carries the text; its program is in `tests/ui_quantities/`.
 
+**A name that is read** comes from the row: its symbol, the ASCII form of it, and
+the name of the constant as a word.  `src/quantities/parse.rs` has only what a row
+cannot say: which prefixes a unit takes, other spellings, and the names with two
+meanings.  A new unit must not have the symbol of a prefix and another unit
+unless the test `no_two_readings` lists it.  When in doubt, a name is refused: an
+error is repaired by the reader, a wrong factor by nobody.
+
+At run time (`AnyUnit`, `AnyQuantity`, `src/quantities/any.rs`) the rules are those
+of the types, as tables of labels: a new rule for the types needs its line there.
+A function that wants a unit takes `impl NamesUnit`, so that a text, a unit of
+the types and an `AnyUnit` all do.  `AnyQuantity` alone is the fast one and
+`Velocity` alone the exact one; a signature that means the exact one says
+`AnyQuantity<Ex>`.
+
+**The dimension of an expression** is found by one pass, `Pass` in
+`src/quantities/check.rs`.  A new `ExprNode` needs its rule in `Pass::value`; without
+one it counts as a function of pure numbers.  A new node that binds a variable
+is found through `walk::binder`; its variable takes the dimension of the bounds
+unless the node says otherwise in `Pass::bind`.
+`tests/quantities/pint_formulas.tsv` is written by
+`scripts/gen_pint_formulas.py`: a formula is added there, not in the table.
+
 The symbol table keeps the dimension of a symbol beside its facts, under the
 same rule: `ContextInner::declare_with_dimension` adds and never changes, and
 another dimension is an error.  It keeps the dimension, not the kind: `f` in
@@ -538,7 +560,13 @@ hertz and `f` in radians per second are one symbol.  Code that copies symbols
 into another arena goes through `compact::transfer_subtree`, which takes facts
 and dimension along.  The words in the field `declarations` of the JSON of an
 expression are a format: a word keeps its meaning, and a new flag of `Props`
-needs a place in `WEAKEST_FIRST` (`src/base/assumptions.rs`).
+needs a place in `WEAKEST_FIRST` (`src/base/assumptions.rs`).  That field has one
+place in the code: it is written by `SavedDocument` and read by `read_document`
+or `read_data` (`src/output/tree.rs`), and a new saved form uses them.
+
+A certificate is about real variables: a new prover calls
+`serial::require_real`, and its `verify` asks `serial::not_real`
+(`src/domains/certificates.rs`).
 
 ---
 

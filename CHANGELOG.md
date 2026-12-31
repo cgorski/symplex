@@ -8,6 +8,112 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+### Breaking
+
+- **Writing a quantity that is NaN or infinite into a text format is an error,
+  and so is reading one.**  Before: `serde_json` wrote `{"value":null,"unit":"m"}`,
+  which could not be read back, and TOML wrote and read `nan` and `inf`.
+  After: `serde_json::to_string` and its like return an error, and one NaN in a
+  list stops the whole list.  Binary formats keep such values.  What to do:
+  give a field whose value can be missing the type `Option<Length<f64>>`, with
+  `None` where there is no value; replace `nan` in an existing TOML file.
+- **`Context::parse` reads a name that was declared with a dimension as that
+  symbol**, also `E`, `e`, `I` and `i`.  Before: with `i` declared as a current,
+  `ctx.parse("R*i^2")` was computed with the imaginary unit, and 10 Ω and 2 A
+  gave −10 W.  After: 40 W.  A name that is declared without a dimension, or
+  not at all, is read as before.  What to do: if you declare a quantity `E`
+  and mean Euler's number in a text, write `exp(1)`.
+- **`abs()` of a `Temperature` or an `AbsolutePressure` does not compile.**  A
+  place on a scale has no minus and no absolute value: the `abs()` of −20 °C
+  was still −20 °C.  What to do: `t.absolute()` is the height above absolute
+  zero, and a difference has its `abs()`.
+- **The grain is written `grain`** and no longer `gr`, which on many packages is
+  a gram.  What to do: nothing, unless a program compares the text.
+
+### Added
+
+- **Quantities from text.**  `"90 km/h".parse::<Velocity<f64>>()`, `"5 ft 6 in"`,
+  `"1 h 30 min"`, `"30 MPa·√m"`; exactly with `Acceleration::parse_in(&ctx,
+  "9.81 m/s^2")`, which is 981/100.  A text of another kind is an error that
+  names both: `"9.81 m/s^2" is an Acceleration (m/s²), expected a Velocity
+  (m/s)`.  Names with several meanings (`ton`, `mil`, `cal`, `gal`, `gr`, `cup`,
+  `degrees`, …) are refused with the choices and their sizes, and
+  `UnitNames::with` settles them for a program.  A decimal comma is refused
+  with both readings.  Whatever the module writes is read back.
+- **`AnyQuantity` and `AnyUnit`**: values and units whose kind is known only
+  when the program runs, with the rules of the types as errors at run time.
+  Where a unit is wanted, a text will do:
+
+  ```rust
+  use symplex::quantities::*;
+
+  let (mass, g): (AnyQuantity, AnyQuantity) = ("80 kg".parse()?, "9.81 m/s^2".parse()?);
+  let weight = mass.try_mul(&g)?;
+  assert_eq!(weight.show("lbf", 4)?, "176.4 lbf");
+  let weight: Force<f64> = weight.try_into()?;
+  ```
+
+  `AnyQuantity` is short for `AnyQuantity<f64>`; the exact one is
+  `AnyQuantity<Ex>`.  `UnitNames::of_dimension` lists the units for a menu, and
+  `"mi".parse::<Unit<kind::Length>>()` gives a unit for the types.
+- **Quantities in settings files**, as people write them: `timeout = "5 min"`,
+  `speed = "90 km/h"`, or a map with any unit of the kind,
+  `{"value":5,"unit":"km"}`; up to 0.63 only the SI unit was read.  A number
+  without a unit is an error that says what to write.  `#[serde(with =
+  "symplex::quantities::as_text")]` writes the text form.  `AnyQuantity` and
+  `AnyUnit` have serde too.
+- **`quantities::Column` and `quantities::Table`**: columns of measurements whose
+  headers name their units, `distance [km]`, `distance (km)` or `distance /
+  km`.  They give typed quantities, or an `AnyQuantity` each where only the
+  header tells the kind, and an empty cell is an error with its row.
+- **Checking formulas.**  `dimension_of(&expr)` finds the dimension of an
+  expression from the dimensions its symbols were declared with, and an error
+  quotes the two terms that do not fit: "in g*h*m + 1/2*v^2: the term 1/2*v^2 is
+  a quantity in m²/s², the term g*h*m is an energy (J)".  A symbol, a function
+  or a constant without a dimension is an error, never a pure number.  Roots
+  are exact, also cube roots, and a power that is a symbol may cancel:
+  `p1*V1^gamma = p2*V2^gamma`.
+  - `check_equation(&lhs, &rhs)`, and `check_formulas(&ctx, &["E = ½·m·v²", …])`
+    for a list of texts, with one answer for each; the signs of print (`·`, `²`,
+    `½`, `√`, `λ`) are read.
+  - `Quantity::try_from_ex(&expr)`, the checked way from an expression to a
+    quantity: `Energy::try_from_ex(&ctx.parse("m*g*h")?)`.  `x * METER` stays, for
+    an `x` that is a number.
+  - `Context::declare_dimension(name, dimension)`, for names that are known only
+    at run time and for functions `x(t)`.
+  - `find_exponents`: with which exponents is `m*v^a*r^b` a force?  One answer, a
+    family, or none.
+  - `dimensionless_groups`: `T^2*g/l` for the pendulum; Reynolds' number for `rho`,
+    `v`, `d`, `mu`.
+
+  Reading from text, `Column` and `Table`, and checking formulas are the layer
+  for run time.  It is experimental, also at 1.0.
+- **Units** `WATT_HOUR`, `DALTON`, `MILLIMETER_OF_MERCURY` and `WEEK`: 147 in all.
+- **`show(unit, digits)` for fast quantities**: `(5.0 * KILOMETER).show(MILE, 3)?`
+  is `3.11 mi`.
+- **`symplex::tree::Declarations`, `Expr::declarations` and `Context::declare`**:
+  what is declared about the symbols of an expression, to be saved beside its
+  `to_tree` and declared again in another context.  The five certificates have
+  `declarations()` too.
+
+### Fixed
+
+- **`prove_sos` and `prove_nonnegative_on_box`, `_on_halfline`, `_on_reals` and
+  `_on_polyhedron` "proved" `z^2 >= 0` for a `z` declared imaginary.**  They
+  return an error, and such a certificate does not verify.
+- **`RealLineCertificate::verify` and `from_data` accepted two halves on the same
+  side, and halves of two goals**, so that `x + 1 >= 0` on all reals passed.
+  They have to be one goal on both sides.
+- **The JSON of a certificate keeps what is declared about its symbols.**  A
+  certificate about a positive `x` was read back about a plain `x`.  Reading one
+  declares these facts, as `Context::from_json` does, once the certificate is
+  verified.  Files of earlier versions read as before, and earlier versions
+  skip the new field.
+- **A malformed number in the JSON of a certificate is refused.**  It was read as
+  0, and the certificate was checked with that.
+- **Two exponents of one base quantity in the JSON of a formula**,
+  `{"length":1,"length":2}`, were read as the last one; they are an error.
+
 ## [0.63.0] - 2026-12-31
 
 A release about physical quantities.  The new module `symplex::quantities`
