@@ -674,3 +674,82 @@ fn a_condition_on_a_part_that_is_not_real() {
     let v = at(formula, &["x"], &[-1.0]);
     assert!(v == 1.0 || v.is_nan(), "{v}");
 }
+
+/// A symbol named like a constant prints in quotes (`'i'`) since 0.66.0; compiled and generated functions take
+/// its bare name.  Oracle: `0.5^2 + 2*3*4 + cos(0.5)` = 25.127582561890373.
+#[test]
+fn an_argument_may_be_called_like_a_constant() {
+    let ctx = Context::new();
+    let symbols = ["i", "e", "pi"].map(|name| ctx.symbol(name));
+    let [i, e, pi] = &symbols;
+    let f = i.powi(2) + 2 * e * pi + i.cos();
+    let text = f.to_string();
+    assert!(
+        ["'i'", "'e'", "'pi'"].iter().all(|n| text.contains(n)),
+        "{text}"
+    );
+    let names = symbols
+        .iter()
+        .map(|s| s.as_symbol().unwrap().name())
+        .collect::<Vec<_>>();
+    let args = names.iter().map(String::as_str).collect::<Vec<_>>();
+    assert_eq!(args, ["i", "e", "pi"]);
+    let right = 25.127582561890373;
+    everywhere(
+        "constants",
+        &text,
+        &args,
+        &[&[0.5, 3.0, 4.0]],
+        &[right],
+        4.0,
+    );
+    let python = [
+        f.to_python_fn("f", &args),
+        f.to_numpy_fn("f", &args),
+        f.to_julia_fn("f", &args),
+    ];
+    for code in python {
+        let code = code.unwrap();
+        assert!(code.contains("f(i, e, pi)"), "{code}");
+        assert!(!code.contains("'i'") && !code.contains("'pi'"), "{code}");
+    }
+}
+
+/// The integral of `1/(a*x^2 + b*(1 - x^2))` over `[0, 1]` has three branches since 0.66.0, one of them at
+/// `a = b` only: every back end and every printer takes it.  Oracle: mpmath 1.3, `quad` at 30 digits.
+#[test]
+fn an_integral_in_branches_is_compiled_and_printed() {
+    let ctx = Context::new();
+    for name in ["a", "b"] {
+        ctx.symbol_with(name, &[Assumption::Positive]).unwrap();
+    }
+    let v = ctx
+        .parse("1/(a*x^2 + b*(1 - x^2))")
+        .unwrap()
+        .try_integrate_definite(&ctx.symbol("x"), &ctx.zero(), &ctx.one())
+        .unwrap();
+    let points: [&[f64]; 3] = [&[3.0, 2.0], &[2.0, 3.0], &[2.0, 2.0]];
+    let right = [0.435_209_875_683_551_6, 0.380_172_998_150_473_2, 0.5];
+    let args = ["a", "b"];
+    let f = v.compile(&args).unwrap();
+    let compiled = points.iter().map(|p| f.call(p)).collect::<Vec<_>>();
+    let rust = run(
+        "rustc",
+        "branches",
+        &v.to_rust_fn("f", &args).unwrap(),
+        &points,
+    );
+    let c = run("cc", "branches", &v.to_c_fn("f", &args).unwrap(), &points);
+    for (name, values) in [("compile", Some(compiled)), ("Rust", rust), ("C", c)] {
+        for (value, right) in values.iter().flatten().zip(right) {
+            assert!(
+                ulps(*value, right) <= 8.0,
+                "{name}: {value:e}, right {right:e}"
+            );
+        }
+    }
+    assert_eq!(ctx.parse(&v.to_string()).unwrap(), v);
+    assert!(v.to_latex().contains(r"\begin{cases}"));
+    assert!(v.to_mathml().is_ok());
+    assert!(v.to_tree().is_ok());
+}

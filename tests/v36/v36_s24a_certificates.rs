@@ -465,3 +465,34 @@ fn a_goal_that_is_no_sum_of_squares_is_no_invalid_argument() {
             .is_unknown()
     );
 }
+
+/// A symbol named like a constant prints as `'i'` since 0.66.0; the theorem has its bare name, in the binder, in the
+/// names of the hypotheses and in the goal.  Oracle: by eye.
+#[test]
+fn a_variable_named_like_a_constant_has_its_bare_name_in_lean() {
+    let ctx = Context::new();
+    let (i, e) = (ctx.symbol("i"), ctx.symbol("e"));
+    let unit = |v: &Ex| BoxBound {
+        var: v.clone(),
+        lo: ctx.int(0),
+        hi: ctx.int(1),
+    };
+    let half = prove_nonnegative_on_halfline(&(&i - 1), &i, &ctx.int(1), Ray::AtLeast, 2).unwrap();
+    let on_box = prove_nonnegative_on_box(&(&i + &e), &[unit(&i), unit(&e)], 1).unwrap();
+    let square = prove_sos(&e.powi(2), std::slice::from_ref(&e), &SosOpts::default()).unwrap();
+    for (lean, binder) in [
+        (half.certificate().unwrap().to_lean("t").unwrap(), "(i : ℝ)"),
+        (
+            on_box.certificate().unwrap().to_lean("t").unwrap(),
+            "(i e : ℝ)",
+        ),
+        (
+            square.certificate().unwrap().to_lean("t").unwrap(),
+            "(e : ℝ)",
+        ),
+    ] {
+        assert!(lean.contains(binder), "{lean}");
+        assert!(!lean.contains("'i'") && !lean.contains("'e'"), "{lean}");
+        assert!(!lean.contains("«"), "{lean}");
+    }
+}
