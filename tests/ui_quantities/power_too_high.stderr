@@ -2,6 +2,6 @@ error[E0277]: this power is beyond ±16
  --> tests/ui_quantities/power_too_high.rs:9:27
   |
 9 |     let _ = l.pow::<10>().pow::<2>();
-  |                           ^^^ the exponent `symplex::quantities::num::P10` times `symplex::quantities::num::Exp<2>` is out of range
+  |                           ^^^ the exponent `symplex::quantities::exponent::P10` times `symplex::quantities::exponent::Exp<2>` is out of range
   |
-  = help: the trait `symplex::quantities::num::NumPow<symplex::quantities::num::Exp<2>>` is not implemented for `symplex::quantities::num::P10`
+  = help: the trait `symplex::quantities::exponent::NumPow<symplex::quantities::exponent::Exp<2>>` is not implemented for `symplex::quantities::exponent::P10`

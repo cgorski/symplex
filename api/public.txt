@@ -5159,8 +5159,8 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::choo
 method   <K> symplex::quantities::Quantity<K, f64>::clamp(self, low: Self, high: Self) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::compile<A: CompileArgs>(&self, args: A) -> Result<CompiledQuantity<<A as CompileArgs>::Values, K>, SymplexError>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::cos(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: symplex::quantities::kinds::PureNumber
-method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::Frequency, V>::cycles(q: Quantity<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, V>) -> Self
-method   <V: Storage> symplex::quantities::Quantity<Activity, V>::decays(q: Quantity<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, V>) -> Self
+method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::Frequency, V>::cycles(q: Quantity<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
+method   <V: Storage> symplex::quantities::Quantity<Activity, V>::decays(q: Quantity<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::diff<X: QuantityKind>(&self, var: &Quantity<X>) -> Quantity<<<K as QuantityKind>::Dim as DimDiv<<X as QuantityKind>::Dim>>::Out> where <K as QuantityKind>::Dim: DimDiv<<X as QuantityKind>::Dim>  #[must_use]
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::dimension() -> DimValue
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::equals<B>(&self, other: &Quantity<B>) -> Truth where K: Compatible<B>
@@ -5186,8 +5186,8 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::numb
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::of<A: Compatible<K>>(q: Quantity<A, V>) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::piecewise(arms: &[(&Self, &BoolEx)]) -> Result<Self, SymplexError>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::pow<const N: i8>(&self) -> Quantity<<<K as QuantityKind>::Dim as DimPow<Exp<N>>>::Out, V> where K: Factor, <K as QuantityKind>::Dim: DimPow<Exp<N>>
-method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularAcceleration, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, V>) -> Self
-method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularVelocity, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, V>) -> Self
+method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularAcceleration, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
+method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularVelocity, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::scaled(&self, by: &V) -> Self where K: Factor
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::show<U>(&self, unit: Unit<U>, digits: u32) -> Result<String, SymplexError> where K: MeasuredIn<U>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::si(&self) -> &V
@@ -5408,637 +5408,637 @@ struct   symplex::quantities::class::Plain  [unit]
 impls    symplex::quantities::class::Plain: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::class::Twin  [unit]
 impls    symplex::quantities::class::Twin: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+mod      symplex::quantities::exponent  #[doc(hidden)]
+struct   symplex::quantities::exponent::Exp<const E: i8>  [unit]
+impl     IntExp for symplex::quantities::exponent::Exp<-10> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-11> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-12> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-1> { type T = NInt<UInt<UTerm, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-2> { type T = NInt<UInt<UInt<UTerm, B1>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-3> { type T = NInt<UInt<UInt<UTerm, B1>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-4> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-5> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-6> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-7> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-8> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<-9> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<0> { type T = typenum::int::Z0 }
+impl     IntExp for symplex::quantities::exponent::Exp<10> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<11> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<12> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<1> { type T = PInt<UInt<UTerm, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<2> { type T = PInt<UInt<UInt<UTerm, B1>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<3> { type T = PInt<UInt<UInt<UTerm, B1>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<4> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<5> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<6> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<7> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
+impl     IntExp for symplex::quantities::exponent::Exp<8> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
+impl     IntExp for symplex::quantities::exponent::Exp<9> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
+impl     <const E: i8> RefUnwindSafe for symplex::quantities::exponent::Exp<E>
+impl     <const E: i8> Send for symplex::quantities::exponent::Exp<E>
+impl     <const E: i8> Sync for symplex::quantities::exponent::Exp<E>
+impl     <const E: i8> Unpin for symplex::quantities::exponent::Exp<E>
+impl     <const E: i8> UnwindSafe for symplex::quantities::exponent::Exp<E>
+trait    symplex::quantities::exponent::IntExp  [dyn-compatible]
+type     symplex::quantities::exponent::IntExp::T: typenum::marker_traits::Integer  [required]
+struct   symplex::quantities::exponent::N1  [unit]
+impl     Named for symplex::quantities::exponent::N1 { type T = NInt<UInt<UInt<UTerm, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N1 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N1 { type Out = N1_2 }
+impls    symplex::quantities::exponent::N1: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N10  [unit]
+impl     Named for symplex::quantities::exponent::N10 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N10 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N10 { type Out = symplex::quantities::exponent::N5 }
+impls    symplex::quantities::exponent::N10: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N11  [unit]
+impl     Named for symplex::quantities::exponent::N11 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N11 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N11 { type Out = N11_2 }
+impls    symplex::quantities::exponent::N11: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N11_2  [unit]
+impl     Named for symplex::quantities::exponent::N11_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N11_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N11_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N12  [unit]
+impl     Named for symplex::quantities::exponent::N12 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N12 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N12 { type Out = symplex::quantities::exponent::N6 }
+impls    symplex::quantities::exponent::N12: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N13  [unit]
+impl     Named for symplex::quantities::exponent::N13 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N13 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N13 { type Out = N13_2 }
+impls    symplex::quantities::exponent::N13: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N13_2  [unit]
+impl     Named for symplex::quantities::exponent::N13_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N13_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N13_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N14  [unit]
+impl     Named for symplex::quantities::exponent::N14 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N14 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N14 { type Out = symplex::quantities::exponent::N7 }
+impls    symplex::quantities::exponent::N14: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N15  [unit]
+impl     Named for symplex::quantities::exponent::N15 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N15 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N15 { type Out = N15_2 }
+impls    symplex::quantities::exponent::N15: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N15_2  [unit]
+impl     Named for symplex::quantities::exponent::N15_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N15_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N15_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N16  [unit]
+impl     Named for symplex::quantities::exponent::N16 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N16 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N16 { type Out = symplex::quantities::exponent::N8 }
+impls    symplex::quantities::exponent::N16: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N17_2  [unit]
+impl     Named for symplex::quantities::exponent::N17_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N17_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N17_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N19_2  [unit]
+impl     Named for symplex::quantities::exponent::N19_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N19_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N19_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N1_2  [unit]
+impl     Named for symplex::quantities::exponent::N1_2 { type T = NInt<UInt<UTerm, B1>> }
+impl     Num for symplex::quantities::exponent::N1_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N1_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N2  [unit]
+impl     Named for symplex::quantities::exponent::N2 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N2 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N2 { type Out = symplex::quantities::exponent::N1 }
+impls    symplex::quantities::exponent::N2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N21_2  [unit]
+impl     Named for symplex::quantities::exponent::N21_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N21_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N21_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N23_2  [unit]
+impl     Named for symplex::quantities::exponent::N23_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N23_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N23_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N25_2  [unit]
+impl     Named for symplex::quantities::exponent::N25_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N25_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N25_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N27_2  [unit]
+impl     Named for symplex::quantities::exponent::N27_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N27_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N27_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N29_2  [unit]
+impl     Named for symplex::quantities::exponent::N29_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N29_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N29_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N3  [unit]
+impl     Named for symplex::quantities::exponent::N3 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N3 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N3 { type Out = N3_2 }
+impls    symplex::quantities::exponent::N3: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N31_2  [unit]
+impl     Named for symplex::quantities::exponent::N31_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N31_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N31_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N3_2  [unit]
+impl     Named for symplex::quantities::exponent::N3_2 { type T = NInt<UInt<UInt<UTerm, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N3_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N3_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N4  [unit]
+impl     Named for symplex::quantities::exponent::N4 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N4 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N4 { type Out = symplex::quantities::exponent::N2 }
+impls    symplex::quantities::exponent::N4: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N5  [unit]
+impl     Named for symplex::quantities::exponent::N5 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N5 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N5 { type Out = N5_2 }
+impls    symplex::quantities::exponent::N5: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N5_2  [unit]
+impl     Named for symplex::quantities::exponent::N5_2 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N5_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N5_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N6  [unit]
+impl     Named for symplex::quantities::exponent::N6 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N6 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N6 { type Out = symplex::quantities::exponent::N3 }
+impls    symplex::quantities::exponent::N6: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N7  [unit]
+impl     Named for symplex::quantities::exponent::N7 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N7 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N7 { type Out = N7_2 }
+impls    symplex::quantities::exponent::N7: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N7_2  [unit]
+impl     Named for symplex::quantities::exponent::N7_2 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::N7_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N7_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N8  [unit]
+impl     Named for symplex::quantities::exponent::N8 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::N8 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N8 { type Out = symplex::quantities::exponent::N4 }
+impls    symplex::quantities::exponent::N8: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N9  [unit]
+impl     Named for symplex::quantities::exponent::N9 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::N9 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::N9 { type Out = N9_2 }
+impls    symplex::quantities::exponent::N9: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::N9_2  [unit]
+impl     Named for symplex::quantities::exponent::N9_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::N9_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::N9_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+trait    symplex::quantities::exponent::Named: Num
+type     symplex::quantities::exponent::Named::T: typenum::marker_traits::Integer  [required]
+trait    symplex::quantities::exponent::Num: 'static
+const    symplex::quantities::exponent::Num::HALVES: i8  [required]
+trait    symplex::quantities::exponent::NumAdd<B>: Num
+type     symplex::quantities::exponent::NumAdd::Out: Num  [required]
+impl     <A, B> NumAdd<B> for A where A: Named<T: Add<<B as Named>::T, Output: ToNum>>, B: Named { type Out = <<<A as Named>::T as Add<<B as Named>::T>>::Output as ToNum>::N }
+trait    symplex::quantities::exponent::NumPow<E>: Num
+type     symplex::quantities::exponent::NumPow::Out: Num  [required]
+impl     <A, E> NumPow<E> for A where A: Named<T: Mul<<E as IntExp>::T, Output: ToNum>>, E: IntExp { type Out = <<<A as Named>::T as Mul<<E as IntExp>::T>>::Output as ToNum>::N }
+trait    symplex::quantities::exponent::NumRoot: Num
+type     symplex::quantities::exponent::NumRoot::Out: Num  [required]
+trait    symplex::quantities::exponent::NumSub<B>: Num
+type     symplex::quantities::exponent::NumSub::Out: Num  [required]
+impl     <A, B> NumSub<B> for A where A: Named<T: Sub<<B as Named>::T, Output: ToNum>>, B: Named { type Out = <<<A as Named>::T as Sub<<B as Named>::T>>::Output as ToNum>::N }
+struct   symplex::quantities::exponent::P1  [unit]
+impl     Named for symplex::quantities::exponent::P1 { type T = PInt<UInt<UInt<UTerm, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P1 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P1 { type Out = P1_2 }
+impls    symplex::quantities::exponent::P1: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P10  [unit]
+impl     Named for symplex::quantities::exponent::P10 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P10 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P10 { type Out = symplex::quantities::exponent::P5 }
+impls    symplex::quantities::exponent::P10: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P11  [unit]
+impl     Named for symplex::quantities::exponent::P11 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P11 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P11 { type Out = P11_2 }
+impls    symplex::quantities::exponent::P11: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P11_2  [unit]
+impl     Named for symplex::quantities::exponent::P11_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P11_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P11_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P12  [unit]
+impl     Named for symplex::quantities::exponent::P12 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P12 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P12 { type Out = symplex::quantities::exponent::P6 }
+impls    symplex::quantities::exponent::P12: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P13  [unit]
+impl     Named for symplex::quantities::exponent::P13 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P13 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P13 { type Out = P13_2 }
+impls    symplex::quantities::exponent::P13: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P13_2  [unit]
+impl     Named for symplex::quantities::exponent::P13_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P13_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P13_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P14  [unit]
+impl     Named for symplex::quantities::exponent::P14 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P14 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P14 { type Out = symplex::quantities::exponent::P7 }
+impls    symplex::quantities::exponent::P14: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P15  [unit]
+impl     Named for symplex::quantities::exponent::P15 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P15 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P15 { type Out = P15_2 }
+impls    symplex::quantities::exponent::P15: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P15_2  [unit]
+impl     Named for symplex::quantities::exponent::P15_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P15_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P15_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P16  [unit]
+impl     Named for symplex::quantities::exponent::P16 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P16 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P16 { type Out = symplex::quantities::exponent::P8 }
+impls    symplex::quantities::exponent::P16: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P17_2  [unit]
+impl     Named for symplex::quantities::exponent::P17_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P17_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P17_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P19_2  [unit]
+impl     Named for symplex::quantities::exponent::P19_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P19_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P19_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P1_2  [unit]
+impl     Named for symplex::quantities::exponent::P1_2 { type T = PInt<UInt<UTerm, B1>> }
+impl     Num for symplex::quantities::exponent::P1_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P1_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P2  [unit]
+impl     Named for symplex::quantities::exponent::P2 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P2 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P2 { type Out = symplex::quantities::exponent::P1 }
+impls    symplex::quantities::exponent::P2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P21_2  [unit]
+impl     Named for symplex::quantities::exponent::P21_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P21_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P21_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P23_2  [unit]
+impl     Named for symplex::quantities::exponent::P23_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P23_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P23_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P25_2  [unit]
+impl     Named for symplex::quantities::exponent::P25_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P25_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P25_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P27_2  [unit]
+impl     Named for symplex::quantities::exponent::P27_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P27_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P27_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P29_2  [unit]
+impl     Named for symplex::quantities::exponent::P29_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P29_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P29_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P3  [unit]
+impl     Named for symplex::quantities::exponent::P3 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P3 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P3 { type Out = P3_2 }
+impls    symplex::quantities::exponent::P3: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P31_2  [unit]
+impl     Named for symplex::quantities::exponent::P31_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P31_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P31_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P3_2  [unit]
+impl     Named for symplex::quantities::exponent::P3_2 { type T = PInt<UInt<UInt<UTerm, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P3_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P3_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P4  [unit]
+impl     Named for symplex::quantities::exponent::P4 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P4 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P4 { type Out = symplex::quantities::exponent::P2 }
+impls    symplex::quantities::exponent::P4: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P5  [unit]
+impl     Named for symplex::quantities::exponent::P5 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P5 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P5 { type Out = P5_2 }
+impls    symplex::quantities::exponent::P5: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P5_2  [unit]
+impl     Named for symplex::quantities::exponent::P5_2 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P5_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P5_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P6  [unit]
+impl     Named for symplex::quantities::exponent::P6 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P6 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P6 { type Out = symplex::quantities::exponent::P3 }
+impls    symplex::quantities::exponent::P6: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P7  [unit]
+impl     Named for symplex::quantities::exponent::P7 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P7 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P7 { type Out = P7_2 }
+impls    symplex::quantities::exponent::P7: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P7_2  [unit]
+impl     Named for symplex::quantities::exponent::P7_2 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
+impl     Num for symplex::quantities::exponent::P7_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P7_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P8  [unit]
+impl     Named for symplex::quantities::exponent::P8 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>> }
+impl     Num for symplex::quantities::exponent::P8 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P8 { type Out = symplex::quantities::exponent::P4 }
+impls    symplex::quantities::exponent::P8: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P9  [unit]
+impl     Named for symplex::quantities::exponent::P9 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B0>> }
+impl     Num for symplex::quantities::exponent::P9 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::P9 { type Out = P9_2 }
+impls    symplex::quantities::exponent::P9: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+struct   symplex::quantities::exponent::P9_2  [unit]
+impl     Named for symplex::quantities::exponent::P9_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
+impl     Num for symplex::quantities::exponent::P9_2 { const HALVES: i8 }
+impls    symplex::quantities::exponent::P9_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+trait    symplex::quantities::exponent::ToNum  [dyn-compatible]
+type     symplex::quantities::exponent::ToNum::N: Num  [required]
+impl     ToNum for N17 { type N = N17_2 }
+impl     ToNum for N18 { type N = symplex::quantities::exponent::N9 }
+impl     ToNum for N19 { type N = N19_2 }
+impl     ToNum for N20 { type N = symplex::quantities::exponent::N10 }
+impl     ToNum for N21 { type N = N21_2 }
+impl     ToNum for N22 { type N = symplex::quantities::exponent::N11 }
+impl     ToNum for N23 { type N = N23_2 }
+impl     ToNum for N24 { type N = symplex::quantities::exponent::N12 }
+impl     ToNum for N25 { type N = N25_2 }
+impl     ToNum for N26 { type N = symplex::quantities::exponent::N13 }
+impl     ToNum for N27 { type N = N27_2 }
+impl     ToNum for N28 { type N = symplex::quantities::exponent::N14 }
+impl     ToNum for N29 { type N = N29_2 }
+impl     ToNum for N30 { type N = symplex::quantities::exponent::N15 }
+impl     ToNum for N31 { type N = N31_2 }
+impl     ToNum for N32 { type N = symplex::quantities::exponent::N16 }
+impl     ToNum for P17 { type N = P17_2 }
+impl     ToNum for P18 { type N = symplex::quantities::exponent::P9 }
+impl     ToNum for P19 { type N = P19_2 }
+impl     ToNum for P20 { type N = symplex::quantities::exponent::P10 }
+impl     ToNum for P21 { type N = P21_2 }
+impl     ToNum for P22 { type N = symplex::quantities::exponent::P11 }
+impl     ToNum for P23 { type N = P23_2 }
+impl     ToNum for P24 { type N = symplex::quantities::exponent::P12 }
+impl     ToNum for P25 { type N = P25_2 }
+impl     ToNum for P26 { type N = symplex::quantities::exponent::P13 }
+impl     ToNum for P27 { type N = P27_2 }
+impl     ToNum for P28 { type N = symplex::quantities::exponent::P14 }
+impl     ToNum for P29 { type N = P29_2 }
+impl     ToNum for P30 { type N = symplex::quantities::exponent::P15 }
+impl     ToNum for P31 { type N = P31_2 }
+impl     ToNum for P32 { type N = symplex::quantities::exponent::P16 }
+impl     ToNum for typenum::gen::consts::N1 { type N = N1_2 }
+impl     ToNum for typenum::gen::consts::N10 { type N = symplex::quantities::exponent::N5 }
+impl     ToNum for typenum::gen::consts::N11 { type N = N11_2 }
+impl     ToNum for typenum::gen::consts::N12 { type N = symplex::quantities::exponent::N6 }
+impl     ToNum for typenum::gen::consts::N13 { type N = N13_2 }
+impl     ToNum for typenum::gen::consts::N14 { type N = symplex::quantities::exponent::N7 }
+impl     ToNum for typenum::gen::consts::N15 { type N = N15_2 }
+impl     ToNum for typenum::gen::consts::N16 { type N = symplex::quantities::exponent::N8 }
+impl     ToNum for typenum::gen::consts::N2 { type N = symplex::quantities::exponent::N1 }
+impl     ToNum for typenum::gen::consts::N3 { type N = N3_2 }
+impl     ToNum for typenum::gen::consts::N4 { type N = symplex::quantities::exponent::N2 }
+impl     ToNum for typenum::gen::consts::N5 { type N = N5_2 }
+impl     ToNum for typenum::gen::consts::N6 { type N = symplex::quantities::exponent::N3 }
+impl     ToNum for typenum::gen::consts::N7 { type N = N7_2 }
+impl     ToNum for typenum::gen::consts::N8 { type N = symplex::quantities::exponent::N4 }
+impl     ToNum for typenum::gen::consts::N9 { type N = N9_2 }
+impl     ToNum for typenum::gen::consts::P1 { type N = P1_2 }
+impl     ToNum for typenum::gen::consts::P10 { type N = symplex::quantities::exponent::P5 }
+impl     ToNum for typenum::gen::consts::P11 { type N = P11_2 }
+impl     ToNum for typenum::gen::consts::P12 { type N = symplex::quantities::exponent::P6 }
+impl     ToNum for typenum::gen::consts::P13 { type N = P13_2 }
+impl     ToNum for typenum::gen::consts::P14 { type N = symplex::quantities::exponent::P7 }
+impl     ToNum for typenum::gen::consts::P15 { type N = P15_2 }
+impl     ToNum for typenum::gen::consts::P16 { type N = symplex::quantities::exponent::P8 }
+impl     ToNum for typenum::gen::consts::P2 { type N = symplex::quantities::exponent::P1 }
+impl     ToNum for typenum::gen::consts::P3 { type N = P3_2 }
+impl     ToNum for typenum::gen::consts::P4 { type N = symplex::quantities::exponent::P2 }
+impl     ToNum for typenum::gen::consts::P5 { type N = P5_2 }
+impl     ToNum for typenum::gen::consts::P6 { type N = symplex::quantities::exponent::P3 }
+impl     ToNum for typenum::gen::consts::P7 { type N = P7_2 }
+impl     ToNum for typenum::gen::consts::P8 { type N = symplex::quantities::exponent::P4 }
+impl     ToNum for typenum::gen::consts::P9 { type N = P9_2 }
+impl     ToNum for typenum::int::Z0 { type N = symplex::quantities::exponent::Z0 }
+struct   symplex::quantities::exponent::Z0  [unit]
+impl     Named for symplex::quantities::exponent::Z0 { type T = typenum::int::Z0 }
+impl     Num for symplex::quantities::exponent::Z0 { const HALVES: i8 }
+impl     NumRoot for symplex::quantities::exponent::Z0 { type Out = symplex::quantities::exponent::Z0 }
+impls    symplex::quantities::exponent::Z0: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 mod      symplex::quantities::kind
 struct   symplex::quantities::kind::AbsolutePressure  [unit]
 impl     Point for symplex::quantities::kind::AbsolutePressure { type AboveZero = symplex::quantities::kind::Pressure; type Difference = symplex::quantities::kind::Pressure }
-impl     QuantityKind for symplex::quantities::kind::AbsolutePressure { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Absolute; type Dim = symplex::quantities::Dim<symplex::quantities::num::N1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::AbsolutePressure { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Absolute; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::AbsolutePressure: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::AbsorbedDose  [unit]
-impl     QuantityKind for symplex::quantities::kind::AbsorbedDose { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::AbsorbedDose { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::AbsorbedDose: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Acceleration  [unit]
-impl     QuantityKind for symplex::quantities::kind::Acceleration { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Acceleration { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Acceleration: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Action  [unit]
-impl     QuantityKind for symplex::quantities::kind::Action { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Action { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Action: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Activity  [unit]
-impl     QuantityKind for symplex::quantities::kind::Activity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Activity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Activity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Amount  [unit]
-impl     QuantityKind for symplex::quantities::kind::Amount { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Amount { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Amount: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Angle  [unit]
-impl     QuantityKind for symplex::quantities::kind::Angle { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Angle { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Angle: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::AngularAcceleration  [unit]
-impl     QuantityKind for symplex::quantities::kind::AngularAcceleration { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::AngularAcceleration { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::AngularAcceleration: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::AngularMomentum  [unit]
-impl     QuantityKind for symplex::quantities::kind::AngularMomentum { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::AngularMomentum { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::AngularMomentum: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::AngularVelocity  [unit]
-impl     QuantityKind for symplex::quantities::kind::AngularVelocity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::AngularVelocity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::AngularVelocity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Area  [unit]
-impl     QuantityKind for symplex::quantities::kind::Area { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Area { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Area: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Capacitance  [unit]
-impl     QuantityKind for symplex::quantities::kind::Capacitance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N2, symplex::quantities::num::N1, symplex::quantities::num::P4, symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Capacitance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N2, symplex::quantities::exponent::N1, symplex::quantities::exponent::P4, symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Capacitance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::CatalyticActivity  [unit]
-impl     QuantityKind for symplex::quantities::kind::CatalyticActivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::CatalyticActivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::CatalyticActivity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Charge  [unit]
-impl     QuantityKind for symplex::quantities::kind::Charge { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Charge { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Charge: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Concentration  [unit]
-impl     QuantityKind for symplex::quantities::kind::Concentration { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Concentration { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Concentration: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Conductance  [unit]
-impl     QuantityKind for symplex::quantities::kind::Conductance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N2, symplex::quantities::num::N1, symplex::quantities::num::P3, symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Conductance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N2, symplex::quantities::exponent::N1, symplex::quantities::exponent::P3, symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Conductance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Current  [unit]
-impl     QuantityKind for symplex::quantities::kind::Current { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Current { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Current: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Damping  [unit]
-impl     QuantityKind for symplex::quantities::kind::Damping { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Damping { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Damping: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Density  [unit]
-impl     QuantityKind for symplex::quantities::kind::Density { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N3, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Density { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N3, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Density: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Diffusivity  [unit]
-impl     QuantityKind for symplex::quantities::kind::Diffusivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Diffusivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Diffusivity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::DoseEquivalent  [unit]
-impl     QuantityKind for symplex::quantities::kind::DoseEquivalent { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::DoseEquivalent { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::DoseEquivalent: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::DynamicViscosity  [unit]
-impl     QuantityKind for symplex::quantities::kind::DynamicViscosity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N1, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::DynamicViscosity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::DynamicViscosity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::ElectricField  [unit]
-impl     QuantityKind for symplex::quantities::kind::ElectricField { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::ElectricField { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::ElectricField: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Energy  [unit]
-impl     QuantityKind for symplex::quantities::kind::Energy { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Energy { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Energy: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::EnergyDensity  [unit]
-impl     QuantityKind for symplex::quantities::kind::EnergyDensity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::EnergyDensity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::EnergyDensity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Entropy  [unit]
-impl     QuantityKind for symplex::quantities::kind::Entropy { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Entropy { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Entropy: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Force  [unit]
-impl     QuantityKind for symplex::quantities::kind::Force { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Force { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Force: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::FractureToughness  [unit]
-impl     QuantityKind for symplex::quantities::kind::FractureToughness { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<N1_2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::FractureToughness { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<N1_2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::FractureToughness: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Frequency  [unit]
-impl     QuantityKind for symplex::quantities::kind::Frequency { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Frequency { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Twin; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Frequency: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::HeatCapacity  [unit]
-impl     QuantityKind for symplex::quantities::kind::HeatCapacity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::HeatCapacity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::HeatCapacity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::HeatFlux  [unit]
-impl     QuantityKind for symplex::quantities::kind::HeatFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::HeatFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::HeatFlux: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::HeatTransferCoefficient  [unit]
-impl     QuantityKind for symplex::quantities::kind::HeatTransferCoefficient { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::HeatTransferCoefficient { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::HeatTransferCoefficient: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Illuminance  [unit]
-impl     QuantityKind for symplex::quantities::kind::Illuminance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1> }
+impl     QuantityKind for symplex::quantities::kind::Illuminance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1> }
 impls    symplex::quantities::kind::Illuminance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Inductance  [unit]
-impl     QuantityKind for symplex::quantities::kind::Inductance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Inductance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Inductance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Jerk  [unit]
-impl     QuantityKind for symplex::quantities::kind::Jerk { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Jerk { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Jerk: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::KinematicViscosity  [unit]
-impl     QuantityKind for symplex::quantities::kind::KinematicViscosity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::KinematicViscosity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::KinematicViscosity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Length  [unit]
-impl     QuantityKind for symplex::quantities::kind::Length { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Length { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Length: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Luminance  [unit]
-impl     QuantityKind for symplex::quantities::kind::Luminance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1> }
+impl     QuantityKind for symplex::quantities::kind::Luminance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1> }
 impls    symplex::quantities::kind::Luminance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::LuminousFlux  [unit]
-impl     QuantityKind for symplex::quantities::kind::LuminousFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1> }
+impl     QuantityKind for symplex::quantities::kind::LuminousFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1> }
 impls    symplex::quantities::kind::LuminousFlux: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::LuminousIntensity  [unit]
-impl     QuantityKind for symplex::quantities::kind::LuminousIntensity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1> }
+impl     QuantityKind for symplex::quantities::kind::LuminousIntensity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1> }
 impls    symplex::quantities::kind::LuminousIntensity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MagneticFlux  [unit]
-impl     QuantityKind for symplex::quantities::kind::MagneticFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::MagneticFlux { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::MagneticFlux: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MagneticFluxDensity  [unit]
-impl     QuantityKind for symplex::quantities::kind::MagneticFluxDensity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::MagneticFluxDensity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::MagneticFluxDensity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Mass  [unit]
-impl     QuantityKind for symplex::quantities::kind::Mass { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Mass { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Mass: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MassFlow  [unit]
-impl     QuantityKind for symplex::quantities::kind::MassFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::MassFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::MassFlow: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MolarFlow  [unit]
-impl     QuantityKind for symplex::quantities::kind::MolarFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::MolarFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::MolarFlow: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MolarMass  [unit]
-impl     QuantityKind for symplex::quantities::kind::MolarMass { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::MolarMass { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::MolarMass: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::MomentOfInertia  [unit]
-impl     QuantityKind for symplex::quantities::kind::MomentOfInertia { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::MomentOfInertia { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::MomentOfInertia: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Momentum  [unit]
-impl     QuantityKind for symplex::quantities::kind::Momentum { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Momentum { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Momentum: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Permeability  [unit]
-impl     QuantityKind for symplex::quantities::kind::Permeability { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Permeability { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Permeability: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Permittivity  [unit]
-impl     QuantityKind for symplex::quantities::kind::Permittivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N3, symplex::quantities::num::N1, symplex::quantities::num::P4, symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Permittivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N3, symplex::quantities::exponent::N1, symplex::quantities::exponent::P4, symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Permittivity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Power  [unit]
-impl     QuantityKind for symplex::quantities::kind::Power { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Power { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Power: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Pressure  [unit]
-impl     QuantityKind for symplex::quantities::kind::Pressure { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Pressure { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Pressure: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Ratio  [unit]
-impl     QuantityKind for symplex::quantities::kind::Ratio { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Ratio { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Ratio: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Resistance  [unit]
-impl     QuantityKind for symplex::quantities::kind::Resistance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Resistance { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Resistance: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Resistivity  [unit]
-impl     QuantityKind for symplex::quantities::kind::Resistivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P3, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Resistivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P3, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Resistivity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::SolidAngle  [unit]
-impl     QuantityKind for symplex::quantities::kind::SolidAngle { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::SolidAngle { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::SolidAngle: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::SpecificEnergy  [unit]
-impl     QuantityKind for symplex::quantities::kind::SpecificEnergy { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::SpecificEnergy { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::SpecificEnergy: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::SpecificHeatCapacity  [unit]
-impl     QuantityKind for symplex::quantities::kind::SpecificHeatCapacity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::Z0, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::SpecificHeatCapacity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::SpecificHeatCapacity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::SpecificVolume  [unit]
-impl     QuantityKind for symplex::quantities::kind::SpecificVolume { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P3, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::SpecificVolume { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P3, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::SpecificVolume: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Stiffness  [unit]
-impl     QuantityKind for symplex::quantities::kind::Stiffness { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Stiffness { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Stiffness: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::SurfaceTension  [unit]
-impl     QuantityKind for symplex::quantities::kind::SurfaceTension { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::SurfaceTension { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::SurfaceTension: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Temperature  [unit]
 impl     Point for symplex::quantities::kind::Temperature { type AboveZero = ThermodynamicTemperature; type Difference = TemperatureDifference }
-impl     QuantityKind for symplex::quantities::kind::Temperature { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Absolute; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Temperature { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Absolute; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Temperature: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::TemperatureDifference  [unit]
-impl     QuantityKind for symplex::quantities::kind::TemperatureDifference { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::TemperatureDifference { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::TemperatureDifference: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::ThermalConductivity  [unit]
-impl     QuantityKind for symplex::quantities::kind::ThermalConductivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::ThermalConductivity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::ThermalConductivity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::ThermodynamicTemperature  [unit]
-impl     QuantityKind for symplex::quantities::kind::ThermodynamicTemperature { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::ThermodynamicTemperature { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::ThermodynamicTemperature: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Time  [unit]
-impl     QuantityKind for symplex::quantities::kind::Time { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Time { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Time: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Torque  [unit]
-impl     QuantityKind for symplex::quantities::kind::Torque { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Torque { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Torque: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Velocity  [unit]
-impl     QuantityKind for symplex::quantities::kind::Velocity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Velocity { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Velocity: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Voltage  [unit]
-impl     QuantityKind for symplex::quantities::kind::Voltage { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N3, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Voltage { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N3, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Voltage: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::VoltageNoise  [unit]
-impl     QuantityKind for symplex::quantities::kind::VoltageNoise { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, N5_2, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::VoltageNoise { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, N5_2, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::VoltageNoise: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Volume  [unit]
-impl     QuantityKind for symplex::quantities::kind::Volume { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P3, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Volume { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Volume: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::VolumeFlow  [unit]
-impl     QuantityKind for symplex::quantities::kind::VolumeFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::P3, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::VolumeFlow { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::P3, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::VolumeFlow: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::kind::Wavenumber  [unit]
-impl     QuantityKind for symplex::quantities::kind::Wavenumber { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::num::N1, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0> }
+impl     QuantityKind for symplex::quantities::kind::Wavenumber { const NAME: &'static str; const UNIT: &'static [(&'static str, i8)]; type Class = Plain; type Dim = symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0> }
 impls    symplex::quantities::kind::Wavenumber: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-mod      symplex::quantities::num  #[doc(hidden)]
-struct   symplex::quantities::num::Exp<const E: i8>  [unit]
-impl     IntExp for symplex::quantities::num::Exp<-10> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<-11> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<-12> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<-1> { type T = NInt<UInt<UTerm, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<-2> { type T = NInt<UInt<UInt<UTerm, B1>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<-3> { type T = NInt<UInt<UInt<UTerm, B1>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<-4> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<-5> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<-6> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<-7> { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<-8> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<-9> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<0> { type T = typenum::int::Z0 }
-impl     IntExp for symplex::quantities::num::Exp<10> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<11> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<12> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<1> { type T = PInt<UInt<UTerm, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<2> { type T = PInt<UInt<UInt<UTerm, B1>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<3> { type T = PInt<UInt<UInt<UTerm, B1>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<4> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<5> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<6> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<7> { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
-impl     IntExp for symplex::quantities::num::Exp<8> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
-impl     IntExp for symplex::quantities::num::Exp<9> { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
-impl     <const E: i8> RefUnwindSafe for symplex::quantities::num::Exp<E>
-impl     <const E: i8> Send for symplex::quantities::num::Exp<E>
-impl     <const E: i8> Sync for symplex::quantities::num::Exp<E>
-impl     <const E: i8> Unpin for symplex::quantities::num::Exp<E>
-impl     <const E: i8> UnwindSafe for symplex::quantities::num::Exp<E>
-trait    symplex::quantities::num::IntExp  [dyn-compatible]
-type     symplex::quantities::num::IntExp::T: typenum::marker_traits::Integer  [required]
-struct   symplex::quantities::num::N1  [unit]
-impl     Named for symplex::quantities::num::N1 { type T = NInt<UInt<UInt<UTerm, B1>, B0>> }
-impl     Num for symplex::quantities::num::N1 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N1 { type Out = N1_2 }
-impls    symplex::quantities::num::N1: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N10  [unit]
-impl     Named for symplex::quantities::num::N10 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N10 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N10 { type Out = symplex::quantities::num::N5 }
-impls    symplex::quantities::num::N10: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N11  [unit]
-impl     Named for symplex::quantities::num::N11 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N11 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N11 { type Out = N11_2 }
-impls    symplex::quantities::num::N11: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N11_2  [unit]
-impl     Named for symplex::quantities::num::N11_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N11_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N11_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N12  [unit]
-impl     Named for symplex::quantities::num::N12 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N12 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N12 { type Out = symplex::quantities::num::N6 }
-impls    symplex::quantities::num::N12: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N13  [unit]
-impl     Named for symplex::quantities::num::N13 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N13 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N13 { type Out = N13_2 }
-impls    symplex::quantities::num::N13: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N13_2  [unit]
-impl     Named for symplex::quantities::num::N13_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N13_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N13_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N14  [unit]
-impl     Named for symplex::quantities::num::N14 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N14 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N14 { type Out = symplex::quantities::num::N7 }
-impls    symplex::quantities::num::N14: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N15  [unit]
-impl     Named for symplex::quantities::num::N15 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N15 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N15 { type Out = N15_2 }
-impls    symplex::quantities::num::N15: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N15_2  [unit]
-impl     Named for symplex::quantities::num::N15_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N15_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N15_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N16  [unit]
-impl     Named for symplex::quantities::num::N16 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N16 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N16 { type Out = symplex::quantities::num::N8 }
-impls    symplex::quantities::num::N16: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N17_2  [unit]
-impl     Named for symplex::quantities::num::N17_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N17_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N17_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N19_2  [unit]
-impl     Named for symplex::quantities::num::N19_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N19_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N19_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N1_2  [unit]
-impl     Named for symplex::quantities::num::N1_2 { type T = NInt<UInt<UTerm, B1>> }
-impl     Num for symplex::quantities::num::N1_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N1_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N2  [unit]
-impl     Named for symplex::quantities::num::N2 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N2 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N2 { type Out = symplex::quantities::num::N1 }
-impls    symplex::quantities::num::N2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N21_2  [unit]
-impl     Named for symplex::quantities::num::N21_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N21_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N21_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N23_2  [unit]
-impl     Named for symplex::quantities::num::N23_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N23_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N23_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N25_2  [unit]
-impl     Named for symplex::quantities::num::N25_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N25_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N25_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N27_2  [unit]
-impl     Named for symplex::quantities::num::N27_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N27_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N27_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N29_2  [unit]
-impl     Named for symplex::quantities::num::N29_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N29_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N29_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N3  [unit]
-impl     Named for symplex::quantities::num::N3 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N3 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N3 { type Out = N3_2 }
-impls    symplex::quantities::num::N3: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N31_2  [unit]
-impl     Named for symplex::quantities::num::N31_2 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N31_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N31_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N3_2  [unit]
-impl     Named for symplex::quantities::num::N3_2 { type T = NInt<UInt<UInt<UTerm, B1>, B1>> }
-impl     Num for symplex::quantities::num::N3_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N3_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N4  [unit]
-impl     Named for symplex::quantities::num::N4 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N4 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N4 { type Out = symplex::quantities::num::N2 }
-impls    symplex::quantities::num::N4: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N5  [unit]
-impl     Named for symplex::quantities::num::N5 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N5 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N5 { type Out = N5_2 }
-impls    symplex::quantities::num::N5: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N5_2  [unit]
-impl     Named for symplex::quantities::num::N5_2 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N5_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N5_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N6  [unit]
-impl     Named for symplex::quantities::num::N6 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N6 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N6 { type Out = symplex::quantities::num::N3 }
-impls    symplex::quantities::num::N6: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N7  [unit]
-impl     Named for symplex::quantities::num::N7 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N7 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N7 { type Out = N7_2 }
-impls    symplex::quantities::num::N7: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N7_2  [unit]
-impl     Named for symplex::quantities::num::N7_2 { type T = NInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::N7_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N7_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N8  [unit]
-impl     Named for symplex::quantities::num::N8 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::N8 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N8 { type Out = symplex::quantities::num::N4 }
-impls    symplex::quantities::num::N8: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N9  [unit]
-impl     Named for symplex::quantities::num::N9 { type T = NInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B0>> }
-impl     Num for symplex::quantities::num::N9 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::N9 { type Out = N9_2 }
-impls    symplex::quantities::num::N9: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::N9_2  [unit]
-impl     Named for symplex::quantities::num::N9_2 { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
-impl     Num for symplex::quantities::num::N9_2 { const HALVES: i8 }
-impls    symplex::quantities::num::N9_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-trait    symplex::quantities::num::Named: Num
-type     symplex::quantities::num::Named::T: typenum::marker_traits::Integer  [required]
-trait    symplex::quantities::num::Num: 'static
-const    symplex::quantities::num::Num::HALVES: i8  [required]
-trait    symplex::quantities::num::NumAdd<B>: Num
-type     symplex::quantities::num::NumAdd::Out: Num  [required]
-impl     <A, B> NumAdd<B> for A where A: Named<T: Add<<B as Named>::T, Output: ToNum>>, B: Named { type Out = <<<A as Named>::T as Add<<B as Named>::T>>::Output as ToNum>::N }
-trait    symplex::quantities::num::NumPow<E>: Num
-type     symplex::quantities::num::NumPow::Out: Num  [required]
-impl     <A, E> NumPow<E> for A where A: Named<T: Mul<<E as IntExp>::T, Output: ToNum>>, E: IntExp { type Out = <<<A as Named>::T as Mul<<E as IntExp>::T>>::Output as ToNum>::N }
-trait    symplex::quantities::num::NumRoot: Num
-type     symplex::quantities::num::NumRoot::Out: Num  [required]
-trait    symplex::quantities::num::NumSub<B>: Num
-type     symplex::quantities::num::NumSub::Out: Num  [required]
-impl     <A, B> NumSub<B> for A where A: Named<T: Sub<<B as Named>::T, Output: ToNum>>, B: Named { type Out = <<<A as Named>::T as Sub<<B as Named>::T>>::Output as ToNum>::N }
-struct   symplex::quantities::num::P1  [unit]
-impl     Named for symplex::quantities::num::P1 { type T = PInt<UInt<UInt<UTerm, B1>, B0>> }
-impl     Num for symplex::quantities::num::P1 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P1 { type Out = P1_2 }
-impls    symplex::quantities::num::P1: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P10  [unit]
-impl     Named for symplex::quantities::num::P10 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P10 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P10 { type Out = symplex::quantities::num::P5 }
-impls    symplex::quantities::num::P10: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P11  [unit]
-impl     Named for symplex::quantities::num::P11 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P11 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P11 { type Out = P11_2 }
-impls    symplex::quantities::num::P11: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P11_2  [unit]
-impl     Named for symplex::quantities::num::P11_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P11_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P11_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P12  [unit]
-impl     Named for symplex::quantities::num::P12 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P12 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P12 { type Out = symplex::quantities::num::P6 }
-impls    symplex::quantities::num::P12: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P13  [unit]
-impl     Named for symplex::quantities::num::P13 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P13 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P13 { type Out = P13_2 }
-impls    symplex::quantities::num::P13: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P13_2  [unit]
-impl     Named for symplex::quantities::num::P13_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P13_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P13_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P14  [unit]
-impl     Named for symplex::quantities::num::P14 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P14 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P14 { type Out = symplex::quantities::num::P7 }
-impls    symplex::quantities::num::P14: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P15  [unit]
-impl     Named for symplex::quantities::num::P15 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P15 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P15 { type Out = P15_2 }
-impls    symplex::quantities::num::P15: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P15_2  [unit]
-impl     Named for symplex::quantities::num::P15_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P15_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P15_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P16  [unit]
-impl     Named for symplex::quantities::num::P16 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P16 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P16 { type Out = symplex::quantities::num::P8 }
-impls    symplex::quantities::num::P16: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P17_2  [unit]
-impl     Named for symplex::quantities::num::P17_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P17_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P17_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P19_2  [unit]
-impl     Named for symplex::quantities::num::P19_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P19_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P19_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P1_2  [unit]
-impl     Named for symplex::quantities::num::P1_2 { type T = PInt<UInt<UTerm, B1>> }
-impl     Num for symplex::quantities::num::P1_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P1_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P2  [unit]
-impl     Named for symplex::quantities::num::P2 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P2 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P2 { type Out = symplex::quantities::num::P1 }
-impls    symplex::quantities::num::P2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P21_2  [unit]
-impl     Named for symplex::quantities::num::P21_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P21_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P21_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P23_2  [unit]
-impl     Named for symplex::quantities::num::P23_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P23_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P23_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P25_2  [unit]
-impl     Named for symplex::quantities::num::P25_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P25_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P25_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P27_2  [unit]
-impl     Named for symplex::quantities::num::P27_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P27_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P27_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P29_2  [unit]
-impl     Named for symplex::quantities::num::P29_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P29_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P29_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P3  [unit]
-impl     Named for symplex::quantities::num::P3 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P3 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P3 { type Out = P3_2 }
-impls    symplex::quantities::num::P3: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P31_2  [unit]
-impl     Named for symplex::quantities::num::P31_2 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P31_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P31_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P3_2  [unit]
-impl     Named for symplex::quantities::num::P3_2 { type T = PInt<UInt<UInt<UTerm, B1>, B1>> }
-impl     Num for symplex::quantities::num::P3_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P3_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P4  [unit]
-impl     Named for symplex::quantities::num::P4 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P4 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P4 { type Out = symplex::quantities::num::P2 }
-impls    symplex::quantities::num::P4: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P5  [unit]
-impl     Named for symplex::quantities::num::P5 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P5 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P5 { type Out = P5_2 }
-impls    symplex::quantities::num::P5: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P5_2  [unit]
-impl     Named for symplex::quantities::num::P5_2 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P5_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P5_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P6  [unit]
-impl     Named for symplex::quantities::num::P6 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P6 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P6 { type Out = symplex::quantities::num::P3 }
-impls    symplex::quantities::num::P6: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P7  [unit]
-impl     Named for symplex::quantities::num::P7 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P7 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P7 { type Out = P7_2 }
-impls    symplex::quantities::num::P7: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P7_2  [unit]
-impl     Named for symplex::quantities::num::P7_2 { type T = PInt<UInt<UInt<UInt<UTerm, B1>, B1>, B1>> }
-impl     Num for symplex::quantities::num::P7_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P7_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P8  [unit]
-impl     Named for symplex::quantities::num::P8 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>> }
-impl     Num for symplex::quantities::num::P8 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P8 { type Out = symplex::quantities::num::P4 }
-impls    symplex::quantities::num::P8: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P9  [unit]
-impl     Named for symplex::quantities::num::P9 { type T = PInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>, B0>> }
-impl     Num for symplex::quantities::num::P9 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::P9 { type Out = P9_2 }
-impls    symplex::quantities::num::P9: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-struct   symplex::quantities::num::P9_2  [unit]
-impl     Named for symplex::quantities::num::P9_2 { type T = PInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B1>> }
-impl     Num for symplex::quantities::num::P9_2 { const HALVES: i8 }
-impls    symplex::quantities::num::P9_2: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-trait    symplex::quantities::num::ToNum  [dyn-compatible]
-type     symplex::quantities::num::ToNum::N: Num  [required]
-impl     ToNum for N17 { type N = N17_2 }
-impl     ToNum for N18 { type N = symplex::quantities::num::N9 }
-impl     ToNum for N19 { type N = N19_2 }
-impl     ToNum for N20 { type N = symplex::quantities::num::N10 }
-impl     ToNum for N21 { type N = N21_2 }
-impl     ToNum for N22 { type N = symplex::quantities::num::N11 }
-impl     ToNum for N23 { type N = N23_2 }
-impl     ToNum for N24 { type N = symplex::quantities::num::N12 }
-impl     ToNum for N25 { type N = N25_2 }
-impl     ToNum for N26 { type N = symplex::quantities::num::N13 }
-impl     ToNum for N27 { type N = N27_2 }
-impl     ToNum for N28 { type N = symplex::quantities::num::N14 }
-impl     ToNum for N29 { type N = N29_2 }
-impl     ToNum for N30 { type N = symplex::quantities::num::N15 }
-impl     ToNum for N31 { type N = N31_2 }
-impl     ToNum for N32 { type N = symplex::quantities::num::N16 }
-impl     ToNum for P17 { type N = P17_2 }
-impl     ToNum for P18 { type N = symplex::quantities::num::P9 }
-impl     ToNum for P19 { type N = P19_2 }
-impl     ToNum for P20 { type N = symplex::quantities::num::P10 }
-impl     ToNum for P21 { type N = P21_2 }
-impl     ToNum for P22 { type N = symplex::quantities::num::P11 }
-impl     ToNum for P23 { type N = P23_2 }
-impl     ToNum for P24 { type N = symplex::quantities::num::P12 }
-impl     ToNum for P25 { type N = P25_2 }
-impl     ToNum for P26 { type N = symplex::quantities::num::P13 }
-impl     ToNum for P27 { type N = P27_2 }
-impl     ToNum for P28 { type N = symplex::quantities::num::P14 }
-impl     ToNum for P29 { type N = P29_2 }
-impl     ToNum for P30 { type N = symplex::quantities::num::P15 }
-impl     ToNum for P31 { type N = P31_2 }
-impl     ToNum for P32 { type N = symplex::quantities::num::P16 }
-impl     ToNum for typenum::gen::consts::N1 { type N = N1_2 }
-impl     ToNum for typenum::gen::consts::N10 { type N = symplex::quantities::num::N5 }
-impl     ToNum for typenum::gen::consts::N11 { type N = N11_2 }
-impl     ToNum for typenum::gen::consts::N12 { type N = symplex::quantities::num::N6 }
-impl     ToNum for typenum::gen::consts::N13 { type N = N13_2 }
-impl     ToNum for typenum::gen::consts::N14 { type N = symplex::quantities::num::N7 }
-impl     ToNum for typenum::gen::consts::N15 { type N = N15_2 }
-impl     ToNum for typenum::gen::consts::N16 { type N = symplex::quantities::num::N8 }
-impl     ToNum for typenum::gen::consts::N2 { type N = symplex::quantities::num::N1 }
-impl     ToNum for typenum::gen::consts::N3 { type N = N3_2 }
-impl     ToNum for typenum::gen::consts::N4 { type N = symplex::quantities::num::N2 }
-impl     ToNum for typenum::gen::consts::N5 { type N = N5_2 }
-impl     ToNum for typenum::gen::consts::N6 { type N = symplex::quantities::num::N3 }
-impl     ToNum for typenum::gen::consts::N7 { type N = N7_2 }
-impl     ToNum for typenum::gen::consts::N8 { type N = symplex::quantities::num::N4 }
-impl     ToNum for typenum::gen::consts::N9 { type N = N9_2 }
-impl     ToNum for typenum::gen::consts::P1 { type N = P1_2 }
-impl     ToNum for typenum::gen::consts::P10 { type N = symplex::quantities::num::P5 }
-impl     ToNum for typenum::gen::consts::P11 { type N = P11_2 }
-impl     ToNum for typenum::gen::consts::P12 { type N = symplex::quantities::num::P6 }
-impl     ToNum for typenum::gen::consts::P13 { type N = P13_2 }
-impl     ToNum for typenum::gen::consts::P14 { type N = symplex::quantities::num::P7 }
-impl     ToNum for typenum::gen::consts::P15 { type N = P15_2 }
-impl     ToNum for typenum::gen::consts::P16 { type N = symplex::quantities::num::P8 }
-impl     ToNum for typenum::gen::consts::P2 { type N = symplex::quantities::num::P1 }
-impl     ToNum for typenum::gen::consts::P3 { type N = P3_2 }
-impl     ToNum for typenum::gen::consts::P4 { type N = symplex::quantities::num::P2 }
-impl     ToNum for typenum::gen::consts::P5 { type N = P5_2 }
-impl     ToNum for typenum::gen::consts::P6 { type N = symplex::quantities::num::P3 }
-impl     ToNum for typenum::gen::consts::P7 { type N = P7_2 }
-impl     ToNum for typenum::gen::consts::P8 { type N = symplex::quantities::num::P4 }
-impl     ToNum for typenum::gen::consts::P9 { type N = P9_2 }
-impl     ToNum for typenum::int::Z0 { type N = symplex::quantities::num::Z0 }
-struct   symplex::quantities::num::Z0  [unit]
-impl     Named for symplex::quantities::num::Z0 { type T = typenum::int::Z0 }
-impl     Num for symplex::quantities::num::Z0 { const HALVES: i8 }
-impl     NumRoot for symplex::quantities::num::Z0 { type Out = symplex::quantities::num::Z0 }
-impls    symplex::quantities::num::Z0: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 use      symplex::quantities::quantities = symplex::quantities
 use      symplex::quantities::quantities! = symplex::quantities!
 use      symplex::quantities::quantity! = symplex::quantity!
@@ -6051,7 +6051,7 @@ const    symplex::quantities::unit::ARCMINUTE: Unit<symplex::quantities::kind::A
 const    symplex::quantities::unit::ARCSECOND: Unit<symplex::quantities::kind::Angle>
 const    symplex::quantities::unit::ASTRONOMICAL_UNIT: Unit<symplex::quantities::kind::Length>
 const    symplex::quantities::unit::ATMOSPHERE: Unit<symplex::quantities::kind::Pressure>
-const    symplex::quantities::unit::AVOGADRO: Unit<symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::Z0>>
+const    symplex::quantities::unit::AVOGADRO: Unit<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0>>
 const    symplex::quantities::unit::BAR: Unit<symplex::quantities::kind::Pressure>
 const    symplex::quantities::unit::BARN: Unit<symplex::quantities::kind::Area>
 const    symplex::quantities::unit::BECQUEREL: Unit<Activity>
@@ -6084,7 +6084,7 @@ const    symplex::quantities::unit::GIGAELECTRONVOLT: Unit<symplex::quantities::
 const    symplex::quantities::unit::GIGAHERTZ: Unit<symplex::quantities::kind::Frequency>
 const    symplex::quantities::unit::GRAIN: Unit<symplex::quantities::kind::Mass>
 const    symplex::quantities::unit::GRAM: Unit<symplex::quantities::kind::Mass>
-const    symplex::quantities::unit::GRAVITATIONAL_CONSTANT: Unit<symplex::quantities::Dim<symplex::quantities::num::P3, symplex::quantities::num::N1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>>
+const    symplex::quantities::unit::GRAVITATIONAL_CONSTANT: Unit<symplex::quantities::Dim<symplex::quantities::exponent::P3, symplex::quantities::exponent::N1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>
 const    symplex::quantities::unit::GRAY: Unit<AbsorbedDose>
 const    symplex::quantities::unit::HECTARE: Unit<symplex::quantities::kind::Area>
 const    symplex::quantities::unit::HENRY: Unit<symplex::quantities::kind::Inductance>
@@ -6137,7 +6137,7 @@ const    symplex::quantities::unit::MILLIMETER: Unit<symplex::quantities::kind::
 const    symplex::quantities::unit::MILLISECOND: Unit<symplex::quantities::kind::Time>
 const    symplex::quantities::unit::MILLIVOLT: Unit<symplex::quantities::kind::Voltage>
 const    symplex::quantities::unit::MINUTE: Unit<symplex::quantities::kind::Time>
-const    symplex::quantities::unit::MOLAR_GAS_CONSTANT: Unit<symplex::quantities::Dim<symplex::quantities::num::P2, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::N1, symplex::quantities::num::N1, symplex::quantities::num::Z0>>
+const    symplex::quantities::unit::MOLAR_GAS_CONSTANT: Unit<symplex::quantities::Dim<symplex::quantities::exponent::P2, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0>>
 const    symplex::quantities::unit::MOLE: Unit<Amount>
 const    symplex::quantities::unit::NANOMETER: Unit<symplex::quantities::kind::Length>
 const    symplex::quantities::unit::NANOSECOND: Unit<symplex::quantities::kind::Time>

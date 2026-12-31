@@ -5,11 +5,11 @@ use std::marker::PhantomData;
 use std::ops;
 
 use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
+use super::exponent::{Exp, N1, N2, Z0};
 use super::kinds::{
     AddKind, Choice, Compatible, DimOf, Factor, IsQuantity, MeasuredIn, Opposite, PlusNumber,
     Point, PureNumber, QuantityKind, SineOrTangent, SubKind,
 };
-use super::num::{Exp, N1, N2, Z0};
 use super::storage::Storage;
 use super::tables::{KINDS, KindInfo, kind};
 use super::text::{self, Style};

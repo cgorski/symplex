@@ -20,13 +20,21 @@ fn main() {
 
 Two imports are needed: `quantities::*` has the types (`Length`, `Force`, …) and `quantities::unit::*` the units (`METER`, `HOUR`, …). The label exists only for the compiler: a `Force<f64>` is eight bytes and as fast as the bare `f64`.
 
-This module replaces [`symplex::units`](./units.md), which goes away in a later release. The two do not mix.
+Five ideas carry the module, and this page takes them in order:
 
-## Make, calculate, name, read
+1. A quantity is a number with a **label** that says what it is: a length, a force.
+2. A unit is a **ruler**. It makes a quantity from a number and reads the number back.
+3. A temperature is a **place** on a scale, and the difference of two is a **distance**.
+4. Hertz and radians per second are **twins**: both are 1/s, and you say which one is meant.
+5. A quantity is **fast**, with an `f64` inside, or **exact**, a formula with symbols.
+
+This module replaces [`symplex::units`](./units.md), which goes away in a later release. The two do not mix. A program that needs both for a while writes `use symplex::units;` and `units::Length` for the older one: with `*` from both, `Length` is ambiguous.
+
+## Labels and rulers: make, calculate, name, read
 
 There are four steps, and the example above has them all.
 
-1. **Make** a quantity: a number times a unit, `90.0 * (KILOMETER / HOUR)`. Units multiply and divide like numbers.
+1. **Make** a quantity: a number times a unit, `90.0 * (KILOMETER / HOUR)`. The parentheses are needed: `90.0 * KILOMETER` alone is a quantity already, and a quantity takes no further unit.
 2. **Calculate.** Products, quotients, powers and roots work out their dimension by themselves. The result has no name yet.
 3. **Name** it with `of`: `Length::of(…)`. The compiler checks the dimension, so a formula with a forgotten square is an error here.
 4. **Read** the number in the unit you want: `d.in_unit(FOOT)`. A quantity does not remember the unit it was made with; inside there are always SI units.
@@ -43,58 +51,9 @@ fn main() {
 }
 ```
 
-## Formulas
+## Places and distances: temperatures
 
-`Force<f64>` holds a number. `Force` alone holds a formula: exact numbers, symbols, derivatives, integrals, equations. The rules are the same.
-
-```rust
-use symplex::prelude::*;
-use symplex::quantities::{unit::*, *};
-
-fn main() -> Result<(), SymplexError> {
-    let ctx = Context::new();
-    quantities!(ctx; m: Mass, v: Velocity, h: Length, g: Acceleration, t: Time);
-
-    // A derivative divides by the unit of the variable.
-    let fallen = Length::of(&g * &t.pow::<2>() / 2);
-    assert_eq!(Velocity::of(fallen.diff(&t)).to_string(), "g*t [m/s]");
-
-    // How fast is it after falling from the height h?
-    let kinetic = Energy::of(&m * &v.pow::<2>() / 2);
-    let potential = Energy::of(&m * &g * &h);
-    assert_eq!(kinetic.solve_eq(&potential, &v)?.len(), 2);    // up and down
-
-    // A formula becomes a fast function that takes and returns quantities.
-    let speed = Velocity::of((2 * (&g * &h)).sqrt()).compile((&g, &h))?;
-    let v = speed.call((1.0 * STANDARD_GRAVITY, 20.0 * METER));
-    assert_eq!(format!("{v:.3}"), "19.806 m/s");
-    Ok(())
-}
-```
-
-`quantities!` declares symbols, each with its kind; assumptions stand in brackets, `m: Mass [Positive]`. It can fail and passes the error on with `?`, so the function returns a `Result`. `Mass::symbol(&ctx, "m")?` declares one.
-
-**One name, one dimension.** The context remembers what a symbol measures. A `T` that was declared as a time cannot become a temperature:
-
-```rust
-use symplex::prelude::*;
-use symplex::quantities::*;
-
-fn main() -> Result<(), SymplexError> {
-    let ctx = Context::new();
-    let period = Time::symbol(&ctx, "T")?;
-    let refused = Temperature::symbol(&ctx, "T").unwrap_err();
-    assert!(refused.to_string().contains("`T` is already declared as a time (s)"));
-    assert_eq!(period.to_string(), "T [s]");
-    Ok(())
-}
-```
-
-It remembers the dimension, not the name of the kind. An energy `E` and a torque `E` are one symbol, and so are an `f` in hertz and an `f` in radians per second: give such pairs two names.
-
-## Temperatures
-
-20 °C is a place on a scale, and "10 degrees warmer" is a distance. They are two kinds, `Temperature` and `TemperatureDifference`. The difference of two temperatures is a distance, a temperature plus a distance is a temperature, and the sum of two temperatures does not compile. A distance is written with `KELVINS`:
+20 °C is a place on a scale, and "10 degrees warmer" is a distance. They are two kinds, `Temperature` and `TemperatureDifference`. The difference of two temperatures is a distance, a temperature plus a distance is a temperature, and the sum of two temperatures does not compile. Each has its own units: `KELVIN`, `CELSIUS` and `FAHRENHEIT` for a place, `KELVINS`, `CELSIUS_DEGREES` and `FAHRENHEIT_DEGREES` for a distance.
 
 ```rust
 use symplex::quantities::{unit::*, *};
@@ -136,13 +95,13 @@ fn main() {
 }
 ```
 
-What `absolute()` gives is a `ThermodynamicTemperature`. It cannot be read in °C, where 20 °C would come out as 293.15; `Temperature::above_zero(…)` is the way back, for the result of a formula too.
+`absolute()` gives a `ThermodynamicTemperature`, which multiplies and divides like any other quantity. It cannot be read in °C, where 20 °C would come out as 293.15; `Temperature::above_zero(…)` is the way back to the scale, also for the result of a formula.
 
 `AbsolutePressure` and `Pressure` are the same pair: a pressure above the vacuum, and a difference. Both are read in bar, `p.in_unit(BAR)`.
 
-## Hertz and radians per second
+## Twins: hertz and radians per second
 
-One turn per second is 1 Hz and 2π rad/s, and both are 1/s. The compiler cannot know which one a quotient means, so `of` does not work here and a word is needed:
+One turn per second is 1 Hz and 2π rad/s, and both are 1/s. The compiler cannot know which one a quotient means, so `of` does not compile here, and you say what was counted, `radians` or `cycles`:
 
 ```rust
 use symplex::quantities::{unit::*, *};
@@ -163,6 +122,55 @@ A product forgets which of the two was counted. These lines compile and are wron
 | `(f * t).sin()` | `(f.to_angular_velocity() * t).sin()` |
 | `Power::of(f * torque)` | `Power::of(f.to_angular_velocity() * torque)` |
 | `Velocity::of(f * radius)` | `Velocity::of(f.to_angular_velocity() * radius)` |
+
+## Exact or fast: formulas
+
+All quantities so far were fast: `Force<f64>` holds a number. `Force` alone is exact and holds a formula: exact numbers, symbols, derivatives, integrals, equations. The rules are the same.
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m: Mass, v: Velocity, h: Length, g: Acceleration, t: Time);
+
+    // A derivative divides by the unit of the variable.
+    let fallen = Length::of(&g * &t.pow::<2>() / 2);
+    assert_eq!(Velocity::of(fallen.diff(&t)).to_string(), "g*t [m/s]");
+
+    // How fast is it after falling from the height h?
+    let kinetic = Energy::of(&m * &v.pow::<2>() / 2);
+    let potential = Energy::of(&m * &g * &h);
+    assert_eq!(kinetic.solve_eq(&potential, &v)?.len(), 2);    // up and down
+
+    // A formula becomes a fast function that takes and returns quantities.
+    let speed = Velocity::of((2 * (&g * &h)).sqrt()).compile((&g, &h))?;
+    let v = speed.call((1.0 * STANDARD_GRAVITY, 20.0 * METER));
+    assert_eq!(format!("{v:.3}"), "19.806 m/s");
+    Ok(())
+}
+```
+
+`quantities!` declares symbols, each with its kind; assumptions stand in brackets, `m: Mass [Positive]`. It can fail and passes the error on with `?`, so the function returns a `Result`. `Mass::symbol(&ctx, "m")?` declares one. A formula is not `Copy`: `&m * &v` leaves `m` and `v` for the next line.
+
+**One name, one dimension.** The context remembers what a symbol measures. A `T` that was declared as a time cannot become a temperature:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::*;
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    let period = Time::symbol(&ctx, "T")?;
+    let refused = Temperature::symbol(&ctx, "T").unwrap_err();
+    assert!(refused.to_string().contains("`T` is already declared as a time (s)"));
+    assert_eq!(period.to_string(), "T [s]");
+    Ok(())
+}
+```
+
+It remembers the dimension, not the name of the kind. An energy `E` and a torque `E` are one symbol, and so are an `f` in hertz and an `f` in radians per second: give such pairs two names.
 
 ## What the compiler says first
 
@@ -188,7 +196,7 @@ fn main() {
 
 ## What it does not do
 
-- Radians count as a pure number, so an angular velocity times Planck's constant passes as an energy although a factor 2π is missing.
+- Radians count as a pure number, so Planck's constant times an angular velocity passes as an energy, although it is too large by 2π.
 - `x * METER` takes any expression `x` for a number; what is inside is not checked.
 - Units that are known only at run time, such as the text `"9.81 m/s^2"` in a file, and vectors of quantities are not there yet.
 - Decibels, pH and measurement uncertainties are not covered.

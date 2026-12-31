@@ -3,7 +3,7 @@
 //! beside it.  The messages are part of the interface: a user meets them
 //! before the documentation.
 //!
-//! The numbers in `Dim<…>` have long paths here, `symplex::quantities::num::P1`,
+//! The numbers in `Dim<…>` have long paths here, `symplex::quantities::exponent::P1`,
 //! and short names in a user's crate, `Dim<P1, P1, N2, Z0, Z0, Z0, Z0>`: the
 //! compiler shortens a name that it knows only once, and `trybuild` gives the
 //! programs the dependencies of this crate, among them `typenum` with a `P1`

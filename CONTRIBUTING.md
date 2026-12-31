@@ -525,9 +525,10 @@ A kind or a unit of `symplex::quantities` is one row of
 `scripts/gen_pint_factors.py`, and no symbol may stand for two factors.  A new
 kind can change how an unnamed product prints: the special unit is used only
 while exactly one kind has the dimension, and not for a kind marked
-`only_named` (illuminance: an unnamed cd/m² can be a luminance, for which
-there is no kind).  Units and dimensions are written by
-one function, `base::dimension::write`.
+`only_named` (illuminance: an unnamed cd/m² can be a luminance).  Units and
+dimensions are written by one function, `base::dimension::write`.  An operator
+that is refused with a message is an impl in `src/quantities/refused.rs`,
+whose bound carries the text; its program is in `tests/ui_quantities/`.
 
 The symbol table keeps the dimension of a symbol beside its facts, under the
 same rule: `ContextInner::declare_with_dimension` adds and never changes, and
@@ -1139,7 +1140,7 @@ every group's modules:
 | `perf` | `tests/perf/{simplify_perf_test,perf_analysis}.rs` | `#[ignore]`d benchmarks (`--release -- --ignored --nocapture`) |
 | `ui_tests` | `tests/ui_tests.rs` + `tests/ui/*.rs` | trybuild compile-fail snapshots for the units type system (`Mass + Length` must not compile) and the shape errors of `matrix!` |
 | `ui_symbol_tests` | `tests/ui_symbol_tests.rs` + `tests/ui_symbol/{pass,fail,pending}/*.rs` | The compile contract for `Symbol` (`tests/ui_symbol/README.md`): programs that must compile (built into the test binary, one module per file), programs that must not (trybuild snapshots), and programs that must compile at 1.0 and do not yet |
-| `quantities` | `tests/quantities/*.rs` (8 modules) | `symplex::quantities`: user stories, the rules of the kinds, printing, symbols, and the factor of every unit against pint (`tests/quantities/pint_factors.tsv`, written by `scripts/gen_pint_factors.py`) |
+| `quantities` | `tests/quantities/*.rs` (9 modules) | `symplex::quantities`: user stories, the rules of the kinds, printing, symbols, and the factor of every unit against pint (`tests/quantities/pint_factors.tsv`, written by `scripts/gen_pint_factors.py`) |
 | `ui_quantities_tests` | `tests/ui_quantities_tests.rs` + `tests/ui_quantities/*.rs` | trybuild snapshots for `symplex::quantities`: programs that must not compile, one mistake each |
 
 Naming convention for new work: `tests/v36/v36_<batch>_<area>.rs` in the

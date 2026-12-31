@@ -1,7 +1,7 @@
 //! What a quantity is, and the rules that follow from it.
 
 use super::dim::{Dim, Dimension};
-use super::num::Z0;
+use super::exponent::Z0;
 use super::{Angle, Ratio};
 use crate::base::dimension::DimValue;
 

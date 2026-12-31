@@ -1,8 +1,8 @@
-error[E0277]: `symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>` and `symplex::quantities::kind::Time` cannot be added
+error[E0277]: `symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` and `symplex::quantities::kind::Time` cannot be added
  --> tests/ui_quantities/add_product_and_other_kind.rs:9:21
   |
 9 |     let _ = &m * &a + &t;
   |                     ^ different quantities
   |
-  = help: the trait `symplex::quantities::kinds::rule::Add<symplex::quantities::Dim<symplex::quantities::num::P1, symplex::quantities::num::P1, symplex::quantities::num::N2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>, symplex::quantities::kind::Time>` is not implemented for `(Bare, Plain)`
+  = help: the trait `symplex::quantities::kinds::rule::Add<symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, symplex::quantities::kind::Time>` is not implemented for `(Bare, Plain)`
   = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum

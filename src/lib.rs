@@ -137,7 +137,7 @@ pub(crate) mod poly;
 pub mod quantities;
 pub(crate) mod simplify;
 pub(crate) mod transforms;
-/// Compile-time dimensional analysis for physical quantities.
+/// The older module for physical quantities: it is replaced by [`symplex::quantities`](mod@quantities) and goes away in a later release.
 pub mod units;
 
 // README and book code blocks as doctests (`cargo test --doc`); see the file.

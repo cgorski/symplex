@@ -2,8 +2,8 @@
 
 use std::marker::PhantomData;
 
+use super::exponent::{Num, NumAdd, NumPow, NumRoot, NumSub};
 use super::kinds::{QuantityKind, class};
-use super::num::{Num, NumAdd, NumPow, NumRoot, NumSub};
 use crate::base::dimension::DimValue;
 
 /// The powers of m, kg, s, A, K, mol, cd: `P2` is 2, `N1` is −1, `P1_2` is
@@ -77,7 +77,7 @@ of_two!(
     "a power in this quotient is beyond ±16"
 );
 
-/// The dimension of `a.pow::<E>()`; `E` is an [`Exp`](super::num::Exp).
+/// The dimension of `a.pow::<E>()`; `E` is an [`Exp`](super::exponent::Exp).
 #[diagnostic::on_unimplemented(
     message = "a power in this result is beyond ±16",
     label = "`{Self}` and the exponent `{E}`"

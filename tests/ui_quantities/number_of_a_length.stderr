@@ -10,7 +10,7 @@ help: the following other types implement trait `quantities::kinds::PureNumber`
  --> src/quantities/kinds.rs
   |
   | impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>`
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   | impl PureNumber for super::tables::kind::Angle {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Angle`
   | impl PureNumber for super::tables::kind::Ratio {}

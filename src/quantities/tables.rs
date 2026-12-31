@@ -2,8 +2,8 @@
 //! knows a kind or a factor reads it from here.
 
 use super::dim::Dim;
+use super::exponent::*;
 use super::kinds::{Point, QuantityKind, class};
-use super::num::*;
 use super::quantity::Quantity;
 use super::units::{Part, Unit};
 use crate::api::expr::Ex;

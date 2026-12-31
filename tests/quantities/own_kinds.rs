@@ -15,6 +15,22 @@ const FURLONG: Unit<kind::Length> = FOOT.multiple("fur", 660, 1);
 const BIT: Unit<BitsKind> = Unit::new("bit", 1, 1);
 const MEBIBYTE: Unit<BitsKind> = BIT.multiple("MiB", 8 * 1024 * 1024, 1);
 
+/// `use symplex::quantities::*` brought a hidden module `num` along: `num::…`
+/// was an ambiguous name beside `symplex::*`, and in a program with the crate
+/// `num` it was looked up in the wrong place.
+#[test]
+fn a_glob_import_leaves_num_alone() {
+    mod user {
+        use symplex::quantities::*;
+        use symplex::*;
+        pub fn three() -> num::Integer {
+            let _: Length<f64> = 3.0 * unit::METER;
+            num::Integer::from(3)
+        }
+    }
+    assert_eq!(user::three().to_string(), "3");
+}
+
 #[test]
 fn dimensions_of_formulas() {
     assert_eq!(Snap::dimension(), DimValue([2, 0, -8, 0, 0, 0, 0]));

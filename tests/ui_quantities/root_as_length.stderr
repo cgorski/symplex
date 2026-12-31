@@ -1,10 +1,10 @@
-error[E0277]: `symplex::quantities::Dim<symplex::quantities::num::P1_2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>` is not a `symplex::quantities::kind::Length`
+error[E0277]: `symplex::quantities::Dim<symplex::quantities::exponent::P1_2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` is not a `symplex::quantities::kind::Length`
  --> tests/ui_quantities/root_as_length.rs:9:24
   |
 9 |     let _ = Length::of(l.sqrt());
   |                        ^^^^^^^^ another dimension, or a choice the compiler must not make
   |
-  = help: the trait `symplex::quantities::kinds::Compatible<symplex::quantities::kind::Length>` is not implemented for `symplex::quantities::Dim<symplex::quantities::num::P1_2, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0>`
+  = help: the trait `symplex::quantities::kinds::Compatible<symplex::quantities::kind::Length>` is not implemented for `symplex::quantities::Dim<symplex::quantities::exponent::P1_2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   = note: `Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)
   = note: if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`
 note: required by a bound in `Quantity::<K, V>::of`

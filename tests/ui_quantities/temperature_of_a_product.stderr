@@ -1,10 +1,10 @@
-error[E0277]: `symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0>` is not a `symplex::quantities::kind::Temperature`
+error[E0277]: `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` is not a `symplex::quantities::kind::Temperature`
  --> tests/ui_quantities/temperature_of_a_product.rs:7:29
   |
 7 |     let _ = Temperature::of(rise);
   |                             ^^^^ another dimension, or a choice the compiler must not make
   |
-  = help: the trait `quantities::kinds::Compatible<symplex::quantities::kind::Temperature>` is not implemented for `symplex::quantities::Dim<symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::Z0, symplex::quantities::num::P1, symplex::quantities::num::Z0, symplex::quantities::num::Z0>`
+  = help: the trait `quantities::kinds::Compatible<symplex::quantities::kind::Temperature>` is not implemented for `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   = note: `Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)
   = note: if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`
 note: required by a bound in `Quantity::<K, V>::of`

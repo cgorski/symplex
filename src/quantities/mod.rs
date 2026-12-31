@@ -2,8 +2,8 @@
 //!
 //! A length plus a time, the sine of a mass, a torque passed where an energy
 //! belongs: with the types of this module such lines do not compile.  What
-//! does compile prints its unit, converts between units exactly, and costs
-//! nothing at run time.
+//! does compile prints its unit and is read in any unit that fits.  The check
+//! is done by the compiler and costs nothing at run time.
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
@@ -24,18 +24,35 @@
 //! ([`METER`](unit::METER), [`HOUR`](unit::HOUR), …).  Neither is in the
 //! prelude.
 //!
+//! Five ideas carry the module, and this page takes them in order:
+//!
+//! 1. A quantity is a number with a **label** that says what it is: a length,
+//!    a force.
+//! 2. A unit is a **ruler**.  It makes a quantity from a number and reads the
+//!    number back; the quantity does not remember it.
+//! 3. A temperature is a **place** on a scale, and the difference of two is a
+//!    **distance**.
+//! 4. Hertz and radians per second are **twins**: both are 1/s, and you say
+//!    which one is meant.
+//! 5. A quantity is **fast**, with an `f64` inside, or **exact**, a formula
+//!    with symbols.
+//!
 //! This module replaces [`symplex::units`](crate::units), which goes away in
 //! a later release.  The two do not mix: `units::Length` and
-//! `quantities::Length` are different types.
+//! `quantities::Length` are different types.  A program that needs both for a
+//! while imports the older one as a module, `use symplex::units;`, and writes
+//! `units::Length`: with `*` from both, the compiler calls `Length`
+//! ambiguous.
 //!
 //! # Labels: what a quantity is
 //!
 //! A quantity is a number with a label.  The label, its *kind*, exists only
 //! for the compiler: `Force<f64>` is eight bytes.
 //!
-//! Products and quotients work out their dimension by themselves, and have no
-//! name yet.  [`of`](Quantity::of) gives them one, and the compiler checks
-//! that the dimension is right:
+//! Products and quotients work out their dimension by themselves, but not
+//! their name: kg·m²/s² can be an energy or a torque, and only you know
+//! which.  [`of`](Quantity::of) gives the name, and the compiler checks that
+//! the dimension is right:
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
@@ -58,9 +75,10 @@
 //! // error: `Energy` and `Torque` cannot be added
 //! ```
 //!
-//! [`unnamed`](Quantity::unnamed) takes the name off where that is meant.
-//! In a signature an unnamed product is written with [`Times`], [`Per`],
-//! [`Pow`] and [`Sqrt`]: `Per<Force, Length>`.
+//! [`unnamed`](Quantity::unnamed) takes the name off where such a sum is
+//! meant.  The type of an unnamed product, in the signature of a function, is
+//! written with [`Times`], [`Per`], [`Pow`] and [`Sqrt`]:
+//! `Per<Force, Length>`.
 //!
 //! In the messages of the compiler an unnamed product is a [`Dim`] with the
 //! powers of m, kg, s, A, K, mol and cd: `Dim<P1, P1, N2, Z0, Z0, Z0, Z0>` is
@@ -70,6 +88,11 @@
 //!
 //! A unit is a ruler: it is used to make a quantity and to read one, and the
 //! quantity does not remember it.  Inside there are always SI units.
+//!
+//! Units multiply and divide among themselves, and the result belongs in
+//! parentheses: `90.0 * (KILOMETER / HOUR)`.  Without them `90.0 * KILOMETER`
+//! comes first and is a quantity already, and a quantity takes no further
+//! unit.
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
@@ -87,9 +110,9 @@
 //!
 //! Factors are exact fractions, times a power of π where one belongs, and
 //! nothing overflows.  The constants of nature are units too, with the values
-//! of CODATA 2022: a mass of `0.511 * MEGAELECTRONVOLT / c²` is a mass.
-//! Those that are measured and not defined (Newton's constant, the mass of
-//! the electron) say so in their documentation and in
+//! of CODATA 2022: `1.0 * SPEED_OF_LIGHT` is a velocity, and a particle has
+//! its mass in MeV/c².  Those that are measured and not defined (Newton's
+//! constant, the mass of the electron) say so in their documentation and in
 //! [`Unit::is_exact`].
 //!
 //! ```
@@ -107,8 +130,15 @@
 //! 20 °C is a place on a scale, and 10 °C warmer is a distance.  The sum of
 //! two places means nothing, so [`Temperature`] and [`TemperatureDifference`]
 //! are two kinds: place − place = distance, place + distance = place, and
-//! place + place does not compile.  [`AbsolutePressure`] and [`Pressure`] are
-//! the same pair for pressures.
+//! place + place does not compile.  Each has its own units:
+//!
+//! | | a place, [`Temperature`] | a distance, [`TemperatureDifference`] |
+//! |---|---|---|
+//! | kelvin | [`KELVIN`](unit::KELVIN) | [`KELVINS`](unit::KELVINS) |
+//! | Celsius | [`CELSIUS`](unit::CELSIUS) | [`CELSIUS_DEGREES`](unit::CELSIUS_DEGREES) |
+//! | Fahrenheit | [`FAHRENHEIT`](unit::FAHRENHEIT) | [`FAHRENHEIT_DEGREES`](unit::FAHRENHEIT_DEGREES) |
+//!
+//! [`AbsolutePressure`] and [`Pressure`] are the same pair for pressures.
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
@@ -116,19 +146,20 @@
 //! let (cold, hot) = (20.0 * CELSIUS, 212.0 * FAHRENHEIT);
 //! let rise: TemperatureDifference<f64> = hot - cold;
 //! assert_eq!(format!("{rise:.6}"), "80.000000 K");
-//! let warmer = cold + 10.0 * KELVINS; // a distance: KELVINS, not KELVIN
+//! let warmer = cold + 10.0 * KELVINS; // place + distance = place
 //! assert_eq!(format!("{:.6}", warmer.in_unit(CELSIUS)), "30.000000");
 //! ```
 //!
 //! **A place enters no product, no power and no root, and has no minus.**
-//! There are two ways to go on, and only the author of the formula knows
-//! which is meant:
+//! A formula with a temperature in it means one of two things, and only its
+//! author knows which:
 //!
-//! * What is heated *by* 20 °C takes a difference, `20.0 * CELSIUS_DEGREES`
-//!   (or `KELVINS`).
-//! * The gas law, Boltzmann's factor and radiation count from absolute zero:
-//!   [`t.absolute()`](Quantity::absolute) is the kelvin above it, and the
-//!   pressure above the vacuum for an [`AbsolutePressure`].
+//! * A distance: water is heated *by* 20 °C.  Write `20.0 * CELSIUS_DEGREES`,
+//!   or subtract two temperatures.
+//! * The height above absolute zero, as in the gas law, Boltzmann's factor
+//!   and radiation.  Write [`t.absolute()`](Quantity::absolute), the kelvin
+//!   above zero.  For an [`AbsolutePressure`] it is the pressure above the
+//!   vacuum.
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
@@ -182,10 +213,10 @@
 //! In a product of *units* a degree is always a distance: `WATT /
 //! (SQUARE_METER * CELSIUS)` is a W/(m²·K).
 //!
-//! What `absolute` gives is a [`ThermodynamicTemperature`], and an ordinary
-//! kind.  It has no units of its own and cannot be read in °C, where 20 °C
-//! would come out as 293.15.  [`Temperature::above_zero`](Quantity::above_zero)
-//! is the way back, for a temperature that comes out of a product, too:
+//! `absolute` gives a [`ThermodynamicTemperature`], an ordinary kind that
+//! multiplies and divides.  It cannot be read in °C, where 20 °C would come
+//! out as 293.15.  [`Temperature::above_zero`](Quantity::above_zero) is the
+//! way back to the scale, also for the result of a formula:
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
@@ -220,15 +251,18 @@
 //!
 //! # Twins: hertz and radians per second
 //!
-//! 1/s can be a [`Frequency`] in Hz, an [`AngularVelocity`] in rad/s, which
-//! differs by 2π, or the [`Activity`] of a source.  No rule can tell which,
-//! so an unnamed 1/s becomes one of them only by a word:
+//! One turn per second is 1 Hz and 2π rad/s, and both are 1/s.  So an
+//! unnamed 1/s can be a [`Frequency`], an [`AngularVelocity`], or the
+//! [`Activity`] of a radioactive source.  The compiler cannot tell which, and
+//! `of` does not compile here.  You say what was counted, with
+//! [`cycles`](Quantity::cycles), [`radians`](Quantity::radians) or
+//! [`decays`](Quantity::decays):
 //!
 //! ```
 //! use symplex::quantities::{unit::*, *};
 //!
 //! let (v, r) = (10.0 * METER / (1.0 * SECOND), 2.0 * METER);
-//! let w = AngularVelocity::radians(v / r); // `AngularVelocity::of` does not compile
+//! let w = AngularVelocity::radians(v / r);
 //! assert_eq!(w.to_string(), "5 rad/s");
 //! let f = Frequency::cycles(50.0 / (1.0 * SECOND));
 //! assert_eq!(f.to_angular_velocity().in_unit(RPM), 3000.0);
@@ -250,8 +284,9 @@
 //! number 1.  A frequency in a product is not refused, because `λ * f` is
 //! right.
 //!
-//! [`AbsorbedDose`] and [`DoseEquivalent`] are twins as well:
-//! [`choose`](Quantity::choose) is the word for every such kind.
+//! [`AbsorbedDose`] and [`DoseEquivalent`], gray and sievert, are twins as
+//! well.  [`choose`](Quantity::choose) names an unnamed product as either,
+//! `AbsorbedDose::choose(energy / mass)`, and works for every kind.
 //!
 //! # Exact or fast
 //!
@@ -260,6 +295,11 @@
 //! serde, [`Duration`](std::time::Duration).  `Force`, short for
 //! `Force<Ex>`, is a formula: exact numbers, symbols, derivatives, integrals,
 //! equations.  The rules are the same.
+//!
+//! [`quantities!`](crate::quantities!) declares symbols, each with its kind.
+//! It returns with an error if a name already stands for another dimension,
+//! so it is used in a function that returns a `Result`.  A formula is not
+//! `Copy`: `&m * &v` leaves `m` and `v` for the next line.
 //!
 //! ```
 //! use symplex::prelude::*;
@@ -297,12 +337,14 @@
 //! # Ok::<(), SymplexError>(())
 //! ```
 //!
-//! Comparisons of exact quantities have an answer that can be "unknown": [`lt`](Quantity::lt) is a condition, and
-//! [`is_less_than`](Quantity::is_less_than) a [`Truth`](crate::Truth).
+//! Whether one formula is less than another can be unknown, so `<` is for
+//! fast quantities.  For exact ones [`lt`](Quantity::lt) gives the condition
+//! as a formula, and [`is_less_than`](Quantity::is_less_than) a
+//! [`Truth`](crate::Truth): true, false or unknown.
 //!
 //! # Text
 //!
-//! | | |
+//! | written as | gives |
 //! |---|---|
 //! | `{}` | `22.857142857142858 kg/m²`; a formula `a*m [N]` |
 //! | `{:.2}` | `22.86 kg/m²` |
@@ -343,10 +385,11 @@
 //!
 //! # What it does not do
 //!
-//! * **Radians count as a pure number.**  `h * w` with an angular velocity
-//!   passes as an energy although it is wrong by 2π: the right formula is
-//!   `ħ * w` or `h * f`.  Hertz and radians per second are kept apart in sums,
-//!   in `of` and in `in_unit`, not in products: see the table under "Twins".
+//! * **Radians count as a pure number.**  Planck's constant times an angular
+//!   velocity, `h * w`, passes as an energy and is too large by 2π: right are
+//!   `ħ * w` and `h * f`.  Hertz and radians per second are kept apart in
+//!   sums, in `of` and in `in_unit`, not in products: see the table under
+//!   "Twins".
 //! * **The context remembers the dimension of a symbol, not its kind.**  A
 //!   `T` declared as a time cannot become a temperature: that is an error.
 //!   But an energy `E` and a torque `E`, or an `f` in hertz and an `f` in
@@ -359,8 +402,9 @@
 //!   storage does not compile.
 //! * **Logarithmic units** (dB, pH), **uncertainties** (10 ± 0.1 mm),
 //!   Gaussian and natural **unit systems**, and base dimensions of one's own
-//!   (money, bits) are not here.  Money or bits can be kinds with the
-//!   dimension of a number: their sums are checked, their products are not.
+//!   (money, bits) are not here.  Money or bits can be declared as kinds with
+//!   the dimension of a number: their sums are checked, their products are
+//!   not.
 //! * **Units that are only known at run time**, such as `"9.81 m/s^2"` in a
 //!   file, and vectors and matrices of quantities, are not here yet.
 //! * There is no `f32` storage: with two float types `5.0 * METER` would no
@@ -373,9 +417,10 @@ mod exact;
 mod fast;
 mod kinds;
 // Public, because the compiler shortens only names that a user can reach:
-// `Dim<P1, P1, N2, …>` in its messages would be seven paths otherwise.
+// `Dim<P1, P1, N2, …>` in its messages would be seven paths otherwise.  Not
+// named `num`: `use symplex::quantities::*` would hide the crate `num`.
 #[doc(hidden)]
-pub mod num;
+pub mod exponent;
 mod quantity;
 mod refused;
 mod storage;

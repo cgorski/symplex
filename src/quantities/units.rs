@@ -11,8 +11,8 @@ use std::num::FpCategory;
 use std::ops;
 
 use super::dim::{DimDiv, DimMul, DimPow, DimRoot};
+use super::exponent::Exp;
 use super::kinds::{Choice, Compatible, QuantityKind, class};
-use super::num::Exp;
 use super::text::{self, Style};
 use crate::api::context::Context;
 use crate::api::expr::Ex;
