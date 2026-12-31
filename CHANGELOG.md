@@ -8,6 +8,18 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-31
+
+A release about physical quantities.  The new module `symplex::quantities`
+gives a number a label that says what it measures, and the compiler checks the
+formulas: a length plus a time, a torque passed as an energy or 20 °C in a
+product do not compile.  It works for `f64` and for exact formulas alike, and
+replaces `symplex::units`, which stays for now.  One change breaks
+programs: reading the JSON of an expression declares what the document says
+about its symbols.
+
+`symplex-macros` is still 0.4.0.
+
 ### Breaking
 
 - **`Context::from_json` and `from_json_any` declare what the document says
@@ -50,13 +62,10 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   tau).exp()`.  What does not compile says what to write instead, as in
   "write the units in parentheses: 40.0 * (NEWTON * METER)".
 
-  What it does not do: radians count as a pure number, so a frequency in
-  hertz times a torque passes as a power and is wrong by 2π; units known only at run time (`"9.81 m/s^2"` in a
-  file), vectors of quantities, decibels and uncertainties are not there;
-  there is no `f32`.
-
   It replaces `symplex::units`, which stays for now and goes away in a later
-  release.  The two do not mix.
+  release.  The two do not mix, and with `use …::*` of both a name like
+  `Length` is ambiguous: write `use symplex::units;` and `units::Length` for
+  the older one.  What the module does not do is listed under "Known issues".
 - **A symbol remembers the dimension it was declared with.**
   `Time::symbol(&ctx, "T")?` and then `Temperature::symbol(&ctx, "T")` is an
   error that says what `T` is; in `symplex::units` the two are silently one
@@ -72,6 +81,21 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   there is something to say.  Without it the text is what it was, and earlier
   versions skip the field.  `to_tree` and the JSON of the certificates do not
   carry it yet.
+
+### Known issues
+
+Those of 0.62.0 below hold.  What `symplex::quantities` does not do:
+
+- **Radians count as a pure number.**  A frequency in hertz times a torque passes
+  as a power and is too small by 2π; right is `f.to_angular_velocity() * torque`.
+  Hertz and radians per second are kept apart in sums and names, not in products.
+  The page of the module has a table of such lines.
+- **The context remembers the dimension of a symbol, not its kind**: an energy `E`
+  and a torque `E` are one symbol.
+- Units that are known only at run time (`"9.81 m/s^2"` in a file), vectors and
+  matrices of quantities, code generation from quantities, logarithmic units
+  (dB, pH), uncertainties and an `f32` storage are not there.
+- `x * METER` takes any expression `x` for a number.
 
 ## [0.62.0] - 2026-12-31
 

@@ -10,8 +10,8 @@ Add to your firmware crate's `Cargo.toml`:
 
 ```toml
 [build-dependencies]
-symplex-build = "0.61"
-symplex = "0.61"
+symplex-build = "0.63"
+symplex = "0.63"
 ```
 
 Then in `build.rs`:

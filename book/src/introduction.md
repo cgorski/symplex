@@ -10,7 +10,7 @@ symplex is designed for Rust developers who need symbolic computation as part of
 
 - **Code generation from mathematics.** Write a formula once as a symbolic expression, differentiate it, simplify, and emit an optimized Rust or C99 function with common subexpression elimination, `fma`, and a self-contained special-function runtime.
 
-- **Physics and engineering with units.** symplex provides compile-time dimensional analysis: adding a `Mass` to a `Length` is a compiler error, and differentiating `Length` with respect to `Time` produces `Velocity`.
+- **Physics and engineering with units.** A quantity knows what it measures: adding a mass to a length is a compiler error, a length differentiated by a time is a velocity, and results are read in the unit you want. It works for plain `f64` numbers and for formulas. See [Physical Quantities](./guide/quantities.md).
 
 - **Numerical methods development.** Derive finite-difference stencils, verify integration formulas, compute Taylor series and formal power series symbolically, then evaluate numerically with arbitrary precision or adaptive quadrature.
 
@@ -36,7 +36,7 @@ symplex is designed for Rust developers who need symbolic computation as part of
 | Probability and statistics | Random variables over 22 distribution families and finite tables with exact moments, probabilities, CDF, quantile and entropy; statistics on data: hypothesis tests, estimation, ANOVA, regression, agreement and reliability, survival analysis, Markov chains |
 | Algebraic numbers | ℚ(α) field arithmetic with exact zero/sign testing, minimal polynomials; a `RootSum` with a polynomial body evaluates exactly (Vieta's formulas) |
 | Output | Rust and C99 code generation with CSE and an embedded special-function runtime, Python/NumPy/Julia expressions, compiled closures, LaTeX, MathML, Lean 4 terms, JSON serialization, plots (text/SVG/TikZ) |
-| Units | 30 physical quantity types with compile-time dimension checking, about 120 unit constructors and conversions (exact rationals) |
+| Units | 73 kinds of physical quantities, checked by the compiler, exact or `f64`; 143 units and constants of nature with exact factors; kinds and units of your own |
 
 ## What It Does Not Provide
 
@@ -70,7 +70,7 @@ These choices are deliberate and pervasive:
 
 ## How to Read This Book
 
-- **[What's New since 0.13](./whats-new-since-0.13.md)** summarises the releases 0.14 to 0.62, behaviour changes first; the older "What's New" pages ([0.2](./whats-new-0.2.md) … [0.13 / 0.14](./whats-new-0.13.md)) tour the features in the order they arrived.
+- **[What's New since 0.13](./whats-new-since-0.13.md)** summarises the releases 0.14 to 0.63, behaviour changes first; the older "What's New" pages ([0.2](./whats-new-0.2.md) … [0.13 / 0.14](./whats-new-0.13.md)) tour the features in the order they arrived.
 - **[Getting Started](./getting-started/installation.md)** covers installation, creating your first expressions, and the key concepts you need to be productive.
 - **[Guide](./guide/calculus.md)** chapters are tutorial-style introductions to each domain. Their Rust blocks are compiled and run with the test suite (`cargo test --doc`), so the calls shown exist and the values in the comments were produced by the code.
 - **[Cookbook](./cookbook/pid-controller.md)** entries are worked solutions to real engineering and science problems, backed by runnable examples in `examples/`.

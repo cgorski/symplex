@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.62.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.63.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -12,7 +12,20 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.62 (this release)
+## 0.63 (this release)
+
+- **New — typed physical quantities.**  With `symplex::quantities` a length plus a time does not compile, a
+  product knows its dimension, and a result is read in the unit you want.  It works for `f64` (`Force<f64>`) and
+  for formulas (`Force`).  The chapter [Physical Quantities](./guide/quantities.md) is the introduction.  It
+  replaces `symplex::units`, which stays for now and goes away in a later release; the two do not mix.
+- **New — a symbol remembers its dimension.**  A `T` declared as a time with `Time::symbol` cannot be declared as a
+  temperature in the same context: that is an error.
+- **Breaking — reading JSON declares facts.**  The JSON of an expression carries what is declared about its symbols,
+  and `Context::from_json` adds it to the context.  A document that contradicts the context is refused with an
+  error.  Read documents from elsewhere into a context of their own.
+
+## 0.62
+
 
 - **Breaking — no reserved names in the macros.**  In `expr!`, `eq!`, `matrix!` and `dim!` a name is the Rust
   variable of that name.  Up to 0.61 `E`, `I`, `pi` and `oo` were the constants even when a variable of
