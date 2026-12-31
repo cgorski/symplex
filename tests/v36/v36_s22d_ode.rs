@@ -178,10 +178,7 @@ fn a_declaration_goes_with_the_unknown() {
     let (ctx, x, y, yx) = setting();
     let (book, plain) = both(&ctx, &text);
     let relation = plain.try_solve_ode(&y, &x).unwrap();
-    assert_eq!(
-        book.try_solve_ode(&yx, &x).unwrap().subs(&yx, &y),
-        relation
-    );
+    assert_eq!(book.try_solve_ode(&yx, &x).unwrap().subs(&yx, &y), relation);
     let slope = -relation.diff(&x) / relation.diff(&y);
     for at in [2, -2] {
         let value = slope.subs(&y, &ctx.int(at)).eval_f64().unwrap();

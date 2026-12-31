@@ -32,8 +32,8 @@ reporting.
   `gegenbauer(3, a, x)`) `eval` expands them and `compile` takes the expansion, while `to_rust_fn`
   and `to_c_fn` still refuse.
 - **Physical quantities.** Radians count as a pure number, so a frequency in hertz where radians per
-  second belong is wrong by 2π and compiles. No units that are known only at run time, no vectors or
-  matrices of quantities, no code generation from them, no decibels or uncertainties, no `f32`.
+  second belong is wrong by 2π and compiles. Units that are known only at run time are read from text,
+  settings files and tables (experimental). No vectors or matrices of quantities, no code generation from them, no decibels or uncertainties, no `f32`.
 - **Lean export.** Elementary expressions and the certificates; special functions are
   `Err(NotImplemented)`.
 

@@ -648,6 +648,7 @@ impl     <'de> Deserialize<'de> for symplex::certificates::BoxBoundTree
 impls    symplex::certificates::BoxBoundTree: Clone + Debug + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
 struct   symplex::certificates::BoxCertificate  [private fields]
 method   symplex::certificates::BoxCertificate::bounds(&self) -> &[BoxBound]
+method   symplex::certificates::BoxCertificate::declarations(&self) -> Declarations
 method   symplex::certificates::BoxCertificate::degree(&self) -> u32
 method   symplex::certificates::BoxCertificate::from_data(ctx: &Context, data: &BoxCertificateData) -> Result<Self, SymplexError>
 method   symplex::certificates::BoxCertificate::from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError>
@@ -688,6 +689,7 @@ method   symplex::certificates::Certificate::to_lean_with(&self, theorem_name: &
 method   symplex::certificates::Certificate::verify(&self) -> bool  [required]
 struct   symplex::certificates::HalfLineCertificate  [private fields]
 method   symplex::certificates::HalfLineCertificate::coefficients(&self) -> &[Q]
+method   symplex::certificates::HalfLineCertificate::declarations(&self) -> Declarations
 method   symplex::certificates::HalfLineCertificate::endpoint(&self) -> &Ex
 method   symplex::certificates::HalfLineCertificate::from_data(ctx: &Context, data: &HalfLineCertificateData) -> Result<Self, SymplexError>
 method   symplex::certificates::HalfLineCertificate::from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError>
@@ -767,6 +769,7 @@ field    symplex::certificates::ParamBoundTree::var: ExprTree
 impl     <'de> Deserialize<'de> for symplex::certificates::ParamBoundTree
 impls    symplex::certificates::ParamBoundTree: Clone + Debug + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
 struct   symplex::certificates::PolyhedronCertificate  [private fields]
+method   symplex::certificates::PolyhedronCertificate::declarations(&self) -> Declarations
 method   symplex::certificates::PolyhedronCertificate::degree(&self) -> u32
 method   symplex::certificates::PolyhedronCertificate::from_data(ctx: &Context, data: &PolyhedronCertificateData) -> Result<Self, SymplexError>
 method   symplex::certificates::PolyhedronCertificate::from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError>
@@ -875,6 +878,7 @@ impls    symplex::certificates::Ray: Clone + Debug + Eq + PartialEq + RefUnwindS
 struct   symplex::certificates::RealLineCertificate
 field    symplex::certificates::RealLineCertificate::lower: HalfLineCertificate
 field    symplex::certificates::RealLineCertificate::upper: HalfLineCertificate
+method   symplex::certificates::RealLineCertificate::declarations(&self) -> Declarations
 method   symplex::certificates::RealLineCertificate::from_data(ctx: &Context, data: &RealLineCertificateData) -> Result<Self, SymplexError>
 method   symplex::certificates::RealLineCertificate::from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError>
 method   symplex::certificates::RealLineCertificate::goal(&self) -> &symplex::poly_ex::Poly
@@ -894,6 +898,7 @@ impl     <'de> Deserialize<'de> for symplex::certificates::RealLineCertificateDa
 impls    symplex::certificates::RealLineCertificateData: Clone + Debug + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
 struct   symplex::certificates::SosCertificate  [private fields]
 method   symplex::certificates::SosCertificate::basis(&self) -> &[Vec<u32>]
+method   symplex::certificates::SosCertificate::declarations(&self) -> Declarations
 method   symplex::certificates::SosCertificate::from_data(ctx: &Context, data: &SosCertificateData) -> Result<Self, SymplexError>
 method   symplex::certificates::SosCertificate::from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError>
 method   symplex::certificates::SosCertificate::goal(&self) -> &symplex::poly_ex::Poly
@@ -1020,6 +1025,8 @@ method   symplex::context::Context::compact(&self, roots: &[Ex]) -> (Context, Ve
 method   symplex::context::Context::complex(&self, re: &Ex, im: &Ex) -> Ex
 method   symplex::context::Context::complex_infinity(&self) -> Ex
 method   symplex::context::Context::decimal_str(&self, s: &str) -> Result<Ex, SymplexError>
+method   symplex::context::Context::declare(&self, declarations: &Declarations) -> Result<(), SymplexError>
+method   symplex::context::Context::declare_dimension(&self, name: &str, dimension: DimValue) -> Result<Ex, SymplexError>
 method   symplex::context::Context::e(&self) -> Ex
 method   symplex::context::Context::empty_set(&self) -> SetEx
 method   symplex::context::Context::euler_gamma(&self) -> Ex
@@ -1605,6 +1612,7 @@ method   symplex::expr::Expr<Numeric>::csch(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::cse(&self) -> (Vec<(Ex, Ex)>, Ex)
 method   symplex::expr::Expr<Numeric>::cse_many(exprs: &[&Ex]) -> (Vec<(Ex, Ex)>, Vec<Ex>)
 method   <S: Sort> symplex::expr::Expr<S>::ctx_id(&self) -> CtxId
+method   <S: Sort> symplex::expr::Expr<S>::declarations(&self) -> Declarations  #[must_use]
 method   symplex::expr::Expr<Numeric>::decompose(&self, var: &Ex) -> Vec<Ex>  #[must_use]
 method   symplex::expr::Expr<Numeric>::definite_integral_node(&self, var: &Ex, lo: &Ex, hi: &Ex) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::degree(&self, var: &Ex) -> Option<usize>  #[must_use]
@@ -5082,10 +5090,107 @@ type     symplex::quantities::Angle<V = Ex> = Quantity<symplex::quantities::kind
 type     symplex::quantities::AngularAcceleration<V = Ex> = Quantity<symplex::quantities::kind::AngularAcceleration, V>
 type     symplex::quantities::AngularMomentum<V = Ex> = Quantity<symplex::quantities::kind::AngularMomentum, V>
 type     symplex::quantities::AngularVelocity<V = Ex> = Quantity<symplex::quantities::kind::AngularVelocity, V>
+struct   symplex::quantities::AnyQuantity<V = f64>  [private fields]
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::dimension(&self) -> DimValue
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::from_si(value: V, dimension: DimValue) -> Self
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::in_unit(&self, unit: impl NamesUnit) -> Result<V, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::kind_name(&self) -> Option<&'static str>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::new(number: V, unit: &AnyUnit) -> Self
+method   symplex::quantities::AnyQuantity<Ex>::parse_in(ctx: &Context, text: &str) -> Result<Self, SymplexError>
+method   symplex::quantities::AnyQuantity<Ex>::show(&self, unit: impl NamesUnit, digits: u32) -> Result<String, SymplexError>
+method   symplex::quantities::AnyQuantity<f64>::show(&self, unit: impl NamesUnit, digits: u32) -> Result<String, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::si(&self) -> &V
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_add(&self, other: &Self) -> Result<Self, SymplexError>
+method   symplex::quantities::AnyQuantity<f64>::try_cmp(&self, other: &Self) -> Result<Ordering, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_div(&self, other: &Self) -> Result<Self, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_into_kind<K: QuantityKind>(&self) -> Result<Quantity<K, V>, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_mul(&self, other: &Self) -> Result<Self, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_pow(&self, exponent: i8) -> Result<Self, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_scaled(&self, by: &V) -> Result<Self, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_sqrt(&self) -> Result<Self, SymplexError>
+method   <V: Storage> symplex::quantities::AnyQuantity<V>::try_sub(&self, other: &Self) -> Result<Self, SymplexError>
+impl     <V, W> Add<&AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Add<&AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Add<AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Add<AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V: Clone> Clone for symplex::quantities::AnyQuantity<V>
+impl     <V> Debug for symplex::quantities::AnyQuantity<V> where Self: Display
+impl     <'de> Deserialize<'de> for symplex::quantities::AnyQuantity<f64>
+impl     Display for symplex::quantities::AnyQuantity<Ex>
+impl     Display for symplex::quantities::AnyQuantity<f64>
+impl     <V> Div<&AnyQuantity<V>> for f64 where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Div<&AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Div<&AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Div<AnyQuantity<V>> for f64 where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Div<AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Div<AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Div<f64> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Div<f64> for symplex::quantities::AnyQuantity<V> where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <K: QuantityKind, V> From<Quantity<K, V>> for symplex::quantities::AnyQuantity<V>
+impl     <V: Storage> FromStr for symplex::quantities::AnyQuantity<V> where AnyQuantity<V>: ReadFromText { type Err = SymplexError }
+impl     <V> Mul<&AnyQuantity<V>> for f64 where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Mul<&AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Mul<&AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Mul<AnyQuantity<V>> for f64 where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Mul<AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Mul<AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Mul<f64> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Mul<f64> for symplex::quantities::AnyQuantity<V> where AnyQuantity<V>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     PartialEq for symplex::quantities::AnyQuantity<f64>
+impl     <V> RefUnwindSafe for symplex::quantities::AnyQuantity<V> where V: RefUnwindSafe
+impl     <V> Send for symplex::quantities::AnyQuantity<V> where V: Send
+impl     Serialize for symplex::quantities::AnyQuantity<f64>
+impl     <V, W> Sub<&AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Sub<&AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Sub<AnyQuantity<W>> for &symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V, W> Sub<AnyQuantity<W>> for symplex::quantities::AnyQuantity<V> where AnyQuantity<W>: OperatorAtRunTime { type Output = Result<AnyQuantity<V>, SymplexError> }  #[doc(hidden)]
+impl     <V> Sync for symplex::quantities::AnyQuantity<V> where V: Sync
+impl     <V> Unpin for symplex::quantities::AnyQuantity<V> where V: Unpin
+impl     <V> UnwindSafe for symplex::quantities::AnyQuantity<V> where V: UnwindSafe
+struct   symplex::quantities::AnyUnit  [private fields]
+method   symplex::quantities::AnyUnit::dimension(&self) -> DimValue
+method   symplex::quantities::AnyUnit::factor(&self, ctx: &Context) -> Ex
+method   symplex::quantities::AnyUnit::factor_f64(&self) -> f64
+method   symplex::quantities::AnyUnit::is_exact(&self) -> bool
+method   symplex::quantities::AnyUnit::kind_name(&self) -> Option<&'static str>
+method   symplex::quantities::AnyUnit::parse(text: &str) -> Result<Self, SymplexError>
+method   symplex::quantities::AnyUnit::symbol(&self) -> String
+method   symplex::quantities::AnyUnit::to_latex(&self) -> String
+method   symplex::quantities::AnyUnit::try_div(&self, other: &Self) -> Result<Self, SymplexError>
+method   symplex::quantities::AnyUnit::try_into_unit<K: QuantityKind>(&self) -> Result<Unit<K>, SymplexError>
+method   symplex::quantities::AnyUnit::try_mul(&self, other: &Self) -> Result<Self, SymplexError>
+method   symplex::quantities::AnyUnit::try_pow(&self, exponent: i8) -> Result<Self, SymplexError>
+method   symplex::quantities::AnyUnit::try_sqrt(&self) -> Result<Self, SymplexError>
+impl     <'de> Deserialize<'de> for symplex::quantities::AnyUnit
+impl     <K: QuantityKind> From<Unit<K>> for symplex::quantities::AnyUnit
+impl     FromStr for symplex::quantities::AnyUnit { type Err = SymplexError }
+impls    symplex::quantities::AnyUnit: Clone + Debug + Display + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
 type     symplex::quantities::Area<V = Ex> = Quantity<symplex::quantities::kind::Area, V>
 type     symplex::quantities::Capacitance<V = Ex> = Quantity<symplex::quantities::kind::Capacitance, V>
 type     symplex::quantities::CatalyticActivity<V = Ex> = Quantity<CatalyticActivity, V>
 type     symplex::quantities::Charge<V = Ex> = Quantity<symplex::quantities::kind::Charge, V>
+struct   symplex::quantities::Column<K>  [private fields]
+method   <K: QuantityKind> symplex::quantities::Column<K>::from_quantities(title: impl Into<String>, unit: Unit<K>, quantities: impl IntoIterator<Item = Quantity<K, f64>>) -> Self
+method   <K: QuantityKind> symplex::quantities::Column<K>::get(&self, row: usize) -> Option<Quantity<K, f64>>
+method   <K: QuantityKind> symplex::quantities::Column<K>::header(&self) -> String
+method   <K: QuantityKind> symplex::quantities::Column<K>::in_unit<U>(&self, unit: Unit<U>) -> Vec<f64> where K: MeasuredIn<U>
+method   <K: QuantityKind> symplex::quantities::Column<K>::is_empty(&self) -> bool
+method   <K: QuantityKind> symplex::quantities::Column<K>::iter(&self) -> impl DoubleEndedIterator<Item = Quantity<K, f64>> + ExactSizeIterator + '_
+method   <K: QuantityKind> symplex::quantities::Column<K>::len(&self) -> usize
+method   <K: QuantityKind> symplex::quantities::Column<K>::mean(&self) -> Option<Quantity<K, f64>>
+method   <K: QuantityKind> symplex::quantities::Column<K>::new(title: impl Into<String>, unit: Unit<K>, values: Vec<f64>) -> Self
+method   <K: QuantityKind> symplex::quantities::Column<K>::parse<C: AsRef<str>>(header: &str, cells: impl IntoIterator<Item = C>) -> Result<Self, SymplexError>
+method   <K: QuantityKind> symplex::quantities::Column<K>::title(&self) -> &str
+method   <K: QuantityKind> symplex::quantities::Column<K>::unit(&self) -> Unit<K>
+method   <K: QuantityKind> symplex::quantities::Column<K>::values(&self) -> &[f64]
+method   <K: QuantityKind> symplex::quantities::Column<K>::with_header(header: &str, values: Vec<f64>) -> Result<Self, SymplexError>
+impl     <K: QuantityKind> Debug for symplex::quantities::Column<K>
+impl     <K> RefUnwindSafe for symplex::quantities::Column<K> where Unit<K>: RefUnwindSafe
+impl     <K> Send for symplex::quantities::Column<K> where Unit<K>: Send
+impl     <K> Sync for symplex::quantities::Column<K> where Unit<K>: Sync
+impl     <K> Unpin for symplex::quantities::Column<K> where Unit<K>: Unpin
+impl     <K> UnwindSafe for symplex::quantities::Column<K> where Unit<K>: UnwindSafe
+impls    symplex::quantities::Column: Clone
 struct   symplex::quantities::CompiledQuantity<Args, K>  [private fields]
 method   <Args: CallArgs, K: QuantityKind> symplex::quantities::CompiledQuantity<Args, K>::call(&self, args: Args) -> Quantity<K, f64>
 impl     <Args, K> !RefUnwindSafe for symplex::quantities::CompiledQuantity<Args, K>
@@ -5115,6 +5220,13 @@ type     symplex::quantities::ElectricField<V = Ex> = Quantity<ElectricField, V>
 type     symplex::quantities::Energy<V = Ex> = Quantity<symplex::quantities::kind::Energy, V>
 type     symplex::quantities::EnergyDensity<V = Ex> = Quantity<EnergyDensity, V>
 type     symplex::quantities::Entropy<V = Ex> = Quantity<Entropy, V>
+enum     symplex::quantities::Exponents
+variant  symplex::quantities::Exponents::Family(Vec<Ex>)
+variant  symplex::quantities::Exponents::None
+variant  symplex::quantities::Exponents::Unique(Vec<Ex>)
+impl     !RefUnwindSafe for symplex::quantities::Exponents
+impl     !UnwindSafe for symplex::quantities::Exponents
+impls    symplex::quantities::Exponents: Clone + Debug + PartialEq + Send + Sync + Unpin
 type     symplex::quantities::Force<V = Ex> = Quantity<symplex::quantities::kind::Force, V>
 type     symplex::quantities::FractureToughness<V = Ex> = Quantity<FractureToughness, V>
 type     symplex::quantities::Frequency<V = Ex> = Quantity<symplex::quantities::kind::Frequency, V>
@@ -5149,7 +5261,7 @@ type     symplex::quantities::Pressure<V = Ex> = Quantity<symplex::quantities::k
 struct   symplex::quantities::Quantity<K, V = Ex>  [private fields]
 const    <K> symplex::quantities::Quantity<K, f64>::ZERO: Self
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::above_zero<A>(q: Quantity<A, V>) -> Self where K: Point, A: Compatible<<K as Point>::AboveZero>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::abs(&self) -> Self
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::abs(&self) -> Self where K: Opposite
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::absolute<D: QuantityKind>(&self) -> Quantity<D, V> where K: Point<AboveZero = D>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::acos(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::asin(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
@@ -5184,11 +5296,13 @@ method   <K> symplex::quantities::Quantity<K, f64>::min(self, other: Self) -> Se
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::name(&self) -> Option<&'static str>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::number(&self) -> V where K: symplex::quantities::kinds::PureNumber
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::of<A: Compatible<K>>(q: Quantity<A, V>) -> Self
+method   <K: QuantityKind> symplex::quantities::Quantity<K>::parse_in(ctx: &Context, text: &str) -> Result<Self, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::piecewise(arms: &[(&Self, &BoolEx)]) -> Result<Self, SymplexError>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::pow<const N: i8>(&self) -> Quantity<<<K as QuantityKind>::Dim as DimPow<Exp<N>>>::Out, V> where K: Factor, <K as QuantityKind>::Dim: DimPow<Exp<N>>
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularAcceleration, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularVelocity, V>::radians(q: Quantity<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::scaled(&self, by: &V) -> Self where K: Factor
+method   <K: QuantityKind> symplex::quantities::Quantity<K, f64>::show<U>(&self, unit: Unit<U>, digits: u32) -> Result<String, SymplexError> where K: MeasuredIn<U>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::show<U>(&self, unit: Unit<U>, digits: u32) -> Result<String, SymplexError> where K: MeasuredIn<U>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::si(&self) -> &V
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::simplify(&self) -> Self  #[must_use]
@@ -5205,6 +5319,7 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::to_l
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::to_latex_in<U>(&self, unit: Unit<U>) -> String where K: MeasuredIn<U>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::total<'a>(ctx: &Context, items: impl IntoIterator<Item = &'a Self>) -> Self where K: AddKind<K, Out = K>
 method   <K> symplex::quantities::Quantity<K, f64>::total_cmp(&self, other: &Self) -> Ordering
+method   <K: QuantityKind> symplex::quantities::Quantity<K>::try_from_ex(expr: &Ex) -> Result<Self, SymplexError>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::unnamed(self) -> Quantity<<K as QuantityKind>::Dim, V>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::zero(ctx: &Context) -> Self
 impl     <K: PlusNumber> Add<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
@@ -5253,6 +5368,7 @@ impl     <K: QuantityKind + Factor> Div<i64> for &symplex::quantities::Quantity<
 impl     <K: QuantityKind + Factor> Div<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<K> }
 impl     <K: Factor> DivAssign<f64> for symplex::quantities::Quantity<K, f64>
 impl     <K, V, L, M, T, I, H, N, J> From<Quantity<symplex::quantities::Dim<L, M, T, I, H, N, J>, V>> for symplex::quantities::Quantity<K, V> where K: QuantityKind<Class = Plain>, symplex::quantities::Dim<L, M, T, I, H, N, J>: NameByInto<K>  #[doc(hidden)]
+impl     <K: QuantityKind, V: Storage> FromStr for symplex::quantities::Quantity<K, V> where Quantity<K, V>: ReadFromText { type Err = SymplexError }
 impl     <K: QuantityKind> Mul<&Expr<Numeric>> for &symplex::quantities::Quantity<K> where Quantity<K>: ExpressionAfterQuantity { type Output = Quantity<K> }  #[doc(hidden)]
 impl     <K: QuantityKind> Mul<&Expr<Numeric>> for symplex::quantities::Quantity<K> where Quantity<K>: ExpressionAfterQuantity { type Output = Quantity<K> }  #[doc(hidden)]
 impl     <A, B, V: Storage> Mul<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out, V> }
@@ -5303,6 +5419,8 @@ impl     <K: PlusNumber> Sub<i64> for &symplex::quantities::Quantity<K, Ex> { ty
 impl     <K: PlusNumber> Sub<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
 impl     <A, B, V: Storage> SubAssign<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B, Out = A>
 impl     <K, V> Sync for symplex::quantities::Quantity<K, V> where V: Sync, PhantomData<fn() -> K>: Sync
+impl     <K: QuantityKind, V: Storage> TryFrom<&AnyQuantity<V>> for symplex::quantities::Quantity<K, V> { type Error = SymplexError }
+impl     <K: QuantityKind, V: Storage> TryFrom<AnyQuantity<V>> for symplex::quantities::Quantity<K, V> { type Error = SymplexError }
 impl     TryFrom<Quantity<symplex::quantities::kind::Time, f64>> for Duration { type Error = SymplexError }
 impl     <K, V> Unpin for symplex::quantities::Quantity<K, V> where V: Unpin, PhantomData<fn() -> K>: Unpin
 impl     <K, V> UnwindSafe for symplex::quantities::Quantity<K, V> where V: UnwindSafe, PhantomData<fn() -> K>: UnwindSafe
@@ -5326,6 +5444,16 @@ type     symplex::quantities::Stiffness<V = Ex> = Quantity<symplex::quantities::
 trait    symplex::quantities::Storage: Arithmetic  [sealed]
 impl     Storage for f64
 type     symplex::quantities::SurfaceTension<V = Ex> = Quantity<SurfaceTension, V>
+struct   symplex::quantities::Table  [private fields]
+method   symplex::quantities::Table::cells(&self, title: &str) -> Result<&[String], SymplexError>
+method   symplex::quantities::Table::column<K: QuantityKind>(&self, title: &str) -> Result<Column<K>, SymplexError>
+method   symplex::quantities::Table::from_rows<R>(rows: impl IntoIterator<Item = R>) -> Result<Self, SymplexError> where R: IntoIterator<Item: Into<String>>
+method   symplex::quantities::Table::headers(&self) -> impl Iterator<Item = &str>
+method   symplex::quantities::Table::is_empty(&self) -> bool
+method   symplex::quantities::Table::len(&self) -> usize
+method   symplex::quantities::Table::quantities(&self, title: &str) -> Result<Vec<AnyQuantity>, SymplexError>
+method   symplex::quantities::Table::with_names(self, names: UnitNames) -> Self
+impls    symplex::quantities::Table: Clone + Debug + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 type     symplex::quantities::Temperature<V = Ex> = Quantity<symplex::quantities::kind::Temperature, V>
 type     symplex::quantities::TemperatureDifference<V = Ex> = Quantity<TemperatureDifference, V>
 type     symplex::quantities::ThermalConductivity<V = Ex> = Quantity<ThermalConductivity, V>
@@ -5354,15 +5482,28 @@ method   <A: QuantityKind> symplex::quantities::Unit<A>::try_mul<B: QuantityKind
 method   <A: QuantityKind> symplex::quantities::Unit<A>::try_pow<const E: i8>(self) -> Result<Unit<<<A as QuantityKind>::Dim as DimPow<Exp<E>>>::Out>, SymplexError> where <A as QuantityKind>::Dim: DimPow<Exp<E>>
 method   <K> symplex::quantities::Unit<K>::try_scaled(symbol: &'static str, num: i64, den: i64, ten: i8, pi: i8) -> Result<Self, SymplexError>
 impl     <A: QuantityKind, B: QuantityKind> Div<Unit<B>> for symplex::quantities::Unit<A> where <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Unit<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out> }
+impl     <K: QuantityKind> FromStr for symplex::quantities::Unit<K> { type Err = SymplexError }
 impl     <A: QuantityKind, B: QuantityKind> Mul<Unit<B>> for symplex::quantities::Unit<A> where <A as QuantityKind>::Dim: DimMul<<B as QuantityKind>::Dim> { type Output = Unit<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind>::Dim>>::Out> }
 impl     <K> Mul<Unit<K>> for f64 { type Output = Quantity<K, f64> }
 impl     <K> Mul<Unit<K>> for i32 where Unit<K>: UnitAfterInteger { type Output = Quantity<K, f64> }  #[doc(hidden)]
 impl     <K> RefUnwindSafe for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: RefUnwindSafe
 impl     <K> Send for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: Send
 impl     <K> Sync for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: Sync
+impl     <K: QuantityKind> TryFrom<&AnyUnit> for symplex::quantities::Unit<K> { type Error = SymplexError }
+impl     <K: QuantityKind> TryFrom<AnyUnit> for symplex::quantities::Unit<K> { type Error = SymplexError }
 impl     <K> Unpin for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: Unpin
 impl     <K> UnwindSafe for symplex::quantities::Unit<K> where PhantomData<fn() -> K>: UnwindSafe
 impls    symplex::quantities::Unit: Clone + Copy + Debug + Display
+struct   symplex::quantities::UnitNames  [private fields]
+method   symplex::quantities::UnitNames::exact_quantity(&self, ctx: &Context, text: &str) -> Result<AnyQuantity<Ex>, SymplexError>
+method   symplex::quantities::UnitNames::exact_quantity_of<K: QuantityKind>(&self, ctx: &Context, text: &str) -> Result<Quantity<K>, SymplexError>
+method   symplex::quantities::UnitNames::of_dimension(&self, dimension: DimValue) -> impl Iterator<Item = AnyUnit> + '_
+method   symplex::quantities::UnitNames::quantity(&self, text: &str) -> Result<AnyQuantity, SymplexError>
+method   symplex::quantities::UnitNames::quantity_of<K: QuantityKind>(&self, text: &str) -> Result<Quantity<K, f64>, SymplexError>
+method   symplex::quantities::UnitNames::standard() -> Self
+method   symplex::quantities::UnitNames::unit(&self, text: &str) -> Result<AnyUnit, SymplexError>
+method   symplex::quantities::UnitNames::with(self, name: &str, unit: impl Into<AnyUnit>) -> Self
+impls    symplex::quantities::UnitNames: Clone + Debug + Default + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 type     symplex::quantities::Velocity<V = Ex> = Quantity<symplex::quantities::kind::Velocity, V>
 type     symplex::quantities::Voltage<V = Ex> = Quantity<symplex::quantities::kind::Voltage, V>
 type     symplex::quantities::VoltageNoise<V = Ex> = Quantity<VoltageNoise, V>
@@ -5388,17 +5529,24 @@ field    symplex::quantities::__private::Part::halves: i8
 field    symplex::quantities::__private::Part::measured: bool
 field    symplex::quantities::__private::Part::num: i64
 field    symplex::quantities::__private::Part::pi: i8
+field    symplex::quantities::__private::Part::prefix: u8
 field    symplex::quantities::__private::Part::sym: &'static str
 field    symplex::quantities::__private::Part::ten: i8
 impls    symplex::quantities::__private::Part: Clone + Copy + Debug + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 static   symplex::quantities::__private::UNITS: &[UnitInfo]
 struct   symplex::quantities::__private::UnitInfo
+field    symplex::quantities::__private::UnitInfo::any: fn() -> AnyUnit
 field    symplex::quantities::__private::UnitInfo::dim: DimValue
 field    symplex::quantities::__private::UnitInfo::kind: &'static str
 field    symplex::quantities::__private::UnitInfo::name: &'static str
 field    symplex::quantities::__private::UnitInfo::part: Part
 impls    symplex::quantities::__private::UnitInfo: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 fn       symplex::quantities::__private::untyped(part: Part) -> Unit<symplex::quantities::kind::Ratio>  [const]
+mod      symplex::quantities::as_text
+fn       symplex::quantities::as_text::deserialize<'de, Q, D>(d: D) -> Result<Q, <D as Deserializer>::Error> where Q: Deserialize<'de>, D: Deserializer<'de>
+fn       symplex::quantities::as_text::serialize<Q, S>(quantity: &Q, s: S) -> Result<<S as Serializer>::Ok, <S as Serializer>::Error> where Q: Clone + Into<AnyQuantity<f64>>, S: Serializer
+fn       symplex::quantities::check_equation(lhs: &Ex, rhs: &Ex) -> Result<(), SymplexError>
+fn       symplex::quantities::check_formulas(ctx: &Context, formulas: &[impl AsRef<str>]) -> Vec<Result<(), SymplexError>>
 mod      symplex::quantities::class
 struct   symplex::quantities::class::Absolute  [unit]
 impls    symplex::quantities::class::Absolute: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
@@ -5408,6 +5556,8 @@ struct   symplex::quantities::class::Plain  [unit]
 impls    symplex::quantities::class::Plain: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::quantities::class::Twin  [unit]
 impls    symplex::quantities::class::Twin: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+fn       symplex::quantities::dimension_of(expr: &Ex) -> Result<DimValue, SymplexError>
+fn       symplex::quantities::dimensionless_groups(quantities: &[&Ex]) -> Result<Vec<Ex>, SymplexError>
 mod      symplex::quantities::exponent  #[doc(hidden)]
 struct   symplex::quantities::exponent::Exp<const E: i8>  [unit]
 impl     IntExp for symplex::quantities::exponent::Exp<-10> { type T = NInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B1>, B0>> }
@@ -5817,6 +5967,7 @@ impl     Named for symplex::quantities::exponent::Z0 { type T = typenum::int::Z0
 impl     Num for symplex::quantities::exponent::Z0 { const HALVES: i8 }
 impl     NumRoot for symplex::quantities::exponent::Z0 { type Out = symplex::quantities::exponent::Z0 }
 impls    symplex::quantities::exponent::Z0: RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
+fn       symplex::quantities::find_exponents(lhs: &Ex, rhs: &Ex, unknowns: &[&Ex]) -> Result<Exponents, SymplexError>
 mod      symplex::quantities::kind
 struct   symplex::quantities::kind::AbsolutePressure  [unit]
 impl     Point for symplex::quantities::kind::AbsolutePressure { type AboveZero = symplex::quantities::kind::Pressure; type Difference = symplex::quantities::kind::Pressure }
@@ -6065,6 +6216,7 @@ const    symplex::quantities::unit::CENTIMETER: Unit<symplex::quantities::kind::
 const    symplex::quantities::unit::COULOMB: Unit<symplex::quantities::kind::Charge>
 const    symplex::quantities::unit::CUBIC_METER: Unit<symplex::quantities::kind::Volume>
 const    symplex::quantities::unit::CURIE: Unit<Activity>
+const    symplex::quantities::unit::DALTON: Unit<symplex::quantities::kind::Mass>
 const    symplex::quantities::unit::DAY: Unit<symplex::quantities::kind::Time>
 const    symplex::quantities::unit::DEGREE: Unit<symplex::quantities::kind::Angle>
 const    symplex::quantities::unit::DYNE: Unit<symplex::quantities::kind::Force>
@@ -6134,6 +6286,7 @@ const    symplex::quantities::unit::MILLIGRAM: Unit<symplex::quantities::kind::M
 const    symplex::quantities::unit::MILLIHENRY: Unit<symplex::quantities::kind::Inductance>
 const    symplex::quantities::unit::MILLILITER: Unit<symplex::quantities::kind::Volume>
 const    symplex::quantities::unit::MILLIMETER: Unit<symplex::quantities::kind::Length>
+const    symplex::quantities::unit::MILLIMETER_OF_MERCURY: Unit<symplex::quantities::kind::Pressure>
 const    symplex::quantities::unit::MILLISECOND: Unit<symplex::quantities::kind::Time>
 const    symplex::quantities::unit::MILLIVOLT: Unit<symplex::quantities::kind::Voltage>
 const    symplex::quantities::unit::MINUTE: Unit<symplex::quantities::kind::Time>
@@ -6184,7 +6337,9 @@ const    symplex::quantities::unit::VACUUM_PERMEABILITY: Unit<Permeability>
 const    symplex::quantities::unit::VACUUM_PERMITTIVITY: Unit<Permittivity>
 const    symplex::quantities::unit::VOLT: Unit<symplex::quantities::kind::Voltage>
 const    symplex::quantities::unit::WATT: Unit<symplex::quantities::kind::Power>
+const    symplex::quantities::unit::WATT_HOUR: Unit<symplex::quantities::kind::Energy>
 const    symplex::quantities::unit::WEBER: Unit<symplex::quantities::kind::MagneticFlux>
+const    symplex::quantities::unit::WEEK: Unit<symplex::quantities::kind::Time>
 const    symplex::quantities::unit::YARD: Unit<symplex::quantities::kind::Length>
 macro    symplex::quantity! (@dim sqrt($a:ident)$($r:tt)*)=>{...};(@dim$a:ident^$e:literal$($r:tt)*)=>{...};(@dim$a:ident$($r:tt)*)=>{...};(@go[$q:ty])=>{...};(@go[$q:ty]*sqrt($a:ident)$($r:tt)*)=>{...};(@go[$q:ty]/sqrt($a:ident)$($r:tt)*)=>{...};(@go[$q:ty]*$a:ident^$e:literal$($r:tt)*)=>{...};(@go[$q:ty]/$a:ident^$e:literal$($r:tt)*)=>{...};(@go[$q:ty]*$a:ident$($r:tt)*)=>{...};(@go[$q:ty]/$a:ident$($r:tt)*)=>{...};(@declare[$(#[$m:meta])*]$v:vis$Alias:ident,$Kind:ident,[$($unit:expr)?],$($formula:tt)+)=>{...};($(#[$m:meta])*$v:vis$Alias:ident($Kind:ident):$symbol:literal=$($formula:tt)+)=>{...};($(#[$m:meta])*$v:vis$Alias:ident($Kind:ident)=$($formula:tt)+)=>{...};
 mod      symplex::quaternion
@@ -7971,6 +8126,13 @@ impl     !RefUnwindSafe for symplex::transforms_api::FourierSeries
 impl     !UnwindSafe for symplex::transforms_api::FourierSeries
 impls    symplex::transforms_api::FourierSeries: Clone + Debug + Send + Sync + Unpin
 mod      symplex::tree
+struct   symplex::tree::Declarations(_)
+method   symplex::tree::Declarations::is_empty(&self) -> bool
+method   symplex::tree::Declarations::names(&self) -> impl Iterator<Item = &str>
+impl     <'de> Deserialize<'de> for symplex::tree::Declarations
+impl     From<Declarations> for Vec<SavedDeclaration>
+impl     TryFrom<Vec<SavedDeclaration>> for symplex::tree::Declarations { type Error = String }
+impls    symplex::tree::Declarations: Clone + Debug + Default + PartialEq + RefUnwindSafe + Send + Serialize + Sync + Unpin + UnwindSafe
 enum     symplex::tree::ExprTree
 variant  symplex::tree::ExprTree::Abs { arg: Box<ExprTree> }
 variant  symplex::tree::ExprTree::Acos { arg: Box<ExprTree> }

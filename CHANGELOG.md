@@ -8,8 +8,53 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-31
+
+A release of repairs, and of quantities that come from files and texts.
+Equations with a parameter, antiderivatives of roots of powers, sums and order
+relations gave answers that hold for some values only, and laws with impossible
+parameters gave numbers; most of this was in every release so far.  Results
+change where they were wrong, and some calls that gave a wrong answer are
+refused now.  The entries under "Breaking" say what a program may have to change.
+
+Quantities and units are read from text, settings files and tables, with the same
+rules at run time that the compiler keeps, and formulas are checked by the
+dimensions of their symbols.  This layer is experimental.
+
+`symplex-macros` is still 0.4.0.
+
 ### Breaking
 
+- **`solve` returns only roots that hold for every value of the parameters that
+  the declarations allow.**  Before: `ln(a*x) + ln(x) = 1` had the roots
+  `sqrt(E/a)` and `-sqrt(E/a)`; at the second the left side is `1 + 2*pi*I` for a
+  positive `a`.  After: with `a` declared positive the first alone; without a
+  declaration an error that names each root with its condition.  Some lists
+  that were right for some values of the parameters are errors now.  What to do:
+  declare the parameters (`ctx.symbol_with("a", &[Assumption::Positive])`), or call
+  `solve_as_set`, which carries the condition where it is known.
+- **A law with impossible parameters gives no numbers.**  Before:
+  `Distribution::normal(0, -1)` had a negative density, the total mass -1 and
+  `cdf(1)` = 0.1587 below `cdf(-1)` = 0.8413.  After: where the parameters are proved to
+  be those of no law, a function that returns an expression gives `nan`, and one
+  that returns a `Result` the error of the `try_` constructor.  What to do: build
+  a law from data with `try_normal` and its like, and handle the error there.
+- **Closed sums with a parameter in a pole carry their condition.**  Before:
+  the sum of `1/(k + a)` for `k` from 0 to `n` was `harmonic(n + a) - harmonic(a - 1)`, which is
+  `nan` at `a = -5`, `n = 3`, where the sum is -77/60.  After: that form if `a > 0`, else the
+  `Sum`.  What to do: declare `a` positive to get the plain form.
+- **`x + 1 > x` is decided only where both sides are real.**  Before: `z + 1 > z` for a
+  `z` declared `Complex`, `sqrt(x) + 1 > sqrt(x)` and `ln(x) + 1 > ln(x)` for a real `x` were
+  true; at `z = I` and `x = -1` they are false.  After: they stay as they are,
+  `is_greater_than` gives `None`.  What to do: declare `x` positive.  A symbol without a
+  declaration is still taken for real.
+- **A formula of more than 10,000,000 nodes written out is not printed.**  Its
+  text says so and does not parse (`<formula too large to print: …>`); `to_json`,
+  `to_mathml`, `to_lean` and the code generators give a size error.  Before, such a call
+  did not return in most cases.
+- **An equation with `y(0)` in it is refused by `solve_ode`.**  Before: `y' = y*y(0)` with
+  the plain symbol `y` had the answer `C1/exp(-x*y(0))`.  What to do: write a symbol for
+  the constant, or give the value as an initial condition.
 - **Writing a quantity that is NaN or infinite into a text format is an error,
   and so is reading one.**  Before: `serde_json` wrote `{"value":null,"unit":"m"}`,
   which could not be read back, and TOML wrote and read `nan` and `inf`.
@@ -32,6 +77,27 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ### Added
 
+- **The unknown of a differential equation may be written `y(x)`**, as in a
+  textbook:
+
+  ```rust
+  let y = ctx.function("y")?.apply(&[&x]);
+  let solution = (y.diff(&x).diff(&x) + &k * &y).try_solve_ode(&y, &x)?;
+  ```
+
+  `solve_ode`, `try_solve_ode`, `solve_ode_all`, `solve_ode_ivp`, `solve_riccati`,
+  `check_ode_solution` and `classify_ode` take `y(x)` and the plain symbol `y`, with the
+  same answer.  An equation that has the unknown in another form (`y` beside `y(x)`,
+  `y(x - 1)`, `y(2*x)`, an unknown of two variables or inside an integral) is refused with
+  a reason that says what to write.
+- **Riccati equations `y' = b*x^(-m-2) + (c/x)*y + a*x^m*y^2`** are solved, for
+  example `y' = y^2 + 1/x^2`; those without a rational solution were refused.
+- **Antiderivatives** of `sqrt(x^5)`, `sqrt((x-1)^3)`, `sqrt(c*x^3)`, `((a*x+b)^3)^(1/3)`,
+  `sqrt(x^3)*exp(-x)`, `sqrt(x^3 + x^4)` and `1/abs(x)`.  With them the
+  equations `y' = abs(y)`, `y' = y*abs(y)` and their like have their solutions.
+- **Integrals of a Bessel function times a power over `[0, oo)`**:
+  `besselj(0, x)` and `besselj(1, x)` give 1, `besselj(2, x)/x` gives 1/2, and
+  `besselj(0, a*x)` gives `1/a` for a positive `a`.
 - **Quantities from text.**  `"90 km/h".parse::<Velocity<f64>>()`, `"5 ft 6 in"`,
   `"1 h 30 min"`, `"30 MPa·√m"`; exactly with `Acceleration::parse_in(&ctx,
   "9.81 m/s^2")`, which is 981/100.  A text of another kind is an error that
@@ -98,6 +164,62 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ### Fixed
 
+- **`solve` returned false roots when a parameter was in the equation**, and
+  lost true ones.  The list of known issues of 0.63.0 did not say so.
+
+  | Equation | before | now |
+  |---|---|---|
+  | `ln(a*x) + ln(x) = 1`, `a > 0` | `sqrt(E/a)`, `-sqrt(E/a)` | `sqrt(E/a)` |
+  | `abs(x) = a`, `x` real, `a < 0` | `a`, `-a` | no solution |
+  | `sqrt(x)*exp(x) = a`, `a < 0` | `1/2*W(2*a^2)` | an error, no root |
+  | `x^2 = a*exp(x)`, `a > 0` | two roots | three; the third is 5.6663 at `a = 1/9` |
+  | `tan(a*x)/x = 0` | no solution | an error that names the root `pi/a` |
+
+  Other equations of this kind: `ln(x) + ln(x + a) = ln(b)`, `2*ln(x) = ln(a*x + 3)`.
+  `solve_as_set` keeps the declared domain of the unknown when its answer has a
+  condition on the parameters.
+- **`integrate` of a power of a power was wrong for negative `x`.**  `sqrt(x^3)` gave
+  `2/5*x^(5/2)`, whose derivative at `x = -2` is `-2.828*I` where the integrand is
+  `+2.828*I`; it gives `2/5*x*sqrt(x^3)`.  The same for `(x^3)^(1/3)` (was `x^2/2`),
+  `1/sqrt(x^3)`, `1/(1 + sqrt(x^3))`, `(x^2)^(1/3)*ln(x)`, `sqrt(ln(3*x^3))`, `asin(sqrt(x))/x^2` and
+  `(x/2*sqrt(x^2) + x^2)/sqrt(x)`, which was three times too large at -2.  `solve_ode`
+  inherited it: `y' = (y/x + x*sqrt(x^2))/2 + x^2` was wrong for `x < 0`.
+- `integrate` of `sqrt(x^4 + x^2)` stepped by 2/3 at `x = 0`, where the integrand is
+  continuous.
+- **A parameter named `C1` was taken for the integration constant.**
+  `y' + C1*y = 0` gave `C1/exp(C1*x)`, right is `C2/exp(C1*x)`; `y' = C1*y`, `y(0) = 3` gave
+  `3*exp(3*x)`, right is `3*exp(C1*x)`; `y' = y`, `y(0) = 2*C1` gave `0`, right is
+  `2*C1*exp(x)`.  The same in systems.  The constants take the names that are free.
+- **Sums of a term that is 0 but at finitely many integers.**  The sum of `0^(k - 1)`
+  for `k` from 1 to 2049, and to infinity, was `nan` and is 1.  `KroneckerDelta(k, 3)*k^2`
+  from 0 to infinity was not summed and is 9.
+- **Products with a parameter.**  The product of `k + a` for `k` from 0 to `n` was
+  `nan` at `a = -5`, `n = 3`, where it is 120, and 0 at `a = -6`, `n = -3`, where it is 1/56.
+- **The negation of an order relation.**  `not (exp(w) > 1)` for an imaginary `w` became
+  `1 >= exp(w)`, which is false at `w = I`, where the first is true.
+- **`simplify`, `to_cnf` and `to_dnf` changed the meaning of a formula**:
+  `(u >= -1 & p = u | u > p) & (u >= -1 | p > u) & p >= u` became `p >= u & u >= -1`, which is true
+  at `p = 1`, `u = -1`, where the formula is false.
+- **`together` and `ratsimp`** of `1/(0^y + 1) + x` gave one fraction that has no value
+  for `y < 0`, where the sum is `x`; the first fraction stays apart.
+- **Laws and samples.**  Sampling `Distribution::finite` with an empty table was a panic
+  and is an error.  A marginal of a `MultivariateNormal` whose covariance is not
+  positive semidefinite is an error; `[[1, 2], [2, 1]]` gave `Normal(0, 1)`.
+- **Bessel functions next to a negative integer order printed wrong digits.**
+  `besselj(-75 + 1/2^350, 6)` at 100 digits was wrong from the 41st digit
+  (`…4044676615…`, right `…4044674437…`), `besseli(-90 + 1/2^350, 12)` from the 29th,
+  `besselk(-50 + 1/2^350, 1)` from the 51st.
+- **A very small numeric integral was 0.**  `10^100*(atan(x+10^100)-atan(10^100))` over
+  `[0, 3]` was 0 with the Gauss-Legendre rule and is `4.5e-100`; times `cos(500*x)` it
+  was 0 by every call and is `-5.96785281105e-103`.
+- **Two numeric integrals are back** that were refused since 0.61.0:
+  `1-exp(-exp(-(x-50)^2))` over the real line is 1.28514452096, and
+  `ln(cosh(x/30))-x/30+ln(2)` over `[0, oo)` is 12.3370055014.  `besselj(0, x)` over
+  `[0, oo)`, refused after 25 to 44 seconds, has its value at once.
+- **Printing always ends.**  A formula built in 60 steps `e -> sin(e) + cos(e)` is
+  small in memory and has some 10^19 characters in print; `to_string`, `to_latex`,
+  `pretty`, `to_json` and code generation without common subexpressions did not
+  return.
 - **`prove_sos` and `prove_nonnegative_on_box`, `_on_halfline`, `_on_reals` and
   `_on_polyhedron` "proved" `z^2 >= 0` for a `z` declared imaginary.**  They
   return an error, and such a certificate does not verify.
@@ -113,6 +235,79 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
   0, and the certificate was checked with that.
 - **Two exponents of one base quantity in the JSON of a formula**,
   `{"length":1,"length":2}`, were read as the last one; they are an error.
+
+### Changed
+
+- Error messages quote at most 300 characters of an expression and have at most
+  2,000.
+- The error bounds of the incomplete gamma function's continued fraction, of
+  `Si`, `Ci`, `erf`, of `J_ν` for orders below 10⁴ and of the closed imaginary parts on
+  the branch cut of `expint` and `uppergamma` are derived from cited theorems; they were
+  estimates.
+- `integrate` returns longer forms where the short one is right for `x > 0` only.
+  Declare the variable positive to get the short form.
+- The nightly fuzz job of the experimental statistics tier does not fail when slow
+  inputs are all it found.
+
+### Known issues
+
+Those of 0.63.0 and 0.62.0 below hold, except these, which are repaired:
+`integrate` of `sqrt(x^3)` for `x < 0`; `together` of `1/(0^y + 1) + x`; the numeric integrals over
+an infinite range that 0.61.0 to 0.63.0 refused, `besselj(0, x)` among them.
+Units that are known only at run time are there now.
+
+New, or not listed before.  In `solve`:
+
+- **A root with a parameter that is neither proved nor refuted is returned.**  It is
+  tried at up to 96 values of the parameters that the declarations allow; a root
+  that fails in a narrow window only can pass.  Logarithms, `abs` and roots are
+  decided exactly.
+- `exp(2*x) + (c + 1)*exp(x) = 0` for a positive `c` has a root beside the right one that
+  is `ln(0)` in disguise.  `(x^2 - (1/a)^2)/(x - 1/a) = 0` returns the pole `1/a` too.
+- `x^(3/2) = c^(3/2)` and `c^x = c^d` miss the root `x = c`, `x = d` for a negative `c`, without
+  a word.
+- A few right answers are errors now, because another root holds only for some
+  values: `x^x = c`, and `2*ln(x) + ln((a^2 + 1)*x) = 0` for a real `x`.  The error names
+  the root.
+
+In `integrate`:
+
+- `ln(abs(u))` stands in some answers where `u` is not real on part of the line:
+  `integrate(1/sqrt(x^2 - 9))` is `ln(abs(x + sqrt(x^2 - 9)))`, whose derivative between -3
+  and 3 is 0 and not `1/sqrt(x^2 - 9)`.  Outside, where the integrand is real, it is right.
+- The antiderivative of `sqrt(1 - x)*sqrt(1 + x)` steps by π at `x = 1`, and that of
+  `(1 + x)*sqrt(ln(x)^2)` at `x = -1`.
+- Some definite integrals that 0.63.0 answered are refused: `sqrt(x^2 - 2*x)` from -1
+  to 0 (right is `sqrt(3) + ln(2 - sqrt(3))/2`), `sqrt(x^2 + k*x)` in general to the left of both
+  zeros, and `ln(x^2)*sqrt(x^4 - x^2)` from 1 to 4.  `integrate_numeric` gives their values.
+  `1/(x^2 + a^2)^(3/2)` from 0 to 1 is refused for a real `a`, since the integral
+  diverges at `a = 0`; declare `a` positive.
+- Some of the new answers step at a point where the integrand is not real, as the
+  plain forms did before: `1/(sqrt((x + c)^3)*(1 + x^2))` for a positive `c` at `x = -1`, like
+  `1/(sqrt(x + c)*(1 + x^2))`.
+
+Elsewhere:
+
+- `y' = sqrt(y)` and its like with a negative initial value have a complex solution
+  that holds on one side of the initial point only.
+- A numeric integral below about 10^-60 whose integrand cancels by more than some
+  800 digits is still read as 0: `cos(x/10^100) - 1` over `[0, 3]`, right is -4.5e-200.
+- `besselj(0, x)/(1 + x)` over `[0, oo)` and its like are refused after 3 to 5 s.
+- Closed sums can fail at single values of a parameter: the sum of `k*a^k` for `k`
+  from 0 to `n` is `nan` at `a = 0`, `n = 0`.
+- `Distribution::support()` and `parameters()` of a law with impossible parameters answer
+  as before (`uniform(3, 1)` has the support `[3, 1]`).
+- `to_tree` returns no error, so it has no limit of size: for a formula of 60 doublings
+  it does not return.  Ask with `to_json`, which refuses it.
+- `Column`, `Table` and exact quantities have no serde, and `as_text` does not take an
+  `Option` of a quantity.  A cube root sign before a name (`³√V`) is refused in
+  `check_formulas`; write `V^(1/3)`.
+- `ctx.parse("diff(y(x), x)")` is an unknown function; the derivative is written
+  `Derivative(y(x), x)`.
+
+### Measured
+
+(figures of the final run)
 
 ## [0.63.0] - 2026-12-31
 
