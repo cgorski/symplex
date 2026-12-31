@@ -168,6 +168,29 @@ fn f_density_at_zero_with_a_huge_denominator_dof() {
     assert_eq!(f.density(&zero), ctx.int(0));
 }
 
+/// The skewness and the kurtosis of an F law with a huge or a tiny `d₁` or a huge `d₂` were
+/// refused up to 0.61.1: they were left as quotients of Gamma values beyond the exponent range.
+/// `simplify` takes `Γ(a + n)/Γ(a)` together since 0.62.0.  Oracle: the raw moments
+/// `(d₂/d₁)ᵏ·Π (d₁/2 + i)/(d₂/2 − 1 − i)` in exact fractions, the root in mpmath at 40 and 80
+/// digits.  scipy 1.18.1 gives `inf` for the kurtosis.
+#[test]
+fn f_skewness_and_kurtosis_with_huge_parameters() {
+    let ctx = Context::new();
+    let ten = ctx.int(10);
+    let f = Distribution::f_distribution(7 * ten.powi(-300), 6 * ten.powi(300));
+    assert_eq!(
+        digits(&f.skewness(), 30),
+        "1.06904496764969753873821392352e150"
+    );
+    assert_eq!(
+        digits(&f.kurtosis(), 30),
+        "1.71428571428571428571428571429e300"
+    );
+    let f = Distribution::f_distribution(4 * ten.powi(30) / 7, ctx.int(8));
+    assert_eq!(digits(&f.skewness(), 30), "5.65685424949238019520675489684");
+    assert_eq!(f.kurtosis(), ctx.infinity());
+}
+
 /// Entropies with `ln Γ` and `ln B` of huge shapes: `Γ(5·10²⁹)` and `B(2/5,
 /// 5·10⁹/3)` leave the exponent range (or cancel beyond `evalf`'s budget),
 /// so up to 0.56 the entropies of `Gamma(5·10²⁹, 8)` and `F(4/5, 10¹⁰/3)`

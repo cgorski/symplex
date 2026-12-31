@@ -226,6 +226,9 @@ program.
   (`atanh(x)/x` over `[0, 1]`, π²/8; `elliptic_k(x)`, 2), and with terms that cancel
   inside a function at 0 (`x^2/(1 - cos(x))`, 2.05727078443; `(1 - x/tan(x))/x^2`,
   0.341196846048; `ln(sin(x)/x)/x^2`, -0.168593099779).
+- The skewness and the kurtosis of an F distribution with a huge or tiny parameter
+  have values: with `4*10^30/7` and 8 degrees of freedom the skewness was refused
+  ("Gamma: the value overflows") and is 5.65685424949.
 
 ### Infrastructure
 
@@ -264,7 +267,7 @@ New, or not listed before:
 
 ### Measured
 
-15,860 tests pass, and 72,254 integrals of the Rubi collection as before (0
+15,861 tests pass, and 72,254 integrals of the Rubi collection as before (0
 wrong).  Of 6.2 million printed results of the comparison corpus 132 differ from
 0.61.1, each looked at with an independent computation: 76 by the zero identities
 and the region rule, 56 by the repaired limits and delta integrals.
