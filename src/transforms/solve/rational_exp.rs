@@ -1470,27 +1470,82 @@ fn half_angle_substitution(
 /// checked against the original equation (principal logarithms: the
 /// candidate `x = −3` of `ln x + ln(x + 1) = ln 6` has the residual `2πi`
 /// and is dropped).  SymPy: `solve(log(x) + log(x + 1) - log(6))` → `[2]`;
-/// refused before 0.31.
+/// refused before 0.31.  With parameters the question is decided from the
+/// arguments of the logarithms at the candidate ([`log_sum_root`]): a root
+/// for no value of the parameters is dropped, one for some values carries
+/// its condition ([`Reason::Conditional`]).  Up to 0.63 every candidate was
+/// kept there, and `ln(a·x) + ln x = 1` for a positive `a` had the root
+/// `−√(e/a)` besides `√(e/a)`.
 pub(super) fn try_log_sum(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solutions {
-    match log_sum_equation(arena, expr, var) {
-        // (no root of the exponentiated equation is not taken as a proof)
-        Some(eq) => match solve_raw(arena, eq, var, cx) {
-            found if found.has_roots() || found.is_nested_periods() => found,
-            _ => Solutions::refused(Reason::NotFound),
-        },
-        None => Solutions::refused(Reason::NotFound),
+    // (no root of the exponentiated equation is not taken as a proof)
+    let refused = || Solutions::refused(Reason::NotFound);
+    let Some(sum) = log_sum_equation(arena, expr, var) else {
+        return refused();
+    };
+    let found = solve_raw(arena, sum.exponentiated, var, cx);
+    if !found.has_roots() {
+        return if found.is_nested_periods() {
+            found
+        } else {
+            refused()
+        };
     }
+    let parametric = crate::base::walk::free_symbols(arena, expr)
+        .into_iter()
+        .any(|s| s != var);
+    if !parametric || expr_contains_var(arena, sum.rest, var) {
+        return found;
+    }
+    let Ok((roots, missing)) = found.into_found() else {
+        return refused();
+    };
+    let mut kept: Vec<ExprId> = Vec::with_capacity(roots.len());
+    let mut guarded: Vec<Guarded> = Vec::new();
+    for r in roots {
+        match log_sum_root(arena, &sum.logs, sum.rest, var, r, cx) {
+            RootFor::Every | RootFor::Undecided => kept.push(r),
+            RootFor::None => {}
+            RootFor::When(_) if cx.conditional_roots_as_candidates() => kept.push(r),
+            RootFor::When(cond) => guarded.push(Guarded {
+                cond,
+                roots: RootSet::Points(vec![r]),
+            }),
+        }
+    }
+    if guarded.is_empty() {
+        // Every root solves the exponentiated equation, whose roots are all
+        // known when it is a rational one: none left is a proof.
+        if kept.is_empty() && missing.is_none() && is_rational_in(arena, sum.exponentiated, var) {
+            return Solutions::none(Reason::said(
+                "at every root of the exponentiated equation the logarithms differ from it by a \
+                 multiple of 2πi",
+            ));
+        }
+        return Solutions::with_missing(kept, missing);
+    }
+    let conditional = Missing::Alternative(Reason::Conditional(guarded));
+    Solutions::with_missing(kept, Missing::merged(missing, Some(conditional)))
+}
+
+/// A sum of logarithms `Σ cᵢ·ln fᵢ + g` ([`try_log_sum`]).
+struct LogSum {
+    /// The `(cᵢ, fᵢ)`.
+    logs: Vec<(Q, ExprId)>,
+    /// `g`.
+    rest: ExprId,
+    /// `∏ fᵢ^cᵢ − e^(−g)`.
+    exponentiated: ExprId,
 }
 
 /// The exponentiated equation of [`try_log_sum`], or `None` when the
 /// equation does not have its shape.
-fn log_sum_equation(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<ExprId> {
+fn log_sum_equation(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<LogSum> {
     let terms: Vec<ExprId> = match arena.node(expr) {
         ExprNode::Add(ch) => ch.to_vec(),
         _ => return None,
     };
     let mut factors: Vec<ExprId> = Vec::new();
-    let mut logs: Vec<ExprId> = Vec::new();
+    let mut logs: Vec<(Q, ExprId)> = Vec::new();
     let mut rest: Vec<ExprId> = Vec::new();
     let mut var_rest: Vec<ExprId> = Vec::new();
     for term in terms {
@@ -1520,7 +1575,7 @@ fn log_sum_equation(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Expr
             }
         };
         factors.push(arena.pow(f, c));
-        logs.push(f);
+        logs.push((arena.as_num(c)?.clone(), f));
     }
     if var_rest.is_empty() {
         if factors.len() < 2 {
@@ -1538,7 +1593,7 @@ fn log_sum_equation(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Expr
                 |id| matches!(arena.node(id), ExprNode::Ln(a) if expr_contains_var(arena, *a, var)),
             )
         });
-        if factors.len() != 1 || !log_free || linear_rate(arena, logs[0], var).is_some() {
+        if factors.len() != 1 || !log_free || linear_rate(arena, logs[0].1, var).is_some() {
             return None;
         }
         rest.extend(var_rest);
@@ -1552,7 +1607,11 @@ fn log_sum_equation(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Expr
     if !expr_contains_var(arena, eq, var) {
         return None;
     }
-    Some(eq)
+    Some(LogSum {
+        logs,
+        rest: g,
+        exponentiated: eq,
+    })
 }
 
 /// Collect candidate generator functions: exp(x), sin(x), cos(x), ln(x), x^(k), etc.

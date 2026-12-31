@@ -84,12 +84,14 @@ mod change_of_var;
 mod closed_forms;
 mod declared;
 mod lambert;
+mod parametric;
 mod peeling;
 mod rational_exp;
 use change_of_var::*;
 use closed_forms::*;
 pub(crate) use declared::*;
 use lambert::*;
+use parametric::*;
 pub(crate) use peeling::*;
 use rational_exp::*;
 
@@ -427,7 +429,11 @@ fn solve_impl_checked(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx
     let raw = without_guarded_non_roots(arena, expr, var, raw, cx);
     match raw.into_found() {
         Ok((candidates, missing)) => {
-            let (s, undecided) = match drop_certain_non_roots(arena, expr, var, candidates, cx) {
+            let Checked {
+                kept: s,
+                undecided,
+                partly,
+            } = match drop_certain_non_roots(arena, expr, var, candidates, cx) {
                 Ok(checked) => checked,
                 Err(reason) => return Solutions::refused(Reason::said(reason)),
             };
@@ -437,7 +443,19 @@ fn solve_impl_checked(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx
                     arena.display(c)
                 )))
             });
+            // a candidate that fails for some values of the parameters: it may
+            // solve the equation for others
+            let partly = partly
+                .into_iter()
+                .find(|&(c, _)| first_unaccounted(arena, var, &s, vec![c]).is_some())
+                .map(|(c, sample)| {
+                    Missing::Alternative(Reason::said(format!(
+                        "{} is not a root for every value of the parameters (it fails at {sample})",
+                        arena.display(c)
+                    )))
+                });
             let missing = Missing::merged(missing, undecided);
+            let missing = Missing::merged(missing, partly);
             if s.is_empty() {
                 // A refused alternative may hold roots (see `Solutions::union`).
                 if missing.is_some() {
@@ -827,12 +845,14 @@ fn first_unaccounted(
     None
 }
 
-/// Is `candidate` (free of symbols) certainly a root: the equation at it
-/// evaluates to zero (structurally, or zero to the precision of the zero
-/// search), and is not undefined ([`residual_at`]).
+/// Is `candidate` certainly a root: the equation at it evaluates to zero
+/// (structurally — with parameters left in the candidate only so — or zero
+/// to the precision of the zero search), and is not undefined
+/// ([`residual_at`]).  Up to 0.63 a candidate with parameters never was, and
+/// `tan(a·x)/x = 0`, whose principal candidate `0` is a pole, had "no
+/// solution" (`π/a` is one).
 fn member_is_root(arena: &mut Arena, expr: ExprId, var: ExprId, candidate: ExprId) -> bool {
-    crate::base::walk::free_symbols(arena, candidate).is_empty()
-        && residual_at(arena, expr, var, candidate) == Residual::Zero
+    residual_at(arena, expr, var, candidate) == Residual::Zero
 }
 
 /// What substituting a candidate into the equation shows ([`residual_at`]).
@@ -1058,6 +1078,17 @@ fn part_at_a_pole(arena: &mut Arena, expr: ExprId, var: ExprId, candidate: ExprI
     })
 }
 
+/// The candidates of a solve after their check ([`drop_certain_non_roots`]).
+struct Checked {
+    /// Roots, as far as the check can tell.
+    kept: Vec<ExprId>,
+    /// Constants whose check settled nothing ([`Residual::Undecided`]).
+    undecided: Vec<ExprId>,
+    /// Candidates with parameters that certainly fail for some of their
+    /// values, given in words ([`failing_sample`]).
+    partly: Vec<(ExprId, String)>,
+}
+
 /// Remove the candidates that certainly do not solve `expr = 0`.
 ///
 /// Inversion peeling takes principal branches (`asin(f) = c → f = sin c`,
@@ -1069,11 +1100,14 @@ fn part_at_a_pole(arena: &mut Arena, expr: ExprId, var: ExprId, candidate: ExprI
 /// substituted back, as SymPy's `solve` does with `checksol`: one at which
 /// the equation evaluates to a certified non-zero number, or is undefined
 /// (`|x|/x = 0` at `x = 0`, `1/tan x = 0` at `x = π/2`: [`part_at_a_pole`]),
-/// is dropped.  Candidates with free parameters are kept, and so are
+/// is dropped.  A candidate with free parameters that fails for some of
+/// their values ([`failing_sample`]) is returned apart (up to 0.63 it was
+/// kept unchecked: `ln(a·x) + ln x = 1` for a positive `a` had the root
+/// `−√(e/a)`), and otherwise kept, and so are
 /// constants at a certified point whose residual `evalf` cannot decide (a
 /// branch point: `acos` at 1); constants whose own value is not certified
-/// and whose residual does not evaluate are returned apart (the second
-/// value; up to 0.51 they were kept).  Polynomial equations over ℚ are
+/// and whose residual does not evaluate are returned apart (up to 0.51 they
+/// were kept).  Polynomial equations over ℚ are
 /// solved exactly and are not re-checked.
 ///
 /// A certified digit decides whatever the magnitude of the residual: the
@@ -1092,30 +1126,119 @@ fn drop_certain_non_roots(
     var: ExprId,
     solutions: Vec<ExprId>,
     cx: &SolveCx,
-) -> Result<(Vec<ExprId>, Vec<ExprId>), String> {
+) -> Result<Checked, String> {
     // (The roots of a polynomial over ℚ are exact; `expr_to_poly` does not
     // expand `x^65536 − 2`, whose 65,536 roots took half a minute to check.)
     if solutions.is_empty()
         || polybridge::expr_to_poly(arena, expr, var).is_some()
         || is_binomial_over_q(arena, expr, var)
     {
-        return Ok((solutions, Vec::new()));
+        return Ok(Checked {
+            kept: solutions,
+            undecided: Vec::new(),
+            partly: Vec::new(),
+        });
     }
+    let whole = expr;
+    let without_factors = without_parameter_factors(arena, expr, var);
     let mut out = Vec::with_capacity(solutions.len());
     let mut undecided = Vec::new();
+    let mut partly = Vec::new();
+    // (real for no value of the parameters: [`lists_lower_branch_root`])
+    let mut complex_branches = Vec::new();
     for s in solutions {
+        if !lists_lower_branch_root(arena, s, cx) {
+            complex_branches.push(s);
+            continue;
+        }
+        // (an infinite candidate is left to `finalize_solutions`)
+        let expr = if has_infinite_term(arena, s) {
+            whole
+        } else {
+            without_factors
+        };
         match cx.period() {
             Some(n) if crate::base::walk::contains(arena, s, n) => {
-                out.extend(check_family(arena, expr, var, s, n)?);
+                let family = check_family(arena, expr, var, s, n)?;
+                for &f in &family {
+                    if let Some(sample) = failing_member(arena, expr, var, f, n, cx) {
+                        return Err(format!(
+                            "the solution family {} does not solve the equation for every value of \
+                             the parameters (a member fails at {sample})",
+                            arena.display(f)
+                        ));
+                    }
+                }
+                out.extend(family);
             }
             _ => match residual_at(arena, expr, var, s) {
                 Residual::Nonzero => {}
                 Residual::Undecided => undecided.push(s),
-                Residual::Zero | Residual::Unchecked => out.push(s),
+                Residual::Zero => out.push(s),
+                Residual::Unchecked => match failing_sample(arena, expr, var, s, cx) {
+                    None => out.push(s),
+                    Some(sample) => partly.push((s, sample)),
+                },
             },
         }
     }
-    Ok((out, undecided))
+    if out.is_empty() && undecided.is_empty() && partly.is_empty() {
+        out = complex_branches;
+    }
+    Ok(Checked {
+        kept: out,
+        undecided,
+        partly,
+    })
+}
+
+/// The product `expr` without its factors free of `var` that hold symbols,
+/// which the solver takes nonzero (the generic convention of [`solve_raw`];
+/// not one with an infinity in it: `0·(y + ∞)` is undefined):
+/// they decide no root, and with them no candidate is a number.  Up to 0.63
+/// `ζ(y)·(e + x^(−1/3)) = 0` had the root `−e^(−3)`, where `x^(−1/3)` is
+/// `e·e^(−iπ/3)`.
+fn without_parameter_factors(arena: &mut Arena, expr: ExprId, var: ExprId) -> ExprId {
+    let ExprNode::Mul(factors) = arena.node(expr).clone() else {
+        return expr;
+    };
+    let kept: Vec<ExprId> = factors
+        .iter()
+        .copied()
+        .filter(|&f| {
+            arena.is_symbol_free(f)
+                || expr_contains_var(arena, f, var)
+                || value_class::holds_special_atom_outside_formal(arena, f)
+        })
+        .collect();
+    if kept.len() == factors.len() {
+        expr
+    } else {
+        arena.mul(&kept)
+    }
+}
+
+/// [`failing_sample`] for the members `n = 0, ±1` of the family
+/// `candidate(n)`.
+fn failing_member(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    candidate: ExprId,
+    n: ExprId,
+    cx: &SolveCx,
+) -> Option<String> {
+    for k in [0i64, 1, -1] {
+        let kk = arena.int(k);
+        let member = crate::transforms::subs::subs(arena, candidate, n, kk);
+        let member = crate::transforms::eval::eval(arena, member);
+        if residual_at(arena, expr, var, member) == Residual::Unchecked
+            && let Some(sample) = failing_sample(arena, expr, var, member, cx)
+        {
+            return Some(sample);
+        }
+    }
+    None
 }
 
 /// Classes of members of `candidate(n)` (`n` an integer) that solve
@@ -1795,8 +1918,11 @@ fn solve_raw(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solu
         return half_angle;
     }
     let log_sum = try_log_sum(arena, expr, var, cx);
-    if log_sum.has_roots() || log_sum.is_nested_periods() {
+    if log_sum.has_roots() || log_sum.is_none_proved() || log_sum.is_nested_periods() {
         return log_sum;
+    }
+    if conditional.is_none() && log_sum.is_conditional() {
+        conditional = Some(log_sum);
     }
 
     // Step 5: LambertW for mixed polynomial-exponential equations:
@@ -1812,17 +1938,29 @@ fn solve_raw(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solu
         if lambert.has_roots() || lambert.is_nested_periods() {
             return lambert;
         }
+        if conditional.is_none() && explains_itself(&lambert) {
+            conditional = Some(lambert);
+        }
         let power_exp = try_solve_power_exp(arena, expr, var, cx);
         if power_exp.has_roots() || power_exp.is_nested_periods() {
             return power_exp;
+        }
+        if conditional.is_none() && explains_itself(&power_exp) {
+            conditional = Some(power_exp);
         }
         let power_log = try_lambert_power_log(arena, expr, var, cx);
         if power_log.has_roots() {
             return power_log;
         }
+        if conditional.is_none() && explains_itself(&power_log) {
+            conditional = Some(power_log);
+        }
         let power_of_log = try_power_of_log(arena, expr, var, cx);
         if power_of_log.has_roots() {
             return power_of_log;
+        }
+        if conditional.is_none() && explains_itself(&power_of_log) {
+            conditional = Some(power_of_log);
         }
         let monomial = try_monomial_substitution(arena, expr, var, cx);
         if monomial.has_roots() || monomial.is_nested_periods() {
@@ -1881,6 +2019,15 @@ fn solve_raw(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solu
         }
     }
     conditional.unwrap_or(Solutions::Refused(Reason::NotFound))
+}
+
+/// Is `outcome` of a Lambert W form a refusal that names roots with their
+/// conditions (the answer when no later strategy finds one)?
+fn explains_itself(outcome: &Solutions) -> bool {
+    matches!(
+        outcome,
+        Solutions::Refused(Reason::Conditional(_) | Reason::Said(_))
+    )
 }
 
 /// The argument `z` of a Lambert W value `W_k(z)` (any branch, `k` an

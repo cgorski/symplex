@@ -75,7 +75,7 @@ const ALLOWLIST: &[(&str, [usize; 5])] = &[
     ("transforms/evalf.rs", [0, 1, 0, 0, 0]),
     ("transforms/solve.rs", [2, 0, 0, 0, 0]),
     ("transforms/solve/declared.rs", [17, 0, 1, 0, 0]),
-    ("transforms/solve/lambert.rs", [2, 0, 0, 0, 0]),
+    ("transforms/solve/lambert.rs", [1, 0, 0, 0, 0]),
     ("transforms/solve/peeling.rs", [2, 0, 0, 0, 0]),
     ("transforms/solve/rational_exp.rs", [4, 0, 0, 0, 0]),
     ("transforms/solve/algebraic_roots.rs", [0, 0, 0, 1, 0]),

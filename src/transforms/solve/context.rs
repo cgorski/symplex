@@ -159,8 +159,9 @@ pub(crate) struct SolveCx {
     form: Form,
     request: Request,
     /// A solution set is wanted (a general solve, or a substituted equation
-    /// solved inside one): the Lambert W strategies then also take the other
-    /// real branch.
+    /// solved inside one): the Lambert W strategies then take the branch
+    /// `W₋₁` of every argument that may be negative, where a principal solve
+    /// lists it for the roots that are real for some parameters.
     all_branches: bool,
     /// Roots that hold only for some values of the parameters may be
     /// returned ([`as_candidates`](Self::as_candidates)).

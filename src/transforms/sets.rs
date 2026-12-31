@@ -3980,6 +3980,53 @@ fn declared_domain_set_with(
     DeclaredDomain::Set(simplify_set(arena, meet))
 }
 
+/// Is every unevaluated part of `set` a `ConditionSet` over `var` whose
+/// condition is free of it (a condition on the parameters: the set is the
+/// domain of `var` or empty)?
+pub(crate) fn only_parameter_conditions(arena: &Arena, var: ExprId, set: ExprId) -> bool {
+    let mut stack = vec![set];
+    while let Some(id) = stack.pop() {
+        if !crate::base::walk::has_unevaluated(arena, id) {
+            continue;
+        }
+        match arena.node(id) {
+            ExprNode::SetUnion(ch) | ExprNode::SetIntersection(ch) => {
+                stack.extend(ch.iter().copied());
+            }
+            ExprNode::ConditionSet(v, cond)
+                if *v == var
+                    && !crate::base::walk::has_free_var(arena, *cond, var)
+                    && !crate::base::walk::has_unevaluated(arena, *cond) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// The finite set and the conditions of a part `{…} ∩ ConditionSet(var,
+/// cond)…` with conditions on the parameters alone.
+fn finite_under_conditions(
+    arena: &Arena,
+    var: ExprId,
+    part: ExprId,
+) -> Option<(Vec<ExprId>, Vec<ExprId>)> {
+    let ExprNode::SetIntersection(ch) = arena.node(part) else {
+        return None;
+    };
+    let mut elements: Option<Vec<ExprId>> = None;
+    let mut conditions: Vec<ExprId> = Vec::new();
+    for &p in ch {
+        match arena.node(p) {
+            ExprNode::FiniteSet(e) if elements.is_none() => elements = Some(e.to_vec()),
+            ExprNode::ConditionSet(..) if only_parameter_conditions(arena, var, p) => {
+                conditions.push(p);
+            }
+            _ => return None,
+        }
+    }
+    elements.map(|e| (e, conditions))
+}
+
 /// The solution set `set` of an equation in `var` restricted to the
 /// declared domain of `var`: the elements of its finite parts that
 /// certainly violate an assumption of `var` are dropped, those that
@@ -4015,6 +4062,27 @@ pub(crate) fn restrict_set_to_domain(
     let mut undecided: Vec<ExprId> = Vec::new();
     let mut rest: Vec<ExprId> = Vec::new();
     for p in parts {
+        // Members under a condition on the parameters: those in the domain
+        // for every value of them as they are, the others cut.
+        if let Some((elements, conditions)) = finite_under_conditions(arena, var, p) {
+            let mut inside: Vec<ExprId> = Vec::new();
+            let mut open: Vec<ExprId> = Vec::new();
+            for e in elements {
+                match Truth::from(assumptions_hold(arena, var, e)) {
+                    Truth::True => inside.push(e),
+                    Truth::False => {}
+                    Truth::Unknown => open.push(e),
+                }
+            }
+            for (members, to) in [(inside, &mut decided_sets), (open, &mut rest)] {
+                if !members.is_empty() {
+                    let mut parts = vec![arena.finite_set(&members)];
+                    parts.extend(conditions.iter().copied());
+                    to.push(arena.set_intersection(&parts));
+                }
+            }
+            continue;
+        }
         match arena.node(p).clone() {
             ExprNode::FiniteSet(elems) => {
                 for e in elems {

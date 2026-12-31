@@ -454,7 +454,7 @@ fn implies_real(prop: crate::base::assumptions::Props) -> bool {
 /// Is `value` `q·ln B` (`q` a nonzero rational) with `B` negative, whose
 /// imaginary part is `q·π`?  (`exp(x) = a` for a negative `a` gives
 /// `ln a`, not real; SymPy 1.14 `log(a).is_real` is `False`.)
-fn nonreal_logarithm(arena: &Arena, value: ExprId) -> bool {
+pub(super) fn nonreal_logarithm(arena: &Arena, value: ExprId) -> bool {
     use crate::base::assumptions::{AssumptionCache, Props};
     let ln = match arena.node(value) {
         ExprNode::Mul(ch) if ch.len() == 2 => match (arena.as_num(ch[0]), arena.node(ch[1])) {
@@ -555,6 +555,20 @@ fn phase_of(arena: &mut Arena, value: ExprId) -> Option<Phase> {
         spread,
         maybe_zero,
     })
+}
+
+/// A constant with the argument of `value` for every value of its symbols
+/// ([`phase_of`], when it decides the argument and the value is not 0).
+pub(super) fn constant_phase(arena: &mut Arena, value: ExprId) -> Option<ExprId> {
+    let p = phase_of(arena, value)?;
+    (p.spread.is_zero() && !p.maybe_zero).then_some(p.w)
+}
+
+/// Is `value` proved never to be a negative number by the range of its
+/// argument ([`phase_of`]): `√b/2` for any `b`?
+pub(super) fn never_negative(arena: &mut Arena, value: ExprId) -> bool {
+    phase_of(arena, value)
+        .is_some_and(|p| arc_excludes(arena, &p, crate::base::assumptions::Props::NEGATIVE))
 }
 
 /// Does the argument range of `p` show that the value cannot have the

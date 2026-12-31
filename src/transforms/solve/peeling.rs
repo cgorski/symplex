@@ -1040,7 +1040,26 @@ pub(super) fn solve_by_peeling(
                 return not_inverted();
             }
             let neg_rhs = arena.neg(rhs);
-            peel_two_branches(arena, inner, rhs, neg_rhs, var, cx)
+            // With parameters in `rhs` both are roots exactly when `rhs ≥
+            // 0`: up to 0.63 `|x| = a` for a real `x` had the roots `±a` for
+            // a real, and for a negative, `a` too.
+            let condition = if arena.is_symbol_free(rhs)
+                || cx.conditional_roots_as_candidates()
+                || period_in_use(arena, rhs, cx)
+            {
+                None
+            } else {
+                match modulus_condition(arena, rhs, cx) {
+                    RootFor::Every | RootFor::Undecided => None,
+                    RootFor::None => return no_preimage(),
+                    RootFor::When(cond) => Some(cond),
+                }
+            };
+            let peeled = peel_two_branches(arena, inner, rhs, neg_rhs, var, cx);
+            match condition {
+                Some(cond) => peeled.under(arena, cond),
+                None => peeled,
+            }
         }
         _ => not_inverted(),
     }

@@ -1,6 +1,7 @@
 //! LambertW solving for mixed polynomial-exponential equations (part of [`solve`](super)).
 
 use super::*;
+use crate::base::truth::{SignSet, Truth};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // LambertW solving for mixed polynomial-exponential equations
@@ -30,7 +31,8 @@ pub(super) fn try_solve_lambert(
     var_sym: SymbolId,
     cx: &SolveCx,
 ) -> Solutions {
-    candidates_found(lambert_candidates(arena, expr, var, var_sym, cx))
+    let found = lambert_candidates(arena, expr, var, var_sym, cx);
+    candidates_found(arena, found, var, cx)
 }
 
 /// The candidates of [`try_solve_lambert`]; `None` when the equation does
@@ -41,7 +43,7 @@ fn lambert_candidates(
     var: ExprId,
     _var_sym: SymbolId,
     cx: &SolveCx,
-) -> Option<Vec<Solution>> {
+) -> Option<LambertRoots> {
     tracing::debug!("solve: trying LambertW");
 
     // Get additive terms
@@ -95,6 +97,8 @@ fn lambert_candidates(
         pow_terms.len(),
     );
 
+    // the roots of the forms with a logarithm of the unknown
+    let mut with_log = LambertRoots::default();
     let solutions: Vec<ExprId> = match (counts, c) {
         // ── A*var*exp(B*var) + D = 0 ─────────────────────────────────
         //   B*var*exp(B*var) = -B*D/A  →  var = W(-B*D/A)/B
@@ -147,14 +151,14 @@ fn lambert_candidates(
             let neg_bd_over_a = arena.div(neg_bd, a);
             let exp_c_a = arena.exp(c_over_a);
             let w_arg = arena.mul(&[neg_bd_over_a, exp_c_a]);
-            lambert_branches(arena, w_arg, cx)
-                .into_iter()
-                .map(|w| {
-                    let t = arena.sub(w, c_over_a);
-                    let y = arena.exp(t);
-                    arena.div(y, b)
-                })
-                .collect()
+            for w in lambert_branches(arena, w_arg, cx) {
+                let t = arena.sub(w, c_over_a);
+                let y = arena.exp(t);
+                let x = arena.div(y, b);
+                let when = log_lambert_root(arena, w_arg, w, t, var, cx);
+                with_log.push(crate::transforms::eval::eval(arena, x), when);
+            }
+            Vec::new()
         }
         // ── A*ln(B*var + E) + C*var + D = 0 ──────────────────────────
         //   u = B·var + E:  A·ln u + C′·u + D′ = 0,  C′ = C/B,  D′ = D − C·E/B
@@ -177,14 +181,16 @@ fn lambert_candidates(
             let neg_d_over_a = arena.div(neg_d, a);
             let exp_part = arena.exp(neg_d_over_a);
             let w_arg = arena.mul(&[c1_over_a, exp_part]);
-            lambert_branches(arena, w_arg, cx)
-                .into_iter()
-                .map(|w| {
-                    let u = arena.mul(&[a_over_c1, w]);
-                    let shifted = arena.sub(u, e);
-                    arena.div(shifted, b)
-                })
-                .collect()
+            for w in lambert_branches(arena, w_arg, cx) {
+                let u = arena.mul(&[a_over_c1, w]);
+                let shifted = arena.sub(u, e);
+                let x = arena.div(shifted, b);
+                // ln u = −D′/A − W
+                let t = arena.sub(neg_d_over_a, w);
+                let when = log_lambert_root(arena, w_arg, w, t, var, cx);
+                with_log.push(crate::transforms::eval::eval(arena, x), when);
+            }
+            Vec::new()
         }
         // ── A*var^var + D = 0 ────────────────────────────────────────
         //   var·ln(var) = ln(-D/A)  →  var = exp(W(ln(-D/A)))
@@ -208,10 +214,12 @@ fn lambert_candidates(
                 Some(n) => vec![arena.int(i64::from(n))],
                 None => {
                     let ln_r = arena.ln(r);
-                    lambert_branches(arena, ln_r, cx)
-                        .into_iter()
-                        .map(|w| arena.exp(w))
-                        .collect()
+                    for w in lambert_branches(arena, ln_r, cx) {
+                        let x = arena.exp(w);
+                        let when = log_lambert_root(arena, ln_r, w, w, var, cx);
+                        with_log.push(crate::transforms::eval::eval(arena, x), when);
+                    }
+                    Vec::new()
                 }
             };
             if let Some(q) = q {
@@ -230,14 +238,10 @@ fn lambert_candidates(
         }
         _ => return None,
     };
-    Some(
-        solutions
-            .into_iter()
-            .map(|s| Solution {
-                value: crate::transforms::eval::eval(arena, s),
-            })
-            .collect(),
-    )
+    for s in solutions {
+        with_log.push(crate::transforms::eval::eval(arena, s), RootFor::Every);
+    }
+    Some(with_log)
 }
 
 /// Logarithmic Lambert forms in a power of the variable: `var` only in
@@ -255,7 +259,8 @@ pub(super) fn try_lambert_power_log(
     var: ExprId,
     cx: &SolveCx,
 ) -> Solutions {
-    candidates_found(power_log_candidates(arena, expr, var, cx))
+    let found = power_log_candidates(arena, expr, var, cx);
+    candidates_found(arena, found, var, cx)
 }
 
 /// The candidates of [`try_lambert_power_log`]; `None` when the equation
@@ -265,7 +270,7 @@ fn power_log_candidates(
     expr: ExprId,
     var: ExprId,
     cx: &SolveCx,
-) -> Option<Vec<Solution>> {
+) -> Option<LambertRoots> {
     let logs: Vec<ExprId> = crate::base::walk::post_order_ids(arena, expr)
         .into_iter()
         .filter_map(|id| match *arena.node(id) {
@@ -309,16 +314,10 @@ fn power_log_candidates(
         return None;
     }
     let sols = power_log_in(arena, scaled, y, cx)?;
-    Some(
-        sols.into_iter()
-            .map(|s| {
-                let x = arena.div(s.value, scale);
-                Solution {
-                    value: crate::transforms::eval::eval(arena, x),
-                }
-            })
-            .collect(),
-    )
+    Some(sols.map(|u| {
+        let x = arena.div(u, scale);
+        crate::transforms::eval::eval(arena, x)
+    }))
 }
 
 /// `K·x^a·(ln x)^m + d = 0` for an integer `m ≥ 2` and a rational `a ≠ 0`
@@ -334,7 +333,8 @@ pub(super) fn try_power_of_log(
     var: ExprId,
     cx: &SolveCx,
 ) -> Solutions {
-    candidates_found(power_of_log_candidates(arena, expr, var, cx))
+    let found = power_of_log_candidates(arena, expr, var, cx);
+    candidates_found(arena, found, var, cx)
 }
 
 /// The candidates of [`try_power_of_log`]; `None` when the equation does
@@ -344,7 +344,7 @@ fn power_of_log_candidates(
     expr: ExprId,
     var: ExprId,
     cx: &SolveCx,
-) -> Option<Vec<Solution>> {
+) -> Option<LambertRoots> {
     let terms: Vec<ExprId> = match arena.node(expr) {
         ExprNode::Add(ch) => ch.to_vec(),
         _ => vec![expr],
@@ -406,16 +406,15 @@ fn power_of_log_candidates(
     }
     let s = &a / &m;
     let s_id = arena.num_ratio(s);
-    let mut out: Vec<Solution> = Vec::new();
+    let mut out = LambertRoots::default();
     for r in power_roots(arena, c, &m)? {
         let arg = arena.mul(&[s_id, r]);
         for w in lambert_branches(arena, arg, cx) {
             let y = arena.div(w, s_id);
             let x = arena.exp(y);
             let x = crate::transforms::eval::eval(arena, x);
-            if !out.iter().any(|o| o.value == x) {
-                out.push(Solution { value: x });
-            }
+            let when = log_lambert_root(arena, arg, w, y, var, cx);
+            out.push(x, when);
         }
     }
     Some(out)
@@ -526,14 +525,137 @@ fn monomial_substitution(
     Some((w, sub, n))
 }
 
+/// The candidates of a Lambert W form.
+#[derive(Default)]
+struct LambertRoots {
+    /// For every value of the parameters.
+    roots: Vec<Solution>,
+    /// Exactly when the condition on the parameters holds.
+    guarded: Vec<Guarded>,
+}
+
+impl LambertRoots {
+    /// `value`, a root for the values of the parameters `when` names.
+    fn push(&mut self, value: ExprId, when: RootFor) {
+        match when {
+            RootFor::Every | RootFor::Undecided => {
+                if !self.roots.iter().any(|s| s.value == value) {
+                    self.roots.push(Solution { value });
+                }
+            }
+            RootFor::None => {}
+            RootFor::When(cond) => self.guarded.push(Guarded {
+                cond,
+                roots: RootSet::Points(vec![value]),
+            }),
+        }
+    }
+
+    /// The images of the roots under a change of the unknown.
+    fn map(self, mut f: impl FnMut(ExprId) -> ExprId) -> Self {
+        let mut out = LambertRoots::default();
+        for s in self.roots {
+            out.push(f(s.value), RootFor::Every);
+        }
+        for g in self.guarded {
+            for &r in g.roots.roots().unwrap_or(&[]) {
+                out.push(f(r), RootFor::When(g.cond));
+            }
+        }
+        out
+    }
+}
+
+impl From<Vec<Solution>> for LambertRoots {
+    fn from(roots: Vec<Solution>) -> Self {
+        LambertRoots {
+            roots,
+            guarded: Vec::new(),
+        }
+    }
+}
+
+/// Is the root `r` listed by a principal solve: not one through a `W₋₁` with
+/// parameters that is proved real for none of their real values?  That
+/// branch is listed for its real roots; where it has none it is left out
+/// like every other complex branch.  For real parameters a real root of the
+/// forms solved here has a real `W₋₁`, which is negative: `x²·e^(x²) = c`
+/// has `±√W(c)`, and `±√W₋₁(c)`, the root of a negative number, is not
+/// listed.  An undecided one is: the values `−1/e < z < 0` where `W₋₁(z)` is
+/// real are a narrow window, and trials miss it (`x·eˣ = c − 3`).
+pub(super) fn lists_lower_branch_root(arena: &mut Arena, r: ExprId, cx: &SolveCx) -> bool {
+    use crate::base::assumptions::{Assumptions, Props};
+    if cx.all_branches() || arena.is_symbol_free(r) {
+        return true;
+    }
+    let lower: Vec<ExprId> = crate::base::walk::post_order_ids(arena, r)
+        .into_iter()
+        .filter(|&id| !arena.is_symbol_free(id) && is_lower_branch(arena, id))
+        .collect();
+    if lower.is_empty() {
+        return true;
+    }
+    let mut negative = Assumptions::default();
+    negative.assert_true(Props::NEGATIVE);
+    let w = arena.fresh_internal_symbol("__w_lower", negative, &[r]);
+    let mut real_branch = r;
+    for id in lower {
+        real_branch = arena.subs_structural(real_branch, id, w);
+    }
+    let real_branch = crate::transforms::eval::eval(arena, real_branch);
+    !constant_phase(arena, real_branch).is_some_and(|c| part_signs(arena, c).nonreal())
+}
+
 /// The outcome of a candidate search (Lambert W forms): the candidates
 /// found, or refused when there are none or the shape does not apply —
-/// such a search proves nothing.
-fn candidates_found(candidates: Option<Vec<Solution>>) -> Solutions {
-    match candidates {
-        Some(found) => Solutions::found(values(found)),
-        None => Solutions::refused(Reason::NotFound),
-    }
+/// such a search proves nothing.  (Conditional roots that
+/// [`lists_lower_branch_root`] leaves out are left out here, the others by
+/// the check of all candidates.)  For an unknown that may be non-real
+/// conditional roots are a reason in words and not [`Reason::Conditional`],
+/// which claims that there is no root otherwise: `√x·eˣ = c` has none on the
+/// branches listed for `c < 0`, and complex ones on others.
+fn candidates_found(
+    arena: &mut Arena,
+    candidates: Option<impl Into<LambertRoots>>,
+    var: ExprId,
+    cx: &SolveCx,
+) -> Solutions {
+    let Some(found) = candidates else {
+        return Solutions::refused(Reason::NotFound);
+    };
+    let LambertRoots { roots, guarded } = found.into();
+    let guarded: Vec<Guarded> = guarded
+        .into_iter()
+        .filter(|g| {
+            g.roots
+                .roots()
+                .is_some_and(|rs| rs.iter().any(|&r| lists_lower_branch_root(arena, r, cx)))
+        })
+        .collect();
+    let missing = if guarded.is_empty() {
+        None
+    } else if cx.unknown_may_be_nonreal(arena, var) {
+        let shown: Vec<String> = guarded
+            .iter()
+            .flat_map(|g| {
+                let cond = arena.display(g.cond).to_string();
+                g.roots
+                    .roots()
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|&r| format!("{} only when {cond}", arena.display(r)))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        Some(Missing::Alternative(Reason::said(format!(
+            "roots hold only for some values of the parameters: {} (roots on other complex \
+             branches are not listed)",
+            shown.join("; ")
+        ))))
+    } else {
+        Some(Missing::Alternative(Reason::Conditional(guarded)))
+    };
+    Solutions::with_missing(values(roots), missing)
 }
 
 /// The roots of a peeling inside a candidate search: `Some` (possibly
@@ -553,7 +675,7 @@ fn power_log_in(
     expr: ExprId,
     var: ExprId,
     cx: &SolveCx,
-) -> Option<Vec<Solution>> {
+) -> Option<LambertRoots> {
     let ln_x = arena.ln(var);
     let mut power: Option<(ExprId, Q)> = None;
     let mut has_log = false;
@@ -600,28 +722,22 @@ fn power_log_in(
         return None;
     }
     let sols = lambert_candidates(arena, sub, u, u_sym, cx)?;
-    Some(
-        sols.into_iter()
-            .map(|s| {
-                // exp(v)^(1/n) = exp(v/n) for a real v (`exp(W(2)/2)`, as
-                // SymPy writes it, rather than `√(exp(W(2)))`)
-                let node = arena.node(s.value).clone();
-                let x = match node {
-                    ExprNode::Exp(v)
-                        if crate::base::walk::free_symbols(arena, v).is_empty()
-                            && crate::poly::algebraic::sign_checked(arena, v).is_some() =>
-                    {
-                        let w = arena.mul(&[inv_n, v]);
-                        arena.exp(w)
-                    }
-                    _ => arena.pow(s.value, inv_n),
-                };
-                Solution {
-                    value: crate::transforms::eval::eval(arena, x),
-                }
-            })
-            .collect(),
-    )
+    Some(sols.map(|u| {
+        // exp(v)^(1/n) = exp(v/n) for a real v (`exp(W(2)/2)`, as
+        // SymPy writes it, rather than `√(exp(W(2)))`)
+        let node = arena.node(u).clone();
+        let x = match node {
+            ExprNode::Exp(v)
+                if crate::base::walk::free_symbols(arena, v).is_empty()
+                    && crate::poly::algebraic::sign_checked(arena, v).is_some() =>
+            {
+                let w = arena.mul(&[inv_n, v]);
+                arena.exp(w)
+            }
+            _ => arena.pow(u, inv_n),
+        };
+        crate::transforms::eval::eval(arena, x)
+    }))
 }
 
 /// A product with several `exp` factors with them merged into one
@@ -673,22 +789,32 @@ fn self_power_root(n: &BigInt) -> Option<u32> {
 /// branches give the complex roots, infinitely many, which `solve` does
 /// not enumerate.
 ///
-/// In a general solve (a solution set, [`SolveCx::all_branches`]) a
-/// symbolic `arg` not known to be nonnegative also gives `W₋₁(arg)`, real for `−1/e ≤ arg < 0`: up to
-/// 0.46 the real solutions of `a/x + e^(x/2) = 0` were `{2·W(−a/2)}`,
-/// without `2·W₋₁(−a/2)` (for `0 < a < 2/e` both are real), and the set
-/// cut to the real line drops it where it is not real.
+/// A symbolic `arg` that may be a negative number also gives `W₋₁(arg)`,
+/// real for `−1/e ≤ arg < 0`: up to 0.46 the real solutions of `a/x +
+/// e^(x/2) = 0` were `{2·W(−a/2)}`, without `2·W₋₁(−a/2)` (for `0 < a < 2/e`
+/// both are real), and up to 0.63 `solve(x² − a·eˣ)` for a positive `a` was
+/// `−2·W(±√a/2)` without a word about the third real root `−2·W₋₁(−√a/2)`
+/// (`5.6663` for `a = 1/9`).  `W₋₁(z)·e^{W₋₁(z)} = z` for every `z ≠ 0`, so
+/// where the value is not real it is still a complex root of an equation
+/// in `u·e^u` (one with a logarithm of the unknown: [`log_lambert_root`]); a
+/// solve over the real line drops it there, and [`lists_lower_branch_root`] a
+/// root that is real for no value of the parameters.  The crate's root searches
+/// ([`SolveCx::conditional_roots_as_candidates`]) keep the principal branch.
 fn lambert_branches(arena: &mut Arena, arg: ExprId, cx: &SolveCx) -> Vec<ExprId> {
     let arg = crate::transforms::eval::eval(arena, arg);
     let arg = merge_exp_factors(arena, arg);
-    if cx.all_branches()
-        && !crate::base::walk::free_symbols(arena, arg).is_empty()
-        && crate::base::complex::query_prop(
-            arena,
-            arg,
-            crate::base::assumptions::Props::NONNEGATIVE,
-        ) != Some(true)
-    {
+    let other_branch = !arena.is_symbol_free(arg)
+        && if cx.all_branches() {
+            !Truth::from(crate::base::complex::query_prop(
+                arena,
+                arg,
+                crate::base::assumptions::Props::NONNEGATIVE,
+            ))
+            .is_true()
+        } else {
+            !cx.conditional_roots_as_candidates() && may_be_negative(arena, arg, cx)
+        };
+    if other_branch {
         let principal = arena.lambertw(arg);
         let neg_one = arena.neg_one;
         let lower = arena.lambertw_branch(arg, neg_one);
@@ -717,6 +843,86 @@ fn lambert_branches(arena: &mut Arena, arg: ExprId, cx: &SolveCx) -> Vec<ExprId>
     }
     let principal = arena.lambertw(arg);
     vec![exact_lambert_value(arena, arg, principal, true)]
+}
+
+/// May `arg`, with parameters, be a negative number for some of their
+/// values: not known nonnegative, nor the logarithm of a negative number, nor
+/// a principal root (`√(a² − 1)/2`),
+/// nor a positive value times a constant that is not real (`−(1 + i√3)·∛a`
+/// for a positive `a`)?  The other real root is asked for, and parameters
+/// without assumptions are taken real here (`x·e^(x²) = c` has `W(2c²)`: no
+/// second real root for any real `c`).
+fn may_be_negative(arena: &mut Arena, arg: ExprId, cx: &SolveCx) -> bool {
+    let real = cx.with_params(Params::Real);
+    if is_nonnegative_generically(arena, arg, &real)
+        || nonreal_logarithm(arena, arg)
+        || never_negative(arena, arg)
+        || sign_by_assumptions(arena, arg, &real) == SignSet::POSITIVE
+    {
+        return false;
+    }
+    match constant_phase(arena, arg) {
+        Some(w) => !part_signs(arena, w).nonreal(),
+        None => true,
+    }
+}
+
+/// Is `w` a value `W₋₁(z)`?
+fn is_lower_branch(arena: &Arena, w: ExprId) -> bool {
+    matches!(
+        arena.node(w),
+        ExprNode::Lib(crate::base::libfn::LibFn::LambertW, args)
+            if args.get(1) == Some(&arena.neg_one)
+    )
+}
+
+/// For which values of the parameters does the root with `ln(…) = t`, from
+/// the branch `w` of `W(arg)`, solve an equation with that logarithm: for
+/// `−π < im t ≤ π`, where `ln(e^t) = t`.  With real parameters `w = W₋₁(arg)`
+/// (the other terms of `t` real) has `−π < im w ≤ 0` exactly for `arg < 0`,
+/// and `W₀` always is in the range; for a parameter that may be non-real
+/// `x + ln x = a` has the root `W(e^a)` only near the real axis.  Over the real line only a real `t`
+/// gives a root in the domain, and nothing is to be asked.
+fn log_lambert_root(
+    arena: &mut Arena,
+    arg: ExprId,
+    w: ExprId,
+    t: ExprId,
+    var: ExprId,
+    cx: &SolveCx,
+) -> RootFor {
+    if arena.is_symbol_free(t)
+        || cx.conditional_roots_as_candidates()
+        || !cx.unknown_may_be_nonreal(arena, var)
+    {
+        return RootFor::Every;
+    }
+    if is_real_generically(arena, t, cx) {
+        return RootFor::Every;
+    }
+    let shift = arena.sub(t, w);
+    let shift = crate::transforms::eval::eval(arena, shift);
+    let negated = arena.add(&[t, w]);
+    let negated = crate::transforms::eval::eval(arena, negated);
+    let real_shift =
+        is_real_generically(arena, shift, cx) || is_real_generically(arena, negated, cx);
+    if real_shift && !is_lower_branch(arena, w) {
+        return RootFor::Every;
+    }
+    if real_shift && is_real_generically(arena, arg, cx) {
+        if sign_by_assumptions(arena, arg, cx) == SignSet::NEGATIVE {
+            return RootFor::Every;
+        }
+        let zero = arena.zero;
+        return RootFor::When(arena.gt(zero, arg));
+    }
+    let im = arena.im(t);
+    let im = crate::transforms::eval::eval(arena, im);
+    let pi = arena.pi;
+    let minus_pi = arena.neg(pi);
+    let above = arena.gt(im, minus_pi);
+    let below = arena.ge(pi, im);
+    RootFor::When(arena.and(&[above, below]))
 }
 
 /// Largest denominator of the rational multiples `y = r·s` that
@@ -1698,7 +1904,34 @@ pub(super) fn try_solve_power_exp(
     var: ExprId,
     cx: &SolveCx,
 ) -> Solutions {
-    candidates_found(power_exp_candidates(arena, expr, var, cx))
+    let found = power_exp_candidates(arena, expr, var, cx);
+    candidates_found(arena, found, var, cx)
+}
+
+/// For which values of the parameters does `u^a·e^(b·u) = c` have the roots
+/// of `u·e^((b/a)·u) = c^(1/a)`, the equation raised to the power `1/a`, for
+/// a real `b` and `c` and `0 < |a| < 1`: for `c > 0`.  There `u^a = c·e^(−b·u)`
+/// holds on the branches taken (`|im (b/a)·u| < π`); for `c < 0` the argument
+/// of `u^a` is within `|a|·π` of that of `e^(−b·u)`, never the `π` of a
+/// negative `c`.  Up to 0.63 `√x·eˣ = c` had the root `W(2c²)/2` for a
+/// negative `c` too.
+fn fractional_power_root(arena: &mut Arena, c: ExprId, b: ExprId, a: &Q, cx: &SolveCx) -> RootFor {
+    if a.abs() >= Q::one()
+        || arena.is_symbol_free(c)
+        || cx.conditional_roots_as_candidates()
+        || !is_real_generically(arena, c, cx)
+        || !is_real_generically(arena, b, cx)
+    {
+        return RootFor::Undecided;
+    }
+    match sign_by_assumptions(arena, c, cx) {
+        SignSet::POSITIVE => RootFor::Every,
+        SignSet::NEGATIVE => RootFor::None,
+        _ => {
+            let zero = arena.zero;
+            RootFor::When(arena.gt(c, zero))
+        }
+    }
 }
 
 /// The candidates of [`try_solve_power_exp`]; `None` when the equation
@@ -1708,7 +1941,7 @@ fn power_exp_candidates(
     expr: ExprId,
     var: ExprId,
     cx: &SolveCx,
-) -> Option<Vec<Solution>> {
+) -> Option<LambertRoots> {
     let terms: Vec<ExprId> = match arena.node(expr) {
         ExprNode::Add(ch) => ch.to_vec(),
         _ => vec![expr],
@@ -1787,7 +2020,8 @@ fn power_exp_candidates(
             rate_base: shape.0,
             n: &shape.1,
         };
-        return power_exp_monomial_solutions(arena, &eq, root_of_base, var, cx);
+        return power_exp_monomial_solutions(arena, &eq, root_of_base, var, cx)
+            .map(LambertRoots::from);
     }
     let root_of_base = root_of_base.then(|| {
         let neg_beta = arena.neg(beta);
@@ -1805,7 +2039,8 @@ fn power_exp_candidates(
         {
             out.push(x0);
         }
-        return Some(out.into_iter().map(|value| Solution { value }).collect());
+        let roots: Vec<Solution> = out.into_iter().map(|value| Solution { value }).collect();
+        return Some(roots.into());
     }
     // u = L = α·x + β:  u^a·e^(b′·u) = c′,  b′ = b/α,  c′ = (c/K)·e^(b·β/α)
     let b1 = arena.div(b, alpha);
@@ -1819,24 +2054,19 @@ fn power_exp_candidates(
     let a_id = arena.num_ratio(a.clone());
     let b1_over_a = arena.div(b1, a_id);
     let a_over_b1 = arena.div(a_id, b1);
-    let mut out: Vec<Solution> = Vec::new();
-    let mut push = |arena: &mut Arena, value: ExprId| {
-        let value = crate::transforms::eval::eval(arena, value);
-        if !out.iter().any(|s| s.value == value) {
-            out.push(Solution { value });
-        }
-    };
+    let when = fractional_power_root(arena, c1, b1, &a, cx);
+    let mut out = LambertRoots::default();
     for r in power_roots(arena, c1, &a)? {
         let arg = arena.mul(&[b1_over_a, r]);
         for w in lambert_branches(arena, arg, cx) {
             let u = arena.mul(&[a_over_b1, w]);
             let shifted = arena.sub(u, beta);
             let x = arena.div(shifted, alpha);
-            push(arena, x);
+            out.push(crate::transforms::eval::eval(arena, x), when);
         }
     }
     if let Some(x0) = root_of_base {
-        push(arena, x0);
+        out.push(crate::transforms::eval::eval(arena, x0), RootFor::Every);
     }
     Some(out)
 }

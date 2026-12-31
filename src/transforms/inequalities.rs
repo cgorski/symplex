@@ -656,7 +656,12 @@ fn periodic_zeros_in_period(
 /// other than realness were ignored (`{−2, 2}`).
 pub(crate) fn solveset(arena: &mut Arena, expr: ExprId, var: ExprId) -> ExprId {
     let set = solveset_over_all_values(arena, expr, var);
-    if walk::has_unevaluated(arena, set) {
+    // (a `ConditionSet` with a condition on the parameters alone is no
+    // unevaluated part: up to 0.63 such a set was not restricted, and `√x =
+    // a` for a real `x` and a plain `a` held `a²` where it is not real)
+    if walk::has_unevaluated(arena, set)
+        && !crate::transforms::sets::only_parameter_conditions(arena, var, set)
+    {
         return set;
     }
     crate::transforms::sets::restrict_set_to_domain(arena, var, set).unwrap_or_else(|| {
