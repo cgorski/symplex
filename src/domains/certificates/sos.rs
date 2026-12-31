@@ -50,12 +50,14 @@ use crate::api::poly_ex::Poly;
 use crate::base::budget::deadline_passed;
 use crate::base::dense_f64::{self, EigenOpts, EigenTol, OnExhaust, RegSchedule};
 use crate::base::errors::SymplexError;
-use crate::domains::certificates::serial::{q_from_str, q_to_str};
+use crate::domains::certificates::serial::{
+    document, from_document, not_real, q_from_str, q_to_str, require_real,
+};
 use crate::domains::certificates::{Certificate, Outcome};
 use crate::domains::exact_matrix::QMatrix;
 use crate::domains::linprog::{Budget, BudgetHit, LpProblem, LpStatus, Q};
 use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, wrap_lean};
-use crate::output::tree::ExprTree;
+use crate::output::tree::{Declarations, ExprTree};
 
 const OP: &str = "prove_sos";
 
@@ -323,7 +325,9 @@ impl SosCertificate {
     /// Recompute `Σ dₖ pₖ²` exactly and compare with the goal; also checks
     /// `dₖ > 0`, `goal = mᵀ Q m` and `Q ⪰ 0`.
     pub fn verify(&self) -> bool {
-        if self.squares.iter().any(|(d, _)| !d.is_positive()) {
+        if not_real(self.goal.gens()).is_some()
+            || self.squares.iter().any(|(d, _)| !d.is_positive())
+        {
             return false;
         }
         if !self.gram.is_positive_semidefinite() {
@@ -448,6 +452,10 @@ impl SosCertificate {
 
     /// Plain data for serialisation (the Gram matrix; the squares are
     /// recomputed on load).
+    ///
+    /// The trees hold the names of the symbols and not what is declared about
+    /// them: that is in [`declarations`](Self::declarations), and
+    /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> SosCertificateData {
         SosCertificateData {
             vars: self.goal.gens().iter().map(Ex::to_tree).collect(),
@@ -455,6 +463,16 @@ impl SosCertificate {
             basis: self.basis.clone(),
             gram: self.gram.iter().map(q_to_str).collect(),
         }
+    }
+
+    /// What is declared about the symbols of the certificate (that `x` is
+    /// positive), to be saved beside [`to_data`](Self::to_data) and declared
+    /// again with [`Context::declare`] before [`from_data`](Self::from_data).
+    pub fn declarations(&self) -> Declarations {
+        let goal = self.goal.to_ex();
+        self.goal
+            .context()
+            .declarations_of(self.goal.gens().iter().chain([&goal]))
     }
 
     /// Rebuild from data in `ctx` and **re-verify**.
@@ -465,6 +483,7 @@ impl SosCertificate {
     /// that is not PSD or does not reproduce the goal.
     pub fn from_data(ctx: &Context, data: &SosCertificateData) -> Result<Self, SymplexError> {
         let vars: Vec<Ex> = data.vars.iter().map(|t| ctx.from_tree(t)).collect();
+        require_real(&vars, OP)?;
         let gens: Vec<&Ex> = vars.iter().collect();
         let goal_ex = ctx.from_tree(&data.goal);
         let goal = Poly::new(&goal_ex, &gens).ok_or_else(|| {
@@ -489,26 +508,29 @@ impl SosCertificate {
         Ok(cert)
     }
 
-    /// JSON form of [`to_data`](Self::to_data).
+    /// JSON form of [`to_data`](Self::to_data), with the
+    /// [`declarations`](Self::declarations).
     ///
     /// # Errors
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data())
+        serde_json::to_string(&document(self.to_data(), self.declarations()))
             .map_err(|e| SymplexError::computation_failed(OP, e.to_string()))
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
     ///
+    /// What the document declares about its symbols is declared in `ctx`, as
+    /// by [`Context::declare`], and the certificate is verified with it.  A
+    /// certificate that does not verify on its own declares nothing.
+    ///
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] for malformed JSON or data that
-    /// does not verify.
+    /// does not verify, and the errors of [`Context::declare`].
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: SosCertificateData =
-            serde_json::from_str(json).map_err(|e| invalid(format!("malformed JSON: {e}")))?;
-        Self::from_data(ctx, &data)
+        from_document(ctx, json, OP, Self::from_data)
     }
 
     /// Build the squares from an exact PSD Gram matrix via `L·D·Lᵀ`.
@@ -1901,6 +1923,7 @@ pub fn prove_sos(goal: &Ex, vars: &[Ex], opts: &SosOpts) -> Result<SosOutcome, S
     if vars.is_empty() {
         return Err(invalid("at least one variable is required"));
     }
+    require_real(vars, OP)?;
     let gens: Vec<&Ex> = vars.iter().collect();
     for s in goal.free_symbols() {
         if !vars.contains(&s) {

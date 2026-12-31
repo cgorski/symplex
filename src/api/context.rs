@@ -160,7 +160,7 @@ impl ContextInner {
         &mut self,
         document: &crate::output::tree::Document,
     ) -> Result<ExprId, SymplexError> {
-        self.declare_all(&document.declarations)?;
+        self.declare_all(document.declarations.as_slice())?;
         Ok(crate::output::tree::tree_to_expr(
             &mut self.arena,
             &document.tree,
@@ -1039,10 +1039,61 @@ impl Context {
 
     // ── Deserialization ────────────────────────────────────────────────
 
+    /// Declare in this context what was declared about the symbols of an
+    /// expression elsewhere (see
+    /// [`Expr::declarations`](crate::api::expr::Expr::declarations)), as by
+    /// [`symbol_with`](Self::symbol_with): a symbol that is declared already
+    /// keeps what it has and gets the new facts besides.
+    ///
+    /// Everything computed in this context afterwards uses them, so take
+    /// declarations you do not trust into a context of their own.
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::ContradictoryAssumptions`] if a fact contradicts what
+    /// this context knows about the symbol, and
+    /// [`SymplexError::InvalidArgument`] if the symbol has another physical
+    /// dimension here.  Nothing is declared then.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    ///
+    /// let ctx = Context::new();
+    /// let x = ctx.symbol_with("x", &[Assumption::Positive])?;
+    /// let formula = x.ln();
+    ///
+    /// let other = Context::new();
+    /// other.declare(&formula.declarations())?;
+    /// let copy = other.from_tree(&formula.to_tree());
+    /// assert_eq!(copy.is_real(), Some(true));
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    pub fn declare(
+        &self,
+        declarations: &crate::output::tree::Declarations,
+    ) -> Result<(), SymplexError> {
+        self.inner.write().declare_all(declarations.as_slice())
+    }
+
+    /// What is declared about the symbols of `exprs`, expressions of this
+    /// context.
+    pub(crate) fn declarations_of<'a>(
+        &self,
+        exprs: impl IntoIterator<Item = &'a crate::api::expr::Ex>,
+    ) -> crate::output::tree::Declarations {
+        let roots: Vec<ExprId> = exprs.into_iter().map(|e| e.raw_id()).collect();
+        crate::output::tree::declarations_in(&self.inner.read().arena, roots)
+    }
+
     /// Convert a serialized [`ExprTree`](crate::output::tree::ExprTree) back into
     /// an expression handle in this context.
     ///
     /// The resulting expression is fully canonicalized.
+    ///
+    /// The tree has the names of its symbols and not what was declared about
+    /// them; [`declare`](Self::declare) that first.
     ///
     /// # Examples
     ///

@@ -46,13 +46,15 @@ use crate::api::poly_ex::Poly;
 use crate::base::budget::Budget;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Bounds;
-use crate::domains::certificates::serial::{q_from_str, q_to_str};
+use crate::domains::certificates::serial::{
+    document, from_document, not_real, q_from_str, q_to_str, require_real,
+};
 use crate::domains::certificates::{Certificate, Outcome};
 use crate::domains::linprog::{BudgetHit, LpMeter, LpProblem, LpStatus, Q, Stop};
 use crate::output::lean::{
     Block, LeanOpts, MATHLIB_LINE_WIDTH, Proof, Tactic, lean_ident, wrap_lean,
 };
-use crate::output::tree::ExprTree;
+use crate::output::tree::{Declarations, ExprTree};
 use crate::poly::multipoly::{GrevLex, MultiPoly};
 
 const OP: &str = "prove_nonnegative_on_polyhedron";
@@ -493,6 +495,10 @@ pub struct PolyhedronTermData {
 impl PolyhedronCertificate {
     /// The certificate as plain data (expression trees and rationals as
     /// strings), for serialisation with serde.
+    ///
+    /// The trees hold the names of the symbols and not what is declared about
+    /// them: that is in [`declarations`](Self::declarations), and
+    /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> PolyhedronCertificateData {
         PolyhedronCertificateData {
             gens: self.goal.gens().iter().map(Ex::to_tree).collect(),
@@ -516,6 +522,19 @@ impl PolyhedronCertificate {
         }
     }
 
+    /// What is declared about the symbols of the certificate (that `x` is
+    /// positive), to be saved beside [`to_data`](Self::to_data) and declared
+    /// again with [`Context::declare`] before [`from_data`](Self::from_data).
+    pub fn declarations(&self) -> Declarations {
+        let mut exprs = vec![self.goal.to_ex()];
+        exprs.extend(self.hyps.iter().map(Poly::to_ex));
+        exprs.extend(self.param.iter().map(|p| p.lo.clone()));
+        // The parameter is a generator.
+        self.goal
+            .context()
+            .declarations_of(exprs.iter().chain(self.goal.gens()))
+    }
+
     /// Rebuild a certificate from its data in `ctx` and **re-verify** it;
     /// data that does not verify is rejected.
     ///
@@ -529,6 +548,7 @@ impl PolyhedronCertificate {
         data: &PolyhedronCertificateData,
     ) -> Result<Self, SymplexError> {
         let gens: Vec<Ex> = data.gens.iter().map(|t| ctx.from_tree(t)).collect();
+        require_real(&gens, OP)?;
         let gen_refs: Vec<&Ex> = gens.iter().collect();
         let poly = |t: &ExprTree, what: &str| -> Result<Poly, SymplexError> {
             let e = ctx.from_tree(t);
@@ -550,8 +570,14 @@ impl PolyhedronCertificate {
                 let lo_q = lo
                     .as_rational()
                     .ok_or_else(|| invalid("the parameter bound must be a rational literal"))?;
+                let var = ctx.from_tree(&p.var);
+                if !gens.contains(&var) {
+                    return Err(invalid(format!(
+                        "the parameter `{var}` is not one of the generators"
+                    )));
+                }
                 Some(Param {
-                    var: ctx.from_tree(&p.var),
+                    var,
                     lo,
                     var_nonneg: !lo_q.is_negative(),
                     lo_zero: lo_q.is_zero(),
@@ -592,7 +618,8 @@ impl PolyhedronCertificate {
         Ok(cert)
     }
 
-    /// JSON form of [`to_data`](Self::to_data).
+    /// JSON form of [`to_data`](Self::to_data), with the
+    /// [`declarations`](Self::declarations).
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -615,20 +642,22 @@ impl PolyhedronCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data())
+        serde_json::to_string(&document(self.to_data(), self.declarations()))
             .map_err(|e| SymplexError::computation_failed(OP, e.to_string()))
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
     ///
+    /// What the document declares about its symbols is declared in `ctx`, as
+    /// by [`Context::declare`], and the certificate is verified with it.  A
+    /// certificate that does not verify on its own declares nothing.
+    ///
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] for malformed JSON or data that
-    /// does not verify.
+    /// does not verify, and the errors of [`Context::declare`].
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: PolyhedronCertificateData =
-            serde_json::from_str(json).map_err(|e| invalid(format!("malformed JSON: {e}")))?;
-        Self::from_data(ctx, &data)
+        from_document(ctx, json, OP, Self::from_data)
     }
 
     /// The goal `g`.
@@ -789,7 +818,8 @@ impl PolyhedronCertificate {
     /// arithmetic and check that it is identically zero, that every weight
     /// is positive and every `λ` coefficient non-negative with `λ(0) = 1`.
     pub fn verify(&self) -> bool {
-        if self.lambda.first().is_none_or(|c| !c.is_one())
+        if not_real(self.goal.gens()).is_some()
+            || self.lambda.first().is_none_or(|c| !c.is_one())
             || self.lambda.iter().any(Signed::is_negative)
             || self.terms.iter().any(|t| !t.weight.is_positive())
         {
@@ -1351,6 +1381,7 @@ impl PolyhedronProver {
         if gens.is_empty() {
             return Err(invalid("the hypotheses contain no variables"));
         }
+        require_real(&gens, OP)?;
         let gen_refs: Vec<&Ex> = gens.iter().collect();
         let hyp_polys: Vec<Poly> = hyps
             .iter()

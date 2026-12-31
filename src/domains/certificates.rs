@@ -124,6 +124,7 @@ use crate::base::interval::Interval;
 use crate::base::truth::Truth;
 use crate::domains::linprog::{Feasibility, LpProblem, LpStatus, nonneg_combination};
 use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, wrap_lean};
+use crate::output::tree::Declarations;
 
 mod outcome;
 mod polyhedron;
@@ -142,9 +143,60 @@ pub use sos::{
     SosCertificate, SosCertificateData, SosOpts, SosOutcome, SosUnknown, is_sos, prove_sos,
 };
 
-/// Exact rationals as `"p/q"` strings for the serialisable certificate forms.
+/// What the serialisable forms of the certificates share: exact rationals as
+/// `"p/q"` strings, and the JSON document with the declarations of the symbols.
 pub(crate) mod serial {
-    use super::{BigInt, Q, SymplexError};
+    use super::{BigInt, Context, Ex, Q, SymplexError, Truth};
+    use crate::output::tree::{Declarations, SavedDocument, read_data};
+
+    /// The JSON document of a certificate: its data, and what is declared
+    /// about its symbols as one more field.
+    pub(crate) fn document<D: serde::Serialize>(
+        data: D,
+        declarations: Declarations,
+    ) -> SavedDocument<D> {
+        SavedDocument { data, declarations }
+    }
+
+    /// Read a [`document`]: declare what it declares and `build` the
+    /// certificate, which verifies it.
+    ///
+    /// A document with declarations is built in a context of its own first:
+    /// one that does not verify under them declares nothing in `ctx`.
+    pub(crate) fn from_document<D: serde::de::DeserializeOwned, C>(
+        ctx: &Context,
+        json: &str,
+        operation: &'static str,
+        build: impl Fn(&Context, &D) -> Result<C, SymplexError>,
+    ) -> Result<C, SymplexError> {
+        let (data, declarations) = read_data::<D>(json).map_err(|e| {
+            SymplexError::invalid_argument(operation, format!("malformed JSON: {e}"))
+        })?;
+        if !declarations.is_empty() {
+            let own = Context::new();
+            own.declare(&declarations)?;
+            build(&own, &data)?;
+            ctx.declare(&declarations)?;
+        }
+        build(ctx, &data)
+    }
+
+    /// The certificates are about real variables: `x² ≥ 0` is false for an
+    /// imaginary `x`.  The first of `vars` that is known not to be real.
+    pub(crate) fn not_real(vars: &[Ex]) -> Option<&Ex> {
+        vars.iter().find(|v| Truth::from(v.is_real()).is_false())
+    }
+
+    /// An error if one of `vars` is known not to be real ([`not_real`]).
+    pub(crate) fn require_real(vars: &[Ex], operation: &'static str) -> Result<(), SymplexError> {
+        match not_real(vars) {
+            None => Ok(()),
+            Some(v) => Err(SymplexError::invalid_argument(
+                operation,
+                format!("`{v}` is not real by what is declared, and the variables have to be"),
+            )),
+        }
+    }
 
     pub(crate) fn q_to_str(q: &Q) -> String {
         format!("{}/{}", q.numer(), q.denom())
@@ -338,6 +390,9 @@ impl BoxCertificate {
     /// the certificate has crossed a trust boundary (serialisation, another
     /// process).
     pub fn verify(&self) -> bool {
+        if serial::not_real(self.goal.gens()).is_some() {
+            return false;
+        }
         let ctx = self.goal.context();
         let gens: Vec<&Ex> = self.goal.gens().iter().collect();
         let Ok(mut acc) = Poly::zero(&ctx, &gens) else {
@@ -523,6 +578,10 @@ impl BoxCertificate {
 
 impl BoxCertificate {
     /// The certificate as plain data for serialisation with serde.
+    ///
+    /// The trees hold the names of the symbols and not what is declared about
+    /// them: that is in [`declarations`](Self::declarations), and
+    /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> BoxCertificateData {
         BoxCertificateData {
             goal: self.goal.to_ex().to_tree(),
@@ -546,6 +605,18 @@ impl BoxCertificate {
                 .collect(),
             square: self.square.as_ref().map(|g| g.to_ex().to_tree()),
         }
+    }
+
+    /// What is declared about the symbols of the certificate (that `x` is
+    /// positive), to be saved beside [`to_data`](Self::to_data) and declared
+    /// again with [`Context::declare`] before [`from_data`](Self::from_data).
+    pub fn declarations(&self) -> Declarations {
+        let mut exprs = vec![self.goal.to_ex()];
+        exprs.extend(self.square.as_ref().map(Poly::to_ex));
+        let bounds = self.bounds.iter().flat_map(|b| [&b.var, &b.lo, &b.hi]);
+        self.goal
+            .context()
+            .declarations_of(exprs.iter().chain(bounds))
     }
 
     /// Rebuild from data in `ctx` and **re-verify**; data that does not
@@ -573,6 +644,9 @@ impl BoxCertificate {
             ));
         }
         let gens: Vec<&Ex> = bounds.iter().map(|b| &b.var).collect();
+        for b in &bounds {
+            serial::require_real(std::slice::from_ref(&b.var), OP)?;
+        }
         let goal_ex = ctx.from_tree(&data.goal);
         let goal = Poly::new(&goal_ex, &gens).ok_or_else(|| {
             bad(format!(
@@ -614,9 +688,9 @@ impl BoxCertificate {
         Ok(cert)
     }
 
-    /// JSON form of [`to_data`](Self::to_data), for crossing a trust
-    /// boundary: [`from_json`](Self::from_json) re-verifies before
-    /// accepting.
+    /// JSON form of [`to_data`](Self::to_data) with the
+    /// [`declarations`](Self::declarations), for crossing a trust boundary:
+    /// [`from_json`](Self::from_json) re-verifies before accepting.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -636,24 +710,22 @@ impl BoxCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data())
+        serde_json::to_string(&serial::document(self.to_data(), self.declarations()))
             .map_err(|e| SymplexError::computation_failed("BoxCertificate::to_json", e.to_string()))
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
     ///
+    /// What the document declares about its symbols is declared in `ctx`, as
+    /// by [`Context::declare`], and the certificate is verified with it.  A
+    /// certificate that does not verify on its own declares nothing.
+    ///
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] for malformed JSON or data that
-    /// does not verify.
+    /// does not verify, and the errors of [`Context::declare`].
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: BoxCertificateData = serde_json::from_str(json).map_err(|e| {
-            SymplexError::invalid_argument(
-                "BoxCertificate::from_json",
-                format!("malformed JSON: {e}"),
-            )
-        })?;
-        Self::from_data(ctx, &data)
+        serial::from_document(ctx, json, "BoxCertificate::from_json", Self::from_data)
     }
 }
 
@@ -857,6 +929,7 @@ pub fn prove_nonnegative_on_box(
         if vars.contains(&var) {
             return Err(invalid(format!("variable `{var}` is bounded twice")));
         }
+        serial::require_real(std::slice::from_ref(var), "prove_nonnegative_on_box")?;
         let (Some(l), Some(h)) = (lo.eval().as_rational(), hi.eval().as_rational()) else {
             return Err(invalid(format!(
                 "bounds of `{var}` must be rational literals, got [{lo}, {hi}]"
@@ -1238,6 +1311,10 @@ impl HalfLineCertificate {
     }
 
     /// The certificate as plain data for serialisation with serde.
+    ///
+    /// The trees hold the names of the symbols and not what is declared about
+    /// them: that is in [`declarations`](Self::declarations), and
+    /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> HalfLineCertificateData {
         HalfLineCertificateData {
             goal: self.goal.to_ex().to_tree(),
@@ -1253,6 +1330,17 @@ impl HalfLineCertificate {
         }
     }
 
+    /// What is declared about the symbols of the certificate (that `x` is
+    /// positive), to be saved beside [`to_data`](Self::to_data) and declared
+    /// again with [`Context::declare`] before [`from_data`](Self::from_data).
+    pub fn declarations(&self) -> Declarations {
+        let mut exprs = vec![self.goal.to_ex()];
+        exprs.extend(self.square.as_ref().map(Poly::to_ex));
+        self.goal
+            .context()
+            .declarations_of(exprs.iter().chain([&self.var, &self.endpoint]))
+    }
+
     /// Rebuild from data in `ctx` and **re-verify**; data that does not
     /// verify is rejected.
     ///
@@ -1264,6 +1352,7 @@ impl HalfLineCertificate {
         const OP: &str = "HalfLineCertificate::from_data";
         let bad = |reason: String| SymplexError::invalid_argument(OP, reason);
         let var = ctx.from_tree(&data.var);
+        serial::require_real(std::slice::from_ref(&var), OP)?;
         let goal_ex = ctx.from_tree(&data.goal);
         let goal = Poly::new(&goal_ex, &[&var])
             .ok_or_else(|| bad(format!("goal `{goal_ex}` is not a polynomial in `{var}`")))?;
@@ -1305,7 +1394,8 @@ impl HalfLineCertificate {
         Ok(cert)
     }
 
-    /// JSON form of [`to_data`](Self::to_data); [`from_json`](Self::from_json)
+    /// JSON form of [`to_data`](Self::to_data) with the
+    /// [`declarations`](Self::declarations); [`from_json`](Self::from_json)
     /// re-verifies before accepting.
     ///
     /// ```
@@ -1325,31 +1415,32 @@ impl HalfLineCertificate {
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_data()).map_err(|e| {
+        let document = serial::document(self.to_data(), self.declarations());
+        serde_json::to_string(&document).map_err(|e| {
             SymplexError::computation_failed("HalfLineCertificate::to_json", e.to_string())
         })
     }
 
     /// Parse [`to_json`](Self::to_json) output in `ctx` and re-verify it.
     ///
+    /// What the document declares about its symbols is declared in `ctx`, as
+    /// by [`Context::declare`], and the certificate is verified with it.  A
+    /// certificate that does not verify on its own declares nothing.
+    ///
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] for malformed JSON or data that
-    /// does not verify.
+    /// does not verify, and the errors of [`Context::declare`].
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: HalfLineCertificateData = serde_json::from_str(json).map_err(|e| {
-            SymplexError::invalid_argument(
-                "HalfLineCertificate::from_json",
-                format!("malformed JSON: {e}"),
-            )
-        })?;
-        Self::from_data(ctx, &data)
+        serial::from_document(ctx, json, "HalfLineCertificate::from_json", Self::from_data)
     }
 
     /// Recompute `(1 + k)^N · goal` and `square² · Σ cᵢ kⁱ` exactly and
     /// compare them; also checks every `cᵢ ≥ 0`.
     pub fn verify(&self) -> bool {
-        if self.coefficients.iter().any(|c| *c < Q::zero()) {
+        if serial::not_real(self.goal.gens()).is_some()
+            || self.coefficients.iter().any(|c| *c < Q::zero())
+        {
             return false;
         }
         let ctx = self.goal.context();
@@ -1668,6 +1759,7 @@ pub fn prove_nonnegative_on_halfline(
 ) -> Result<HalfLineOutcome, SymplexError> {
     let bad =
         |reason: &str| SymplexError::invalid_argument("prove_nonnegative_on_halfline", reason);
+    serial::require_real(std::slice::from_ref(var), "prove_nonnegative_on_halfline")?;
     let a_ex = a.eval();
     let a_q = a_ex
         .as_rational()
@@ -1760,10 +1852,23 @@ impl RealLineCertificate {
 
     /// Both halves re-verified.
     pub fn verify(&self) -> bool {
-        self.upper.verify() && self.lower.verify() && self.upper.endpoint == self.lower.endpoint
+        let (upper, lower) = (&self.upper, &self.lower);
+        // One goal in one variable, on both sides of one point: each half
+        // alone says nothing about the other's.
+        upper.ray == Ray::AtLeast
+            && lower.ray == Ray::AtMost
+            && upper.endpoint == lower.endpoint
+            && upper.var == lower.var
+            && upper.goal.equals(&lower.goal)
+            && upper.verify()
+            && lower.verify()
     }
 
     /// The serialisable form.
+    ///
+    /// The trees hold the names of the symbols and not what is declared about
+    /// them: that is in [`declarations`](Self::declarations), and
+    /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> RealLineCertificateData {
         RealLineCertificateData {
             upper: self.upper.to_data(),
@@ -1771,12 +1876,20 @@ impl RealLineCertificate {
         }
     }
 
+    /// What is declared about the symbols of the certificate (that `x` is
+    /// positive), to be saved beside [`to_data`](Self::to_data) and declared
+    /// again with [`Context::declare`] before [`from_data`](Self::from_data).
+    pub fn declarations(&self) -> Declarations {
+        // Two halves of one goal in one variable.
+        self.upper.declarations()
+    }
+
     /// Rebuild from the serialisable form into `ctx`, re-verifying.
     ///
     /// # Errors
     ///
-    /// As [`HalfLineCertificate::from_data`]; also if the halves do not
-    /// meet at the same point.
+    /// As [`HalfLineCertificate::from_data`]; also if the halves are not
+    /// about one goal or do not meet at the same point.
     pub fn from_data(ctx: &Context, data: &RealLineCertificateData) -> Result<Self, SymplexError> {
         let cert = RealLineCertificate {
             upper: HalfLineCertificate::from_data(ctx, &data.upper)?,
@@ -1791,27 +1904,30 @@ impl RealLineCertificate {
         Ok(cert)
     }
 
-    /// The certificate as JSON.
+    /// The certificate as JSON, with its [`declarations`](Self::declarations).
     ///
     /// # Errors
     ///
     /// [`SymplexError::ComputationFailed`] if serialisation fails.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string_pretty(&self.to_data()).map_err(|e| {
+        let document = serial::document(self.to_data(), self.declarations());
+        serde_json::to_string_pretty(&document).map_err(|e| {
             SymplexError::computation_failed("RealLineCertificate::to_json", e.to_string())
         })
     }
 
     /// Parse [`to_json`](Self::to_json) output into `ctx`, re-verifying.
     ///
+    /// What the document declares about its symbols is declared in `ctx`, as
+    /// by [`Context::declare`], and the certificate is verified with it.  A
+    /// certificate that does not verify on its own declares nothing.
+    ///
     /// # Errors
     ///
-    /// As [`from_data`](Self::from_data); `InvalidArgument` for malformed JSON.
+    /// As [`from_data`](Self::from_data) and [`Context::declare`];
+    /// `InvalidArgument` for malformed JSON.
     pub fn from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError> {
-        let data: RealLineCertificateData = serde_json::from_str(json).map_err(|e| {
-            SymplexError::invalid_argument("RealLineCertificate::from_json", e.to_string())
-        })?;
-        Self::from_data(ctx, &data)
+        serial::from_document(ctx, json, "RealLineCertificate::from_json", Self::from_data)
     }
 
     /// A Lean theorem with no hypotheses, by cases on `le_total split x`.

@@ -487,6 +487,69 @@
 //! radians would be meant and the result too small by 2π.  `1450 rpm`, `1450
 //! rev/min` and `152 rad/s` say what they count.
 //!
+//! # Files and tables
+//!
+//! With serde a fast quantity is read from a settings file as a person writes
+//! it, or as a map with a value and any unit of its kind:
+//!
+//! ```
+//! use serde::Deserialize;
+//! use symplex::quantities::{unit::*, *};
+//!
+//! #[derive(Deserialize)]
+//! struct Settings {
+//!     timeout: Time<f64>,
+//!     speed: Velocity<f64>,
+//!     inside: Temperature<f64>,
+//! }
+//!
+//! let file = r#"{
+//!     "timeout": "5 min",
+//!     "speed": {"value": 90, "unit": "km/h"},
+//!     "inside": "20 °C"
+//! }"#;
+//! let settings: Settings = serde_json::from_str(file)?;
+//! assert_eq!(settings.timeout, 300.0 * SECOND);
+//! assert_eq!(settings.speed.to_string(), "25 m/s");
+//! assert_eq!(settings.inside, 20.0 * CELSIUS);
+//! # Ok::<(), serde_json::Error>(())
+//! ```
+//!
+//! In TOML the first lines are `timeout = "5 min"` and `speed = { value = 90,
+//! unit = "km/h" }`.  A number alone, `"timeout": 5`, is an error: five what?
+//! Only a kind without a unit, a [`Ratio`], is read from a number.
+//!
+//! A quantity is written in SI units, `{"value":300.0,"unit":"s"}`, or as the
+//! text `"300 s"` with `#[serde(with = "symplex::quantities::as_text")]`
+//! ([`as_text`](mod@as_text)).  NaN and the infinities are not written into a
+//! text format, that is an error: JSON has no word for them.
+//! [`AnyQuantity`] and [`AnyUnit`] are read and written in the same way.
+//!
+//! A [`Column`] holds numbers in the unit in which they were measured, and
+//! takes that unit from its header: `distance [km]`, `distance (km)` or
+//! `distance / km`.  A [`Table`] is made of rows of text, from the CSV reader
+//! of your choice, and gives such columns by title:
+//!
+//! ```
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let file = "runner,distance [km],time [min]\nAda,10,42.5\nBen,5,20\n";
+//! let table = Table::from_rows(file.lines().map(|line| line.split(',')))?;
+//! let distance = table.column::<kind::Length>("distance")?;
+//! let time = table.column::<kind::Time>("time")?;
+//! assert_eq!(distance.iter().sum::<Length<f64>>(), 15.0 * KILOMETER);
+//!
+//! // Each row is a pair of typed quantities; the result becomes a column.
+//! const KMH: Unit<kind::Velocity> = KILOMETER.per(HOUR).named();
+//! let speeds = distance.iter().zip(time.iter()).map(|(s, t)| Velocity::of(s / t));
+//! let speed = Column::from_quantities("speed", KMH, speeds);
+//! assert_eq!(speed.header(), "speed [km/h]");
+//! assert_eq!(format!("{:.1?}", speed.values()), "[14.1, 15.0]");
+//! # Ok::<(), symplex::prelude::SymplexError>(())
+//! ```
+//!
+//! A cell that is empty or no number is an error with its row, not 0.
+//!
 //! # What the compiler says first
 //!
 //! * `expected Quantity<Velocity, f64>, found Quantity<_, f64>`: a product has
@@ -567,8 +630,10 @@ mod text;
 mod units;
 
 pub use self::any::{AnyQuantity, AnyUnit};
+pub use self::columns::{Column, Table};
 pub use self::compiled::CompiledQuantity;
 pub use self::dim::Dim;
+pub use self::fast::as_text;
 pub use self::kinds::{Point, QuantityKind, class};
 pub use self::parse::UnitNames;
 pub use self::quantity::{Per, Pow, Quantity, Sqrt, Times};

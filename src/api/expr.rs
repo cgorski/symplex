@@ -766,8 +766,9 @@ impl<S: Sort> Expr<S> {
     /// deserialized back via [`Context::from_tree()`](crate::api::context::Context::from_tree).
     ///
     /// A symbol of the tree is its name: what is declared about it (that it
-    /// is positive, say) is not in the tree.  [`to_json`](Self::to_json)
-    /// writes that too.
+    /// is positive, say) is not in the tree.
+    /// [`declarations`](Self::declarations) gives that, and
+    /// [`to_json`](Self::to_json) writes both.
     ///
     /// # Examples
     ///
@@ -784,6 +785,28 @@ impl<S: Sort> Expr<S> {
     pub fn to_tree(&self) -> crate::output::tree::ExprTree {
         let inner = self.inner.read();
         crate::output::tree::expr_to_tree(&inner.arena, self.id)
+    }
+
+    /// What is declared about the symbols that occur in this expression, to
+    /// be saved beside its [`to_tree`](Self::to_tree) and declared again with
+    /// [`Context::declare`](crate::api::context::Context::declare).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    ///
+    /// let ctx = Context::new();
+    /// let x = ctx.symbol_with("x", &[Assumption::Positive])?;
+    /// let y = ctx.symbol("y");
+    /// assert_eq!((&x * &y).declarations().names().collect::<Vec<_>>(), ["x"]);
+    /// assert!(y.declarations().is_empty());
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    #[must_use = "returns what is declared; does not modify in place"]
+    pub fn declarations(&self) -> crate::output::tree::Declarations {
+        let inner = self.inner.read();
+        crate::output::tree::declarations_in(&inner.arena, [self.id])
     }
 
     /// Serialize this expression to a JSON string.
@@ -848,13 +871,14 @@ impl<S: Sort> Expr<S> {
     fn to_document(
         &self,
         operation: &'static str,
-    ) -> Result<crate::output::tree::SavedDocument, SymplexError> {
+    ) -> Result<crate::output::tree::SavedDocument<crate::output::tree::ExprTree>, SymplexError>
+    {
         let inner = self.inner.read();
         crate::output::common::check_printable(&inner.arena, &[self.id], operation)?;
-        Ok(crate::output::tree::expr_to_document(
-            &inner.arena,
-            self.id,
-        ))
+        Ok(crate::output::tree::SavedDocument {
+            data: crate::output::tree::expr_to_tree(&inner.arena, self.id),
+            declarations: crate::output::tree::declarations_in(&inner.arena, [self.id]),
+        })
     }
 
     /// Apply a transformation repeatedly until the expression stops changing,

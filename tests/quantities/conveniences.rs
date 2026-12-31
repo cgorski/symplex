@@ -52,17 +52,17 @@ fn serde_checks_the_unit() {
     assert_eq!(read(r#"{"value":2.5,"unit":"Pa"}"#).unwrap(), 2.5 * PASCAL);
     for wrong in [
         r#"{"value":2.5,"unit":"J/m^3"}"#,
-        r#"{"value":2.5,"unit":"kPa"}"#,
+        r#"{"value":2.5,"unit":"kg"}"#,
         r#"{"value":2.5,"unit":""}"#,
         r#"{"value":2.5}"#,
         "2.5",
     ] {
         assert!(read(wrong).is_err(), "{wrong}");
     }
-    let e = read(r#"{"value":2.5,"unit":"kPa"}"#)
+    let e = read(r#"{"value":2.5,"unit":"kg"}"#)
         .unwrap_err()
         .to_string();
-    assert!(e.starts_with("expected a value in Pa, found kPa"), "{e}");
+    assert!(e.contains("expected a unit of a Pressure (Pa)"), "{e}");
     let text = serde_json::to_string(&(1.0 * OHM)).unwrap();
     assert_eq!(text, r#"{"value":1.0,"unit":"ohm"}"#);
 }
