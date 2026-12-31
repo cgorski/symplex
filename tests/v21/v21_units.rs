@@ -24,8 +24,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::BigRational;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::quantities::{unit::*, *};
 
@@ -39,7 +38,7 @@ fn exact<K: QuantityKind>(q: &Quantity<K>, num: i64, den: i64, label: &str) {
     let got = ex
         .as_rational()
         .unwrap_or_else(|| panic!("{label}: `{ex}` is not a rational literal"));
-    let want = BigRational::new(BigInt::from(num), BigInt::from(den));
+    let want = Rational::new(Integer::from(num), Integer::from(den)).unwrap();
     assert_eq!(got, want, "{label}: got {got}, want {num}/{den}");
 }
 
@@ -114,8 +113,8 @@ fn base_factors_match_their_definitions() {
 #[test]
 fn derived_factors_recompute_from_the_base_ones() {
     let ctx = Context::new();
-    let n = BigInt::from;
-    let r = |num: i64, den: i64| BigRational::new(n(num), n(den));
+    let n = Integer::from;
+    let r = |num: i64, den: i64| Rational::new(n(num), n(den)).unwrap();
     let inch = r(254, 10_000);
     let lb = r(45_359_237, 100_000_000);
     let g_n = r(980_665, 100_000);
@@ -124,7 +123,7 @@ fn derived_factors_recompute_from_the_base_ones() {
     let mi = &ft * n(5280);
     let lbf = &lb * &g_n;
     let gal = &inch * &inch * &inch * n(231);
-    let cases: [(BigRational, AnyUnit); 25] = [
+    let cases: [(Rational, AnyUnit); 25] = [
         (ft.clone(), FOOT.into()),
         (yd.clone(), YARD.into()),
         (mi.clone(), MILE.into()),

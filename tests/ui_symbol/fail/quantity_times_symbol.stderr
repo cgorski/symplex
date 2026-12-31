@@ -25,12 +25,12 @@ error[E0277]: an expression has no operator with `Quantity<symplex::quantities::
    = help: the trait `Scalar` is not implemented for `Quantity<symplex::quantities::kind::Force>`
    = note: a quantity of `symplex::quantities` is multiplied by an expression with `scaled`: `q.scaled(&(2 * ctx.pi()))`
    = help: the following other types implement trait `Scalar`:
-             BigInt
              f64
              i128
              i32
              i64
-             symplex::num_rational::Ratio<BigInt>
+             symplex::num::Integer
+             symplex::num::Rational
              u32
              u64
    = note: required for `&symplex::prelude::Symbol` to implement `std::ops::Mul<Quantity<symplex::quantities::kind::Force>>`

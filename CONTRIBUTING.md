@@ -236,10 +236,10 @@ src/
 │                 matrix_decomp.rs (QR, Cholesky, LDL, Gram–Schmidt, structure
 │                 tests, norms, hessian, wronskian, 0.3 selection/conversion helpers),
 │                 decompositions.rs (named results of factorisations and normal forms),
-│                 exact_kernel.rs (0.20: the Cell trait over i64/i128/W256/BigInt, resumable
+│                 exact_kernel.rs (0.20: the Cell trait over i64/i128/W256/Integer, resumable
 │                 fraction-free Elimination, Bareiss, Berkowitz, FractionFreeLu — shared by
 │                 exact_matrix, polytope and the linprog tableau), exact_matrix.rs (QMatrix/ZMatrix
-│                 over Ratio<BigInt>/BigInt, HNF/SNF cores; Matrix routes all-rational input
+│                 over Rational/Integer, HNF/SNF cores; Matrix routes all-rational input
 │                 here and caches the tier), linalg.rs (symbolic rref/linsolve
 │                 with the numeric fast path), linprog.rs (exact two-phase simplex on an
 │                 integer-pivoting tableau, duals, Farkas certificates), normalforms.rs
@@ -449,11 +449,11 @@ code (see "Type rules that keep bug classes out").
 | `SolveCx`, `Domain`, `Solutions` | `src/transforms/solve/{context,outcome}.rs` | The domain of the unknown, passed explicitly through the solvers, and their outcome (`Complete` / `Partial` / `Refused`). See "Solving". |
 | `Work`, `WorkScope`, `BudgetKind` | `src/base/budget.rs` | Deterministic work budgets carried by the arena. See "Budgets count work". |
 | `Budget`, `CancelToken`, `Budgeted`, `CallScope` | `src/base/budget.rs` | The caller's budget, its meter (one per thread) and its scopes. See "Budgets count work". |
-| `Integer`, `Rational`, `Decimal`, `Complex64` | `src/base/number/` | The library's own number types (`symplex::num`, since 0.61), to replace `BigInt`, `Ratio<BigInt>` and `num_complex::Complex64` everywhere; nothing else uses them yet. Their operators are written by one macro, `number_ops!` (`ops.rs`): a new form goes there, for all types. No `From` a foreign number type (a trait impl is public): `pub(crate)` functions `from_bigint`, `into_bigint`. |
+| `Integer`, `Rational`, `Decimal`, `Complex64` | `src/base/number/` | The library's number types (`symplex::num`), inside as well as in the interface; `num-bigint` is the private backend of `Integer` and is named only here, in `base/bigfloat.rs` and in `base/bernoulli.rs` (both for `BigUint`); `v36_s24n_numbers::no_foreign_number_type_in_the_library` counts. Their operators are written by one macro, `number_ops!` (`ops.rs`): a new form goes there, for all types. No `From` a foreign number type (a trait impl is public): `pub(crate)` functions `from_backend`, `as_backend`. A sign is `is_negative()`, `is_positive()` or `cmp_zero()`. |
 | `Context` | `src/api/context.rs` | User-facing entry point. Owns an arena + assumption cache. |
 | `Expr<S>` / `Ex` | `src/api/expr.rs` | User-facing expression handle. Carries a context reference + ExprId. |
 | `Symbol` | `src/api/symbol.rs` | An `Ex` known to be a symbol; dereferences to `Ex`. Its rules S-1 and S-2 are tests (`tests/v36/v36_s20v_symbol.rs`): a new `impl … for Ex` needs its twin there. |
-| `Poly` (internal) | `src/poly/dense.rs` | Dense univariate polynomial over `Ratio<BigInt>`. Type alias for `GenPoly<Ratio<BigInt>>`; `pub(crate)`. |
+| `Poly` (internal) | `src/poly/dense.rs` | Dense univariate polynomial over `Rational`. Type alias for `GenPoly<Rational>`; `pub(crate)`. |
 | `Poly` (public) | `src/api/poly_ex.rs` | User-facing sparse polynomial view of an `Ex` over explicit generators with symbolic coefficients (`prelude::Poly`). |
 | `GenPoly<C>` | `src/poly/generic.rs` | Generic univariate polynomial over any `Ring`/`Field` coefficient type. |
 | `RationalFn` | `src/poly/ratfn.rs` | Rational function `p(x)/q(x)` in ℚ(x). Implements `Field`, enabling `GenPoly<RationalFn>`. |
@@ -686,7 +686,7 @@ conflict; when they do, this is the order and the reasoning:
    `Result<Ex, SymplexError>` is 72 bytes against 16 for `Ex`.  Profiling the
    heaviest downstream workload (a certificate search with millions of exact
    operations) shows no measurable time in error plumbing: the cost is in
-   `BigInt` arithmetic and the allocations behind it, not in moving a
+   `Integer` arithmetic and the allocations behind it, not in moving a
    `Result`.  Do **not** `Box` errors or invent a second error type for speed;
    do not thread `Result` through *inner loops* either — validate once at the
    boundary (shapes, indices, generator lists), then run the loop on data
@@ -1687,8 +1687,8 @@ tuple is one of these, which stay:
 
 - **universal conventions that are pattern-matched at every use**:
   `(x, y)` points, `(re, im)` for *symbolic* parts (`f64` complex values are
-  `num_complex::Complex64`), `(numer, denom)`, `(quotient, remainder)`
-  (`num_integer::div_rem`), `(base, exp)`, `(var, value)` substitution pairs
+  `num::Complex64`), `(numer, denom)`, `(quotient, remainder)`
+  (crate-private `Integer::div_rem`), `(base, exp)`, `(var, value)` substitution pairs
   and other key → value pairs (`Vec<(K, V)>` is the ordered-map idiom);
 - **ecosystem conventions**: `shape() -> (rows, cols)`;
 - **symmetric positions**: the two squares in `n = a² + b²`, a factor and its
@@ -1743,7 +1743,9 @@ twelve parse the sources with `syn`, `test_layering` and `test_no_panics`
 scan the text; since 0.60 one more ratchet of this kind is one function of
 `test_matrix_linalg.rs`, `partial_root_lists_are_not_read_as_complete`, see
 "Solving", and since 0.62 one is a function of `tests/v36/v36_s20r_errors.rs`,
-`errors_are_built_by_constructors`, see "Error Handling").  A per-file ratchet table moves with the code (since 0.60,
+`errors_are_built_by_constructors`, see "Error Handling"; since 0.66 one is
+a function of `tests/v36/v36_s24n_numbers.rs`,
+`no_foreign_number_type_in_the_library`, see "Numbers" below).  A per-file ratchet table moves with the code (since 0.60,
 when the eight largest files were split): when code moves from one file to
 another its rows move with it, and the sum over a parent and its children
 is conserved in every column by a pure move — a count that changes proves
@@ -1751,6 +1753,25 @@ that the move edited something.  Two ratchets are not sums:
 `test_layering` counts distinct upward targets per file (the union over a
 parent and its children is conserved), and `test_homogeneous_tuples` looks
 at `pub` and `pub(crate)` items only.
+
+**Numbers.**  An exact number is a `num::Integer` or a `num::Rational`, in
+signatures and inside.  No name of `num_bigint` outside `src/base/number/`,
+`base/bigfloat.rs` and `base/bernoulli.rs`, none of `num_rational` and
+`num_complex` outside tests, and no `num_` crate in `api/public.txt`;
+`num_traits` and `num_integer` are for machine words (`gcd` of two `u64`,
+`to_i64` of a `usize`), and the number of those lines only falls.
+- `Rational::new` is for callers and checks; inside, `Rational::from_parts`
+  reduces parts whose denominator is known not to be zero, and
+  `new_raw_reduced` takes parts that are **in lowest terms by construction**:
+  say why at the call.  A debug build asserts it; a release build would
+  compare two equal numbers as different.  If only the value of a quotient is
+  wanted, pass two integers (`numeric::quotient_to_bigfloat`,
+  `RBall::from_quotient`, `Rational::quotient_to_f64`).
+- Compare with a literal, not with a number made of it: `*q == 2`, `n > 0`
+  (clippy's `cmp_owned` finds the others).
+- A test whose oracle is another number type takes it from `num-bigint`,
+  `num-rational` or `num-complex` (development dependencies), not from a
+  second route through `symplex::num`.
 
 **Decisions: `Truth`, signs and evidence** (`src/base/truth.rs`).  An
 internal yes/no/undecided answer is a `Truth`, not an `Option<bool>`: it has
@@ -2738,15 +2759,14 @@ formed, by a lower bound of its size: `(bits − 1)·degree` for a power
 the `n`-th power of a polynomial of two or more terms (2¹⁶).  Only the
 powers of the exponents present are formed (`zpoly::SparsePowers`; a table
 of every power up to the degree asked for 68 GB for `x^(2³¹) + 1`), and a
-huge value is reduced by a division, not by `Ratio::new` (a binary gcd,
-quadratic in the larger number even against 1).
+huge value is reduced by a division, not by a gcd of the whole number.
 
 **Allocation lengths from the data** (`src/base/cast.rs`,
 `tests/unit/test_alloc_bounds.rs`).  A length read from the input — a
 degree, an exponent, a valuation, a pole order, a number of terms — that
 sizes a `vec![x; n]`, a `with_capacity(n)`, a `resize(n)` or a loop that
 pushes `n` items is bounded first: `cast::bounded_len(n, cap)` (from any
-integer type, `&BigInt` or an integral `&Q`; `None` when negative or beyond
+integer type, `&Integer` or an integral `&Q`; `None` when negative or beyond
 the cap), and the routine refuses beyond (an error, `None`, the unevaluated
 form); `cast::clamped_len` only where the caller lowers its own bookkeeping
 or the length is a capacity hint for a loop bounded elsewhere.  An

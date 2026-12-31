@@ -701,7 +701,6 @@ fn reciprocal_at_special_point(
     id: ExprId,
     get: &dyn Fn(ExprId) -> ExprId,
 ) -> Option<ExprId> {
-    use num_traits::{Signed, Zero};
     let (name, a) = match arena.node(id).clone() {
         ExprNode::Mul(children) => return reciprocal_quotients(arena, &children, get),
         ExprNode::Atan(a) => ("acot", a),
@@ -730,7 +729,7 @@ fn reciprocal_at_special_point(
             if c.is_zero() {
                 return None;
             }
-            let inv = arena.num_ratio(c.recip());
+            let inv = arena.num_ratio(c.inverse());
             u_factors.push(inv);
             continue;
         }
@@ -776,7 +775,6 @@ fn reciprocal_quotients(
     children: &[ExprId],
     get: &dyn Fn(ExprId) -> ExprId,
 ) -> Option<ExprId> {
-    use num_traits::ToPrimitive;
     // (argument, hyperbolic, the cos factor (index, exponent), the sin one).
     type Pair = (ExprId, bool, Option<(usize, i64)>, Option<(usize, i64)>);
     let mut pairs: SmallVec<[Pair; 2]> = SmallVec::new();
@@ -785,7 +783,7 @@ fn reciprocal_quotients(
             ExprNode::Pow(b, k) => match arena
                 .as_num(k)
                 .filter(|q| q.is_integer())
-                .and_then(|q| q.to_integer().to_i64())
+                .and_then(|q| q.trunc().to_i64())
             {
                 Some(k) => (b, k),
                 None => continue,

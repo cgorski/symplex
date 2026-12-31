@@ -24,9 +24,8 @@ mod choose;
 
 use choose::Src;
 use libfuzzer_sys::fuzz_target;
-use symplex::num_bigint::BigInt;
-use symplex::num_traits::{Signed, Zero};
 use symplex::prelude::*;
+use symplex::num::Integer;
 
 // ── Expression trees ────────────────────────────────────────────────────────
 
@@ -546,7 +545,7 @@ fn top(r: &mut Src) -> T {
 /// `m·10^e`, `m ≠ 0`.
 #[derive(Clone, Debug)]
 struct Dec {
-    m: BigInt,
+    m: Integer,
     e: i64,
 }
 
@@ -577,7 +576,7 @@ fn parse_dec(s: &str) -> Option<Option<Dec>> {
         None => (false, mant),
     };
     let (ip, fp) = mant.split_once('.').unwrap_or((mant, ""));
-    let mut m: BigInt = format!("{ip}{fp}").parse().ok()?;
+    let mut m: Integer = format!("{ip}{fp}").parse().ok()?;
     if neg {
         m = -m;
     }
@@ -635,8 +634,8 @@ fn parse_cx(s: &str) -> Option<Cx> {
     })
 }
 
-fn pow10(k: i64) -> BigInt {
-    BigInt::from(10u32).pow(k.max(0) as u32)
+fn pow10(k: i64) -> Integer {
+    Integer::from(10u32).pow(k.max(0) as u32)
 }
 
 /// `|a − b| ≤ 10^t`?
@@ -655,7 +654,7 @@ fn close(a: Option<&Dec>, b: Option<&Dec>, t: i64) -> bool {
     if ea.max(eb).max(t).min(i64::MAX / 8) - emin > 20000 && a.is_some() && b.is_some() {
         return false;
     }
-    let sc = |d: Option<&Dec>| d.map_or(BigInt::zero(), |d| &d.m * pow10(d.e - emin));
+    let sc = |d: Option<&Dec>| d.map_or(Integer::zero(), |d| &d.m * pow10(d.e - emin));
     let diff = (sc(a) - sc(b)).abs();
     diff <= pow10(t - emin)
 }

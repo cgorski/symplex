@@ -3,14 +3,13 @@
 //! All tests use the **unified API** — one function name per operation,
 //! accepting `impl Into<BigInt>` and returning `BigInt`-typed results.
 
-use num_bigint::BigInt;
-use num_traits::One;
 use symplex::ntheory::*;
 
+use symplex::num::Integer;
 use symplex::prelude::*;
 /// Shorthand for `BigInt::from(n)`.
-fn bi(n: i64) -> BigInt {
-    BigInt::from(n)
+fn bi(n: i64) -> Integer {
+    Integer::from(n)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -58,7 +57,7 @@ fn isprime_carmichael_numbers() {
 fn isprime_bigint_small_primes() {
     let small_primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47];
     for &p in &small_primes {
-        assert!(isprime(BigInt::from(p)), "{p} should be prime (BigInt)");
+        assert!(isprime(Integer::from(p)), "{p} should be prime (BigInt)");
     }
 }
 
@@ -67,7 +66,7 @@ fn isprime_bigint_small_composites() {
     let composites = [0, 1, 4, 6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 25];
     for &c in &composites {
         assert!(
-            !isprime(BigInt::from(c)),
+            !isprime(Integer::from(c)),
             "{c} should not be prime (BigInt)"
         );
     }
@@ -77,7 +76,7 @@ fn isprime_bigint_small_composites() {
 fn isprime_bigint_negative() {
     for n in -100..=1 {
         assert!(
-            !isprime(BigInt::from(n)),
+            !isprime(Integer::from(n)),
             "isprime(BigInt::from({n})) should be false"
         );
     }
@@ -85,21 +84,21 @@ fn isprime_bigint_negative() {
 
 #[test]
 fn isprime_bigint_mersenne_m31() {
-    let m31 = BigInt::from(2_147_483_647i64);
+    let m31 = Integer::from(2_147_483_647i64);
     assert!(isprime(m31));
 }
 
 #[test]
 fn isprime_bigint_mersenne_m61() {
     // 2^61 - 1 = 2305843009213693951 is a Mersenne prime (fits in i64)
-    let m61 = BigInt::from(2u64.pow(61) - 1);
+    let m61 = Integer::from(2u64.pow(61) - 1);
     assert!(isprime(m61));
 }
 
 #[test]
 fn isprime_bigint_large_composite() {
-    let m31 = BigInt::from(2_147_483_647i64);
-    let other_prime = BigInt::from(1_000_000_007i64);
+    let m31 = Integer::from(2_147_483_647i64);
+    let other_prime = Integer::from(1_000_000_007i64);
     let product = &m31 * &other_prime;
     assert!(
         !isprime(product),
@@ -112,7 +111,7 @@ fn isprime_bigint_carmichael() {
     let carmichaels = [561i64, 1105, 1729, 2465, 2821, 6601, 8911];
     for &c in &carmichaels {
         assert!(
-            !isprime(BigInt::from(c)),
+            !isprime(Integer::from(c)),
             "Carmichael number {c} should not be prime (BigInt)"
         );
     }
@@ -167,7 +166,7 @@ fn factorint_zero_and_one() {
 fn factorint_roundtrip() {
     for n in [60i64, 360, 2310, 100_000, 123456789, 999_999_937] {
         let factors = factorint(n);
-        let mut product = BigInt::one();
+        let mut product = Integer::one();
         for (p, e) in &factors {
             for _ in 0..*e {
                 product *= p;
@@ -191,46 +190,46 @@ fn factorint_all_factors_are_prime() {
 
 #[test]
 fn factorint_bigint_basic() {
-    let factors = factorint(BigInt::from(60));
+    let factors = factorint(Integer::from(60));
     assert_eq!(factors, vec![(bi(2), 2), (bi(3), 1), (bi(5), 1)]);
 }
 
 #[test]
 fn factorint_bigint_zero_and_one() {
-    assert_eq!(factorint(BigInt::from(0)), vec![]);
-    assert_eq!(factorint(BigInt::from(1)), vec![]);
+    assert_eq!(factorint(Integer::from(0)), vec![]);
+    assert_eq!(factorint(Integer::from(1)), vec![]);
 }
 
 #[test]
 fn factorint_bigint_negative() {
-    let factors = factorint(BigInt::from(-60));
+    let factors = factorint(Integer::from(-60));
     assert_eq!(factors, vec![(bi(2), 2), (bi(3), 1), (bi(5), 1)]);
 }
 
 #[test]
 fn factorint_bigint_prime_returns_itself() {
-    let p = BigInt::from(104729i64);
+    let p = Integer::from(104729i64);
     let factors = factorint(p.clone());
     assert_eq!(factors, vec![(p, 1)]);
 }
 
 #[test]
 fn factorint_bigint_power_of_two_40() {
-    let n = BigInt::from(1u64 << 40);
+    let n = Integer::from(1u64 << 40);
     let factors = factorint(n);
     assert_eq!(factors, vec![(bi(2), 40)]);
 }
 
 #[test]
 fn factorint_bigint_mersenne_m31_is_prime() {
-    let m31 = BigInt::from(2_147_483_647i64);
+    let m31 = Integer::from(2_147_483_647i64);
     let factors = factorint(m31.clone());
     assert_eq!(factors, vec![(m31, 1)]);
 }
 
 #[test]
 fn factorint_bigint_mersenne_m61_is_prime() {
-    let m61 = BigInt::from(2u64.pow(61) - 1);
+    let m61 = Integer::from(2u64.pow(61) - 1);
     let factors = factorint(m61.clone());
     assert_eq!(factors, vec![(m61, 1)]);
 }
@@ -238,9 +237,9 @@ fn factorint_bigint_mersenne_m61_is_prime() {
 #[test]
 fn factorint_bigint_roundtrip() {
     for val in [60i64, 360, 2310, 100_000, 123456789, 999_999_937] {
-        let n = BigInt::from(val);
+        let n = Integer::from(val);
         let factors = factorint(n.clone());
-        let mut product = BigInt::one();
+        let mut product = Integer::one();
         for (p, e) in &factors {
             for _ in 0..*e {
                 product *= p;
@@ -253,7 +252,7 @@ fn factorint_bigint_roundtrip() {
 #[test]
 fn factorint_bigint_all_factors_prime() {
     for val in [60i64, 360, 2310, 100_000, 123456789] {
-        let n = BigInt::from(val);
+        let n = Integer::from(val);
         let factors = factorint(n);
         for (p, _) in &factors {
             assert!(isprime(p.clone()), "factor {p} of {val} is not prime");
@@ -264,9 +263,9 @@ fn factorint_bigint_all_factors_prime() {
 #[test]
 fn factorint_bigint_beyond_f64_precision() {
     // 2^53 + 1 = 9007199254740993 is beyond exact f64 integer range.
-    let n = BigInt::from(2u64.pow(53) + 1);
+    let n = Integer::from(2u64.pow(53) + 1);
     let factors = factorint(n.clone());
-    let mut product = BigInt::one();
+    let mut product = Integer::one();
     for (p, e) in &factors {
         for _ in 0..*e {
             product *= p;
@@ -283,8 +282,8 @@ fn factorint_bigint_beyond_f64_precision() {
 
 #[test]
 fn factorint_bigint_large_semiprime() {
-    let p1 = BigInt::from(2_147_483_647i64); // 2^31 - 1, Mersenne prime
-    let p2 = BigInt::from(1_000_000_007i64);
+    let p1 = Integer::from(2_147_483_647i64); // 2^31 - 1, Mersenne prime
+    let p2 = Integer::from(1_000_000_007i64);
     let n = &p1 * &p2;
     let factors = factorint(n);
     assert_eq!(factors, vec![(p2, 1), (p1, 1)]); // sorted ascending
@@ -302,7 +301,7 @@ fn nextprime_sequence() {
         p = nextprime(p);
         primes.push(p.clone());
     }
-    let expected: Vec<BigInt> = vec![2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+    let expected: Vec<Integer> = vec![2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
         .into_iter()
         .map(bi)
         .collect();
@@ -318,7 +317,7 @@ fn prevprime_sequence() {
         p = prev;
     }
     primes.reverse();
-    let expected: Vec<BigInt> = vec![2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+    let expected: Vec<Integer> = vec![2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
         .into_iter()
         .map(bi)
         .collect();
@@ -354,10 +353,10 @@ fn divisor_sum_formula() {
     // product of (p^(e+1) - 1) / (p - 1)
     for &n in &[12i64, 60, 360, 2310, 100] {
         let factors = factorint(n);
-        let mut expected = BigInt::one();
+        let mut expected = Integer::one();
         for (p, e) in &factors {
-            let num = p.pow(e + 1) - BigInt::one();
-            let den = p - BigInt::one();
+            let num = p.pow(e + 1) - Integer::one();
+            let den = p - Integer::one();
             expected *= num / den;
         }
         assert_eq!(
@@ -412,7 +411,7 @@ fn totient_divisor_sum_identity() {
     // sum_{d | n} φ(d) = n
     for &n in &[1i64, 6, 12, 30, 60, 100] {
         let divs = divisors(n);
-        let sum: BigInt = divs.iter().map(|d| totient(d.clone())).sum();
+        let sum: Integer = divs.iter().map(|d| totient(d.clone())).sum();
         assert_eq!(sum, bi(n), "Σ φ(d) for d|{n} should equal {n}");
     }
 }
@@ -474,15 +473,15 @@ fn mod_pow_large() {
 
 #[test]
 fn crt_two_congruences() {
-    let r: Vec<BigInt> = vec![bi(1), bi(2)];
-    let m: Vec<BigInt> = vec![bi(3), bi(5)];
+    let r: Vec<Integer> = vec![bi(1), bi(2)];
+    let m: Vec<Integer> = vec![bi(3), bi(5)];
     assert_eq!(crt(&r, &m), Some(bi(7)));
 }
 
 #[test]
 fn crt_verification() {
-    let r: Vec<BigInt> = vec![bi(2), bi(3), bi(2)];
-    let m: Vec<BigInt> = vec![bi(3), bi(5), bi(7)];
+    let r: Vec<Integer> = vec![bi(2), bi(3), bi(2)];
+    let m: Vec<Integer> = vec![bi(3), bi(5), bi(7)];
     let x = crt(&r, &m).unwrap();
     for i in 0..3 {
         assert_eq!(&x % &m[i], r[i], "CRT solution fails congruence {i}");

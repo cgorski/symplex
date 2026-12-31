@@ -40,8 +40,8 @@ const ALLOWLIST: &[(&str, usize)] = &[
     // `cse`/`cse_many` `(symbol, definition)` bindings (SymPy `cse`); `plot_data -> (x, y)` points;
     // `eval_f64_with_rational(&[(&var, numer, denom)])` — a rational literal per variable.
     ("api/expr_funcs.rs", 6),
-    // `as_ratio_parts`/`as_ratio_i128 -> (numer, denom)`; `eval_at(&[(&var, &value)])`.
-    ("api/expr_ops.rs", 3),
+    // `as_ratio_i128 -> (numer, denom)`; `eval_at(&[(&var, &value)])`.
+    ("api/expr_ops.rs", 2),
     // `poly_div -> (quotient, remainder)` (num_integer `div_rem`); `content_primitive -> (content, primitive)`;
     // `poly_interpolate(&[(x, y)])` points.
     ("api/expr_poly_ext.rs", 3),
@@ -61,6 +61,9 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("base/complex.rs", 1),
     // `Interval::into_pair -> (lower, upper)` — the documented escape hatch itself.
     ("base/interval.rs", 1),
+    // `div_rem -> (quotient, remainder)`, `div_mod_floor`: crate-private, the order of num-integer
+    // (the public forms return `DivRem`).
+    ("base/number/integer.rs", 2),
     // `sign_nodes_of -> Vec<(sign(h), h)>`: a node and its own argument; single caller.
     ("calculus/calculus_util.rs", 1),
     // Gosper's normal form `(p, q, r)` — the algorithm's own names; `hypergeometric_ratio -> (numer, denom)`.

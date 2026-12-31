@@ -50,8 +50,8 @@ use crate::base::errors::SymplexError;
 use crate::base::func::{Backend, Func};
 use crate::base::libfn::LibFn;
 use crate::base::node::{ExprId, ExprNode, SymbolId};
+use crate::num::Integer;
 use crate::output::codegen::numeric_rt as rt;
-use num_traits::{One, Signed, ToPrimitive};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::fmt;
@@ -1061,14 +1061,14 @@ impl<'a> Emitter<'a> {
     fn const_i32(&self, id: ExprId, what: &str) -> Result<i32, SymplexError> {
         if let Some(r) = self.arena.as_num(id)
             && r.is_integer()
-            && let Some(n) = r.to_integer().to_i32()
+            && let Some(n) = r.trunc().to_i32()
         {
             return Ok(n);
         }
         if let ExprNode::Neg(inner) = self.arena.node(id)
             && let Some(r) = self.arena.as_num(*inner)
             && r.is_integer()
-            && let Some(n) = r.to_integer().to_i32()
+            && let Some(n) = r.trunc().to_i32()
         {
             return Ok(-n);
         }
@@ -1202,7 +1202,7 @@ impl<'a> Emitter<'a> {
             ExprNode::Pow(base, exp) => {
                 if let Some(r) = arena.as_num(exp) {
                     if r.is_integer()
-                        && let Some(n) = r.to_integer().to_i32()
+                        && let Some(n) = r.trunc().to_i32()
                     {
                         self.unary(base, Instruction::Powi(n));
                         return Ok(());
@@ -1212,13 +1212,13 @@ impl<'a> Emitter<'a> {
                         self.unary(base, Instruction::PowOdd(e));
                         return Ok(());
                     }
-                    let one: num_bigint::BigInt = One::one();
+                    let one: Integer = Integer::one();
                     if *r.numer() == one {
-                        if *r.denom() == num_bigint::BigInt::from(2) {
+                        if *r.denom() == 2 {
                             self.unary(base, Instruction::Sqrt);
                             return Ok(());
                         }
-                        if *r.denom() == num_bigint::BigInt::from(3) {
+                        if *r.denom() == 3 {
                             self.unary(base, Instruction::Cbrt);
                             return Ok(());
                         }
@@ -1560,7 +1560,7 @@ fn needs_raw_lowering(arena: &Arena, root: ExprId) -> bool {
 /// Check if a node is the constant −1 (either `Num(-1)` or `Neg(Num(1))`).
 fn is_neg_one(arena: &Arena, id: ExprId) -> bool {
     if let Some(r) = arena.as_num(id) {
-        return *r == num_rational::Ratio::from_integer((-1).into());
+        return *r == -1;
     }
     if let ExprNode::Neg(inner) = arena.node(id)
         && let Some(r) = arena.as_num(*inner)

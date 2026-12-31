@@ -1,6 +1,7 @@
 //! Orthogonal polynomials (part of [`evalf`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Orthogonal polynomials
@@ -330,12 +331,12 @@ fn jacobi_sum(
 }
 
 /// `n!` as a rational.
-pub(super) fn factorial_bigint(n: usize) -> Ratio<BigInt> {
-    let mut f = BigInt::from(1);
+pub(super) fn factorial_bigint(n: usize) -> Rational {
+    let mut f = Integer::from(1);
     for i in 2..=n {
-        f *= BigInt::from(i as u64);
+        f *= Integer::from(i as u64);
     }
-    Ratio::from_integer(f)
+    Rational::from(f)
 }
 
 /// Associated Legendre `P_n^m(x)` (Condon–Shortley phase) for integer
@@ -381,14 +382,14 @@ pub(super) fn arb_assoc_legendre(
             .mul(&one_minus_x2.powi(mu / 2, wp, RM), wp, RM)
     };
     // P_μ^μ = (−1)^μ (2μ−1)!! (1−x²)^{μ/2}
-    let mut dfact = BigInt::from(1);
+    let mut dfact = Integer::from(1);
     for j in 1..=mu {
-        dfact *= BigInt::from((2 * j - 1) as u64);
+        dfact *= Integer::from((2 * j - 1) as u64);
     }
     if mu % 2 == 1 {
         dfact = -dfact;
     }
-    let mut prev = ratio_to_bigfloat(&Ratio::from_integer(dfact), wp).mul(&root_pow, wp, RM);
+    let mut prev = ratio_to_bigfloat(&Rational::from(dfact), wp).mul(&root_pow, wp, RM);
     let deg_u = deg as usize;
     let mut curr = if deg_u > mu {
         BigFloat::from_i128(2 * mu as i128 + 1, wp)
@@ -488,9 +489,9 @@ pub(super) fn get_cached(cache: Cache<'_>, id: ExprId) -> Result<&Complex, Sympl
         .ok_or_else(|| SymplexError::unevaluable(not_evaluated_reason(id)))
 }
 
-/// Convert a `Ratio<BigInt>` to a `BigFloat` with the given precision in
+/// Convert a `Rational` to a `BigFloat` with the given precision in
 /// bits (see [`crate::base::numeric::ratio_to_bigfloat`]).
-pub(super) fn ratio_to_bigfloat(r: &Ratio<BigInt>, prec: usize) -> BigFloat {
+pub(super) fn ratio_to_bigfloat(r: &Rational, prec: usize) -> BigFloat {
     crate::base::numeric::ratio_to_bigfloat(r, prec, RM)
 }
 
@@ -500,7 +501,7 @@ pub(super) fn try_as_small_int(arena: &Arena, id: ExprId) -> Option<i32> {
     if !r.is_integer() {
         return None;
     }
-    let n = r.to_integer();
+    let n = r.trunc();
     let val: i64 = n.try_into().ok()?;
     if val >= i32::MIN as i64 && val <= i32::MAX as i64 {
         Some(val as i32)

@@ -39,12 +39,11 @@ Element-wise helpers: `map`, `map_indexed`, `subs`, `subs_map`, `eval`, `expand`
 
 ## Selecting sub-matrices and exact conversion
 
-Sub-matrices and conversions: `extract(&rows, &cols)` (SymPy's `Matrix.extract`; indices may repeat or reorder), `select_rows`, `select_cols`, `delete_row`, `delete_col`; the three-valued structure test `is_integer_matrix` (a companion to `is_zero`); `nnz` (structurally non-zero entries); and lossless conversions to and from the `num` types — `to_rational_rows`, `to_bigint_rows`, `Matrix::from_ratio`, `Matrix::from_bigint`, `Matrix::from_f64_rows` (each `f64` becomes the *exact* dyadic rational it represents) — which is how a `Matrix` is handed to the exact [LP solver](./exact-lp.md) and the [integer normal forms](./integer-lattices.md). (As elsewhere on this page, multi-row matrix output is compacted onto one line in the comments; a single-row matrix really does print as `[[…]]`.)
+Sub-matrices and conversions: `extract(&rows, &cols)` (SymPy's `Matrix.extract`; indices may repeat or reorder), `select_rows`, `select_cols`, `delete_row`, `delete_col`; the three-valued structure test `is_integer_matrix` (a companion to `is_zero`); `nnz` (structurally non-zero entries); and lossless conversions to and from the `num` types — `to_rational_rows`, `to_integer_rows`, `Matrix::from_rational_rows`, `Matrix::from_integer_rows`, `Matrix::from_f64_rows` (each `f64` becomes the *exact* dyadic rational it represents) — which is how a `Matrix` is handed to the exact [LP solver](./exact-lp.md) and the [integer normal forms](./integer-lattices.md). (As elsewhere on this page, multi-row matrix output is compacted onto one line in the comments; a single-row matrix really does print as `[[…]]`.)
 
 ```rust
 use symplex::prelude::*;
-use num_bigint::BigInt;
-use num_rational::Ratio;
+use symplex::num::{Integer, Rational};
 
 fn main() {
     let ctx = Context::new();
@@ -54,18 +53,18 @@ fn main() {
     println!("{}", m.select_cols(&[1]).unwrap());                       // [[2], [5], [8]]
     println!("{}", m.delete_row(1).unwrap().delete_col(1).unwrap());     // [[1, 3], [7, 9]]
     println!("{} {:?} {:?}", m.nnz(), m.is_zero(), m.is_integer_matrix());   // 9 Some(false) Some(true)
-    println!("{:?}", m.to_bigint_rows().unwrap()[2]);                    // [7, 8, 9]
+    println!("{:?}", m.to_integer_rows().unwrap()[2]);                    // [7, 8, 9]
     println!("{}", m.extract(&[3], &[0]).unwrap_err());
     // extract: invalid argument: row index 3 out of range for 3 rows
 
     let f = Matrix::from_f64_rows(&ctx, &[vec![0.5, 0.1]]).unwrap();
     println!("{f}");                          // [[1/2, 3602879701896397/36028797018963968]]
-    println!("{:?} {:?}", f.is_integer_matrix(), f.to_bigint_rows());   // Some(false) None
-    let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
-    let r = Matrix::from_ratio(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();
+    println!("{:?} {:?}", f.is_integer_matrix(), f.to_integer_rows());   // Some(false) None
+    let q = |n: i64, d: i64| Rational::new(Integer::from(n), Integer::from(d)).unwrap();
+    let r = Matrix::from_rational_rows(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();
     println!("{r} {:?}", r.to_rational_rows().unwrap()[0]);
     // [[1/2, 3]] [Ratio { numer: 1, denom: 2 }, Ratio { numer: 3, denom: 1 }]
-    println!("{}", Matrix::from_bigint(&ctx, &[vec![BigInt::from(1), BigInt::from(-2)]]).unwrap());   // [[1, -2]]
+    println!("{}", Matrix::from_integer_rows(&ctx, &[vec![Integer::from(1), Integer::from(-2)]]).unwrap());   // [[1, -2]]
 
     symplex::syms!(ctx; x, y);
     let s = Matrix::new(vec![vec![x.clone(), y.clone()]]).unwrap();
@@ -229,9 +228,9 @@ fn main() {
 
 ## Exact matrices over ℚ and ℤ: `QMatrix` and `ZMatrix`
 
-`Matrix` stores expressions, and every entry operation goes through the expression arena (canonicalisation, hash-consing, a write lock). That is what you want for symbolic matrices and pure overhead for numeric ones. `QMatrix` (entries `Ratio<BigInt>`) and `ZMatrix` (entries `BigInt`) — both in the prelude and in `symplex::matrix` — are plain row-major `Vec<T>` matrices with the same shape rules, indexing, `Display`/`Debug` layout and `Result`-returning arithmetic as `Matrix`.
+`Matrix` stores expressions, and every entry operation goes through the expression arena (canonicalisation, hash-consing, a write lock). That is what you want for symbolic matrices and pure overhead for numeric ones. `QMatrix` (entries `Rational`) and `ZMatrix` (entries `Integer`) — both in the prelude and in `symplex::matrix` — are plain row-major `Vec<T>` matrices with the same shape rules, indexing, `Display`/`Debug` layout and `Result`-returning arithmetic as `Matrix`.
 
-All rational eliminations are **fraction-free**: the rows are scaled to integers and reduced with Bareiss's Gauss–Jordan variant, whose intermediate entries are minors of the input, so every division is exact and no gcd runs in the inner loop. On a 60×72 integer matrix that is about 40× faster than Gauss–Jordan over `Ratio<BigInt>` and two orders of magnitude faster than the same elimination over expressions.
+All rational eliminations are **fraction-free**: the rows are scaled to integers and reduced with Bareiss's Gauss–Jordan variant, whose intermediate entries are minors of the input, so every division is exact and no gcd runs in the inner loop. On a 60×72 integer matrix that is about 40× faster than Gauss–Jordan over `Rational` and two orders of magnitude faster than the same elimination over expressions.
 
 ```rust
 use symplex::prelude::*;
@@ -442,11 +441,11 @@ fn main() {
 
 ### LLL lattice reduction
 
-`ZMatrix::lll(delta)` (`delta` a `num_rational::Rational64`; `lll_default()` uses `δ = 3/4`, `lll_with_transform` also returns the unimodular `T` with `T·A = R` as `LllReduction { reduced, transform }`) reduces the lattice basis formed by the **rows**, with exact rational Gram–Schmidt data. The output satisfies the size condition `|μ_ij| ≤ 1/2` and the Lovász condition `‖b*_k‖² ≥ (δ − μ²_{k,k−1})‖b*_{k−1}‖²` exactly, spans the same lattice (same Hermite normal form), and — because the reduction order and rounding follow SymPy's `DomainMatrix.lll` — coincides with SymPy's output. `δ` must lie in `(1/4, 1)` and the rows must be linearly independent (a lattice basis); anything else is an `InvalidArgument` error. The same is available on `Matrix` for integer literals (`Matrix::lll`, `Matrix::lll_default`, `normalforms::lll`, `normalforms::lll_with_transform`).
+`ZMatrix::lll(delta)` (`delta` a `&Rational`; `lll_default()` uses `δ = 3/4`, `lll_with_transform` also returns the unimodular `T` with `T·A = R` as `LllReduction { reduced, transform }`) reduces the lattice basis formed by the **rows**, with exact rational Gram–Schmidt data. The output satisfies the size condition `|μ_ij| ≤ 1/2` and the Lovász condition `‖b*_k‖² ≥ (δ − μ²_{k,k−1})‖b*_{k−1}‖²` exactly, spans the same lattice (same Hermite normal form), and — because the reduction order and rounding follow SymPy's `DomainMatrix.lll` — coincides with SymPy's output. `δ` must lie in `(1/4, 1)` and the rows must be linearly independent (a lattice basis); anything else is an `InvalidArgument` error. The same is available on `Matrix` for integer literals (`Matrix::lll`, `Matrix::lll_default`, `normalforms::lll`, `normalforms::lll_with_transform`).
 
 ```rust
 use symplex::prelude::*;
-use symplex::num_rational::Ratio;
+use symplex::num::Rational;
 
 fn main() {
     let ctx = Context::new();
@@ -454,7 +453,7 @@ fn main() {
     let r = b.lll_default().unwrap();
     println!("{r:?}");                          // ZMatrix(3×3, [[0, 1, 0], [1, 0, 1], [-1, 0, 2]])  (= SymPy's .lll())
     assert_eq!(r.hermite_normal_form(), b.hermite_normal_form());   // same lattice
-    let LllReduction { reduced: r2, transform: t } = b.lll_with_transform(Ratio::new(3, 4)).unwrap();
+    let LllReduction { reduced: r2, transform: t } = b.lll_with_transform(&Rational::new(3, 4).unwrap()).unwrap();
     assert_eq!(&t * &b, r2);
     assert!(t.is_unimodular());
     println!("{}", matrix![ctx, [1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]].lll_default().unwrap());

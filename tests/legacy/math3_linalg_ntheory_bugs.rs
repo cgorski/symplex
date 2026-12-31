@@ -17,19 +17,18 @@
 //! - `crt_i64_large_coprime_moduli_overflow`
 //! - `crt_i64_three_large_moduli`
 
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
 use symplex::combinatorics::*;
 use symplex::matrix::Matrix;
 use symplex::ntheory::*;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn bi(n: i64) -> BigInt {
-    BigInt::from(n)
+fn bi(n: i64) -> Integer {
+    Integer::from(n)
 }
 
 /// Assert that every entry of a matrix evaluates to the corresponding
@@ -65,9 +64,9 @@ fn assert_is_zero_matrix(m: &Matrix, label: &str) {
 }
 
 /// Binomial coefficient C(n, k) via the multinomial function.
-fn binom(n: u64, k: u64) -> BigInt {
+fn binom(n: u64, k: u64) -> Integer {
     if k > n {
-        return BigInt::zero();
+        return Integer::zero();
     }
     multinomial(n, &[k, n - k]).unwrap()
 }
@@ -640,7 +639,7 @@ fn factorisation_roundtrip_small() {
     ];
     for &n in &values {
         let factors = factorint(n);
-        let mut prod = BigInt::one();
+        let mut prod = Integer::one();
         for (p, e) in &factors {
             for _ in 0..*e {
                 prod *= p;
@@ -686,9 +685,9 @@ fn factorisation_prime_powers() {
 #[test]
 fn factorisation_beyond_f64() {
     // 2^53 + 1 is beyond f64 exact integer range.
-    let n = BigInt::from(2u64.pow(53) + 1);
+    let n = Integer::from(2u64.pow(53) + 1);
     let factors = factorint(n.clone());
-    let mut prod = BigInt::one();
+    let mut prod = Integer::one();
     for (p, e) in &factors {
         assert!(isprime(p.clone()), "factor {p} of 2^53+1 not prime");
         for _ in 0..*e {
@@ -742,8 +741,8 @@ fn crt_basic() {
 
 #[test]
 fn crt_bigint_verify() {
-    let r: Vec<BigInt> = vec![1.into(), 2.into(), 3.into()];
-    let m: Vec<BigInt> = vec![5.into(), 7.into(), 11.into()];
+    let r: Vec<Integer> = vec![1.into(), 2.into(), 3.into()];
+    let m: Vec<Integer> = vec![5.into(), 7.into(), 11.into()];
     let x = crt(&r, &m).unwrap();
     assert_eq!(&x % bi(5), bi(1));
     assert_eq!(&x % bi(7), bi(2));
@@ -754,8 +753,8 @@ fn crt_bigint_verify() {
 #[test]
 fn crt_non_coprime_solvable() {
     // x ≡ 3 mod 6, x ≡ 5 mod 10.  gcd(6,10)=2, 5−3=2 divisible by 2.
-    let r: Vec<BigInt> = vec![3.into(), 5.into()];
-    let m: Vec<BigInt> = vec![6.into(), 10.into()];
+    let r: Vec<Integer> = vec![3.into(), 5.into()];
+    let m: Vec<Integer> = vec![6.into(), 10.into()];
     let x = crt(&r, &m).unwrap();
     assert_eq!(&x % bi(6), bi(3));
     assert_eq!(&x % bi(10), bi(5));
@@ -763,8 +762,8 @@ fn crt_non_coprime_solvable() {
 
 #[test]
 fn crt_incompatible() {
-    let r: Vec<BigInt> = vec![1.into(), 0.into()];
-    let m: Vec<BigInt> = vec![2.into(), 2.into()];
+    let r: Vec<Integer> = vec![1.into(), 0.into()];
+    let m: Vec<Integer> = vec![2.into(), 2.into()];
     assert_eq!(crt(&r, &m), None);
 }
 
@@ -809,7 +808,7 @@ fn eulers_theorem() {
 #[test]
 fn gauss_totient_identity() {
     for n in 1..=60i64 {
-        let sum: BigInt = divisors(n).iter().map(|d| totient(d.clone())).sum();
+        let sum: Integer = divisors(n).iter().map(|d| totient(d.clone())).sum();
         assert_eq!(sum, bi(n), "Σ φ(d) for d|{n}");
     }
 }
@@ -871,7 +870,7 @@ fn divisor_properties() {
     for n in 1..=100i64 {
         let d = divisors(n);
         assert_eq!(d.len(), divisor_count(n), "divisor_count({n})");
-        let sum: BigInt = d.iter().cloned().sum();
+        let sum: Integer = d.iter().cloned().sum();
         assert_eq!(sum, divisor_sum(n), "divisor_sum({n})");
         for di in &d {
             assert!((bi(n) % di).is_zero(), "{di} should divide {n}");
@@ -1040,8 +1039,8 @@ fn binomial_symmetry() {
 #[test]
 fn binomial_row_sum() {
     for n in 0..=15u64 {
-        let sum: BigInt = (0..=n).map(|k| binom(n, k)).sum();
-        assert_eq!(sum, BigInt::one() << n as usize, "Σ C({n},k)=2^{n}");
+        let sum: Integer = (0..=n).map(|k| binom(n, k)).sum();
+        assert_eq!(sum, Integer::one() << n as usize, "Σ C({n},k)=2^{n}");
     }
 }
 
@@ -1067,7 +1066,7 @@ fn vandermonde_identity() {
     for m in 0..=8u64 {
         for n in 0..=8u64 {
             for k in 0..=(m + n).min(10) {
-                let lhs: BigInt = (0..=k).map(|j| binom(m, j) * binom(n, k - j)).sum();
+                let lhs: Integer = (0..=k).map(|j| binom(m, j) * binom(n, k - j)).sum();
                 assert_eq!(lhs, binom(m + n, k), "Vandermonde m={m},n={n},k={k}");
             }
         }
@@ -1079,7 +1078,7 @@ fn vandermonde_identity() {
 #[test]
 fn binomial_alternating_sum() {
     for n in 1..=15u64 {
-        let sum: BigInt = (0..=n)
+        let sum: Integer = (0..=n)
             .map(|k| {
                 if k % 2 == 0 {
                     binom(n, k)
@@ -1088,7 +1087,7 @@ fn binomial_alternating_sum() {
                 }
             })
             .sum();
-        assert_eq!(sum, BigInt::zero(), "Σ(−1)^k C({n},k)=0");
+        assert_eq!(sum, Integer::zero(), "Σ(−1)^k C({n},k)=0");
     }
 }
 
@@ -1120,18 +1119,18 @@ fn multinomial_permutation_invariant() {
 fn stirling2_inclusion_exclusion() {
     for n in 1..=8u64 {
         for k in 1..=n {
-            let mut sum = BigInt::zero();
+            let mut sum = Integer::zero();
             for j in 0..=k {
-                let term = binom(k, j) * BigInt::from(k - j).pow(n as u32);
+                let term = binom(k, j) * Integer::from(k - j).pow(n as u32);
                 if j % 2 == 0 {
                     sum += term;
                 } else {
                     sum -= term;
                 }
             }
-            let mut kf = BigInt::one();
+            let mut kf = Integer::one();
             for i in 1..=k {
-                kf *= BigInt::from(i);
+                kf *= Integer::from(i);
             }
             let ie = &sum / &kf;
             assert_eq!(ie, stirling2(n, k).unwrap(), "S({n},{k}) incl-excl");
@@ -1145,12 +1144,12 @@ fn stirling2_inclusion_exclusion() {
 fn stirling2_falling_factorial_identity() {
     for n in 0..=7u64 {
         for x in 0..=10i64 {
-            let lhs = BigInt::from(x).pow(n as u32);
-            let rhs: BigInt = (0..=n)
+            let lhs = Integer::from(x).pow(n as u32);
+            let rhs: Integer = (0..=n)
                 .map(|k| {
                     let s = stirling2(n, k).unwrap();
-                    let ff = (0..k).fold(BigInt::one(), |acc, i| {
-                        acc * (BigInt::from(x) - BigInt::from(i))
+                    let ff = (0..k).fold(Integer::one(), |acc, i| {
+                        acc * (Integer::from(x) - Integer::from(i))
                     });
                     s * ff
                 })
@@ -1221,7 +1220,7 @@ fn stirling_orthogonality_8x8() {
     let sz = 8u64;
     for n in 0..sz {
         for k in 0..sz {
-            let sum: BigInt = (0..sz)
+            let sum: Integer = (0..sz)
                 .map(|j| stirling1(n, j).unwrap() * stirling2(j, k).unwrap())
                 .sum();
             let expected = if n == k { bi(1) } else { bi(0) };
@@ -1234,10 +1233,10 @@ fn stirling_orthogonality_8x8() {
 
 #[test]
 fn bell_number_recurrence() {
-    let bell = |n: u64| -> BigInt { (0..=n).map(|k| stirling2(n, k).unwrap()).sum() };
+    let bell = |n: u64| -> Integer { (0..=n).map(|k| stirling2(n, k).unwrap()).sum() };
     for n in 0..=8u64 {
         let lhs = bell(n + 1);
-        let rhs: BigInt = (0..=n).map(|k| binom(n, k) * bell(k)).sum();
+        let rhs: Integer = (0..=n).map(|k| binom(n, k) * bell(k)).sum();
         assert_eq!(lhs, rhs, "B({}) recurrence", n + 1);
     }
 }
@@ -1347,12 +1346,12 @@ fn det_negation_sign() {
 #[test]
 fn crt_bigint_large_coprime_moduli() {
     // BigInt CRT handles large moduli correctly — this is the oracle.
-    let r: Vec<BigInt> = vec![1_000_000_006i64.into(), 1i64.into()];
-    let m: Vec<BigInt> = vec![1_000_000_007i64.into(), 999_999_937i64.into()];
+    let r: Vec<Integer> = vec![1_000_000_006i64.into(), 1i64.into()];
+    let m: Vec<Integer> = vec![1_000_000_007i64.into(), 999_999_937i64.into()];
     let x = crt(&r, &m).unwrap();
     assert_eq!(&x % bi(1_000_000_007), bi(1_000_000_006));
     assert_eq!(&x % bi(999_999_937), bi(1));
-    assert!(x >= BigInt::zero());
+    assert!(x >= Integer::zero());
 }
 
 #[test]
@@ -1511,7 +1510,7 @@ fn stirling2_k_equals_2_formula() {
     for n in 2..=20u64 {
         assert_eq!(
             stirling2(n, 2u64).unwrap(),
-            (BigInt::one() << (n - 1) as usize) - BigInt::one(),
+            (Integer::one() << (n - 1) as usize) - Integer::one(),
             "S({n},2)"
         );
     }

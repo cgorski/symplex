@@ -20,9 +20,9 @@
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
+use crate::num::Integer;
 use crate::poly::numfield::{self, AlgNum, ExtField, KPoly};
 use crate::poly::traits::Ring;
-use num_bigint::BigInt;
 
 /// Largest degree in the variable of a polynomial this module factors.
 const MAX_DEGREE: usize = 32;
@@ -65,7 +65,7 @@ pub(super) fn beyond_square_roots(arena: &Arena, expr: ExprId, var: ExprId) -> b
         ExprNode::ImaginaryUnit => false,
         ExprNode::Pow(_, e) => !arena
             .as_num(*e)
-            .is_some_and(|q| q.denom() == &BigInt::from(2)),
+            .is_some_and(|q| q.denom() == &Integer::from(2)),
         _ => true,
     })
 }
@@ -142,7 +142,7 @@ pub(super) fn number_field_roots(
 /// `∛4 = 2^(2/3)` from `(x − ∛2)²` give 3, not 9).
 fn field_degree_bound(arena: &mut Arena, atoms: &[ExprId]) -> Option<usize> {
     let mut bound: usize = 1;
-    let mut radical_groups: Vec<(ExprId, BigInt)> = Vec::new();
+    let mut radical_groups: Vec<(ExprId, Integer)> = Vec::new();
     for &a in atoms {
         if let ExprNode::Pow(b, e) = *arena.node(a)
             && arena.as_num(b).is_some()
@@ -150,7 +150,7 @@ fn field_degree_bound(arena: &mut Arena, atoms: &[ExprId]) -> Option<usize> {
         {
             let den = q.denom().clone();
             match radical_groups.iter_mut().find(|(base, _)| *base == b) {
-                Some((_, l)) => *l = num_integer::Integer::lcm(l, &den),
+                Some((_, l)) => *l = l.lcm(&den),
                 None => radical_groups.push((b, den)),
             }
             continue;
@@ -162,7 +162,7 @@ fn field_degree_bound(arena: &mut Arena, atoms: &[ExprId]) -> Option<usize> {
         }
     }
     for (_, l) in radical_groups {
-        let l = num_traits::ToPrimitive::to_usize(&l)?;
+        let l = l.to_usize()?;
         bound = bound.checked_mul(l)?;
         if bound > numfield::MAX_FIELD_DEGREE {
             return None;
@@ -172,7 +172,7 @@ fn field_degree_bound(arena: &mut Arena, atoms: &[ExprId]) -> Option<usize> {
 }
 
 fn rat(n: i64, d: i64) -> AlgNum {
-    AlgNum::Rat(Q::new(BigInt::from(n), BigInt::from(d)))
+    AlgNum::Rat(Q::from_parts(Integer::from(n), Integer::from(d)))
 }
 
 fn sqrt_of(arena: &mut Arena, e: ExprId) -> ExprId {

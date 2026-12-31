@@ -13,20 +13,19 @@
 //! Every reference value cites the oracle call that produced it (mpmath
 //! 1.3 at two precisions that agree, SymPy 1.14).
 
-use num_bigint::BigInt;
 use std::time::Duration;
 
-use num_traits::Signed;
 use symplex::prelude::*;
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// A decimal string as `m·10^e` with `m` an integer.
-fn decimal(s: &str) -> (BigInt, i64) {
+fn decimal(s: &str) -> (Integer, i64) {
     let s = s.trim();
     let (mant, exp) = match s.find(['e', 'E']) {
         Some(i) => (&s[..i], s[i + 1..].parse::<i64>().expect("exponent")),
@@ -37,7 +36,7 @@ fn decimal(s: &str) -> (BigInt, i64) {
         None => (false, mant),
     };
     let (ip, fp) = mant.split_once('.').unwrap_or((mant, ""));
-    let mut m: BigInt = format!("{ip}{fp}").parse().expect("digits");
+    let mut m: Integer = format!("{ip}{fp}").parse().expect("digits");
     if neg {
         m = -m;
     }
@@ -65,7 +64,7 @@ fn complex_parts(s: &str) -> (String, String) {
 /// `log₁₀` of the magnitude of a decimal string's leading digit.
 fn lead(s: &str) -> i64 {
     let (m, e) = decimal(s);
-    if m == BigInt::from(0) {
+    if m == 0 {
         return i64::MIN / 4;
     }
     e + i64::try_from(m.abs().to_string().len()).expect("length") - 1
@@ -87,7 +86,7 @@ fn complex_certified(ctx: &Context, src: &str, digits: u32, re: &str, im: &str) 
         let (m1, e1) = decimal(got);
         let (m2, e2) = decimal(want);
         let e0 = e1.min(e2).min(ulp);
-        let p10 = |k: i64| BigInt::from(10u32).pow(u32::try_from(k).expect("power"));
+        let p10 = |k: i64| Integer::from(10u32).pow(u32::try_from(k).expect("power"));
         let a = &m1 * p10(e1 - e0);
         let b = &m2 * p10(e2 - e0);
         assert!(

@@ -4,8 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use num_bigint::BigInt;
-use num_traits::{Pow as _, Signed};
+use symplex::num::Integer;
 use symplex::prelude::*;
 use symplex::quantities::__private::{KINDS, MAX_PARTS, Part, UNITS, untyped};
 use symplex::quantities::{unit::*, *};
@@ -191,20 +190,20 @@ fn the_tables_are_consistent() {
 /// The square of a product of parts as `num/den`, unreduced: the square, so
 /// that half steps stay rational.  π is a decimal of 60 digits.
 struct Square {
-    num: BigInt,
-    den: BigInt,
+    num: Integer,
+    den: Integer,
 }
 
 impl Square {
     fn of(parts: &[Part]) -> Square {
         const PI: &str = "3141592653589793238462643383279502884197169399375105820974944";
-        let pi: BigInt = PI.parse().unwrap();
-        let pi_den = BigInt::from(10).pow(60u32);
-        let (mut num, mut den) = (BigInt::from(1), BigInt::from(1));
+        let pi: Integer = PI.parse().unwrap();
+        let pi_den = Integer::from(10).pow(60u32);
+        let (mut num, mut den) = (Integer::from(1), Integer::from(1));
         for p in parts {
-            let ten = BigInt::from(10).pow(u32::from(p.ten.unsigned_abs()));
-            let mut up = BigInt::from(p.num);
-            let mut down = BigInt::from(p.den);
+            let ten = Integer::from(10).pow(u32::from(p.ten.unsigned_abs()));
+            let mut up = Integer::from(p.num);
+            let mut down = Integer::from(p.den);
             *if p.ten < 0 { &mut down } else { &mut up } *= ten;
             for _ in 0..p.pi.unsigned_abs() {
                 if p.pi > 0 {
@@ -233,7 +232,7 @@ impl Square {
         let bits = x.to_bits();
         let m = (bits & ((1 << 52) - 1)) | (1 << 52);
         let e = i64::try_from(bits >> 52).unwrap() - 1075;
-        let (m, half) = (BigInt::from(m) << 21u32, BigInt::from((1i64 << 20) + 1));
+        let (m, half) = (Integer::from(m) << 21u32, Integer::from((1i64 << 20) + 1));
         let two_e = 2 * (e - 21);
         let (mut num, mut den) = (self.num.clone(), self.den.clone());
         let shift = u64::try_from(two_e.abs()).unwrap();
@@ -242,7 +241,7 @@ impl Square {
         } else {
             den <<= shift;
         }
-        let bound = |v: BigInt| &v * &v * &den;
+        let bound = |v: Integer| &v * &v * &den;
         bound(&m - &half) <= num && num <= bound(m + half)
     }
 }
@@ -319,7 +318,7 @@ fn random_products_of_eight_units() {
             .try_fold(plain(parts[0]), |u, p| u.try_mul(plain(*p)))
             .unwrap();
         let square = Square::of(&parts);
-        let bits = |v: &BigInt| i64::try_from(v.abs().bits()).unwrap();
+        let bits = |v: &Integer| i64::try_from(v.abs().bits()).unwrap();
         let log2_of_square = bits(&square.num) - bits(&square.den);
         let x = unit.factor_f64();
         if x.is_nan() {

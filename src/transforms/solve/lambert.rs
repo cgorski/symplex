@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::base::truth::{SignSet, Truth};
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // LambertW solving for mixed polynomial-exponential equations
@@ -208,7 +209,7 @@ fn lambert_candidates(
             let positive = q
                 .as_ref()
                 .filter(|q| q.is_integer() && q.is_positive())
-                .and_then(|q| self_power_root(&q.to_integer()))
+                .and_then(|q| self_power_root(&q.trunc()))
                 .filter(|&n| n >= 2);
             let mut sols: Vec<ExprId> = match positive {
                 Some(n) => vec![arena.int(i64::from(n))],
@@ -380,7 +381,7 @@ fn power_of_log_candidates(
             ExprNode::Pow(b, e) if b == var => a += arena.as_num(e)?.clone(),
             ExprNode::Pow(b, e) if b == ln_x && m.is_none() => {
                 let q = arena.as_num(e)?.clone();
-                if !q.is_integer() || q < Q::from_integer(BigInt::from(2)) {
+                if !q.is_integer() || q < 2 {
                     return None;
                 }
                 m = Some(q);
@@ -477,8 +478,8 @@ fn monomial_substitution(
         return None;
     }
     // gcd of the exponents of `var`; a bare occurrence makes it 1
-    let mut g = BigInt::zero();
-    let mut powers: Vec<(ExprId, BigInt)> = Vec::new();
+    let mut g = Integer::zero();
+    let mut powers: Vec<(ExprId, Integer)> = Vec::new();
     let order = crate::base::walk::post_order_ids(arena, expr);
     let mut under_pow: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
     for &id in &order {
@@ -489,8 +490,8 @@ fn monomial_substitution(
             if !q.is_integer() {
                 return None;
             }
-            let k = q.to_integer();
-            g = num_integer::Integer::gcd(&g, &k);
+            let k = q.trunc();
+            g = g.gcd(&k);
             powers.push((id, k));
             under_pow.insert(id);
         }
@@ -504,10 +505,10 @@ fn monomial_substitution(
             return None;
         }
     }
-    if expr == var || g < BigInt::from(2) {
+    if expr == var || g < 2 {
         return None;
     }
-    let n = num_traits::ToPrimitive::to_u32(&g)?;
+    let n = g.to_u32()?;
     if u64::from(n) > MAX_LAMBERT_POWER {
         return None;
     }
@@ -712,7 +713,7 @@ fn power_log_in(
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
         return None;
     };
-    let inv_n = arena.num_ratio(n.recip());
+    let inv_n = arena.num_ratio(n.inverse());
     let ln_u = arena.ln(u);
     let ln_u_over_n = arena.mul(&[inv_n, ln_u]);
     let sub = arena.subs_structural(expr, pow_node, u);
@@ -765,12 +766,12 @@ fn merge_exp_factors(arena: &mut Arena, e: ExprId) -> ExprId {
 }
 
 /// The integer `m ≥ 1` with `m^m = n`, if any.
-fn self_power_root(n: &BigInt) -> Option<u32> {
+fn self_power_root(n: &Integer) -> Option<u32> {
     if !n.is_positive() {
         return None;
     }
     for m in 1u32..=64 {
-        let p = num_traits::Pow::pow(BigInt::from(m), m);
+        let p = Integer::from(m).pow(m);
         match p.cmp(n) {
             std::cmp::Ordering::Equal => return Some(m),
             std::cmp::Ordering::Greater => return None,
@@ -1014,7 +1015,7 @@ fn small_rational_near(x: f64, max_den: i64) -> Option<Q> {
     for den in 1..=max_den {
         let num = (x * den as f64).round();
         if (x - num / den as f64).abs() <= 1e-12 * x.abs().max(1.0) {
-            return Some(Q::new(BigInt::from(num as i64), BigInt::from(den)));
+            return Some(Q::from_parts(Integer::from(num as i64), Integer::from(den)));
         }
     }
     None
@@ -1220,7 +1221,7 @@ fn monomial_rate(
     if expr_contains_var(arena, rest, var) {
         return None;
     }
-    Some((lead, rest, m, Q::from_integer(BigInt::from(n))))
+    Some((lead, rest, m, Q::from(n)))
 }
 
 /// `arg = b·P^(1/m) + c₀` for one `P = α·(var + s)` with `α > 0` and an
@@ -1244,10 +1245,10 @@ fn radical_rate(
         }
     }
     let (node, p, r) = radical?;
-    if !r.numer().is_one() || r.denom() < &BigInt::from(2) {
+    if !r.numer().is_one() || r.denom() < &Integer::from(2) {
         return None;
     }
-    let m = num_traits::ToPrimitive::to_u64(r.denom())?;
+    let m = r.denom().to_u64()?;
     if m > MAX_LAMBERT_POWER {
         return None;
     }
@@ -1379,7 +1380,7 @@ fn pow_exp_term(arena: &mut Arena, term: ExprId, var: ExprId) -> Option<PowExpTe
             Some(prev) if prev != l => return None,
             _ => base = Some(l),
         }
-        power += &e * Q::from_integer(BigInt::from(m));
+        power += &e * Q::from(m);
         if !content.is_one() {
             let c_id = arena.num_ratio(content);
             let e_id = arena.num_ratio(e);
@@ -1453,7 +1454,7 @@ fn merge_by_rate(
             let ratio = arena.div(t.coeff, k0);
             let ratio = crate::transforms::eval::eval(arena, ratio);
             let r = arena.as_num(ratio)?.clone();
-            let deg = num_traits::ToPrimitive::to_usize(&t.power.to_integer())?;
+            let deg = t.power.trunc().to_usize()?;
             if deg > MAX_SUBSTITUTION_DEGREE as usize {
                 return None;
             }
@@ -1481,7 +1482,7 @@ fn merge_by_rate(
                 out.push(PowExpTerm {
                     coeff,
                     base: Some(l_expr),
-                    power: Q::from_integer(BigInt::from(*m)),
+                    power: Q::from(*m),
                     rate,
                     rate_base,
                     rate_power: rate_power.clone(),
@@ -1607,12 +1608,12 @@ fn power_exp_monomial_roots(
     let constant = crate::base::walk::free_symbols(arena, b).is_empty()
         && crate::base::walk::free_symbols(arena, c).is_empty();
     if n.is_integer() && a.is_integer() {
-        let n_int = n.to_integer();
-        let a_int = a.to_integer();
+        let n_int = n.trunc();
+        let a_int = a.trunc();
         if !n_int.is_zero() && (&a_int % &n_int).is_zero() {
             // u^a = w^k exactly, k = a/n
-            let k = Q::from_integer(&a_int / &n_int);
-            let n = num_traits::ToPrimitive::to_u32(&n_int)?;
+            let k = Q::from(&a_int / &n_int);
+            let n = n_int.to_u32()?;
             let k_id = arena.num_ratio(k.clone());
             let b_over_k = arena.div(b, k_id);
             let k_over_b = arena.div(k_id, b);
@@ -1638,7 +1639,7 @@ fn power_exp_monomial_roots(
             return None;
         }
         let m = n.denom().clone();
-        let am = a * Q::from_integer(m.clone());
+        let am = a * Q::from(m.clone());
         let am_id = arena.num_ratio(am.clone());
         let b_over_am = arena.div(b, am_id);
         let am_over_b = arena.div(am_id, b);
@@ -1657,9 +1658,9 @@ fn power_exp_monomial_roots(
         }
         return Some(out);
     }
-    let n = num_traits::ToPrimitive::to_u32(n.numer())?;
-    let p = num_traits::ToPrimitive::to_i64(a.numer())?;
-    let q = num_traits::ToPrimitive::to_i64(a.denom())?;
+    let n = n.numer().to_u32()?;
+    let p = a.numer().to_i64()?;
+    let q = a.denom().to_i64()?;
     let qn = q.checked_mul(i64::from(n))?;
     if p == 0 || qn.unsigned_abs() > MAX_LAMBERT_POWER {
         return None;
@@ -1677,7 +1678,7 @@ fn power_exp_monomial_roots(
         return None;
     }
     let mut out: Vec<ExprId> = Vec::new();
-    for r in power_roots(arena, c2, &Q::from_integer(BigInt::from(p)))? {
+    for r in power_roots(arena, c2, &Q::from(p))? {
         let arg = arena.mul(&[b2_over_p, r]);
         for wk in lambert_branches(arena, arg, cx) {
             let w = arena.mul(&[p_over_b2, wk]);
@@ -1769,11 +1770,11 @@ fn real_nth_roots(arena: &mut Arena, w: ExprId, n: u32) -> Vec<ExprId> {
 /// `None` beyond [`MAX_LAMBERT_POWER`].
 fn power_roots(arena: &mut Arena, c: ExprId, a: &Q) -> Option<Vec<ExprId>> {
     if !a.denom().is_one() {
-        let inv = arena.num_ratio(a.recip());
+        let inv = arena.num_ratio(a.inverse());
         let r = arena.pow(c, inv);
         return Some(vec![crate::transforms::eval::eval(arena, r)]);
     }
-    let p = num_traits::ToPrimitive::to_i64(a.numer())?;
+    let p = a.numer().to_i64()?;
     let m = p.unsigned_abs();
     if m == 0 || m > MAX_LAMBERT_POWER {
         return None;

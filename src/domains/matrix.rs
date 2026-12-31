@@ -14,7 +14,7 @@
 //! on `Matrix`.
 //!
 //! [`QMatrix`] and [`ZMatrix`] are plain exact matrices over ℚ and ℤ
-//! (`Ratio<BigInt>` / `BigInt` entries, no expression arena).  The exact
+//! (`Rational` / `Integer` entries, no expression arena).  The exact
 //! linear algebra of `Matrix` — `rref`, `rank`, `nullspace`, `det`, `inv`,
 //! `solve`, `linsolve_matrix`, the normal forms — routes through them
 //! automatically whenever every entry is a rational literal, using
@@ -51,17 +51,15 @@ use crate::base::truth::Truth;
 use crate::domains::decompositions::{
     Diagonalization, Hessenberg, JordanForm, Lu, RankDecomposition,
 };
-use num_bigint::BigInt;
-use num_rational::Rational64;
+use crate::domains::exact_matrix::lll_default_delta;
+use crate::num::Rational;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 use tracing::{debug, trace};
 
 // Re-export codegen option types so users can access them from the public
 // `symplex::matrix` module (the `codegen` module itself is pub(crate)).
-pub use crate::domains::exact_matrix::{
-    ExactMatrix, ExactScalar, LLL_DEFAULT_DELTA, QMatrix, ZMatrix,
-};
+pub use crate::domains::exact_matrix::{ExactMatrix, ExactScalar, QMatrix, ZMatrix};
 pub use crate::output::codegen::{CodegenOptions, MathBackend, Precision};
 
 use crate::domains::exact_matrix::PERMANENT_MAX_DIM;
@@ -158,6 +156,7 @@ pub(crate) fn reop(e: SymplexError, operation: &'static str) -> SymplexError {
 // The swell budget is a crate-wide knob (`rsolve` uses a quarter of it);
 // this is its historical public path.
 pub use crate::base::config::EXPRESSION_BUDGET;
+use crate::num::Integer;
 
 /// Tree size of `e` (nodes, without sharing), saturating at `cap + 1` so
 /// that a caller comparing against `cap` sees the overflow.  O(1) from the
@@ -1145,12 +1144,11 @@ impl Matrix {
     /// Returns [`SymplexError::InvalidArgument`] if the matrix is not square.
     pub fn trace(&self) -> Result<Ex, SymplexError> {
         self.require_square("trace")?;
-        let rational: Option<Q> = (0..self.nrows)
-            .try_fold(<Q as num_traits::Zero>::zero(), |acc, i| {
-                self.rows[i][i].as_rational().map(|v| acc + v)
-            });
+        let rational: Option<Q> = (0..self.nrows).try_fold(Q::zero(), |acc, i| {
+            self.rows[i][i].as_rational().map(|v| acc + v)
+        });
         if let Some(sum) = rational {
-            return Ok(self.ctx().from_ratio(sum));
+            return Ok(self.ctx().from_rational(sum));
         }
         let mut acc = self.rows[0][0].clone();
         for (i, row) in self.rows.iter().enumerate().take(self.nrows).skip(1) {
@@ -1195,7 +1193,7 @@ impl Matrix {
             && let Some(q) = self.as_qmatrix()
         {
             let d = q.det().map_err(|e| reop(e, "det"))?;
-            return Ok(self.ctx().from_ratio(d));
+            return Ok(self.ctx().from_rational(d));
         }
         Ok(match n {
             1 => self.rows[0][0].clone(),
@@ -1260,7 +1258,7 @@ impl Matrix {
         }
         if let Some(q) = self.as_qmatrix() {
             let p = q.permanent().map_err(|e| reop(e, "permanent"))?;
-            return Ok(self.ctx().from_ratio(p));
+            return Ok(self.ctx().from_rational(p));
         }
         self.check_budget("permanent")?;
         // f(S) = permanent of rows 0..|S| restricted to the column set S:
@@ -1314,7 +1312,7 @@ impl Matrix {
         if let Some(q) = self.as_qmatrix() {
             let ctx = self.ctx();
             let coeffs = q.berkowitz_monic().map_err(|e| reop(e, operation))?;
-            return Ok(coeffs.into_iter().map(|c| ctx.from_ratio(c)).collect());
+            return Ok(coeffs.into_iter().map(|c| ctx.from_rational(c)).collect());
         }
         let n = self.nrows;
         let one = self.ctx_one();
@@ -3080,7 +3078,7 @@ impl Matrix {
             for i in 0..block_size {
                 for jj in i..block_size {
                     let d = jj - i;
-                    let factorial_val = ctx.from_bigint(factorial(d as u64));
+                    let factorial_val = ctx.from_integer(factorial(d as u64));
                     let mut entry = &exp_lambda / &factorial_val;
                     if d > 0
                         && let Some(t) = t
@@ -4181,7 +4179,6 @@ impl Matrix {
         lam: &Ex,
     ) -> Vec<Matrix> {
         use crate::poly::dense::Poly;
-        use num_traits::Zero;
 
         let mut shadow = FieldShadow::new(a, g);
         let n = self.ncols;
@@ -4213,7 +4210,7 @@ impl Matrix {
             let terms: Vec<Ex> = (0..lam_pows.len())
                 .filter_map(|k| {
                     let c = r.coeff(k);
-                    (!c.is_zero()).then(|| &ctx.from_ratio(c) * &lam_pows[k])
+                    (!c.is_zero()).then(|| &ctx.from_rational(c) * &lam_pows[k])
                 })
                 .collect();
             Ex::sum_of(&ctx, terms).expand().eval()
@@ -4953,14 +4950,13 @@ impl Matrix {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
     /// let ctx = Context::new();
     /// let m = Matrix::new(vec![vec![ctx.rational(1, 2), ctx.int(3)]]).unwrap();
     /// let rows = m.to_rational_rows().unwrap();
-    /// assert_eq!(rows[0][0], Ratio::new(BigInt::from(1), BigInt::from(2)));
-    /// assert_eq!(rows[0][1], Ratio::from_integer(BigInt::from(3)));
+    /// assert_eq!(rows[0][0], Rational::new(1, 2).unwrap());
+    /// assert_eq!(rows[0][1], Rational::from(3));
     /// assert!(Matrix::new(vec![vec![ctx.symbol("x")]]).unwrap().to_rational_rows().is_none());
     /// ```
     pub fn to_rational_rows(&self) -> Option<Vec<Vec<Q>>> {
@@ -4979,18 +4975,18 @@ impl Matrix {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let ctx = Context::new();
-    /// let rows = matrix![ctx, [1, -2], [3, 4]].to_bigint_rows().unwrap();
-    /// assert_eq!(rows[0][1], BigInt::from(-2));
+    /// let rows = matrix![ctx, [1, -2], [3, 4]].to_integer_rows().unwrap();
+    /// assert_eq!(rows[0][1], Integer::from(-2));
     /// let half = Matrix::new(vec![vec![ctx.rational(1, 2)]]).unwrap();
-    /// assert!(half.to_bigint_rows().is_none());
+    /// assert!(half.to_integer_rows().is_none());
     /// ```
-    pub fn to_bigint_rows(&self) -> Option<Vec<Vec<BigInt>>> {
+    pub fn to_integer_rows(&self) -> Option<Vec<Vec<Integer>>> {
         self.rows
             .iter()
-            .map(|r| r.iter().map(Ex::as_bigint).collect())
+            .map(|r| r.iter().map(Ex::as_integer).collect())
             .collect()
     }
 
@@ -5004,19 +5000,18 @@ impl Matrix {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
     /// let ctx = Context::new();
-    /// let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
-    /// let m = Matrix::from_ratio(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();
+    /// let q = |n: i64, d: i64| Rational::new(Integer::from(n), Integer::from(d)).unwrap();
+    /// let m = Matrix::from_rational_rows(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();
     /// assert_eq!(m.get(0, 0), &ctx.rational(1, 2));
     /// assert_eq!(m.to_rational_rows().unwrap(), vec![vec![q(1, 2), q(3, 1)]]);
     /// ```
-    pub fn from_ratio(ctx: &Context, rows: &[Vec<Q>]) -> Result<Matrix, SymplexError> {
+    pub fn from_rational_rows(ctx: &Context, rows: &[Vec<Q>]) -> Result<Matrix, SymplexError> {
         let data: Vec<Vec<Ex>> = rows
             .iter()
-            .map(|r| r.iter().map(|q| ctx.from_ratio(q.clone())).collect())
+            .map(|r| r.iter().map(|q| ctx.from_rational(q.clone())).collect())
             .collect();
         Matrix::new(data)
     }
@@ -5031,17 +5026,17 @@ impl Matrix {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let ctx = Context::new();
-    /// let rows = vec![vec![BigInt::from(1), BigInt::from(2)], vec![BigInt::from(3), BigInt::from(4)]];
-    /// let m = Matrix::from_bigint(&ctx, &rows).unwrap();
+    /// let rows = vec![vec![Integer::from(1), Integer::from(2)], vec![Integer::from(3), Integer::from(4)]];
+    /// let m = Matrix::from_integer_rows(&ctx, &rows).unwrap();
     /// assert_eq!(m, matrix![ctx, [1, 2], [3, 4]]);
     /// ```
-    pub fn from_bigint(ctx: &Context, rows: &[Vec<BigInt>]) -> Result<Matrix, SymplexError> {
+    pub fn from_integer_rows(ctx: &Context, rows: &[Vec<Integer>]) -> Result<Matrix, SymplexError> {
         let data: Vec<Vec<Ex>> = rows
             .iter()
-            .map(|r| r.iter().map(|n| ctx.from_bigint(n.clone())).collect())
+            .map(|r| r.iter().map(|n| ctx.from_integer(n.clone())).collect())
             .collect();
         Matrix::new(data)
     }
@@ -5222,13 +5217,13 @@ impl Matrix {
     pub fn inv_mod(&self, m: u64) -> Result<Matrix, SymplexError> {
         let z = ZMatrix::try_from(self).map_err(|e| reop(e, "inv_mod"))?;
         let r = z
-            .inv_mod(&BigInt::from(m))
+            .inv_mod(&Integer::from(m))
             .map_err(|e| reop(e, "inv_mod"))?;
         Ok(r.to_matrix(&self.ctx()))
     }
 
     /// LLL-reduced basis of the lattice spanned by the rows of an integer
-    /// matrix, Lovász parameter `δ` (a [`Rational64`]).  See
+    /// matrix, Lovász parameter `δ` (a [`Rational`]).  See
     /// [`ZMatrix::lll`] for the guarantees and
     /// [`normalforms::lll_with_transform`](crate::normalforms::lll_with_transform)
     /// for the unimodular transform.  SymPy: `Matrix.lll(delta)`.
@@ -5242,13 +5237,13 @@ impl Matrix {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use symplex::num_rational::Ratio;
+    /// use symplex::num::Rational;
     ///
     /// let ctx = Context::new();
     /// let b = matrix![ctx, [1, 1, 1], [-1, 0, 2], [3, 5, 6]];
-    /// assert_eq!(b.lll(Ratio::new(3, 4)).unwrap(), matrix![ctx, [0, 1, 0], [1, 0, 1], [-1, 0, 2]]);
+    /// assert_eq!(b.lll(&Rational::new(3, 4).unwrap()).unwrap(), matrix![ctx, [0, 1, 0], [1, 0, 1], [-1, 0, 2]]);
     /// ```
-    pub fn lll(&self, delta: Rational64) -> Result<Matrix, SymplexError> {
+    pub fn lll(&self, delta: &Rational) -> Result<Matrix, SymplexError> {
         crate::domains::normalforms::lll(self, delta)
     }
 
@@ -5258,7 +5253,7 @@ impl Matrix {
     ///
     /// Same as [`lll`](Self::lll).
     pub fn lll_default(&self) -> Result<Matrix, SymplexError> {
-        crate::domains::normalforms::lll(self, LLL_DEFAULT_DELTA)
+        crate::domains::normalforms::lll(self, &lll_default_delta())
     }
 }
 
@@ -6707,7 +6702,7 @@ mod tests {
             let syms = crate::base::walk::free_symbols(&inner.arena, e.raw_id());
             for k in 0..RF_POINTS {
                 let v = rf_value_at(&inner.arena, e.raw_id(), &syms, k).unwrap();
-                assert_eq!(v.map(|v| num_traits::Zero::is_zero(&v)), Some(true));
+                assert_eq!(v.map(|v| v.is_zero()), Some(true));
             }
             assert_eq!(
                 rf_numerator_is_zero(&inner.arena, e.raw_id(), &syms),

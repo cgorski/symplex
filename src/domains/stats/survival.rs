@@ -24,8 +24,6 @@
 //! # Ok::<(), symplex::prelude::SymplexError>(())
 //! ```
 
-use num_traits::{One, Signed, Zero};
-
 use super::common::{
     check_confidence, chi_squared_sf_q, ex_usize, invalid, norm_ppf, q_to_f64, qi, qu,
 };
@@ -171,7 +169,7 @@ fn unit_closed(p: &Q) -> bool {
 /// of its digits).  A positive Kaplan–Meier `S` is at least `1/n`, far
 /// from the `f64` underflow.
 fn ln_survival(s: &Q) -> f64 {
-    let half = Q::new(1.into(), 2.into());
+    let half = Q::from_parts(1.into(), 2.into());
     if *s > half {
         (-q_to_f64(&(Q::one() - s))).ln_1p()
     } else {
@@ -390,7 +388,7 @@ impl KaplanMeier {
 
     /// The median survival time (the `½`-quantile).
     pub fn median(&self) -> Option<Q> {
-        self.quantile(&Q::new(1.into(), 2.into()))
+        self.quantile(&Q::from_parts(1.into(), 2.into()))
     }
 
     /// A pointwise confidence interval for `S(t)`, in `f64`, from Greenwood's
@@ -604,7 +602,7 @@ pub fn log_rank_test(
         stat += d * x.get(g, 0);
     }
     let p_value = chi_squared_sf_q(ctx, m, &stat);
-    let statistic = ctx.from_ratio(stat);
+    let statistic = ctx.from_rational(stat);
     Ok(TestResult {
         statistic,
         p_value,

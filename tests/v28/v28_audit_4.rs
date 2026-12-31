@@ -41,16 +41,15 @@
 // Reference values are quoted at the digits mpmath printed them.
 #![allow(clippy::excessive_precision)]
 
-use num_bigint::BigInt;
-use num_traits::{Signed, Zero};
 use std::time::Duration;
 use symplex::prelude::*;
 use symplex::stats::numdist::{self, gammainc_upper_regularized_f64};
 
 use crate::perf_assert::cpu_time;
+use symplex::num::Integer;
 
 /// A decimal string as `m·10^e` with `m` an integer.
-fn decimal(s: &str) -> (BigInt, i64) {
+fn decimal(s: &str) -> (Integer, i64) {
     let s = s.trim();
     let (mant, exp) = match s.find(['e', 'E']) {
         Some(i) => (&s[..i], s[i + 1..].parse::<i64>().expect("exponent")),
@@ -61,15 +60,15 @@ fn decimal(s: &str) -> (BigInt, i64) {
         None => (false, mant),
     };
     let (ip, fp) = mant.split_once('.').unwrap_or((mant, ""));
-    let mut m: BigInt = format!("{ip}{fp}").parse().expect("digits");
+    let mut m: Integer = format!("{ip}{fp}").parse().expect("digits");
     if neg {
         m = -m;
     }
     (m, exp - i64::try_from(fp.len()).expect("length"))
 }
 
-fn pow10(k: i64) -> BigInt {
-    BigInt::from(10u32).pow(u32::try_from(k).expect("non-negative power"))
+fn pow10(k: i64) -> Integer {
+    Integer::from(10u32).pow(u32::try_from(k).expect("non-negative power"))
 }
 
 /// `|printed − reference|` is at most one unit of the last digit printed

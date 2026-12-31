@@ -39,15 +39,13 @@
 //!   errors (lengths, too few observations) stay
 //!   [`SymplexError::InvalidArgument`].
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use super::common::{invalid, qi, qu};
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::errors::{Degeneracy, SymplexError};
 use crate::base::interval::Interval;
 pub use crate::base::numeric::Q;
+use crate::num::Integer;
 
 /// The divisor of a variance / covariance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -112,9 +110,10 @@ pub fn sum(data: &[Q]) -> Q {
 /// [`SymplexError::InvalidArgument`] on an empty sample.
 ///
 /// ```
-/// use symplex::stats::data::{mean, Q};
+/// use symplex::stats::data::mean;
 /// use symplex::linprog::qi;
-/// let d: Vec<Q> = [2, 4, 4, 4, 5, 5, 7, 9].map(qi).to_vec();
+/// use symplex::num::Rational;
+/// let d: Vec<Rational> = [2, 4, 4, 4, 5, 5, 7, 9].map(qi).to_vec();
 /// assert_eq!(mean(&d).unwrap(), qi(5));
 /// ```
 pub fn mean(data: &[Q]) -> Result<Q, SymplexError> {
@@ -140,9 +139,10 @@ pub fn sum_of_squares(data: &[Q]) -> Result<Q, SymplexError> {
 /// `statistics.variance`.
 ///
 /// ```
-/// use symplex::stats::data::{variance, Ddof, Q};
+/// use symplex::stats::data::{variance, Ddof};
 /// use symplex::linprog::{q, qi};
-/// let d: Vec<Q> = [2, 4, 4, 4, 5, 5, 7, 9].map(qi).to_vec();
+/// use symplex::num::Rational;
+/// let d: Vec<Rational> = [2, 4, 4, 4, 5, 5, 7, 9].map(qi).to_vec();
 /// assert_eq!(variance(&d, Ddof::Population).unwrap(), qi(4));
 /// assert_eq!(variance(&d, Ddof::Sample).unwrap(), q(32, 7));
 /// ```
@@ -153,7 +153,7 @@ pub fn variance(data: &[Q], ddof: Ddof) -> Result<Q, SymplexError> {
 
 /// The standard deviation `√variance`, as an exact expression.
 pub fn std(ctx: &Context, data: &[Q], ddof: Ddof) -> Result<Ex, SymplexError> {
-    Ok(ctx.from_ratio(variance(data, ddof)?).sqrt())
+    Ok(ctx.from_rational(variance(data, ddof)?).sqrt())
 }
 
 /// The covariance of two equally long samples.  `statistics.covariance`
@@ -215,7 +215,10 @@ pub fn pearson(ctx: &Context, x: &[Q], y: &[Q]) -> Result<Ex, SymplexError> {
             "correlation with a constant sample is undefined",
         ));
     }
-    Ok((ctx.from_ratio(sxy) / (ctx.from_ratio(sxx) * ctx.from_ratio(syy)).sqrt()).simplify())
+    Ok(
+        (ctx.from_rational(sxy) / (ctx.from_rational(sxx) * ctx.from_rational(syy)).sqrt())
+            .simplify(),
+    )
 }
 
 /// The observations in ascending order.
@@ -246,9 +249,10 @@ pub fn median(data: &[Q]) -> Result<Q, SymplexError> {
 /// `statistics.quantiles`).
 ///
 /// ```
-/// use symplex::stats::data::{quantile, QuantileMethod, Q};
+/// use symplex::stats::data::{quantile, QuantileMethod};
 /// use symplex::linprog::{q, qi};
-/// let d: Vec<Q> = [2, 4, 4, 4, 5, 5, 7, 9].map(qi).to_vec();
+/// use symplex::num::Rational;
+/// let d: Vec<Rational> = [2, 4, 4, 4, 5, 5, 7, 9].map(qi).to_vec();
 /// // statistics.quantiles(d, n=4): [4, 9/2, 13/2]; method='inclusive': [4, 9/2, 11/2]
 /// assert_eq!(quantile(&d, &q(3, 4), QuantileMethod::Exclusive).unwrap(), q(13, 2));
 /// assert_eq!(quantile(&d, &q(3, 4), QuantileMethod::Inclusive).unwrap(), q(11, 2));
@@ -273,7 +277,7 @@ pub fn quantile(data: &[Q], p: &Q, method: QuantileMethod) -> Result<Q, SymplexE
     };
     let floor = pos.floor();
     let frac = &pos - &floor;
-    let k = floor.to_integer().to_i64().unwrap_or(0);
+    let k = floor.to_i64().unwrap_or(0);
     // Clamp to the extremes (the exclusive method extrapolates otherwise).
     if k < 1 {
         return Ok(s[0].clone());
@@ -303,8 +307,16 @@ pub fn quantiles(data: &[Q], n: usize, method: QuantileMethod) -> Result<Vec<Q>,
 
 /// The interquartile range `Q₃ − Q₁`.
 pub fn iqr(data: &[Q], method: QuantileMethod) -> Result<Q, SymplexError> {
-    let q1 = quantile(data, &Q::new(BigInt::from(1), BigInt::from(4)), method)?;
-    let q3 = quantile(data, &Q::new(BigInt::from(3), BigInt::from(4)), method)?;
+    let q1 = quantile(
+        data,
+        &Q::from_parts(Integer::from(1), Integer::from(4)),
+        method,
+    )?;
+    let q3 = quantile(
+        data,
+        &Q::from_parts(Integer::from(3), Integer::from(4)),
+        method,
+    )?;
     Ok(q3 - q1)
 }
 
@@ -382,9 +394,10 @@ pub fn frequencies(data: &[Q]) -> Vec<(Q, usize)> {
 /// `method='average'`), in the data's order.
 ///
 /// ```
-/// use symplex::stats::data::{ranks, Q};
+/// use symplex::stats::data::ranks;
 /// use symplex::linprog::{q, qi};
-/// let d: Vec<Q> = [3, 1, 4, 1, 5].map(qi).to_vec();
+/// use symplex::num::Rational;
+/// let d: Vec<Rational> = [3, 1, 4, 1, 5].map(qi).to_vec();
 /// // scipy: rankdata([3, 1, 4, 1, 5]) = [3, 1.5, 4, 1.5, 5]
 /// assert_eq!(ranks(&d), vec![qi(3), q(3, 2), qi(4), q(3, 2), qi(5)]);
 /// ```
@@ -459,22 +472,22 @@ pub fn kendall_tau(ctx: &Context, x: &[Q], y: &[Q]) -> Result<Ex, SymplexError> 
         return Err(invalid(OP, "Kendall's τ needs at least two pairs"));
     }
     let c = count_pairs(x, y);
-    let untied = BigInt::from(c.concordant) + BigInt::from(c.discordant);
+    let untied = Integer::from(c.concordant) + Integer::from(c.discordant);
     // n₀ − n₁ (pairs not tied on x) and n₀ − n₂ (not tied on y).
-    let not_tied_x = &untied + BigInt::from(c.ties_y);
-    let not_tied_y = &untied + BigInt::from(c.ties_x);
+    let not_tied_x = &untied + Integer::from(c.ties_y);
+    let not_tied_y = &untied + Integer::from(c.ties_x);
     if not_tied_x.is_zero() || not_tied_y.is_zero() {
         return Err(zero_variance(
             OP,
             "Kendall's τ with a constant sample is undefined",
         ));
     }
-    let diff = BigInt::from(c.concordant) - BigInt::from(c.discordant);
+    let diff = Integer::from(c.concordant) - Integer::from(c.discordant);
     if not_tied_x == not_tied_y {
-        return Ok(ctx.from_ratio(Q::new(diff, not_tied_x)));
+        return Ok(ctx.from_rational(Q::from_parts(diff, not_tied_x)));
     }
-    let denom = ctx.from_bigint(not_tied_x * not_tied_y).sqrt();
-    Ok((ctx.from_bigint(diff) / denom).simplify())
+    let denom = ctx.from_integer(not_tied_x * not_tied_y).sqrt();
+    Ok((ctx.from_integer(diff) / denom).simplify())
 }
 
 /// The sample skewness `m₃ / m₂^{3/2}` with population moments (biased;
@@ -487,7 +500,7 @@ pub fn skewness(ctx: &Context, data: &[Q]) -> Result<Ex, SymplexError> {
             "skewness of a constant sample is undefined",
         ));
     }
-    Ok((ctx.from_ratio(m3) / ctx.from_ratio(m2).pow(&ctx.rational(3, 2))).simplify())
+    Ok((ctx.from_rational(m3) / ctx.from_rational(m2).pow(&ctx.rational(3, 2))).simplify())
 }
 
 /// The excess kurtosis `m₄ / m₂² − 3` with population moments (biased;
@@ -541,7 +554,7 @@ pub fn zscores(ctx: &Context, data: &[Q], ddof: Ddof) -> Result<Vec<Ex>, Symplex
     }
     Ok(data
         .iter()
-        .map(|x| (ctx.from_ratio(x - &m) / &s).simplify())
+        .map(|x| (ctx.from_rational(x - &m) / &s).simplify())
         .collect())
 }
 
@@ -556,7 +569,7 @@ pub fn geometric_mean(ctx: &Context, data: &[Q]) -> Result<Ex, SymplexError> {
     }
     let prod = data.iter().fold(Q::one(), |acc, x| acc * x);
     Ok(ctx
-        .from_ratio(prod)
+        .from_rational(prod)
         .pow(&ctx.rational(1, data.len() as i64))
         .simplify())
 }
@@ -570,7 +583,7 @@ pub fn harmonic_mean(data: &[Q]) -> Result<Q, SymplexError> {
     if data.iter().any(|x| !x.is_positive()) {
         return Err(invalid(OP, "harmonic mean needs positive observations"));
     }
-    let s = data.iter().fold(Q::zero(), |acc, x| acc + x.recip());
+    let s = data.iter().fold(Q::zero(), |acc, x| acc + x.inverse());
     Ok(qu(data.len()) / s)
 }
 
@@ -578,15 +591,11 @@ pub fn harmonic_mean(data: &[Q]) -> Result<Q, SymplexError> {
 /// (`scipy.stats.trim_mean(data, p)`).
 pub fn trimmed_mean(data: &[Q], p: &Q) -> Result<Q, SymplexError> {
     const OP: &str = "trimmed_mean";
-    if p.is_negative() || *p >= Q::new(BigInt::from(1), BigInt::from(2)) {
+    if p.is_negative() || *p >= Q::from_parts(Integer::from(1), Integer::from(2)) {
         return Err(invalid(OP, "the trimming proportion must lie in [0, 1/2)"));
     }
     let s = sorted(data);
-    let cut = (p * qu(s.len()))
-        .floor()
-        .to_integer()
-        .to_usize()
-        .unwrap_or(0);
+    let cut = (p * qu(s.len())).floor().to_usize().unwrap_or(0);
     if 2 * cut >= s.len() {
         return Err(invalid(OP, "trimming removes every observation"));
     }
@@ -596,8 +605,16 @@ pub fn trimmed_mean(data: &[Q], p: &Q) -> Result<Q, SymplexError> {
 /// Observations flagged by Tukey's fences: outside `[Q₁ − k·IQR, Q₃ + k·IQR]`
 /// (`k = 3/2` is the usual fence).  Returns the indices.
 pub fn iqr_outliers(data: &[Q], k: &Q, method: QuantileMethod) -> Result<Vec<usize>, SymplexError> {
-    let q1 = quantile(data, &Q::new(BigInt::from(1), BigInt::from(4)), method)?;
-    let q3 = quantile(data, &Q::new(BigInt::from(3), BigInt::from(4)), method)?;
+    let q1 = quantile(
+        data,
+        &Q::from_parts(Integer::from(1), Integer::from(4)),
+        method,
+    )?;
+    let q3 = quantile(
+        data,
+        &Q::from_parts(Integer::from(3), Integer::from(4)),
+        method,
+    )?;
     let spread = &q3 - &q1;
     let lo = &q1 - k * &spread;
     let hi = &q3 + k * &spread;
@@ -621,7 +638,7 @@ pub fn mad_outliers(data: &[Q], threshold: &Q) -> Result<Vec<usize>, SymplexErro
             "the median absolute deviation is zero",
         ));
     }
-    let c = Q::new(BigInt::from(6745), BigInt::from(10_000));
+    let c = Q::from_parts(Integer::from(6745), Integer::from(10_000));
     Ok(data
         .iter()
         .enumerate()
@@ -655,16 +672,14 @@ pub fn from_f64(data: &[f64]) -> Result<Vec<Q>, SymplexError> {
 /// The observations as `f64`s (correctly rounded even when the numerator or
 /// denominator alone exceeds `f64::MAX`).
 pub fn to_f64(data: &[Q]) -> Vec<f64> {
-    data.iter()
-        .map(|x| x.to_f64().unwrap_or(f64::NAN))
-        .collect()
+    data.iter().map(|x| x.to_f64()).collect()
 }
 
 /// `n choose k` as an exact rational (`0` for `k > n`): the integer
 /// [`combinatorics::binomial`](crate::base::combinatorics::binomial) as a
 /// `Q`.
 pub fn binomial_q(n: usize, k: usize) -> Q {
-    Q::from_integer(crate::base::combinatorics::binomial(n as u64, k as u64))
+    Q::from(crate::base::combinatorics::binomial(n as u64, k as u64))
 }
 
 // ── Ordinal association ───────────────────────────────────────────────

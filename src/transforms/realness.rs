@@ -8,7 +8,6 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::base::walk;
-use num_traits::{One, Zero};
 
 /// How [`constant_realness_with`] reads a symbol without declared
 /// assumptions.
@@ -329,7 +328,7 @@ impl RealVariable {
                 }
                 (ExprNode::Pow(b, n), _) => match arena.as_num(n) {
                     Some(q) if q.is_integer() => {
-                        let even = (q.to_integer() % 2i32).is_zero();
+                        let even = (q.trunc() % 2i32).is_zero();
                         stack.push((b, if even { Need::Real } else { need }));
                     }
                     Some(_) => stack.push((b, Need::NonNegative)),
@@ -485,9 +484,7 @@ impl RealVariable {
                     ExprNode::Pow(b, n) => {
                         walk::contains(arena, *b, x)
                             && arena.as_num(*n).is_some_and(|n| {
-                                n.is_integer()
-                                    && *n >= Q::one()
-                                    && *n <= Q::from_integer(RADICAND_MAX_DEGREE.into())
+                                n.is_integer() && *n >= Q::one() && *n <= RADICAND_MAX_DEGREE
                             })
                     }
                     _ => false,

@@ -39,14 +39,13 @@ Finding `λ` is a linear feasibility problem: match coefficients monomial by mon
 Build the family of products of degree ≤ 2 (fifteen polynomials), lay them out as a coefficient matrix, ask for a non-negative solution, and verify the identity two independent ways.
 
 ```rust
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
-use symplex::linprog::{LpProblem, Q, feasible_nonneg};
+use symplex::linprog::{LpProblem, feasible_nonneg};
 use symplex::ntheory::rational_lcm_of_denominators;
 use symplex::poly_ex::Poly;
 use symplex::prelude::*;
+use symplex::num::Rational;
 
-fn show(v: &[Q]) -> String {
+fn show(v: &[Rational]) -> String {
     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -86,7 +85,7 @@ fn main() {
     println!("basis: {basis:?}");
     let m = Poly::coefficient_matrix(&hyp_refs, &basis).unwrap();
     println!("M is {}×{}", m.nrows(), m.ncols());
-    let b: Vec<Q> = basis
+    let b: Vec<Rational> = basis
         .iter()
         .map(|mono| goal.coeff_monomial(mono).unwrap().as_rational().unwrap())
         .collect();
@@ -104,7 +103,7 @@ fn main() {
     // ── Verify 1: Poly arithmetic ─────────────────────────────────────────────
     let mut acc = Poly::zero(&ctx, &gens).unwrap();
     for (h, l) in hyps.iter().zip(&lambda) {
-        acc = acc.add(&h.scale(&ctx.from_ratio(l.clone())).unwrap()).unwrap();
+        acc = acc.add(&h.scale(&ctx.from_rational(l.clone())).unwrap()).unwrap();
     }
     println!("Σ λᵢhᵢ == goal (Poly::equals): {}", acc.equals(&goal));
 
@@ -114,7 +113,7 @@ fn main() {
             .iter()
             .zip(&lambda)
             .filter(|(_, l)| !l.is_zero())
-            .map(|((_, e), l)| ctx.from_ratio(l.clone()) * e)
+            .map(|((_, e), l)| ctx.from_rational(l.clone()) * e)
             .collect::<Vec<_>>(),
     );
     println!("certificate = {cert}");
@@ -126,7 +125,7 @@ fn main() {
         .iter()
         .zip(&lambda)
         .filter(|(_, l)| !l.is_zero())
-        .map(|((name, _), l)| format!("{}·{name}", l * Ratio::from_integer(n.clone())))
+        .map(|((name, _), l)| format!("{}·{name}", l * Rational::from(n.clone())))
         .collect();
     println!("{n}·goal = {}", ints.join(" + "));
 
@@ -135,12 +134,12 @@ fn main() {
     let bad = bad_ex.as_poly(&gens).unwrap();
     println!("\nbad goal = {}", bad.to_ex());
     println!("bad(1/2, 0) = {}", bad.eval(&[&ctx.rational(1, 2), &ctx.int(0)]).unwrap());
-    let b_bad: Vec<Q> = basis
+    let b_bad: Vec<Rational> = basis
         .iter()
         .map(|mono| bad.coeff_monomial(mono).unwrap().as_rational().unwrap())
         .collect();
     // Same equalities through LpProblem so that we get the certificate back.
-    let mut lp = LpProblem::minimize(vec![Q::zero(); hyps.len()]);
+    let mut lp = LpProblem::minimize(vec![Rational::zero(); hyps.len()]);
     for (row, rhs) in a_rows.iter().zip(&b_bad) {
         lp = lp.eq(row.clone(), rhs.clone());
     }
@@ -151,14 +150,14 @@ fn main() {
         println!("y[r^{} f^{}] = {yi}", mono[0], mono[1]);
     }
     // y defines a linear functional L(p) = Σ_m y_m · coeff_m(p) on polynomials.
-    let functional = |p: &Poly| -> Q {
+    let functional = |p: &Poly| -> Rational {
         basis
             .iter()
             .zip(&y)
             .map(|(mono, yi)| p.coeff_monomial(mono).unwrap().as_rational().unwrap() * yi)
             .sum()
     };
-    let mins: Vec<Q> = hyps.iter().map(|h| functional(h)).collect();
+    let mins: Vec<Rational> = hyps.iter().map(|h| functional(h)).collect();
     println!("min over hypotheses of L(hᵢ) = {}", mins.iter().min().unwrap());
     println!("L(bad goal) = {}", functional(&bad));
     assert!(mins.iter().all(|v| !v.is_negative()));
@@ -166,7 +165,7 @@ fn main() {
     // ── Infeasible but true: an interior zero ────────────────────────────────
     let touch_ex = (&r - ctx.rational(1, 4)).powi(2);
     let touch = touch_ex.as_poly(&gens).unwrap();
-    let b_touch: Vec<Q> = basis
+    let b_touch: Vec<Rational> = basis
         .iter()
         .map(|mono| touch.coeff_monomial(mono).unwrap().as_rational().unwrap())
         .collect();
@@ -229,7 +228,7 @@ Every term on the right is a product of factors that are non-negative on the box
 
 - `Ex::as_poly` / `Poly` — the polynomial view with exact coefficients ([Polynomials as Data](../guide/polynomials.md))
 - `Poly::monomial_basis`, `Poly::coefficient_matrix`, `Poly::coeff_monomial` — from polynomials to a linear system
-- `Matrix::to_rational_rows` — `Matrix` → `Vec<Vec<Ratio<BigInt>>>` for the LP
+- `Matrix::to_rational_rows` — `Matrix` → `Vec<Vec<Rational>>` for the LP
 - `linprog::feasible_nonneg`, `LpProblem::eq` + `LpSolution::farkas` — exact feasibility and certificates ([Exact Linear Programming](../guide/exact-lp.md))
 - `Poly::scale`, `Poly::add`, `Poly::equals` and `Ex::ratsimp` — two independent verifications
 - `ntheory::rational_lcm_of_denominators` — the integer form of the certificate
@@ -364,7 +363,7 @@ theorem needs_lambda (r t j : ℝ) (hj : (0 : ℝ) ≤ j) (h0 : 0 ≤ -r + t) (h
 
 The proof shape is the one a person writes: one `have … := mul_nonneg …` per product the certificate uses (`h0J` is `j·h₀`; `h0K` would be `(j − j₀)·h₀`, `h0xh1` a pairwise product, `pJJ` the pure power `j²`), then `linarith only […]` over exactly those facts; with `λ ≠ 1`, `0 ≤ λ·g` is shown first and divided out with `nonneg_of_mul_nonneg_right`. An emptiness certificate concludes `False`. When the theorem statement is not yours to write — the goal lives inside a larger lemma — `cert.lean_steps(&PolyhedronLeanNames { hyps: &["e0", "e1"], param_nonneg: "hJ0", shift_nonneg: "hK0" }, &opts)` gives the same `have` lines, hint names and closing block with your hypothesis names, and `to_block("  ")` indents and re-flows them to Mathlib's width. If the proof's parameter is a cast natural, `LeanOpts::default().with_symbol_text("j", "(j : ℝ)")` renders it that way everywhere (0.5). To certify many goals against the same hypotheses, build a `PolyhedronProver` once and call `.prove(&goal)` per facet — or `.prove_poly(&poly)` when the goal is already an exact polynomial (a `MultiPoly` through `Poly::from_multipoly`, in any generator order), which skips the expression round trip (0.6.1). A goal polynomial may carry generators that occur in none of its terms — a tool's ring has the parameter `J` on every row whether or not the row mentions it — and `prove_poly` ignores those even when the prover does not know them; only a generator that actually *occurs* and is not a variable of the hypotheses is an `InvalidArgument` (0.9.1). `cert.used_hyps()` names the hypotheses the identity really uses, so a generated lemma's signature can list exactly those instead of scanning the emitted text for names.
 
-**Budgets.** A deep cell with a couple of dozen `j`-dependent hypotheses can make the degree-3 pairwise stage run for minutes, and nothing in a tree builder should be able to do that unbounded. `PolyhedronOpts::default().with_time_limit(Duration::from_secs(5))` gives every `prove`/`prove_poly`/`prove_empty` call five seconds from the moment it starts (so one `PolyhedronProver` built once gets a fresh allowance per goal; `with_deadline(Instant)` is the absolute form, and the earlier of the two applies), and `with_max_pivots(n)` caps the total simplex pivots across all of a call's LPs — the stage LPs and the refutation's sample LPs share one meter. When the budget runs out the answer is `Unknown` with `u.budget_exhausted == Some(BudgetHit::Deadline | BudgetHit::MaxPivots)` and a `Display` ending `budget exhausted: deadline`; a budget the search fits inside never changes a `Proved` or `Refuted` answer, and the certificate is byte-identical to the unbudgeted one. Underneath, `LpProblem::with_budget(Budget::within(d).with_max_pivots(n))` is the same mechanism on a single exact LP: the simplex checks the budget at every pivot (the count is shared by the `i64 → i128 → 256-bit → BigInt` attempts, so an overflowed attempt does not get its pivots back) and reports `LpStatus::BudgetExhausted` — an answer with empty `x`/`objective`, not an error. Without a budget every pivot sequence is exactly what it was.
+**Budgets.** A deep cell with a couple of dozen `j`-dependent hypotheses can make the degree-3 pairwise stage run for minutes, and nothing in a tree builder should be able to do that unbounded. `PolyhedronOpts::default().with_time_limit(Duration::from_secs(5))` gives every `prove`/`prove_poly`/`prove_empty` call five seconds from the moment it starts (so one `PolyhedronProver` built once gets a fresh allowance per goal; `with_deadline(Instant)` is the absolute form, and the earlier of the two applies), and `with_max_pivots(n)` caps the total simplex pivots across all of a call's LPs — the stage LPs and the refutation's sample LPs share one meter. When the budget runs out the answer is `Unknown` with `u.budget_exhausted == Some(BudgetHit::Deadline | BudgetHit::MaxPivots)` and a `Display` ending `budget exhausted: deadline`; a budget the search fits inside never changes a `Proved` or `Refuted` answer, and the certificate is byte-identical to the unbudgeted one. Underneath, `LpProblem::with_budget(Budget::within(d).with_max_pivots(n))` is the same mechanism on a single exact LP: the simplex checks the budget at every pivot (the count is shared by the `i64 → i128 → 256-bit → Integer` attempts, so an overflowed attempt does not get its pivots back) and reports `LpStatus::BudgetExhausted` — an answer with empty `x`/`objective`, not an error. Without a budget every pivot sequence is exactly what it was.
 
 ### Assembling a whole proof: `lean::Block`
 
@@ -397,7 +396,7 @@ Every shape the emitter produces (`λ = 1`, `λ` of degree 1 and 2, `j₀ > 0`, 
 
 `PolyhedronOutcome::Refuted` carries an exact point of the set where the goal is negative (for the emptiness question: a point *in* the set), found by sampling `j` and minimising the goal over the cell with the exact LP when everything is affine in the free variables. The staged search costs a few milliseconds per facet for a cell with a dozen `j`-dependent hypotheses in a release build, which is what makes it usable inside a tree builder that asks thousands of times.
 
-**Where the time goes.** For a cell with a few dozen facets certified against one prover, assembling each LP from the stage columns is a small part of the work; the simplex dominates, and not by pivot *count* but by *arithmetic width* — the fraction-free tableau's entries are minors of the scaled system, so a 16-row certificate LP peaks around 70–120 bits and a 20-row one around 130–190. That is why the tableau has a 256-bit fixed-width cell type between `i128` and `BigInt`, and why its exact divisions are a multiplication by the inverse of the pivot's odd part modulo the word size, checked by one multiplication (Jebelean), instead of a long division. A `PolyhedronProver` builds each stage's product basis on the first goal that reaches it (most goals settle in the first stage, so the pairwise basis with its `½·m²` products is usually never built). The simplex is not warm-started from the previous facet's basis: on these degenerate LPs that would land on a different, equally optimal vertex and change the certificates. A `PolyhedronProver` shares nothing mutable beyond those once-built bases, so one prover may be used from several threads at once (`&prover` in a `std::thread::scope`); the certificates are the same as a sequential run's (a test pins this).
+**Where the time goes.** For a cell with a few dozen facets certified against one prover, assembling each LP from the stage columns is a small part of the work; the simplex dominates, and not by pivot *count* but by *arithmetic width* — the fraction-free tableau's entries are minors of the scaled system, so a 16-row certificate LP peaks around 70–120 bits and a 20-row one around 130–190. That is why the tableau has a 256-bit fixed-width cell type between `i128` and `Integer`, and why its exact divisions are a multiplication by the inverse of the pivot's odd part modulo the word size, checked by one multiplication (Jebelean), instead of a long division. A `PolyhedronProver` builds each stage's product basis on the first goal that reaches it (most goals settle in the first stage, so the pairwise basis with its `½·m²` products is usually never built). The simplex is not warm-started from the previous facet's basis: on these degenerate LPs that would land on a different, equally optimal vertex and change the certificates. A `PolyhedronProver` shares nothing mutable beyond those once-built bases, so one prover may be used from several threads at once (`&prover` in a `std::thread::scope`); the certificates are the same as a sequential run's (a test pins this).
 
 See `cargo run --example polyhedron_certificates` and, for the exact geometry of the cells themselves (vertices, volume, cuts), [`symplex::polytope`](../guide/exact-lp.md#polytopes-from-half-spaces).
 

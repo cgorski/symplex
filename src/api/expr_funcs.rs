@@ -3,9 +3,6 @@
 //! This module contains all `impl Expr<Numeric>` method blocks.
 //! The type definitions live in `expr.rs`.
 
-use num_bigint::BigInt;
-use num_complex::Complex64;
-use num_traits::Zero;
 use tracing::debug_span;
 
 use crate::api::expr::{BoolEx, Ex, Expr, Numeric, SetEx, SetValued};
@@ -15,6 +12,7 @@ use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::base::node::ExprNode;
 use crate::base::truth::Truth;
+use crate::num::{Complex64, Integer, Rational};
 
 /// Ascending coefficients of `expr` as a polynomial in `var`, allowing
 /// arbitrary `var`-free symbolic coefficients.  The zero polynomial is the
@@ -1322,10 +1320,10 @@ impl Expr<Numeric> {
                 }
             };
             let prime = match literal {
-                Some(n) if n >= BigInt::from(2) => {
+                Some(n) if n >= 2 => {
                     // The bound below which `isprime` is deterministic
                     // (its documentation): `3.3·10²⁴`.
-                    let proved_below = BigInt::from(33u64) * BigInt::from(10u64).pow(23);
+                    let proved_below = Integer::from(33u64) * Integer::from(10u64).pow(23);
                     if n < proved_below {
                         Truth::from(crate::domains::ntheory::isprime(n))
                     } else if n.bits() > 4096 {
@@ -4272,7 +4270,7 @@ impl Expr<Numeric> {
         let compiled_fp = deriv.compile(&[name.as_str()]);
 
         let to_ex = |x: f64| -> Result<Ex, SymplexError> {
-            let r = num_rational::Ratio::<num_bigint::BigInt>::from_float(x).ok_or_else(|| {
+            let r = Rational::from_f64_exact(x).ok_or_else(|| {
                 SymplexError::computation_failed(
                     "solve_numeric",
                     format!("could not approximate x = {x} as rational"),
@@ -5358,10 +5356,7 @@ impl Expr<Numeric> {
         // A surviving nonzero numeric literal is a definite failure.
         let is_nonzero_literal = |e: &Ex| -> bool {
             let inner = e.inner.read();
-            inner
-                .arena
-                .as_num(e.raw_id())
-                .is_some_and(|r| !num_traits::Zero::is_zero(r))
+            inner.arena.as_num(e.raw_id()).is_some_and(|r| !r.is_zero())
         };
         if is_nonzero_literal(&substituted) {
             return Some(false);
@@ -5565,7 +5560,7 @@ impl Expr<Numeric> {
     /// The values may be any [`ToEx`](crate::eq::ToEx) type: integers,
     /// `f64` (converted **exactly** — `0.1` is the dyadic
     /// `3602879701896397/36028797018963968`, which is what you want when
-    /// the goal is a numeric answer), `BigInt`, `Ratio<BigInt>`, or `Ex`.
+    /// the goal is a numeric answer), `Integer`, `Rational`, or `Ex`.
     /// All values in one call must have the same Rust type.
     ///
     /// Substitution goes through [`subs_map`](Self::subs_map) (simultaneous),
@@ -6289,17 +6284,17 @@ impl Expr<Numeric> {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let ctx = Context::new();
     /// let n = ctx.int(60);
     /// let factors = n.factorize().unwrap();
     /// assert_eq!(
     ///     factors,
-    ///     vec![(BigInt::from(2), 2), (BigInt::from(3), 1), (BigInt::from(5), 1)]
+    ///     vec![(Integer::from(2), 2), (Integer::from(3), 1), (Integer::from(5), 1)]
     /// );
     /// ```
-    pub fn factorize(&self) -> Option<Vec<(BigInt, u32)>> {
+    pub fn factorize(&self) -> Option<Vec<(Integer, u32)>> {
         let evaled = self.eval();
         let inner = evaled.inner.read();
         let arena = &inner.arena;
@@ -6321,8 +6316,8 @@ impl Expr<Numeric> {
 
     /// Check if this expression evaluates to a prime number.
     ///
-    /// Accesses the exact `Ratio<BigInt>` value in the arena and uses the
-    /// BigInt primality test — no lossy `f64` conversion.  A value that
+    /// Accesses the exact `Rational` value in the arena and uses the
+    /// Integer primality test — no lossy `f64` conversion.  A value that
     /// evaluates to an integer is decided by
     /// [`isprime`](crate::ntheory::isprime) (beyond `3.3·10²⁴` its `true`
     /// is the Baillie–PSW verdict, which has no known counterexample and is

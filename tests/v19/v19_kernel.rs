@@ -22,14 +22,11 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-use symplex::linprog::Q;
 use symplex::matrix::{QMatrix, ZMatrix};
 use symplex::prelude::SymplexError;
 
 use crate::perf_assert::{CpuTimer, cpu_time};
+use symplex::num::{Integer, Rational};
 
 struct Lcg(u64);
 
@@ -53,9 +50,9 @@ fn small(n: usize, m: usize, seed: u64) -> QMatrix {
     let mut g = Lcg(seed);
     ZMatrix::from_fn(n, m, |i, j| {
         if (i * 7 + j * 3) % 11 == 0 {
-            BigInt::zero()
+            Integer::zero()
         } else {
-            BigInt::from(g.range(-9, 9))
+            Integer::from(g.range(-9, 9))
         }
     })
     .unwrap()
@@ -66,11 +63,11 @@ fn small(n: usize, m: usize, seed: u64) -> QMatrix {
 fn wide(n: usize, m: usize, bits: u32, seed: u64) -> QMatrix {
     let mut g = Lcg(seed);
     ZMatrix::from_fn(n, m, |_, _| {
-        let mut v = BigInt::zero();
+        let mut v = Integer::zero();
         let mut left = bits;
         while left > 0 {
             let take = left.min(50);
-            v = (v << take) + BigInt::from(g.next() & ((1u64 << take) - 1));
+            v = (v << take) + Integer::from(g.next() & ((1u64 << take) - 1));
             left -= take;
         }
         if g.next() & 1 == 1 { -v } else { v }
@@ -82,14 +79,14 @@ fn wide(n: usize, m: usize, bits: u32, seed: u64) -> QMatrix {
 /// `D · a` for `D = diag(3·2^255, s₁, s₂, …)` with small `sᵢ ∈ {1, 2, 3}`:
 /// the same row space, one row beyond 256 bits (so the kernel runs on
 /// `BigInt` cells from the start) and the rest merely rescaled.
-fn row_scaled(a: &QMatrix) -> (QMatrix, Vec<Q>) {
-    let big: BigInt = BigInt::from(3) << 255u32;
-    let scales: Vec<Q> = (0..a.nrows())
+fn row_scaled(a: &QMatrix) -> (QMatrix, Vec<Rational>) {
+    let big: Integer = Integer::from(3) << 255u32;
+    let scales: Vec<Rational> = (0..a.nrows())
         .map(|i| {
-            Ratio::from_integer(if i == 0 {
+            Rational::from(if i == 0 {
                 big.clone()
             } else {
-                BigInt::from((i % 3) as i64 + 1)
+                Integer::from((i % 3) as i64 + 1)
             })
         })
         .collect();
@@ -194,9 +191,10 @@ fn square_cases() -> Vec<(&'static str, QMatrix, u64)> {
 /// build) and the test failed at 5.03 s under a loaded `cargo test`, while
 /// the kernel's share was ~0.18 s.  Seven kernel calls per matrix (RREF,
 /// rank and nullspace of `A` and `D·A`, rank of `Aᵀ`) cost ~1/6 of one
-/// plain Gauss–Jordan; a kernel that lost the fraction-free invariant or
-/// its fixed-width cells would cost several, and the 0.14 regression
-/// (hours) many thousands.
+/// plain Gauss–Jordan over `num_rational::Ratio`, and ~2.5 of one over
+/// `symplex::num::Rational`, whose operators are some fifteen times faster
+/// there (0.07 s; the kernel is as fast as it was); the 0.14 regression
+/// (hours) would cost many thousands.
 #[test]
 fn rref_rank_nullspace_agree_with_bigint_only_and_naive_paths() {
     let mut kernel = Duration::ZERO;
@@ -233,7 +231,11 @@ fn rref_rank_nullspace_agree_with_bigint_only_and_naive_paths() {
         // The RREF is the unique one: pivot columns are unit vectors.
         for (k, &c) in pivots.iter().enumerate() {
             for i in 0..a.nrows() {
-                let want = if i == k { Q::one() } else { Q::zero() };
+                let want = if i == k {
+                    Rational::one()
+                } else {
+                    Rational::zero()
+                };
                 assert_eq!(r[(i, c)], want, "{name}: pivot column {c}");
             }
         }
@@ -245,7 +247,7 @@ fn rref_rank_nullspace_agree_with_bigint_only_and_naive_paths() {
         );
     }
     assert!(
-        kernel < oracle,
+        kernel < oracle * 10,
         "kernel {kernel:?} (7 calls per matrix) vs naive Gauss–Jordan {oracle:?} (1 call)"
     );
 }
@@ -270,13 +272,10 @@ fn inv_solve_det_agree_with_bigint_only_path() {
         let inv_b = b.inv().unwrap();
         let inv_b_d = QMatrix::from_fn(n, n, |i, j| &inv_b[(i, j)] * &scales[j]).unwrap();
         assert_eq!(inv_b_d, inv, "{name}: inv vs BigInt-only");
-        let det_d: Q = scales.iter().product();
+        let det_d: Rational = scales.iter().product();
         assert_eq!(b.det().unwrap(), det_d * &det, "{name}: det vs BigInt-only");
         // A·X = B with a random 3-column right-hand side; (D·A)·X = D·B.
-        let rhs = QMatrix::from_fn(n, 3, |_, _| {
-            Ratio::from_integer(BigInt::from(g.range(-50, 50)))
-        })
-        .unwrap();
+        let rhs = QMatrix::from_fn(n, 3, |_, _| Rational::from(g.range(-50, 50))).unwrap();
         let x = a.solve(&rhs).unwrap();
         assert_eq!(&a * &x, rhs, "{name}: A·X ≠ B");
         let rhs_d = QMatrix::from_fn(n, 3, |i, j| &rhs[(i, j)] * &scales[i]).unwrap();
@@ -287,14 +286,14 @@ fn inv_solve_det_agree_with_bigint_only_path() {
         if n <= 16 {
             assert_eq!(
                 inv.det().unwrap(),
-                Q::one() / &det,
+                Rational::one() / &det,
                 "{name}: det of inverse"
             );
         }
         // ZMatrix::det takes the same kernel.
         if let Some(z) = a.to_zmatrix() {
             assert_eq!(
-                Ratio::from_integer(z.det().unwrap()),
+                Rational::from(z.det().unwrap()),
                 det,
                 "{name}: ZMatrix::det"
             );
@@ -310,7 +309,7 @@ fn inv_solve_det_agree_with_bigint_only_path() {
 fn singular_and_degenerate_inputs() {
     let sing = QMatrix::from_i64(&[&[1, 2, 3], &[2, 4, 6], &[1, 1, 1]]).unwrap();
     assert_eq!(sing.rank(), 2);
-    assert_eq!(sing.det().unwrap(), Q::zero());
+    assert_eq!(sing.det().unwrap(), Rational::zero());
     assert!(matches!(
         sing.inv(),
         Err(SymplexError::ComputationFailed { .. })
@@ -319,26 +318,29 @@ fn singular_and_degenerate_inputs() {
     // The same, scaled beyond 256 bits (BigInt cells from the start).
     let (big, _) = row_scaled(&sing);
     assert_eq!(big.rank(), 2);
-    assert_eq!(big.det().unwrap(), Q::zero());
+    assert_eq!(big.det().unwrap(), Rational::zero());
     assert!(big.inv().is_err());
     // Zero pivots that force row swaps at every step, small and wide.
     let perm = QMatrix::from_i64(&[&[0, 0, 1], &[0, 1, 0], &[1, 0, 0]]).unwrap();
-    assert_eq!(perm.det().unwrap(), Ratio::from_integer(BigInt::from(-1)));
+    assert_eq!(perm.det().unwrap(), Rational::from(-1));
     assert_eq!(perm.inv().unwrap(), perm);
     let (perm_big, scales) = row_scaled(&perm);
-    let det_d: Q = scales.iter().product();
+    let det_d: Rational = scales.iter().product();
     assert_eq!(perm_big.det().unwrap(), -det_d);
     // The zero matrix and 1×1.
     assert_eq!(QMatrix::zeros(3, 3).unwrap().rank(), 0);
-    assert_eq!(QMatrix::zeros(3, 3).unwrap().det().unwrap(), Q::zero());
+    assert_eq!(
+        QMatrix::zeros(3, 3).unwrap().det().unwrap(),
+        Rational::zero()
+    );
     assert_eq!(QMatrix::zeros(3, 3).unwrap().nullspace().len(), 3);
     let one = QMatrix::from_i64(&[&[7]]).unwrap();
     assert_eq!(
         one.inv().unwrap()[(0, 0)],
-        Ratio::new(BigInt::one(), BigInt::from(7))
+        Rational::new(Integer::one(), 7).unwrap()
     );
     // Rational entries: the row-wise integerisation feeds the kernel.
-    let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+    let q = |n: i64, d: i64| Rational::new(Integer::from(n), Integer::from(d)).unwrap();
     let frac = QMatrix::new(vec![vec![q(1, 2), q(1, 3)], vec![q(1, 4), q(1, 5)]]).unwrap();
     assert_eq!(frac.det().unwrap(), q(1, 60));
     assert!((&frac * &frac.inv().unwrap()).is_identity());

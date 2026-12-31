@@ -1,6 +1,8 @@
 //! Polylogarithm / Dirichlet eta (part of [`evalf`](super)).
 
 use super::*;
+use crate::base::numeric::quotient_to_bigfloat;
+use crate::num::{Integer, Rational};
 
 // ── Polylogarithm / Dirichlet eta ───────────────────────────────────────────────
 
@@ -15,7 +17,7 @@ pub(super) fn zeta_nonpositive_int(m: i64, wp: usize) -> BigFloat {
     if b.is_zero() {
         return BigFloat::new(wp);
     }
-    let v = -b / Ratio::from_integer(BigInt::from(k as i64 + 1));
+    let v = -b / Rational::from(k as i64 + 1);
     ratio_to_bigfloat(&v, wp)
 }
 
@@ -130,7 +132,7 @@ pub(super) const MAX_NONPOSITIVE_ORDER: u64 = 1000;
 thread_local! {
     /// The last row of [`stirling2_row`]: the precision loops of `Li₋ₙ` ask
     /// for the same row at every pass.
-    static STIRLING_ROW: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<BigInt>>)>> =
+    static STIRLING_ROW: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<Integer>>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -140,7 +142,7 @@ thread_local! {
 /// same triangle (`O(m·j)` each).  Before 0.34 the row of `Li₋ₙ` took them
 /// one at a time, `O(n³)`: `polylog(−601, 4/13)` 18 s, `polylog(−1401,
 /// 4/13)` minutes.  Refused beyond [`MAX_NONPOSITIVE_ORDER`]` + 1`.
-pub(super) fn stirling2_row(m: u64) -> Result<std::rc::Rc<Vec<BigInt>>, SymplexError> {
+pub(super) fn stirling2_row(m: u64) -> Result<std::rc::Rc<Vec<Integer>>, SymplexError> {
     if m > MAX_NONPOSITIVE_ORDER + 1 {
         return Err(SymplexError::unsupported(format!(
             "polylog of an order below -{MAX_NONPOSITIVE_ORDER} (a finite sum of {m} terms with \
@@ -156,15 +158,15 @@ pub(super) fn stirling2_row(m: u64) -> Result<std::rc::Rc<Vec<BigInt>>, SymplexE
         return Ok(row);
     }
     let mu = m as usize;
-    let mut row = vec![BigInt::zero(); mu + 1];
-    row[0] = BigInt::from(1);
+    let mut row = vec![Integer::zero(); mu + 1];
+    row[0] = Integer::from(1);
     for i in 1..=mu {
         for j in (1..=i).rev() {
             let (lower, upper) = row.split_at_mut(j);
             upper[0] *= j as u64;
             upper[0] += &lower[j - 1];
         }
-        row[0] = BigInt::zero();
+        row[0] = Integer::zero();
     }
     let row = std::rc::Rc::new(row);
     STIRLING_ROW.with(|c| *c.borrow_mut() = Some((m, std::rc::Rc::clone(&row))));
@@ -183,16 +185,16 @@ fn polylog_nonpositive(n: usize, z: &BigFloat, wp: usize) -> Result<(BigFloat, f
     }
     let w = z.div(&one_minus_z, wp, RM);
     let row = stirling2_row(n as u64 + 1)?;
-    let mut k_fact = BigInt::from(1);
+    let mut k_fact = Integer::from(1);
     let mut w_pow = w.clone();
     let mut sum = BigFloat::new(wp);
     let mut largest = f64::NEG_INFINITY;
     for k in 0..=n {
         if k > 0 {
-            k_fact *= BigInt::from(k as u64);
+            k_fact *= Integer::from(k as u64);
             w_pow = w_pow.mul(&w, wp, RM);
         }
-        let c = ratio_to_bigfloat(&Ratio::from_integer(&k_fact * &row[k + 1]), wp);
+        let c = ratio_to_bigfloat(&Rational::from(&k_fact * &row[k + 1]), wp);
         let term = c.mul(&w_pow, wp, RM);
         if let Some(e) = term.exponent().filter(|_| !term.is_zero()) {
             largest = largest.max(f64::from(e));
@@ -331,8 +333,8 @@ impl ZetaLeft {
             .map(|k| {
                 // (The quotient of the integers as it stands: reducing it
                 // costs a gcd of `wp`-bit integers for each `k`.)
-                let q = Ratio::new_raw(d[k].numer() - d[n].numer(), d[n].numer().clone());
-                let c = ratio_to_bigfloat(&q, wp);
+                let numer = d[k].numer() - d[n].numer();
+                let c = quotient_to_bigfloat(&numer, d[n].numer(), wp, RM);
                 if k % 2 == 0 { c } else { c.neg() }
             })
             .collect();

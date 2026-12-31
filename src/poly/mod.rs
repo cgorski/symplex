@@ -22,7 +22,7 @@ pub(crate) mod zerodim;
 pub(crate) mod zpoly;
 
 // Re-export the type alias and ℚ-specific free function.
-// Poly is now `type Poly = GenPoly<Ratio<BigInt>>` defined in dense.rs.
+// Poly is now `type Poly = GenPoly<Rational>` defined in dense.rs.
 pub(crate) use dense::Poly;
 
 /// Maximum coefficient magnitude for rational root divisor enumeration.

@@ -1,7 +1,7 @@
 //! Dense univariate polynomials over ℚ — specialization of [`GenPoly`].
 //!
 //! This module defines [`Poly`] as a type alias for
-//! `GenPoly<Ratio<BigInt>>`, inheriting all generic polynomial arithmetic
+//! `GenPoly<Rational>`, inheriting all generic polynomial arithmetic
 //! from [`GenPoly`].  It adds ℚ-specific
 //! operations that depend on integer structure:
 //!
@@ -17,33 +17,29 @@
 //!
 //! # Representation
 //!
-//! Coefficients are stored as `Vec<Ratio<BigInt>>` in ascending degree
+//! Coefficients are stored as `Vec<Rational>` in ascending degree
 //! order: `coeffs[i]` is the coefficient of `x^i`.  The zero polynomial
 //! has an empty coefficient vector.  Non-zero polynomials are normalized
 //! (leading coefficient is nonzero).
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use super::generic::GenPoly;
+use crate::num::{Integer, Rational};
 
 /// A dense univariate polynomial over ℚ.
 ///
-/// This is a type alias for `GenPoly<Ratio<BigInt>>`.  All generic
+/// This is a type alias for `GenPoly<Rational>`.  All generic
 /// polynomial operations (arithmetic, GCD, factorization, Display)
 /// are inherited.  ℚ-specific methods like [`content`](GenPoly::content),
 /// [`primitive_part`](GenPoly::primitive_part), and
 /// [`factor_over_z`](GenPoly::factor_over_z) are added via a specialized
 /// `impl` block in this module.
-pub type Poly = GenPoly<Ratio<BigInt>>;
+pub type Poly = GenPoly<Rational>;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ℚ-specific methods (specialized impl on GenPoly<Ratio<BigInt>>)
+// ℚ-specific methods (specialized impl on GenPoly<Rational>)
 // ═══════════════════════════════════════════════════════════════════════════
 
-impl GenPoly<Ratio<BigInt>> {
+impl GenPoly<Rational> {
     /// Returns `true` if every coefficient is an integer (denominator 1).
     pub fn has_integer_coeffs(&self) -> bool {
         self.coeffs.iter().all(|c| c.denom().is_one())
@@ -52,13 +48,13 @@ impl GenPoly<Ratio<BigInt>> {
     /// Compute the content (GCD of all coefficients) of the polynomial.
     ///
     /// Returns 0 for the zero polynomial.
-    pub fn content(&self) -> Ratio<BigInt> {
+    pub fn content(&self) -> Rational {
         if self.is_zero() {
-            return Ratio::zero();
+            return Rational::zero();
         }
         let nonzero: Vec<_> = self.coeffs().iter().filter(|c| !c.is_zero()).collect();
         if nonzero.is_empty() {
-            return Ratio::one();
+            return Rational::one();
         }
         let mut result = (*nonzero[0]).clone();
         for c in &nonzero[1..] {
@@ -98,9 +94,9 @@ impl GenPoly<Ratio<BigInt>> {
     /// pairwise coprime, with positive leading coefficient.
     ///
     /// Constants return `(c, [])`; zero returns `(0, [])`.
-    pub fn sqf_list(&self) -> (Ratio<BigInt>, Vec<(Poly, u32)>) {
+    pub fn sqf_list(&self) -> (Rational, Vec<(Poly, u32)>) {
         if self.is_zero() {
-            return (Ratio::zero(), vec![]);
+            return (Rational::zero(), vec![]);
         }
         if self.is_constant() {
             return (self.coeff(0), vec![]);
@@ -128,7 +124,7 @@ impl GenPoly<Ratio<BigInt>> {
     /// [`factor_zassenhaus_with_content`](super::factor_zassenhaus::factor_zassenhaus_with_content):
     /// content extraction, Yun's square-free decomposition, then
     /// Berlekamp–Zassenhaus on each square-free part.
-    pub fn factor_over_z(&self) -> (Ratio<BigInt>, Vec<(Poly, u32)>) {
+    pub fn factor_over_z(&self) -> (Rational, Vec<(Poly, u32)>) {
         super::factor_zassenhaus::factor_zassenhaus_with_content(self)
     }
 }
@@ -142,7 +138,7 @@ impl GenPoly<Ratio<BigInt>> {
 /// Given `(x₀, y₀), …, (xₙ, yₙ)` with integer `xᵢ` and rational `yᵢ`,
 /// returns the unique polynomial of degree ≤ n passing through all points
 /// (see [`interp::interpolate`](super::interp::interpolate)).
-pub(crate) fn lagrange_interpolate_rational(points: &[(i64, Ratio<BigInt>)]) -> Poly {
+pub(crate) fn lagrange_interpolate_rational(points: &[(i64, Rational)]) -> Poly {
     super::interp::interpolate_at_integers(points)
 }
 
@@ -151,11 +147,9 @@ pub(crate) fn lagrange_interpolate_rational(points: &[(i64, Ratio<BigInt>)]) -> 
 /// Returns the unique polynomial of degree `< points.len()` passing through
 /// every `(xᵢ, yᵢ)`, or `None` if two abscissae coincide.  An empty input
 /// yields the zero polynomial.
-pub(crate) fn lagrange_interpolate_points(
-    points: &[(Ratio<BigInt>, Ratio<BigInt>)],
-) -> Option<Poly> {
-    let xs: Vec<Ratio<BigInt>> = points.iter().map(|(x, _)| x.clone()).collect();
-    let ys: Vec<Ratio<BigInt>> = points.iter().map(|(_, y)| y.clone()).collect();
+pub(crate) fn lagrange_interpolate_points(points: &[(Rational, Rational)]) -> Option<Poly> {
+    let xs: Vec<Rational> = points.iter().map(|(x, _)| x.clone()).collect();
+    let ys: Vec<Rational> = points.iter().map(|(_, y)| y.clone()).collect();
     super::interp::interpolate(&xs, &ys)
 }
 
@@ -166,7 +160,7 @@ pub(crate) fn lagrange_interpolate_points(
 /// GCD of two positive rationals: gcd(a/b, c/d) = gcd(a,c) / lcm(b,d),
 /// reduced, with Lehmer's gcd (`num-integer`'s binary gcd took most of a
 /// sign query on a quartic with 5,000-digit coefficients).
-fn rational_gcd(a: &Ratio<BigInt>, b: &Ratio<BigInt>) -> Ratio<BigInt> {
+fn rational_gcd(a: &Rational, b: &Rational) -> Rational {
     use super::modgcd::{int_gcd, int_lcm, ratio_reduced};
     let numer_gcd = int_gcd(a.numer(), b.numer());
     let denom_lcm = int_lcm(a.denom(), b.denom());
@@ -311,16 +305,16 @@ pub(crate) fn extract_rational_roots(f: &Poly) -> (Poly, Vec<Poly>) {
         'search: for p in &p_divs {
             for q in &q_divs {
                 // Only consider coprime (p, q) to avoid redundant/non-primitive factors.
-                if p.gcd(q) != BigInt::one() {
+                if p.gcd(q) != Integer::one() {
                     continue;
                 }
                 for &sign in &[1i64, -1i64] {
-                    let candidate = Ratio::new(p * BigInt::from(sign), q.clone());
+                    let candidate = Rational::from_parts(p * Integer::from(sign), q.clone());
                     if remaining.eval(&candidate).is_zero() {
                         // Build integer linear factor (q·x − sign·p).
                         let int_factor = Poly::from_coeffs(vec![
-                            Ratio::from_integer(-(p * BigInt::from(sign))),
-                            Ratio::from_integer(q.clone()),
+                            Rational::from(-(p * Integer::from(sign))),
+                            Rational::from(q.clone()),
                         ]);
                         let prim_factor = int_factor.primitive_part();
                         let prim_factor = ensure_positive_lc(&prim_factor);
@@ -371,10 +365,10 @@ pub(crate) fn kronecker_find_factor(f: &Poly, trial_deg: usize) -> Option<(Poly,
     let eval_pts = small_integer_points(num_points);
 
     // Evaluate f at each point (all results are integers).
-    let vals: Vec<BigInt> = eval_pts
+    let vals: Vec<Integer> = eval_pts
         .iter()
         .map(|&x| {
-            let v = f.eval(&Ratio::from_integer(BigInt::from(x)));
+            let v = f.eval(&Rational::from(x));
             // Integer-coeff poly at integer arg ⇒ integer.
             v.numer().clone()
         })
@@ -387,7 +381,7 @@ pub(crate) fn kronecker_find_factor(f: &Poly, trial_deg: usize) -> Option<(Poly,
     }
 
     // Signed divisors for each evaluation value.
-    let div_lists: Vec<Vec<BigInt>> = vals.iter().map(signed_divisors).collect();
+    let div_lists: Vec<Vec<Integer>> = vals.iter().map(signed_divisors).collect();
 
     // Bail out if any divisor list is empty (value too large) or
     // total combinations exceed a practical limit.
@@ -413,7 +407,7 @@ pub(crate) fn kronecker_find_factor(f: &Poly, trial_deg: usize) -> Option<(Poly,
 
     loop {
         // Build the current divisor combination.
-        let points: Vec<(i64, BigInt)> = (0..num_points)
+        let points: Vec<(i64, Integer)> = (0..num_points)
             .map(|i| (eval_pts[i], div_lists[i][indices[i]].clone()))
             .collect();
 
@@ -478,13 +472,13 @@ fn small_integer_points(n: usize) -> Vec<i64> {
 ///
 /// Returns an empty list if `n` is zero or `|n|` exceeds an internal
 /// threshold (to keep Kronecker practical).
-fn positive_divisors(n: &BigInt) -> Vec<BigInt> {
+fn positive_divisors(n: &Integer) -> Vec<Integer> {
     if n.is_zero() {
         return vec![];
     }
     let n_abs = n.abs();
     // Bail out for very large values.
-    if n_abs > BigInt::from(super::MAX_DIVISOR_COEFFICIENT) {
+    if n_abs > super::MAX_DIVISOR_COEFFICIENT {
         tracing::debug!(
             "factoring: coefficient {} exceeds divisor magnitude cap {}; skipping divisor enumeration",
             n_abs,
@@ -495,7 +489,7 @@ fn positive_divisors(n: &BigInt) -> Vec<BigInt> {
 
     let mut small = Vec::new();
     let mut large = Vec::new();
-    let mut i = BigInt::one();
+    let mut i = Integer::one();
     while &i * &i <= n_abs {
         if (&n_abs % &i).is_zero() {
             let complement = &n_abs / &i;
@@ -513,7 +507,7 @@ fn positive_divisors(n: &BigInt) -> Vec<BigInt> {
 }
 
 /// All signed (positive and negative) divisors of `|n|`.
-fn signed_divisors(n: &BigInt) -> Vec<BigInt> {
+fn signed_divisors(n: &Integer) -> Vec<Integer> {
     let pos = positive_divisors(n);
     let mut result = Vec::with_capacity(pos.len() * 2);
     for d in pos {
@@ -531,12 +525,12 @@ fn signed_divisors(n: &BigInt) -> Vec<BigInt> {
 mod tests {
     use super::*;
 
-    fn r(n: i64, d: i64) -> Ratio<BigInt> {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+    fn r(n: i64, d: i64) -> Rational {
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
-    fn ri(n: i64) -> Ratio<BigInt> {
-        Ratio::from_integer(BigInt::from(n))
+    fn ri(n: i64) -> Rational {
+        Rational::from(n)
     }
 
     // ── gcd through ℤ[x] ───────────────────────────────────────────────────────────
@@ -551,7 +545,7 @@ mod tests {
             s ^= s << 17;
             s
         };
-        let mut coeffs: Vec<Ratio<BigInt>> = (0..=deg)
+        let mut coeffs: Vec<Rational> = (0..=deg)
             .map(|_| {
                 let n = (next() % 19) as i64 - 9;
                 let d = if frac { (next() % 5) as i64 + 1 } else { 1 };
@@ -617,7 +611,7 @@ mod tests {
             let b = pseudo_random(seed + 7, 3, false);
             let rem = a.rem(&b);
             let prem = pseudo_rem_pos(&integer_scaled(a.coeffs()), &integer_scaled(b.coeffs()));
-            let prem = Poly::from_coeffs(prem.into_iter().map(Ratio::from_integer).collect());
+            let prem = Poly::from_coeffs(prem.into_iter().map(Rational::from).collect());
             if rem.is_zero() {
                 assert!(prem.is_zero());
                 continue;
@@ -1498,8 +1492,7 @@ mod tests {
         let x = ri(2);
         let x_plus_h = &x + &h;
         let x_minus_h = &x - &h;
-        let fd =
-            (p.eval(&x_plus_h) - p.eval(&x_minus_h)) / (Ratio::from_integer(BigInt::from(2)) * &h);
+        let fd = (p.eval(&x_plus_h) - p.eval(&x_minus_h)) / (Rational::from(2) * &h);
         let exact = dp.eval(&x);
         // Finite difference should be close to the exact derivative
         let diff = (&fd - &exact).abs();
@@ -1552,7 +1545,7 @@ mod tests {
         // verify s*a + t*b = gcd(a, b) (Bézout's identity)
         let a = Poly::from_coeffs(vec![ri(-1), ri(0), ri(0), ri(1)]); // x^3 - 1
         let b = Poly::from_coeffs(vec![ri(-1), ri(0), ri(1)]); // x^2 - 1
-        let num_integer::ExtendedGcd { gcd: g, x: s, y: t } = Poly::extended_gcd(&a, &b);
+        let crate::num::ExtendedGcd { gcd: g, x: s, y: t } = Poly::extended_gcd(&a, &b);
 
         // Check that g divides both a and b
         assert!(a.rem(&g).is_zero(), "gcd should divide a");
@@ -1575,7 +1568,7 @@ mod tests {
         // For coprime polynomials, gcd should be 1 and s*a + t*b = 1
         let a = Poly::from_coeffs(vec![ri(1), ri(0), ri(1)]); // x^2 + 1
         let b = Poly::from_coeffs(vec![ri(1), ri(1)]); // x + 1
-        let num_integer::ExtendedGcd { gcd: g, x: s, y: t } = Poly::extended_gcd(&a, &b);
+        let crate::num::ExtendedGcd { gcd: g, x: s, y: t } = Poly::extended_gcd(&a, &b);
 
         assert!(g.is_constant(), "gcd of coprime polys should be constant");
         assert_eq!(g.coeff(0), ri(1), "gcd should be 1");

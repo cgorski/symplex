@@ -213,13 +213,12 @@ fn euler_negative(s: &BigFloat, w: &mut Wp<'_>) -> Result<(BigFloat, f64), Sympl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
+    use crate::num::{Integer, Rational};
 
     /// The first even Bernoulli numbers.
     #[test]
     fn first_values() {
-        let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+        let q = |n: i64, d: i64| Rational::from_parts(Integer::from(n), Integer::from(d));
         assert_eq!(even(1), q(1, 6));
         assert_eq!(even(2), q(-1, 30));
         assert_eq!(even(3), q(1, 42));

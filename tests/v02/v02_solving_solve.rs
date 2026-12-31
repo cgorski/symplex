@@ -189,7 +189,7 @@ fn binomial_roots_are_explicit_not_rootof() {
     let mut vals: Vec<Complex64> = roots.iter().map(|r| r.eval_complex64().unwrap()).collect();
     vals.sort_by(|a, b| (a.re, a.im).partial_cmp(&(b.re, b.im)).unwrap());
     for w in vals.windows(2) {
-        assert!((w[0] - w[1]).l1_norm() > 1e-9);
+        assert!((w[0] - w[1]).norm() > 1e-9);
     }
 }
 

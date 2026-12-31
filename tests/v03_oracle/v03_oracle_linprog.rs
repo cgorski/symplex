@@ -28,17 +28,15 @@ use super::oracle_common;
 
 use std::sync::OnceLock;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
 use oracle_common::*;
 use serde_json::Value;
 use symplex::linprog::{
     LpProblem, LpSolution, LpStatus, Objective, feasible_nonneg, linprog, linprog_matrix,
 };
+use symplex::num::Rational;
 use symplex::prelude::*;
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 const KNOWN_BUGS: &[KnownBug] = &[];
 
@@ -184,13 +182,13 @@ impl Lp {
     fn solve_matrix(&self, ctx: &Context) -> Result<LpSolution, SymplexError> {
         let col = |v: &[Q]| -> Result<Matrix, SymplexError> {
             let rows: Vec<Vec<Q>> = v.iter().map(|q| vec![q.clone()]).collect();
-            Matrix::from_ratio(ctx, &rows)
+            Matrix::from_rational_rows(ctx, &rows)
         };
         let c = col(&self.c)?;
         let a_ub = if self.a_ub.is_empty() {
             None
         } else {
-            Some(Matrix::from_ratio(ctx, &self.a_ub)?)
+            Some(Matrix::from_rational_rows(ctx, &self.a_ub)?)
         };
         let b_ub = if self.b_ub.is_empty() {
             None
@@ -200,7 +198,7 @@ impl Lp {
         let a_eq = if self.a_eq.is_empty() {
             None
         } else {
-            Some(Matrix::from_ratio(ctx, &self.a_eq)?)
+            Some(Matrix::from_rational_rows(ctx, &self.a_eq)?)
         };
         let b_eq = if self.b_eq.is_empty() {
             None

@@ -14,13 +14,12 @@
 //! in `GrevLex`).
 
 use symplex::multipoly::{GrevLex, Lex, MonomialOrd, MultiPoly};
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
+use symplex::num::{Integer, Rational};
 use symplex::poly_ex::Poly;
 use symplex::prelude::*;
 
-fn q(p: i64, d: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(d))
+fn q(p: i64, d: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(d)).unwrap()
 }
 
 /// Every observable of two polynomials, side by side.

@@ -9,7 +9,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::time::Duration;
 
-use symplex::num_complex::Complex64;
 use symplex::polysys::solve_system_ex;
 use symplex::prelude::*;
 use symplex::rsolve::rsolve_first_order;
@@ -17,6 +16,11 @@ use symplex::stats::Distribution;
 use symplex::stats::order::order_statistic;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Complex64, Integer, Rational};
+
+fn exp(z: Complex64) -> Complex64 {
+    z.exp()
+}
 
 fn near(z: Complex64, re: f64, im: f64) -> bool {
     (z - Complex64::new(re, im)).norm() <= 1e-9 * (1.0 + re.hypot(im))
@@ -116,7 +120,7 @@ fn a_root_of_two_fractional_powers_solves_the_equation() {
     let e = ctx.parse("I*sqrt(x + y) - (x + y)^(-1/3)").unwrap();
     for r in e.solve(&x).unwrap_or_default() {
         let w = (&r + &y).subs_i64(&y, 2).eval().eval_complex64().unwrap();
-        let gap = Complex64::i() * w.sqrt() - w.powf(-1.0 / 3.0);
+        let gap = Complex64::I * w.sqrt() - w.powf(-1.0 / 3.0);
         assert!(gap.norm() < 1e-9, "x + y = {w}: residual {gap}");
     }
 }
@@ -486,9 +490,9 @@ fn the_exponential_of_a_block_with_one_eigenvalue_in_two_forms() {
         let Ok(e) = e else { continue };
         let (u, v) = (at(&ctx.parse(a).unwrap()), at(&ctx.parse(b).unwrap()));
         let want = if (u - v).norm() < 1e-9 {
-            u.exp()
+            exp(u)
         } else {
-            (u.exp() - v.exp()) / (u - v)
+            (exp(u) - exp(v)) / (u - v)
         };
         let corner = at(e.get(0, 1));
         assert!(
@@ -607,7 +611,7 @@ fn a_term_order_conversion_that_is_too_large_is_refused() {
     use symplex::groebner::{fglm, groebner_basis};
     use symplex::multipoly::{GrevLex, Lex, MultiPoly};
     if in_the_child() {
-        let one = symplex::num_rational::Ratio::from_integer(symplex::num_bigint::BigInt::from(1));
+        let one = Rational::from(1);
         let p = |e: Vec<u32>| {
             let terms = vec![(e, one.clone()), (vec![0, 0], -one.clone())];
             MultiPoly::<GrevLex>::from_terms(2, terms).unwrap()
@@ -625,12 +629,11 @@ fn a_term_order_conversion_that_is_too_large_is_refused() {
 /// Oracle: its neighbour, `f64_to_ratio_approx(0.5, 0)` = `None`.
 #[test]
 fn a_denominator_bound_of_zero_does_not_panic() {
-    use symplex::num_bigint::BigInt;
     use symplex::numeric::{best_rational_approx, f64_to_ratio_approx};
     assert_eq!(f64_to_ratio_approx(0.5, 0), None);
-    let half = symplex::num_rational::Ratio::new(BigInt::from(1), BigInt::from(2));
+    let half = Rational::new(1, 2).unwrap();
     let r = catch_unwind(AssertUnwindSafe(|| {
-        best_rational_approx(&half, &BigInt::from(0))
+        best_rational_approx(&half, &Integer::from(0))
     }));
     assert!(r.is_ok());
 }
@@ -641,18 +644,12 @@ fn a_denominator_bound_of_zero_does_not_panic() {
 /// `Fraction(1, 2)` gives 0.
 #[test]
 fn a_denominator_bound_below_one_gives_the_nearest_integer() {
-    use symplex::num_bigint::BigInt;
-    use symplex::num_rational::Ratio;
     use symplex::numeric::best_rational_approx;
     for (n, d, want) in [(355, 113, 3), (3, 1, 3), (-7, 4, -2), (1, 2, 0), (0, 1, 0)] {
         for bound in [0, -1, -1_000_000, 1] {
-            let q = Ratio::new(BigInt::from(n), BigInt::from(d));
-            let best = best_rational_approx(&q, &BigInt::from(bound));
-            assert_eq!(
-                best,
-                Ratio::from_integer(BigInt::from(want)),
-                "{n}/{d}, {bound}"
-            );
+            let q = Rational::new(Integer::from(n), Integer::from(d)).unwrap();
+            let best = best_rational_approx(&q, &Integer::from(bound));
+            assert_eq!(best, Rational::from(want), "{n}/{d}, {bound}");
         }
     }
 }

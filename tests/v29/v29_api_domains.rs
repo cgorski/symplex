@@ -11,11 +11,11 @@ use std::time::Duration;
 
 use symplex::combinatorics::{catalan, derangements, stirling1, stirling2};
 use symplex::dynamics::{GeneralizedCoordinate, euler_lagrange, manipulator_equation};
-use symplex::num_bigint::BigInt;
 use symplex::prelude::*;
 use symplex::robotics::inverse_kinematics_2dof;
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::Integer;
 
 /// `a` and `b` agree at a few rational points (both evaluate there).
 fn same_value(ctx: &Context, a: &Ex, b: &Ex, vars: &[&Ex]) -> bool {
@@ -320,10 +320,10 @@ fn e_combinatorics_refuse_results_too_large_to_build() {
     assert_eq!(stirling1(u64::MAX, 1u64), None);
     assert_eq!(derangements(u64::MAX), None);
     // S(n, n−1) = C(n, 2) is small for every n: still computed.
-    let n = BigInt::from(u64::MAX);
+    let n = Integer::from(u64::MAX);
     assert_eq!(stirling2(u64::MAX, u64::MAX - 1), Some(&n * (&n - 1) / 2));
-    assert_eq!(catalan(15), Some(BigInt::from(9_694_845)));
-    assert_eq!(stirling2(5, 3), Some(BigInt::from(25)));
-    assert_eq!(stirling1(4, 1), Some(BigInt::from(-6)));
-    assert_eq!(derangements(10), Some(BigInt::from(1_334_961)));
+    assert_eq!(catalan(15), Some(Integer::from(9_694_845)));
+    assert_eq!(stirling2(5, 3), Some(Integer::from(25)));
+    assert_eq!(stirling1(4, 1), Some(Integer::from(-6)));
+    assert_eq!(derangements(10), Some(Integer::from(1_334_961)));
 }

@@ -1,6 +1,7 @@
 //! Variable-coefficient first-order linear: y' + P(x)*y = Q(x) (part of [`ode`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Variable-coefficient first-order linear: y' + P(x)*y = Q(x)
@@ -63,7 +64,7 @@ fn first_order_linear(
     };
 
     let mut has_dy = false;
-    let mut dy_coeff_rational = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut dy_coeff_rational = Rational::zero();
     let mut y_terms: Vec<ExprId> = Vec::new(); // terms that contain func (y)
     let mut free_terms: Vec<ExprId> = Vec::new(); // terms free of func
     // Coefficients a(x) of `y′` that are not plain numbers (`x·y′`).
@@ -96,7 +97,6 @@ fn first_order_linear(
         }
     }
 
-    use num_traits::Zero;
     if !has_dy {
         return None;
     }
@@ -158,7 +158,7 @@ fn first_order_linear(
             })
             .collect();
     } else if !dy_coeff_rational.is_one() {
-        let inv_coeff = num_rational::Ratio::<num_bigint::BigInt>::one() / &dy_coeff_rational;
+        let inv_coeff = Rational::one() / &dy_coeff_rational;
         let inv_id = {
             let nid = arena.intern_num(inv_coeff);
             arena.intern(ExprNode::Num(nid))
@@ -716,7 +716,7 @@ pub(super) fn try_homogeneous_coefficient(
     };
 
     let mut has_dy = false;
-    let mut dy_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut dy_coeff = Rational::zero();
     let mut other_terms: Vec<ExprId> = Vec::new();
 
     for &child in &children {
@@ -729,7 +729,6 @@ pub(super) fn try_homogeneous_coefficient(
         }
     }
 
-    use num_traits::Zero;
     if !has_dy || dy_coeff.is_zero() {
         return None;
     }
@@ -743,10 +742,7 @@ pub(super) fn try_homogeneous_coefficient(
     };
 
     let rhs = if !dy_coeff.is_one() {
-        let inv_id = ode_ratio_to_expr(
-            arena,
-            &(num_rational::Ratio::<num_bigint::BigInt>::one() / &dy_coeff),
-        );
+        let inv_id = ode_ratio_to_expr(arena, &(Rational::one() / &dy_coeff));
         let s = arena.mul(&[inv_id, rhs]);
         crate::transforms::eval::eval(arena, s)
     } else {

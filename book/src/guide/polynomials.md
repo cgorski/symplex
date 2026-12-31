@@ -261,7 +261,7 @@ For the roots themselves use `count_real_roots`, `real_roots_isolate` and `nroot
 
 ## Numeric roots
 
-`Poly::nroots(digits)` is `Ex::nroots` for the univariate, rational-coefficient case; anything else is an `InvalidArgument` error rather than a wrong answer. Roots come back as `Vec<Complex64>` (`num_complex`, re-exported in the prelude); real roots have `im == 0.0` exactly.
+`Poly::nroots(digits)` is `Ex::nroots` for the univariate, rational-coefficient case; anything else is an `InvalidArgument` error rather than a wrong answer. Roots come back as `Vec<Complex64>` (`symplex::num::Complex64`, in the prelude); real roots have `im == 0.0` exactly.
 
 ```rust
 use symplex::prelude::*;

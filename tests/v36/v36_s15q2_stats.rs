@@ -8,9 +8,11 @@
 //! normal family).
 
 use symplex::errors::Degeneracy;
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::cox::{CoxOpts, cox_ph};
-use symplex::stats::data::{self, Ddof, Dependent, Q, from_i64};
+use symplex::stats::data;
+use symplex::stats::data::{Ddof, Dependent, from_i64};
 use symplex::stats::numdist::{beta, binom, f, gamma, poisson};
 use symplex::stats::regression::{LogitOpts, logit};
 use symplex::stats::survival::Observation;
@@ -318,7 +320,7 @@ fn cox_test_trio_claims_no_exact_statistic() {
 fn exact_tests_keep_exact_statistics() {
     let ctx = Context::new();
     let r = symplex::stats::hypothesis::mcnemar_test(&ctx, 1, 9, false, false).unwrap();
-    assert_eq!(r.statistic_exact(), Some(Q::new(32.into(), 5.into())));
+    assert_eq!(r.statistic_exact(), Some(Rational::new(32, 5).unwrap()));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -345,7 +347,7 @@ fn constant_samples_are_degenerate_data() {
     zero_variance(data::zscores(&ctx, &c, Ddof::Sample));
     zero_variance(data::mad_outliers(
         &from_i64(&[2, 2, 2, 9]),
-        &Q::new(7.into(), 2.into()),
+        &Rational::new(7, 2).unwrap(),
     ));
     // Shape errors are unchanged.
     invalid(data::pearson(&ctx, &v, &v[..3]));

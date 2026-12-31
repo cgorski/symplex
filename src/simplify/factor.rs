@@ -26,12 +26,11 @@
 //! Every factorization is verified by multiplying back before it is
 //! returned; expressions that are not polynomial are returned unchanged.
 
-use num_traits::One;
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
+use crate::num::Rational;
 use crate::poly::Poly;
 use crate::poly::factor_zassenhaus::{factor_multivariate, factor_multivariate_many};
 use crate::poly::numfield::{self, AlgNum, ExtField, KPoly};
@@ -350,7 +349,7 @@ fn factor_over_extension(
         let lq = ef.primitive_scale(h);
         let h2: KPoly = h.scale(&AlgNum::Rat(lq.clone()));
         let lm = Ring::pow_usize(&lq, *m as usize);
-        content = Ring::mul(&content, &AlgNum::Rat(<Q as One>::one() / lm));
+        content = Ring::mul(&content, &AlgNum::Rat(Q::one() / lm));
         factors.push((ef.kpoly_to_expr(arena, &h2, var), *m));
     }
     let content_id = ef.element_to_expr(arena, &content);
@@ -382,14 +381,14 @@ pub(crate) fn factor_extension(
 fn is_nontrivial(arena: &Arena, content: ExprId, factors: &[(ExprId, u32)]) -> bool {
     factors.len() > 1
         || factors.iter().any(|(_, m)| *m > 1)
-        || !arena.as_num(content).is_some_and(One::is_one)
+        || !arena.as_num(content).is_some_and(Rational::is_one)
 }
 
 /// Build `content · ∏ factor^mult` as an expression.
 fn build_factored_expr(arena: &mut Arena, content: ExprId, factors: &[(ExprId, u32)]) -> ExprId {
     let mut parts: Vec<ExprId> = Vec::with_capacity(factors.len() + 1);
 
-    if !arena.as_num(content).is_some_and(One::is_one) {
+    if !arena.as_num(content).is_some_and(Rational::is_one) {
         parts.push(content);
     }
 

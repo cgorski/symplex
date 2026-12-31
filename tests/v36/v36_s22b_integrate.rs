@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use crate::perf_assert::assert_fast;
-use num_complex::Complex64;
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 fn at(ctx: &Context, e: &Ex, p: (i64, i64)) -> Complex64 {

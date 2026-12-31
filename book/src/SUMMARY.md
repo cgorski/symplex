@@ -38,6 +38,7 @@
 - [Matrices](./guide/matrices.md)
 - [Integer Lattices and Normal Forms](./guide/integer-lattices.md)
 - [Transforms](./guide/transforms.md)
+- [Numbers](./guide/numbers.md)
 - [Number Theory and Combinatorics](./guide/number-theory.md)
 - [Probability and Statistics](./guide/statistics.md)
 - [Analysing Rater and Response Data](./guide/response-analysis.md)

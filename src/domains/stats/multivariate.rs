@@ -39,8 +39,6 @@
 //!   arbitrary sign, so compare up to sign).  Components are listed in
 //!   order of decreasing eigenvalue.
 
-use num_traits::{Signed, Zero};
-
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::dense_f64::{self, EigenOpts, EigenTol, OnExhaust};
@@ -758,7 +756,7 @@ pub fn pca(ctx: &Context, cov: &QMatrix) -> Result<Pca, SymplexError> {
             format!("found {} eigenvectors for dimension {n}", items.len()),
         ));
     }
-    let trace_ex = ctx.from_ratio(trace);
+    let trace_ex = ctx.from_rational(trace);
     Ok(Pca {
         explained_variance_ratio: items
             .iter()

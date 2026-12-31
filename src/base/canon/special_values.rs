@@ -1,6 +1,7 @@
 //! Function applications at exact special arguments (part of [`canon`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Function applications at exact special arguments
@@ -43,11 +44,11 @@ pub(super) enum InfDir {
 
 impl Folded {
     pub(super) fn int(n: i64) -> Self {
-        Folded::Rational(Q::from_integer(BigInt::from(n)))
+        Folded::Rational(Q::from(n))
     }
 
     pub(super) fn ratio(n: i64, d: i64) -> Self {
-        Folded::Rational(Q::new(BigInt::from(n), BigInt::from(d)))
+        Folded::Rational(Q::from_parts(Integer::from(n), Integer::from(d)))
     }
 }
 
@@ -95,10 +96,9 @@ pub(super) fn classify_arg(arena: &Arena, id: ExprId) -> Arg {
             let (pi, i) = (arena.pi, arena.i_unit);
             match *rest {
                 [a] if a == pi => Arg::PiMultiple(q),
-                [a] if inverse_trig_pi_multiple(arena, a).is_some() => Arg::PiMultiple(q_mul(
-                    &q,
-                    &inverse_trig_pi_multiple(arena, a).unwrap_or_default(),
-                )),
+                [a] if inverse_trig_pi_multiple(arena, a).is_some() => {
+                    Arg::PiMultiple(&q * &inverse_trig_pi_multiple(arena, a).unwrap_or_default())
+                }
                 [a] if matches!(arena.node(a), ExprNode::Ln(w) if *w == arena.neg_one) => {
                     Arg::ImaginaryPiMultiple(q)
                 }
@@ -371,8 +371,12 @@ fn inverse_trig_pi_multiple(arena: &Arena, id: ExprId) -> Option<Q> {
             &[(0, 1, 1, 2), (-1, 1, 1, 1), (1, 2, 1, 3), (-1, 2, 2, 3)],
         ),
         ExprNode::Atan(a) => match ValueClass::special_atom(arena, a) {
-            Some(ValueClass::PosInf) => return Some(Q::new(BigInt::from(1), BigInt::from(2))),
-            Some(ValueClass::NegInf) => return Some(Q::new(BigInt::from(-1), BigInt::from(2))),
+            Some(ValueClass::PosInf) => {
+                return Some(Q::from_parts(Integer::from(1), Integer::from(2)));
+            }
+            Some(ValueClass::NegInf) => {
+                return Some(Q::from_parts(Integer::from(-1), Integer::from(2)));
+            }
             // (`atan(zoo)` has no limit; `nan` is folded by the constructor)
             Some(_) => return None,
             None => (a, &[(1, 1, 1, 4), (-1, 1, -1, 4)]),
@@ -381,8 +385,8 @@ fn inverse_trig_pi_multiple(arena: &Arena, id: ExprId) -> Option<Q> {
     };
     let v = arena.as_num(a)?;
     table.iter().find_map(|&(p, q, r, s)| {
-        (*v == Q::new(BigInt::from(p), BigInt::from(q)))
-            .then(|| Q::new(BigInt::from(r), BigInt::from(s)))
+        (*v == Q::from_parts(Integer::from(p), Integer::from(q)))
+            .then(|| Q::from_parts(Integer::from(r), Integer::from(s)))
     })
 }
 
@@ -591,12 +595,11 @@ fn principal_angle(arena: &mut Arena, c: ExprId) -> Option<ExprId> {
 /// (building `exp(q·π·i)` for `q = a/6` with a 5,000-digit `a` took
 /// 1.5 ms, now 0.2 ms; the folding tables are consulted at every node).
 fn mod_rational(q: &Q, m: i64) -> Q {
-    use num_integer::Integer;
-    let r = q.numer().mod_floor(&(q.denom() * BigInt::from(m)));
+    let r = q.numer().mod_floor(&(q.denom() * Integer::from(m)));
     if r.is_zero() {
         Q::zero()
     } else {
-        Ratio::new_raw(r, q.denom().clone())
+        Rational::new_raw_reduced(r, q.denom().clone())
     }
 }
 
@@ -609,7 +612,7 @@ fn in_units(q: &Q, n: i64) -> Option<i64> {
     if b <= 0 || n % b != 0 {
         return None;
     }
-    (q.numer() * BigInt::from(n / b)).to_i64()
+    (q.numer() * Integer::from(n / b)).to_i64()
 }
 
 /// `sin(q·π)` when it is rational.
@@ -867,10 +870,10 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
                 s => Folded::InfinitePlus(InfDir::Pos, signed(s, Q::one()), Q::zero()),
             },
             Arg::ImaginaryInfinity(true) | Arg::InfinitePlus(InfDir::NegImag, _) => {
-                Folded::InfinitePlus(InfDir::Pos, Q::new((-1).into(), 2.into()), Q::zero())
+                Folded::InfinitePlus(InfDir::Pos, Q::from_parts((-1).into(), 2.into()), Q::zero())
             }
             Arg::ImaginaryInfinity(false) | Arg::InfinitePlus(InfDir::PosImag, _) => {
-                Folded::InfinitePlus(InfDir::Pos, Q::new(1.into(), 2.into()), Q::zero())
+                Folded::InfinitePlus(InfDir::Pos, Q::from_parts(1.into(), 2.into()), Q::zero())
             }
             Arg::ComplexInfinity => Folded::ComplexInfinity,
             Arg::NaN => Folded::NaN,
@@ -920,14 +923,18 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
         // asin(±∞ + c) = ±π/2 + sign(Im c)·i·∞, asin(c ± i·∞) = ±i·∞.
         ExprNode::Asin(a) => match classify_arg(arena, a) {
             Arg::Rational(q) if q.is_zero() => Folded::int(0),
-            Arg::Infinity => {
-                Folded::InfinitePlus(InfDir::NegImag, Q::new(1.into(), 2.into()), Q::zero())
-            }
-            Arg::NegInfinity => {
-                Folded::InfinitePlus(InfDir::PosImag, Q::new((-1).into(), 2.into()), Q::zero())
-            }
+            Arg::Infinity => Folded::InfinitePlus(
+                InfDir::NegImag,
+                Q::from_parts(1.into(), 2.into()),
+                Q::zero(),
+            ),
+            Arg::NegInfinity => Folded::InfinitePlus(
+                InfDir::PosImag,
+                Q::from_parts((-1).into(), 2.into()),
+                Q::zero(),
+            ),
             Arg::InfinitePlus(d @ (InfDir::Pos | InfDir::Neg), c) => {
-                let half = Q::new(if d == InfDir::Pos { 1 } else { -1 }.into(), 2.into());
+                let half = Q::from_parts(if d == InfDir::Pos { 1 } else { -1 }.into(), 2.into());
                 match finite_part_sign(arena, &c, true)? {
                     Ordering::Greater => Folded::InfinitePlus(InfDir::PosImag, half, Q::zero()),
                     Ordering::Less => Folded::InfinitePlus(InfDir::NegImag, half, Q::zero()),
@@ -964,7 +971,7 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
                 } else {
                     InfDir::NegImag
                 };
-                Folded::InfinitePlus(d, Q::new(1.into(), 2.into()), Q::zero())
+                Folded::InfinitePlus(d, Q::from_parts(1.into(), 2.into()), Q::zero())
             }
             Arg::InfinitePlus(d, _) => {
                 let d = if d == InfDir::NegImag {
@@ -972,7 +979,7 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
                 } else {
                     InfDir::NegImag
                 };
-                Folded::InfinitePlus(d, Q::new(1.into(), 2.into()), Q::zero())
+                Folded::InfinitePlus(d, Q::from_parts(1.into(), 2.into()), Q::zero())
             }
             Arg::ComplexInfinity => Folded::ComplexInfinity,
             Arg::NaN => Folded::NaN,
@@ -998,15 +1005,15 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
             // sign of `Re c` picks the side: asinh(c + i·∞) = ±∞ + iπ/2.
             Arg::ImaginaryInfinity(neg) => {
                 let (d, q) = if neg {
-                    (InfDir::Neg, Q::new((-1).into(), 2.into()))
+                    (InfDir::Neg, Q::from_parts((-1).into(), 2.into()))
                 } else {
-                    (InfDir::Pos, Q::new(1.into(), 2.into()))
+                    (InfDir::Pos, Q::from_parts(1.into(), 2.into()))
                 };
                 Folded::InfinitePlus(d, q, Q::zero())
             }
             Arg::InfinitePlus(d, c) => {
                 let up = d == InfDir::PosImag;
-                let q = Q::new(if up { 1 } else { -1 }.into(), 2.into());
+                let q = Q::from_parts(if up { 1 } else { -1 }.into(), 2.into());
                 let real = match finite_part_sign(arena, &c, false)? {
                     Ordering::Greater => InfDir::Pos,
                     Ordering::Less => InfDir::Neg,
@@ -1031,10 +1038,10 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
                 s => Folded::InfinitePlus(InfDir::Pos, signed(s, Q::one()), Q::zero()),
             },
             Arg::ImaginaryInfinity(true) | Arg::InfinitePlus(InfDir::NegImag, _) => {
-                Folded::InfinitePlus(InfDir::Pos, Q::new((-1).into(), 2.into()), Q::zero())
+                Folded::InfinitePlus(InfDir::Pos, Q::from_parts((-1).into(), 2.into()), Q::zero())
             }
             Arg::ImaginaryInfinity(false) | Arg::InfinitePlus(InfDir::PosImag, _) => {
-                Folded::InfinitePlus(InfDir::Pos, Q::new(1.into(), 2.into()), Q::zero())
+                Folded::InfinitePlus(InfDir::Pos, Q::from_parts(1.into(), 2.into()), Q::zero())
             }
             Arg::ComplexInfinity => Folded::ComplexInfinity,
             Arg::NaN => Folded::NaN,
@@ -1135,12 +1142,16 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
                         Ordering::Equal => return None,
                         s => Folded::InfinitePlus(InfDir::Pos, signed(s, Q::one()), Q::zero()),
                     },
-                    InfDir::NegImag => {
-                        Folded::InfinitePlus(InfDir::Pos, Q::new((-1).into(), 2.into()), Q::zero())
-                    }
-                    InfDir::PosImag => {
-                        Folded::InfinitePlus(InfDir::Pos, Q::new(1.into(), 2.into()), Q::zero())
-                    }
+                    InfDir::NegImag => Folded::InfinitePlus(
+                        InfDir::Pos,
+                        Q::from_parts((-1).into(), 2.into()),
+                        Q::zero(),
+                    ),
+                    InfDir::PosImag => Folded::InfinitePlus(
+                        InfDir::Pos,
+                        Q::from_parts(1.into(), 2.into()),
+                        Q::zero(),
+                    ),
                 }
             }
             Arg::NaN => Folded::NaN,
@@ -1149,14 +1160,14 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
             _ => return None,
         },
         ExprNode::Floor(a) => match classify_arg(arena, a) {
-            Arg::Rational(q) => Folded::Rational(q.floor()),
+            Arg::Rational(q) => Folded::Rational(Rational::from(q.floor())),
             Arg::Infinity => Folded::Infinity,
             Arg::NegInfinity => Folded::NegInfinity,
             Arg::NaN => Folded::NaN,
             _ => return None,
         },
         ExprNode::Ceiling(a) => match classify_arg(arena, a) {
-            Arg::Rational(q) => Folded::Rational(q.ceil()),
+            Arg::Rational(q) => Folded::Rational(Rational::from(q.ceil())),
             Arg::Infinity => Folded::Infinity,
             Arg::NegInfinity => Folded::NegInfinity,
             Arg::NaN => Folded::NaN,
@@ -1226,7 +1237,7 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
                 if k.is_negative() {
                     Folded::int(0)
                 } else {
-                    polynomial_at_infinity(&k.to_integer(), false, turns)
+                    polynomial_at_infinity(&k.trunc(), false, turns)
                 }
             }
             (Arg::Infinity, Arg::Rational(k)) if k.is_negative() => Folded::int(0),
@@ -1347,7 +1358,7 @@ fn canon_function_exact(arena: &mut Arena, node: &ExprNode) -> Option<ExprId> {
         Folded::Built(id) => id,
         Folded::Gamma(s) => arena.gamma(s),
         Folded::SqrtPiPlus(q, d) => {
-            let half = arena.intern_num(Q::new(1.into(), 2.into()));
+            let half = arena.intern_num(Q::from_parts(1.into(), 2.into()));
             let half = arena.intern(ExprNode::Num(half));
             let root_pi = arena.pow(arena.pi, half);
             let c = arena.intern_num(q);

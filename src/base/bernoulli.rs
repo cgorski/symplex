@@ -23,12 +23,12 @@
 //! Harvey 2011, §2, use the same identities).
 
 use astro_float::{BigFloat, Consts, RoundingMode, WORD_BIT_SIZE};
-use num_bigint::{BigInt, BigUint};
-use num_rational::Ratio;
-use num_traits::{One, Zero};
+use num_bigint::BigUint;
+use num_traits::One as _;
 use parking_lot::Mutex;
 
 use crate::base::numeric::{Q, bigint_to_bigfloat};
+use crate::num::{Integer, Rational};
 
 /// Global cache of the even Bernoulli numbers `B₂, B₄, …, B₂ₙ`.
 static BERNOULLI_CACHE: Mutex<Vec<Q>> = Mutex::new(Vec::new());
@@ -54,9 +54,9 @@ pub(crate) const EXACT_EULER_N: usize = 512;
 #[must_use]
 pub(crate) fn bernoulli(n: usize) -> Q {
     match n {
-        0 => Ratio::one(),
-        1 => Ratio::new(BigInt::from(1), BigInt::from(2)),
-        _ if n % 2 == 1 => Ratio::zero(),
+        0 => Rational::one(),
+        1 => Rational::from_parts(Integer::from(1), Integer::from(2)),
+        _ if n % 2 == 1 => Rational::zero(),
         _ => even(n / 2),
     }
 }
@@ -84,18 +84,18 @@ const SINGLE_FROM: usize = 512;
 /// slot 0): Brent and Harvey, "Fast computation of Bernoulli, Tangent and
 /// Secant numbers" (2011), Algorithm TangentNumbers — `O(n²)` updates by
 /// small factors, in place.
-fn tangent_numbers(n: usize) -> Vec<BigInt> {
-    let mut t: Vec<BigInt> = vec![BigInt::zero(); n + 1];
+fn tangent_numbers(n: usize) -> Vec<Integer> {
+    let mut t: Vec<Integer> = vec![Integer::zero(); n + 1];
     if n == 0 {
         return t;
     }
-    t[1] = BigInt::one();
+    t[1] = Integer::one();
     for k in 2..=n {
-        t[k] = &t[k - 1] * BigInt::from(k - 1);
+        t[k] = &t[k - 1] * Integer::from(k - 1);
     }
     for k in 2..=n {
         for j in k..=n {
-            let v = &t[j - 1] * BigInt::from(j - k) + &t[j] * BigInt::from(j - k + 2);
+            let v = &t[j - 1] * Integer::from(j - k) + &t[j] * Integer::from(j - k + 2);
             t[j] = v;
         }
     }
@@ -136,13 +136,13 @@ pub(crate) fn even(k: usize) -> Q {
         let mut out = Vec::with_capacity(n);
         for (i, tk) in t.iter().enumerate().skip(1) {
             let two_k = 2 * i;
-            let p = BigInt::one() << two_k;
-            let den = &p * (&p - BigInt::one());
-            let mut num = tk * BigInt::from(two_k);
+            let p = Integer::one() << two_k;
+            let den = &p * (&p - Integer::one());
+            let mut num = tk * Integer::from(two_k);
             if i.is_multiple_of(2) {
                 num = -num;
             }
-            out.push(Ratio::new(num, den));
+            out.push(Rational::from_parts(num, den));
         }
         tracing::trace!(count = n, "bernoulli: tangent numbers computed");
         *cache = out;
@@ -239,7 +239,7 @@ fn euler_product(
 
 /// The integer nearest to a positive `x`, when `x` lies within `2^(−16)` of
 /// it (`None` otherwise: the value was not known well enough).
-fn nearest_integer(x: &BigFloat) -> Option<BigInt> {
+fn nearest_integer(x: &BigFloat) -> Option<Integer> {
     let (words, _, _, exponent, _) = x.as_raw_parts()?;
     let mantissa = crate::base::bigfloat::mantissa_to_biguint(words);
     // x = mantissa · 2^(exponent − len).
@@ -247,7 +247,7 @@ fn nearest_integer(x: &BigFloat) -> Option<BigInt> {
     let shift = len - i64::from(exponent);
     if shift <= 0 {
         let shift = usize::try_from(-shift).ok()?;
-        return Some(BigInt::from(mantissa << shift));
+        return Some(Integer::from_biguint(mantissa << shift));
     }
     let shift = usize::try_from(shift).ok()?;
     if shift < 18 {
@@ -262,14 +262,14 @@ fn nearest_integer(x: &BigFloat) -> Option<BigInt> {
     } else {
         &mantissa - back
     };
-    (gap < (one << (shift - 16))).then(|| BigInt::from(rounded))
+    (gap < (one << (shift - 16))).then(|| Integer::from_biguint(rounded))
 }
 
 /// `n!` exactly, by a product tree.
-fn factorial(n: usize) -> BigInt {
-    fn range(lo: usize, hi: usize) -> BigInt {
+fn factorial(n: usize) -> Integer {
+    fn range(lo: usize, hi: usize) -> Integer {
         if hi - lo <= 16 {
-            return (lo..hi).fold(BigInt::one(), |acc, i| acc * BigInt::from(i));
+            return (lo..hi).fold(Integer::one(), |acc, i| acc * Integer::from(i));
         }
         let mid = lo + (hi - lo) / 2;
         range(lo, mid) * range(mid, hi)
@@ -303,10 +303,10 @@ pub(crate) fn bernoulli_by_zeta(n: usize) -> Option<Q> {
         }
         d += 1;
     }
-    let mut den = BigInt::one();
+    let mut den = Integer::one();
     for e in divisors {
         if is_small_prime(e + 1) {
-            den *= BigInt::from(e + 1);
+            den *= Integer::from(e + 1);
         }
     }
     let rm = RoundingMode::ToEven;
@@ -327,19 +327,19 @@ pub(crate) fn bernoulli_by_zeta(n: usize) -> Option<Q> {
     let num = if n.is_multiple_of(4) { -num } else { num };
     // In lowest terms by von Staudt–Clausen (and a gcd of a 10⁵-digit
     // numerator would cost more than the number).
-    Some(Ratio::new_raw(num, den))
+    Some(Rational::new_raw_reduced(num, den))
 }
 
 /// The Euler number `Eₙ` for an even `n` by Dirichlet's `β` (see the module
 /// documentation): `None` only if the computed value is not within
 /// `2^(−16)` of an integer, which the error bound rules out.
 #[must_use]
-pub(crate) fn euler_by_beta(n: usize) -> Option<BigInt> {
+pub(crate) fn euler_by_beta(n: usize) -> Option<Integer> {
     if !n.is_multiple_of(2) {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if n == 0 {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     let rm = RoundingMode::ToEven;
     let s = n + 1;
@@ -368,61 +368,60 @@ pub(crate) fn euler_by_beta(n: usize) -> Option<BigInt> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_traits::ToPrimitive;
 
     #[test]
     fn b0_is_one() {
         let b0 = bernoulli(0);
-        assert_eq!(b0, Ratio::one(), "B_0 = 1");
+        assert_eq!(b0, Rational::one(), "B_0 = 1");
     }
 
     #[test]
     fn b1_is_half() {
         // The crate's convention since 0.50: `B₁ = +1/2` (was `−1/2`).
         let b1 = bernoulli(1);
-        let expected = Ratio::new(BigInt::from(1), BigInt::from(2));
+        let expected = Rational::from_parts(Integer::from(1), Integer::from(2));
         assert_eq!(b1, expected, "B_1 = +1/2");
     }
 
     #[test]
     fn b2_is_one_sixth() {
         let b2 = bernoulli(2);
-        let expected = Ratio::new(BigInt::from(1), BigInt::from(6));
+        let expected = Rational::from_parts(Integer::from(1), Integer::from(6));
         assert_eq!(b2, expected, "B_2 = 1/6");
     }
 
     #[test]
     fn b4_is_neg_one_thirtieth() {
         let b4 = bernoulli(4);
-        let expected = Ratio::new(BigInt::from(-1), BigInt::from(30));
+        let expected = Rational::from_parts(Integer::from(-1), Integer::from(30));
         assert_eq!(b4, expected, "B_4 = -1/30");
     }
 
     #[test]
     fn b6_is_one_forty_second() {
         let b6 = bernoulli(6);
-        let expected = Ratio::new(BigInt::from(1), BigInt::from(42));
+        let expected = Rational::from_parts(Integer::from(1), Integer::from(42));
         assert_eq!(b6, expected, "B_6 = 1/42");
     }
 
     #[test]
     fn b8_is_neg_one_thirtieth() {
         let b8 = bernoulli(8);
-        let expected = Ratio::new(BigInt::from(-1), BigInt::from(30));
+        let expected = Rational::from_parts(Integer::from(-1), Integer::from(30));
         assert_eq!(b8, expected, "B_8 = -1/30");
     }
 
     #[test]
     fn b10() {
         let b10 = bernoulli(10);
-        let expected = Ratio::new(BigInt::from(5), BigInt::from(66));
+        let expected = Rational::from_parts(Integer::from(5), Integer::from(66));
         assert_eq!(b10, expected, "B_10 = 5/66");
     }
 
     #[test]
     fn b12() {
         let b12 = bernoulli(12);
-        let expected = Ratio::new(BigInt::from(-691), BigInt::from(2730));
+        let expected = Rational::from_parts(Integer::from(-691), Integer::from(2730));
         assert_eq!(b12, expected, "B_12 = -691/2730");
     }
 
@@ -437,28 +436,28 @@ mod tests {
     #[test]
     fn b14() {
         let b14 = bernoulli(14);
-        let expected = Ratio::new(BigInt::from(7), BigInt::from(6));
+        let expected = Rational::from_parts(Integer::from(7), Integer::from(6));
         assert_eq!(b14, expected, "B_14 = 7/6");
     }
 
     #[test]
     fn b16() {
         let b16 = bernoulli(16);
-        let expected = Ratio::new(BigInt::from(-3617), BigInt::from(510));
+        let expected = Rational::from_parts(Integer::from(-3617), Integer::from(510));
         assert_eq!(b16, expected, "B_16 = -3617/510");
     }
 
     #[test]
     fn b18() {
         let b18 = bernoulli(18);
-        let expected = Ratio::new(BigInt::from(43867), BigInt::from(798));
+        let expected = Rational::from_parts(Integer::from(43867), Integer::from(798));
         assert_eq!(b18, expected, "B_18 = 43867/798");
     }
 
     #[test]
     fn b20() {
         let b20 = bernoulli(20);
-        let expected = Ratio::new(BigInt::from(-174611), BigInt::from(330));
+        let expected = Rational::from_parts(Integer::from(-174611), Integer::from(330));
         assert_eq!(b20, expected, "B_20 = -174611/330");
     }
 
@@ -480,7 +479,7 @@ mod tests {
         // Verify the denominator
         assert_eq!(
             b50.denom(),
-            &BigInt::from(66),
+            &Integer::from(66),
             "B_50 denominator should be 66"
         );
     }
@@ -491,16 +490,15 @@ mod tests {
     /// convention (the only number where they differ).
     #[test]
     fn tangent_numbers_match_the_rational_recurrence() {
-        let mut b: Vec<Q> = vec![Ratio::one()];
+        let mut b: Vec<Q> = vec![Rational::one()];
         for m in 1..=300usize {
-            let mut sum = Ratio::zero();
-            let mut binom: Q = Ratio::one();
+            let mut sum = Rational::zero();
+            let mut binom: Q = Rational::one();
             for (k, bk) in b.iter().enumerate() {
                 sum += &binom * bk;
-                binom = binom * Ratio::from_integer(BigInt::from(m + 1 - k))
-                    / Ratio::from_integer(BigInt::from(k + 1));
+                binom = binom * Rational::from(m + 1 - k) / Rational::from(k + 1);
             }
-            b.push(-sum / Ratio::from_integer(BigInt::from(m + 1)));
+            b.push(-sum / Rational::from(m + 1));
         }
         for (m, bm) in b.iter().enumerate() {
             let want = if m == 1 { -bm.clone() } else { bm.clone() };
@@ -521,7 +519,7 @@ mod tests {
             assert_eq!(euler_by_beta(n), Some(want), "E_{n}");
         }
         assert_eq!(bernoulli_single(514), bernoulli(514));
-        assert_eq!(euler_by_beta(7), Some(BigInt::zero()));
+        assert_eq!(euler_by_beta(7), Some(Integer::zero()));
     }
 
     #[test]
@@ -530,7 +528,7 @@ mod tests {
         // B_2 > 0, B_4 < 0, B_6 > 0, B_8 < 0, ...
         for k in 1..=15 {
             let b = bernoulli(2 * k);
-            let f = b.to_f64().unwrap();
+            let f = b.to_f64();
             if k % 2 == 1 {
                 assert!(f > 0.0, "B_{} should be positive, got {}", 2 * k, f);
             } else {

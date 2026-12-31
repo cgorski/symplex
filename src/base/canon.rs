@@ -70,15 +70,12 @@
 
 use std::cmp::Ordering;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Pow as NumPow, Signed, ToPrimitive, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
-use crate::base::numeric::{Q, q_add, q_mul};
+use crate::base::numeric::Q;
 use crate::base::value_class::{self, ValueClass};
 
 mod assumed;
@@ -88,6 +85,7 @@ mod region;
 mod sets;
 mod special_values;
 mod verify;
+use crate::num::{Integer, Rational};
 use assumed::*;
 use infinite_args::*;
 pub(crate) use mul_vanishing::*;
@@ -118,9 +116,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
     if args.len() == 2 {
         let (a, b) = (args[0], args[1]);
         if let (Some(na), Some(nb)) = (arena.as_num(a), arena.as_num(b)) {
-            // `q_add`, not `Ratio`'s `+`: its gcd is quadratic in the size
-            // of a huge integer even against 1 (see `numeric::q_add`).
-            let sum = q_add(na, nb);
+            let sum = na + nb;
             if sum.is_zero() {
                 tracing::debug!("canon_add fast path: two numerics sum to zero");
                 return arena.zero;
@@ -131,7 +127,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
     }
 
     // Running numeric constant (the "coefficient of 1").
-    let mut constant: Q = Ratio::zero();
+    let mut constant: Q = Rational::zero();
 
     // Map: symbolic_key → accumulated coefficient.
     let mut terms: FxHashMap<ExprId, Q> = FxHashMap::default();
@@ -145,7 +141,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
     let mut merged: SmallVec<[ExprId; 4]> = SmallVec::new();
     let mut collect = |terms: &mut FxHashMap<ExprId, Q>, key: ExprId, c: Q| match terms.entry(key) {
         std::collections::hash_map::Entry::Occupied(mut slot) => {
-            let sum = q_add(slot.get(), &c);
+            let sum = slot.get() + &c;
             *slot.get_mut() = sum;
             merged.push(key);
         }
@@ -190,7 +186,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             }
 
             ExprNode::Num(nid) => {
-                constant = q_add(&constant, arena.num(nid));
+                constant += arena.num(nid);
             }
 
             ExprNode::Neg(inner) => {
@@ -198,7 +194,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
                 let (c, key) = arena.as_coeff_term(inner);
                 let combined = -c;
                 if key == arena.one {
-                    constant = q_add(&constant, &combined);
+                    constant += &combined;
                 } else {
                     collect(&mut terms, key, combined);
                 }
@@ -207,7 +203,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             _ => {
                 let (c, key) = arena.as_coeff_term(id);
                 if key == arena.one {
-                    constant = q_add(&constant, &c);
+                    constant += &c;
                 } else {
                     collect(&mut terms, key, c);
                 }
@@ -230,7 +226,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
         .iter()
         .copied()
         .filter(|k| {
-            terms.get(k).is_some_and(Zero::is_zero)
+            terms.get(k).is_some_and(Rational::is_zero)
                 && (may_lack_value(arena, *k)
                     || arena.facts(*k).has_step_power()
                     || has_divergent_factor(arena, *k)
@@ -377,13 +373,14 @@ fn term_infinite_or_undefined(arena: &mut Arena, memo: &mut EverywhereMemo, t: E
     };
     factors.into_iter().any(|f| match *arena.node(f) {
         ExprNode::Pow(base, e)
-            if !arena.node(base).is_atom() && arena.as_num(e).is_some_and(Signed::is_negative) =>
+            if !arena.node(base).is_atom()
+                && arena.as_num(e).is_some_and(Rational::is_negative) =>
         {
             memo.zero_or_undefined(arena, base) || distribution_without_value(arena, base)
         }
         ExprNode::Pow(base, e)
             if matches!(arena.node(base), ExprNode::Add(_))
-                && arena.as_num(e).is_some_and(Signed::is_positive) =>
+                && arena.as_num(e).is_some_and(Rational::is_positive) =>
         {
             memo.infinite_or_undefined(arena, base)
         }
@@ -559,14 +556,14 @@ pub(crate) fn is_infinite_sum(arena: &Arena, id: ExprId) -> bool {
 /// collected two or more terms) whose coefficient became 0 are looked at.
 fn cancels_infinite_terms(arena: &Arena, terms: &FxHashMap<ExprId, Q>, merged: &[ExprId]) -> bool {
     merged.iter().any(|key| {
-        terms.get(key).is_some_and(Zero::is_zero) && {
+        terms.get(key).is_some_and(Rational::is_zero) && {
             let factors: &[ExprId] = match arena.node(*key) {
                 ExprNode::Mul(children) => children,
                 _ => std::slice::from_ref(key),
             };
             factors.iter().any(|&f| match *arena.node(f) {
                 ExprNode::Pow(b, e) => {
-                    arena.as_num(e).is_some_and(Signed::is_positive) && is_infinite_sum(arena, b)
+                    arena.as_num(e).is_some_and(Rational::is_positive) && is_infinite_sum(arena, b)
                 }
                 _ => is_infinite_sum(arena, f),
             })
@@ -675,7 +672,7 @@ fn zero_times_rest<'a>(
             }
             ExprNode::Neg(inner) => stack.push((*inner, outside)),
             ExprNode::Pow(base, e)
-                if outside && arena.as_num(*e).is_some_and(Signed::is_negative) =>
+                if outside && arena.as_num(*e).is_some_and(Rational::is_negative) =>
             {
                 denominators.push(*base);
             }
@@ -814,7 +811,7 @@ fn negative_terms(arena: &Arena, e: ExprId) -> (usize, usize) {
         ExprNode::Mul(children) => children
             .first()
             .and_then(|&c| arena.as_num(c))
-            .is_some_and(Signed::is_negative),
+            .is_some_and(Rational::is_negative),
         _ => false,
     };
     match arena.node(e) {
@@ -861,7 +858,7 @@ fn push_finite_conditions(arena: &mut Arena, f: ExprId, conditions: &mut SmallVe
             ExprNode::Pow(base, e) if arena.is_zero_structural(base) => {
                 push_zero_power_is_finite(arena, e, conditions);
             }
-            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Signed::is_positive) => {
+            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Rational::is_positive) => {
                 stack.push(base);
             }
             _ => {
@@ -997,7 +994,7 @@ fn push_nonzero_conditions(
             ExprNode::Pow(base, n)
                 if !arena.is_zero_structural(base) && arena.as_num(n).is_some() =>
             {
-                if arena.as_num(n).is_some_and(Signed::is_positive) {
+                if arena.as_num(n).is_some_and(Rational::is_positive) {
                     stack.push(base);
                 } else if holds_zero_power(arena, base) {
                     // A reciprocal is 0 where its base is infinite, which
@@ -1455,8 +1452,8 @@ fn gaussian_value(arena: &Arena, id: ExprId) -> Option<(Q, Q)> {
             let (mut re, mut im) = (Q::zero(), Q::zero());
             for &t in terms.iter() {
                 let (a, b) = term(t)?;
-                re = q_add(&re, &a);
-                im = q_add(&im, &b);
+                re += &a;
+                im += &b;
             }
             Some((re, im))
         }
@@ -1480,10 +1477,7 @@ fn infinite_direction(arena: &Arena, arg: ExprId) -> Option<(Q, Q)> {
                 // (identity: the factors of the direction, beside `∞`)
                 for &c in cs.iter().filter(|&&c| c != arena.infinity) {
                     let (a, b) = gaussian_value(arena, c)?;
-                    (re, im) = (
-                        q_add(&q_mul(&re, &a), &-q_mul(&im, &b)),
-                        q_add(&q_mul(&re, &b), &q_mul(&im, &a)),
-                    );
+                    (re, im) = (&re * &a - &im * &b, &re * &b + &im * &a);
                 }
                 Some((re, im))
             }
@@ -1750,10 +1744,10 @@ pub(crate) fn at_complex_infinity(
     }
     let (&last, front) = args.split_last()?;
     if zoo(last) && front.iter().all(|&a| !zoo(a)) {
-        let max = BigInt::from(arena.config.max_pow_exponent);
+        let max = Integer::from(arena.config.max_pow_exponent);
         if let Some(degree) = polynomial_degree(arena, f, front, &max) {
             return Some(match degree {
-                Some(d) if d >= BigInt::one() => AtComplexInfinity::ComplexInfinity,
+                Some(d) if d >= Integer::one() => AtComplexInfinity::ComplexInfinity,
                 Some(_) => AtComplexInfinity::Constant,
                 None => AtComplexInfinity::Integer(0),
             });
@@ -1764,7 +1758,7 @@ pub(crate) fn at_complex_infinity(
         arena
             .as_num(a)
             .filter(|q| q.is_integer())
-            .map(|q| q.to_integer())
+            .map(|q| q.trunc())
     };
     match f {
         LibFn::BetaInc | LibFn::BetaIncRegularized => {
@@ -1826,13 +1820,13 @@ fn polynomial_degree(
     arena: &Arena,
     f: crate::base::libfn::LibFn,
     params: &[ExprId],
-    max: &BigInt,
-) -> Option<Option<BigInt>> {
+    max: &Integer,
+) -> Option<Option<Integer>> {
     use crate::base::libfn::LibFn;
     let n = arena
         .as_num(*params.first()?)
         .filter(|q| q.is_integer())?
-        .to_integer();
+        .trunc();
     if &n.abs() > max {
         return None;
     }
@@ -1855,8 +1849,8 @@ fn polynomial_degree(
     }
     let q = |k: usize| params.get(k).and_then(|&p| arena.as_num(p));
     // `(r)_j = 0`: `r` an integer `≤ 0` with `j > −r`.
-    let vanishes = |r: &Q, j: &BigInt| r.is_integer() && !r.is_positive() && *j > -r.to_integer();
-    let degree = |d: BigInt| Some(Some(d).filter(|d| !d.is_negative()));
+    let vanishes = |r: &Q, j: &Integer| r.is_integer() && !r.is_positive() && *j > -r.trunc();
+    let degree = |d: Integer| Some(Some(d).filter(|d| !d.is_negative()));
     match f {
         _ if !n.is_negative()
             && matches!(
@@ -1875,7 +1869,11 @@ fn polynomial_degree(
         LibFn::ChebyshevU => degree(-n - 2),
         LibFn::AssocLaguerre => {
             q(1)?;
-            degree(if n.is_negative() { BigInt::from(-1) } else { n })
+            degree(if n.is_negative() {
+                Integer::from(-1)
+            } else {
+                n
+            })
         }
         LibFn::Gegenbauer => {
             let l = q(1)?;
@@ -1884,14 +1882,14 @@ fn polynomial_degree(
             }
             // The first `k` with `(λ)_{n−k} ≠ 0`.
             let k = if l.is_integer() && !l.is_positive() {
-                (&n + l.to_integer()).max(BigInt::zero())
+                (&n + l.trunc()).max(Integer::zero())
             } else {
-                BigInt::zero()
+                Integer::zero()
             };
-            degree(if BigInt::from(2) * &k > n {
-                BigInt::from(-1)
+            degree(if Integer::from(2) * &k > n {
+                Integer::from(-1)
             } else {
-                &n - BigInt::from(2) * k
+                &n - Integer::from(2) * k
             })
         }
         LibFn::Jacobi => {
@@ -1899,27 +1897,27 @@ fn polynomial_degree(
             if n.is_negative() {
                 return Some(None);
             }
-            let s = Q::from_integer(&n + BigInt::one()) + a + b;
+            let s = Q::from(&n + Integer::one()) + a + b;
             let top = n.to_u64()?;
             let m = (0..=top).rev().find(|&m| {
-                let m = BigInt::from(m);
-                let shifted = a + Q::from_integer(&m + BigInt::one());
+                let m = Integer::from(m);
+                let shifted = a + Q::from(&m + Integer::one());
                 !vanishes(&s, &m) && !vanishes(&shifted, &(&n - &m))
             });
-            degree(m.map_or(BigInt::from(-1), BigInt::from))
+            degree(m.map_or(Integer::from(-1), Integer::from))
         }
         LibFn::AssocLegendre => {
-            let m = q(1).filter(|m| m.is_integer())?.to_integer();
+            let m = q(1).filter(|m| m.is_integer())?.trunc();
             if m.is_negative() {
                 return None;
             }
             // `P^m_{−ν−1} = P^m_ν` (DLMF 14.9.5), as `eval` reads it.
             let n = if n.is_negative() {
-                -n - BigInt::one()
+                -n - Integer::one()
             } else {
                 n
             };
-            degree(if m > n { BigInt::from(-1) } else { n })
+            degree(if m > n { Integer::from(-1) } else { n })
         }
         _ => None,
     }
@@ -2098,7 +2096,7 @@ fn everywhere(arena: &mut Arena, root: ExprId, memo: &mut EverywhereMemo) -> Eve
             ExprNode::Num(nid) if arena.num(*nid).is_zero() => Everywhere::Zero,
             ExprNode::Neg(c) => get(memo, *c),
             ExprNode::Pow(b, e) if arena.as_num(*e).is_some() => {
-                let negative = arena.as_num(*e).is_some_and(Signed::is_negative);
+                let negative = arena.as_num(*e).is_some_and(Rational::is_negative);
                 match (get(memo, *b), negative) {
                     (Everywhere::Undefined, _) => Everywhere::Undefined,
                     (Everywhere::Zero, false) | (Everywhere::Infinite, true) => Everywhere::Zero,
@@ -2122,7 +2120,9 @@ fn everywhere(arena: &mut Arena, root: ExprId, memo: &mut EverywhereMemo) -> Eve
                     let mut undefined = false;
                     for (&c, &v) in children.iter().zip(&values) {
                         let positive = match arena.node(c) {
-                            ExprNode::Pow(_, e) => arena.as_num(*e).is_none_or(Signed::is_positive),
+                            ExprNode::Pow(_, e) => {
+                                arena.as_num(*e).is_none_or(Rational::is_positive)
+                            }
                             _ => true,
                         };
                         if v == Everywhere::Unknown && positive && memo.vanishes(arena, c) {
@@ -2281,7 +2281,7 @@ fn split_bases(arena: &mut Arena, bases: &FxHashMap<ExprId, SmallVec<[ExprId; 4]
             split.zero_exponents.extend(exps.iter().copied());
         } else if exps
             .iter()
-            .any(|&e| arena.as_num(e).is_some_and(Signed::is_negative))
+            .any(|&e| arena.as_num(e).is_some_and(Rational::is_negative))
         {
             split.negative.push(b);
         } else {
@@ -2371,8 +2371,8 @@ fn merge_constant_e_powers(arena: &mut Arena, factors: &mut SmallVec<[(ExprId, E
     factors.retain(|&mut (b, e)| match e_power(arena, b, e) {
         Some((q, k)) => {
             total = match q {
-                Some(q) => q_add(&total, &q_mul(q, k)),
-                None => q_add(&total, k),
+                Some(q) => &total + q * k,
+                None => &total + k,
             };
             false
         }
@@ -2421,9 +2421,9 @@ fn push_zero_power_factors(
         };
         let group = &mut groups[slot];
         if c.is_negative() {
-            group.2 = q_add(&group.2, &c);
+            group.2 += &c;
         } else {
-            group.1 = q_add(&group.1, &c);
+            group.1 += &c;
         }
     }
     let zero = arena.zero;
@@ -2432,7 +2432,7 @@ fn push_zero_power_factors(
         if !positive.is_zero() && !negative.is_zero() {
             cancelled.push(arena.eq_(t, zero));
         } else {
-            let exponent = arena.make_coeff_term(q_add(&positive, &negative), t);
+            let exponent = arena.make_coeff_term(&positive + &negative, t);
             factors.push((zero, exponent));
         }
     }
@@ -2460,7 +2460,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
     if args.len() == 2 {
         let (a, b) = (args[0], args[1]);
         if let (Some(na), Some(nb)) = (arena.as_num(a), arena.as_num(b)) {
-            let product = q_mul(na, nb);
+            let product = na * nb;
             if product.is_zero() {
                 tracing::debug!("canon_mul fast path: two numerics multiply to zero");
                 return arena.zero;
@@ -2474,7 +2474,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
     }
 
     // Running numeric coefficient.
-    let mut coeff: Q = Ratio::one();
+    let mut coeff: Q = Rational::one();
 
     // Map: base → list of exponents to be summed.
     let mut bases: FxHashMap<ExprId, SmallVec<[ExprId; 4]>> = FxHashMap::default();
@@ -2518,7 +2518,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             }
 
             ExprNode::Num(nid) => {
-                coeff = q_mul(&coeff, arena.num(nid));
+                coeff *= arena.num(nid);
                 if coeff.is_zero() {
                     // 0 × rest: `nan` if any infinity/NaN is involved
                     // (already seen, still on the stack, or hidden in a
@@ -2637,7 +2637,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
         let mut combined_factors: SmallVec<[(ExprId, ExprId); 8]> = SmallVec::new();
         // Map: exponent ExprId → (product of bases as Ratio, indices consumed).
         // The product is formed only once a second base joins a group
-        // (`q_mul` is linear for integers; a lone radical pays nothing).
+        // (the product is linear for integers; a lone radical pays nothing).
         let mut exp_groups: FxHashMap<ExprId, (Q, usize)> = FxHashMap::default();
         let mut factor_used: SmallVec<[bool; 8]> = smallvec::smallvec![false; factors.len()];
 
@@ -2658,7 +2658,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
                 match exp_groups.entry(exp_id) {
                     std::collections::hash_map::Entry::Occupied(mut slot) => {
                         let entry = slot.get_mut();
-                        entry.0 = q_mul(&entry.0, &base_r);
+                        entry.0 *= &base_r;
                         entry.1 += 1;
                     }
                     std::collections::hash_map::Entry::Vacant(slot) => {
@@ -2744,7 +2744,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             // If the base is itself a numeric literal, absorb it into the
             // running coefficient instead of adding a second Num child.
             if let Some(val) = arena.as_num(base) {
-                coeff = q_mul(&coeff, val);
+                coeff *= val;
                 continue;
             }
             if singular(arena, base) {
@@ -2767,7 +2767,7 @@ pub(crate) fn canon_mul(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             // canon_pow may have fully evaluated to a number
             // (e.g. 2^3 → 8).  Absorb it into the coefficient.
             if let Some(val) = arena.as_num(pow_id) {
-                coeff = q_mul(&coeff, val);
+                coeff *= val;
                 continue;
             }
             if matches!(arena.node(pow_id), ExprNode::Mul(_)) || singular(arena, pow_id) {
@@ -3121,12 +3121,12 @@ fn handle_mul_with_zoo(
             }
             ExprNode::Neg(inner) => remaining.push(inner),
             ExprNode::Num(_) => {}
-            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Signed::is_negative) => {
+            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Rational::is_negative) => {
                 denominators.push(base);
             }
             ExprNode::Pow(base, e) if arena.is_zero_structural(base) => zero_exponents.push(e),
             // (0, or without a value, exactly where its base is: `H(i)²`)
-            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Signed::is_positive) => {
+            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Rational::is_positive) => {
                 factors.push(base);
             }
             _ => factors.push(id),
@@ -3200,7 +3200,7 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         && c.is_integer()
     {
         tracing::trace!("canon_pow: flattening Pow(Pow(a,b),c) → Pow(a,b*c)");
-        let product = q_mul(b, c);
+        let product = b * c;
         let prod_id = arena.intern_num(product);
         let prod_expr = arena.intern(ExprNode::Num(prod_id));
         return canon_pow(arena, inner_base, prod_expr);
@@ -3235,7 +3235,7 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         && let Some(exp_r) = arena.as_num(exp)
         && exp_r.is_integer()
     {
-        let n_i64: i64 = exp_r.to_integer().try_into().unwrap_or(i64::MAX);
+        let n_i64: i64 = exp_r.trunc().try_into().unwrap_or(i64::MAX);
         if n_i64.unsigned_abs() <= 10 && children.len() >= 2 {
             tracing::trace!(
                 n = n_i64,
@@ -3274,9 +3274,8 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         && let Some(exp_r) = arena.as_num(exp)
         && exp_r.is_integer()
     {
-        use num_integer::Integer;
-        let exp_int = exp_r.to_integer();
-        let four = BigInt::from(4);
+        let exp_int = exp_r.trunc();
+        let four = Integer::from(4);
         let remainder = exp_int.mod_floor(&four);
         let r: u32 = remainder.try_into().unwrap_or(0);
         // `mod_floor(4)` is 0..=3.
@@ -3295,11 +3294,10 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         let denom = exp_r.denom();
         let numer = exp_r.numer();
         // Check if denominator is 2 (i.e., exponent is n/2)
-        if *denom == BigInt::from(2) {
+        if *denom == 2 {
             // (-1)^(n/2) = I^n, then reduce I^n via mod-4
             let n = numer.clone();
-            let four = BigInt::from(4);
-            use num_integer::Integer;
+            let four = Integer::from(4);
             let remainder = n.mod_floor(&four);
             let r: u32 = (&remainder).try_into().unwrap_or(0);
             // `mod_floor(4)` is 0..=3.
@@ -3317,11 +3315,10 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         // e^{iπq}` for every rational `q`.  Up to 0.44 the exponent stayed,
         // and equal values had different forms (`(−1)^(−59/3)`, `(−1)^(1/3)`).
         if !exp_r.is_integer() {
-            use num_integer::Integer;
             let denom = denom.clone();
             let (whole, rest) = numer.div_mod_floor(&denom);
             if !whole.is_zero() {
-                let nid = arena.intern_num(Ratio::new(rest, denom));
+                let nid = arena.intern_num(Rational::from_parts(rest, denom));
                 let reduced = arena.intern(ExprNode::Num(nid));
                 let unit = canon_pow(arena, base, reduced);
                 return if whole.is_odd() {
@@ -3340,12 +3337,11 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
         && let Some(exp_r) = arena.as_num(exp)
         && !exp_r.is_integer()
     {
-        use num_integer::Integer;
         let denom = exp_r.denom().clone();
-        let two_denom = &denom * BigInt::from(2);
+        let two_denom = &denom * Integer::from(2);
         let (half_turns, rest) = exp_r.numer().div_mod_floor(&two_denom);
         if !half_turns.is_zero() {
-            let nid = arena.intern_num(Ratio::new(rest, denom));
+            let nid = arena.intern_num(Rational::from_parts(rest, denom));
             let reduced = arena.intern(ExprNode::Num(nid));
             let unit = canon_pow(arena, base, reduced);
             return if half_turns.is_odd() {
@@ -3361,7 +3357,7 @@ pub(crate) fn canon_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId 
     if let Some(base_r) = arena.as_num(base)
         && base_r.is_negative()
         && let Some(exp_r) = arena.as_num(exp)
-        && *exp_r == Ratio::new(1.into(), 2.into())
+        && *exp_r == Rational::from_parts(1.into(), 2.into())
     {
         // base is negative, exp is 1/2
         // result = i * |base|^(1/2)
@@ -3509,8 +3505,8 @@ fn special_atom_power(
     exp_class: Option<ValueClass>,
 ) -> Option<ExprId> {
     let e = arena.as_num(exp).cloned();
-    let positive = e.as_ref().is_some_and(Signed::is_positive);
-    let negative = e.as_ref().is_some_and(Signed::is_negative);
+    let positive = e.as_ref().is_some_and(Rational::is_positive);
+    let negative = e.as_ref().is_some_and(Rational::is_negative);
     match base {
         ValueClass::PosInf => match exp_class {
             _ if positive => Some(arena.infinity),
@@ -3522,8 +3518,8 @@ fn special_atom_power(
         },
         ValueClass::NegInf => match exp_class {
             // (−∞)^n → ±∞ by the parity of a positive integer n.
-            _ if positive && e.as_ref().is_some_and(Ratio::is_integer) => {
-                Some(if num_integer::Integer::is_even(&e?.to_integer()) {
+            _ if positive && e.as_ref().is_some_and(Rational::is_integer) => {
+                Some(if e?.trunc().is_even() {
                     arena.infinity
                 } else {
                     arena.neg_infinity
@@ -3612,7 +3608,7 @@ fn eval_numeric_pow(arena: &mut Arena, b: &Q, e: &Q) -> Option<ExprId> {
         return None;
     }
 
-    let exp_int: BigInt = e.to_integer();
+    let exp_int: Integer = e.trunc();
 
     // `(±1)^n` costs nothing whatever `n`: `1` or `(−1)^(n mod 2)` (SymPy
     // folds `(−1)**430587161543285117552609` to `−1`).  Before 0.37 an
@@ -3622,14 +3618,14 @@ fn eval_numeric_pow(arena: &mut Arena, b: &Q, e: &Q) -> Option<ExprId> {
         return Some(arena.one);
     }
     if *b == -Q::one() {
-        let odd = num_integer::Integer::is_odd(&exp_int);
+        let odd = exp_int.is_odd();
         return Some(if odd { arena.neg_one } else { arena.one });
     }
 
     // Guard: don't evaluate if exponent is too large.
     let max_exp = arena.config.max_pow_exponent as u64;
-    let abs_exp: BigInt = exp_int.abs();
-    if abs_exp > BigInt::from(max_exp) {
+    let abs_exp: Integer = exp_int.abs();
+    if abs_exp > max_exp {
         return None;
     }
 
@@ -3664,15 +3660,13 @@ fn eval_numeric_pow(arena: &mut Arena, b: &Q, e: &Q) -> Option<ExprId> {
     }
 
     // Compute |exp| power of numerator and denominator.
-    let numer: BigInt = b.numer().clone();
-    let denom: BigInt = b.denom().clone();
+    let numer: Integer = b.numer().clone();
+    let denom: Integer = b.denom().clone();
 
-    let pow_n: BigInt = NumPow::pow(numer, exp_u32);
-    let pow_d: BigInt = NumPow::pow(denom, exp_u32);
+    let pow_n: Integer = numer.pow(exp_u32);
+    let pow_d: Integer = denom.pow(exp_u32);
 
-    // `numerⁿ/denomⁿ` is in lowest terms already (`b` is): no gcd, which
-    // `Ratio::new` computes in time quadratic in the digits even when
-    // `denomⁿ = 1` (see `numeric::q_add`).
+    // `numerⁿ/denomⁿ` is in lowest terms already (`b` is): no gcd.
     let result = if exp_int.is_negative() {
         // b^(-n) = (denom^n) / (numer^n)
         if pow_n.is_zero() {
@@ -3680,12 +3674,12 @@ fn eval_numeric_pow(arena: &mut Arena, b: &Q, e: &Q) -> Option<ExprId> {
             return None;
         }
         if pow_n.is_negative() {
-            Ratio::new_raw(-pow_d, -pow_n)
+            Rational::new_raw_reduced(-pow_d, -pow_n)
         } else {
-            Ratio::new_raw(pow_d, pow_n)
+            Rational::new_raw_reduced(pow_d, pow_n)
         }
     } else {
-        Ratio::new_raw(pow_n, pow_d)
+        Rational::new_raw_reduced(pow_n, pow_d)
     };
 
     // Check the digit count doesn't exceed the guard.
@@ -3703,14 +3697,14 @@ fn eval_numeric_pow(arena: &mut Arena, b: &Q, e: &Q) -> Option<ExprId> {
 /// A lower bound on the decimal digits of `xⁿ`: an integer of `k ≥ 1` bits
 /// has at least `⌊(k − 1)·log₁₀ 2⌋ + 1` digits, and `xⁿ` at least
 /// `n·(k − 1) + 1` bits.
-fn min_pow_digits(x: &BigInt, n: u32) -> f64 {
+fn min_pow_digits(x: &Integer, n: u32) -> f64 {
     let bits = x.bits().saturating_sub(1) as f64 * f64::from(n);
     (bits * std::f64::consts::LOG10_2).floor() + 1.0
 }
 
 /// Would the integer power `xⁿ` certainly exceed the digit guard
 /// (`max_result_digits`, as [`eval_numeric_pow`] applies it)?
-fn pow_exceeds_digit_guard(arena: &Arena, x: &BigInt, n: u32) -> bool {
+fn pow_exceeds_digit_guard(arena: &Arena, x: &Integer, n: u32) -> bool {
     min_pow_digits(x, n) > arena.config.max_result_digits as f64 + 1.0
 }
 
@@ -3753,8 +3747,8 @@ fn canon_radical(
     }
 
     // Integer base n ≥ 2 from here on (n = 1 was folded by the caller).
-    let n = base_r.to_integer();
-    if n <= BigInt::one() {
+    let n = base_r.trunc();
+    if n <= Integer::one() {
         return None;
     }
 
@@ -3762,21 +3756,21 @@ fn canon_radical(
     if exp_r.is_negative() {
         let a = -exp_r.numer().clone();
         let b = exp_r.denom().clone();
-        let (k, s) = num_integer::Integer::div_rem(&a, &b);
+        let (k, s) = a.div_rem(&b);
         // Only when n^(k+1) folds to a number: otherwise both factors stay
         // powers of n, `mul` adds the exponents back to −a/b and this
         // recursed without end (`(37/5)^((387/5)^74)`, found by
         // `fuzz_parser` as a stack overflow).
-        if (&k + BigInt::one()) > BigInt::from(arena.config.max_pow_exponent) {
+        if (&k + Integer::one()) > arena.config.max_pow_exponent {
             return None;
         }
         tracing::trace!("canon_radical: rationalising negative fractional exponent");
         let pos_exp = {
-            let nid = arena.intern_num(Ratio::new(&b - &s, b.clone()));
+            let nid = arena.intern_num(Rational::from_parts(&b - &s, b.clone()));
             arena.intern(ExprNode::Num(nid))
         };
         let int_exp = {
-            let nid = arena.intern_num(Ratio::from_integer(-(k + BigInt::one())));
+            let nid = arena.intern_num(Rational::from(-(k + Integer::one())));
             arena.intern(ExprNode::Num(nid))
         };
         let coeff = canon_pow(arena, base, int_exp);
@@ -3810,9 +3804,10 @@ fn canon_radical(
         {
             let k = a / b;
             let s = a % b;
-            let integer_part = arena.big_int(NumPow::pow(n.clone(), k));
+            let integer_part = arena.big_int(n.pow(k));
             let frac_exp = {
-                let nid = arena.intern_num(Ratio::new(BigInt::from(s), BigInt::from(b)));
+                let nid =
+                    arena.intern_num(Rational::from_parts(Integer::from(s), Integer::from(b)));
                 arena.intern(ExprNode::Num(nid))
             };
             let radical = arena.intern(ExprNode::Pow(base, frac_exp));
@@ -3825,7 +3820,7 @@ fn canon_radical(
         return None;
     }
     tracing::trace!("canon_radical: extracted perfect power factor");
-    let outside_pow = NumPow::pow(outside, a);
+    let outside_pow = outside.pow(a);
     let outside_expr = arena.big_int(outside_pow);
     if inside.is_one() {
         return Some(outside_expr);
@@ -3858,7 +3853,7 @@ const RADICAL_MEMO_CAPACITY: usize = 256;
 
 /// A squarefree decomposition `(parts, cofactor)` as returned by
 /// [`crate::domains::ntheory::squarefree_parts_bounded`].
-type RadicalParts = (Vec<(BigInt, u32)>, BigInt);
+type RadicalParts = (Vec<(Integer, u32)>, Integer);
 
 thread_local! {
     /// Squarefree decompositions of the integers whose radicals were
@@ -3871,7 +3866,7 @@ thread_local! {
     /// integers one 73-bit cofactor 45 times (~0.75 s).  The decomposition is a pure
     /// function of the integer, so a warm entry is exactly what a cold
     /// computation returns and canonical forms do not depend on the memo.
-    static RADICAL_PARTS: std::cell::RefCell<FxHashMap<BigInt, std::rc::Rc<RadicalParts>>> =
+    static RADICAL_PARTS: std::cell::RefCell<FxHashMap<Integer, std::rc::Rc<RadicalParts>>> =
         std::cell::RefCell::new(FxHashMap::default());
 
     /// [`split_perfect_power`]`(n, k) = (outside, inside)` of the integers
@@ -3882,11 +3877,11 @@ thread_local! {
 }
 
 /// The memo behind [`split_perfect_power`]: `(n, k) → (outside, inside)`.
-type RadicalSplits = FxHashMap<(BigInt, u32), std::rc::Rc<(BigInt, BigInt)>>;
+type RadicalSplits = FxHashMap<(Integer, u32), std::rc::Rc<(Integer, Integer)>>;
 
 /// [`crate::domains::ntheory::squarefree_parts_bounded`] of `n > 1` at
 /// [`RADICAL_FACTOR_MAX_BITS`], through the thread's memo.
-fn radical_parts(n: &BigInt) -> std::rc::Rc<RadicalParts> {
+fn radical_parts(n: &Integer) -> std::rc::Rc<RadicalParts> {
     let compute = || {
         std::rc::Rc::new(crate::domains::ntheory::squarefree_parts_bounded(
             n,
@@ -3937,9 +3932,9 @@ fn radical_parts(n: &BigInt) -> std::rc::Rc<RadicalParts> {
 /// - `split_perfect_power(12, 2)` → `(2, 3)` because 12 = 2²·3
 /// - `split_perfect_power(8, 3)`  → `(2, 1)` because 8 = 2³
 /// - `split_perfect_power(7, 2)`  → `(1, 7)` (7 is square-free)
-pub(crate) fn split_perfect_power(n: &BigInt, k: u32) -> (BigInt, BigInt) {
-    if k < 2 || *n <= BigInt::one() {
-        return (BigInt::one(), n.clone());
+pub(crate) fn split_perfect_power(n: &Integer, k: u32) -> (Integer, Integer) {
+    if k < 2 || *n <= Integer::one() {
+        return (Integer::one(), n.clone());
     }
     if n.bits() <= RADICAL_MEMO_MIN_BITS {
         return split_perfect_power_uncached(n, k);
@@ -3968,26 +3963,26 @@ pub(crate) fn split_perfect_power(n: &BigInt, k: u32) -> (BigInt, BigInt) {
 }
 
 /// [`split_perfect_power`] without the memo.
-fn split_perfect_power_uncached(n: &BigInt, k: u32) -> (BigInt, BigInt) {
+fn split_perfect_power_uncached(n: &Integer, k: u32) -> (Integer, Integer) {
     // The exact root is a Newton iteration of full-size divisions
     // (quadratic in the digits): skipped when residues rule a `k`-th power
     // out, as they do for all but a few non-powers.
     if crate::domains::ntheory::may_be_kth_power(n, k) {
-        let root = n.nth_root(k);
-        if NumPow::pow(root.clone(), k) == *n {
-            return (root, BigInt::one());
+        let root = n.trunc_root(k);
+        if root.pow(k) == *n {
+            return (root, Integer::one());
         }
     }
     let parts = radical_parts(n);
     let (pieces, cofactor) = &*parts;
-    let mut outside = BigInt::one();
+    let mut outside = Integer::one();
     let mut inside = cofactor.clone();
     for (d, e) in pieces {
         if *e >= k {
-            outside *= NumPow::pow(d.clone(), e / k);
+            outside *= d.pow(e / k);
         }
         if e % k > 0 {
-            inside *= NumPow::pow(d.clone(), e % k);
+            inside *= d.pow(e % k);
         }
     }
     (outside, inside)
@@ -5002,7 +4997,7 @@ mod tests {
     #[test]
     fn split_perfect_power_basic() {
         let sp = |n: i64, k: u32| {
-            let (o, i) = split_perfect_power(&BigInt::from(n), k);
+            let (o, i) = split_perfect_power(&Integer::from(n), k);
             (o.try_into().unwrap_or(-1i64), i.try_into().unwrap_or(-1i64))
         };
         assert_eq!(sp(12, 2), (2, 3));
@@ -5020,15 +5015,15 @@ mod tests {
     #[test]
     fn split_perfect_power_leaves_large_composite_alone() {
         // (10^20 + 39)(10^20 + 5559) · 4: only the 2² is pulled out.
-        let n = BigInt::parse_bytes(b"40000000000000002239200000000000000867204", 10).unwrap();
+        let n = Integer::from_str_radix("40000000000000002239200000000000000867204", 10).unwrap();
         let (o, i) = split_perfect_power(&n, 2);
-        assert_eq!(o, BigInt::from(2));
+        assert_eq!(o, Integer::from(2));
         assert_eq!(&i * 4, n);
         // but an exact square of a huge prime is still recognised.
-        let p = BigInt::parse_bytes(b"10000000000000000051", 10).unwrap();
+        let p = Integer::from_str_radix("10000000000000000051", 10).unwrap();
         let (o, i) = split_perfect_power(&(&p * &p * 3), 2);
         assert_eq!(o, p);
-        assert_eq!(i, BigInt::from(3));
+        assert_eq!(i, Integer::from(3));
     }
 
     /// `split_perfect_power(n, k)` as of 0.28.0, from the full bounded
@@ -5036,22 +5031,22 @@ mod tests {
     /// squarefree decomposition must reproduce exactly (canonical forms are
     /// pinned byte for byte).
     fn split_perfect_power_by_factorint(
-        n: &BigInt,
+        n: &Integer,
         k: u32,
-        (factors, cofactor): &(Vec<(BigInt, u32)>, BigInt),
-    ) -> (BigInt, BigInt) {
-        let root = n.nth_root(k);
-        if NumPow::pow(root.clone(), k) == *n {
-            return (root, BigInt::one());
+        (factors, cofactor): &(Vec<(Integer, u32)>, Integer),
+    ) -> (Integer, Integer) {
+        let root = n.trunc_root(k);
+        if root.pow(k) == *n {
+            return (root, Integer::one());
         }
-        let mut outside = BigInt::one();
+        let mut outside = Integer::one();
         let mut inside = cofactor.clone();
         for (p, e) in factors {
             if *e >= k {
-                outside *= NumPow::pow(p.clone(), e / k);
+                outside *= p.pow(e / k);
             }
             if e % k > 0 {
-                inside *= NumPow::pow(p.clone(), e % k);
+                inside *= p.pow(e % k);
             }
         }
         (outside, inside)
@@ -5065,10 +5060,10 @@ mod tests {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            let offset = BigInt::from(state) % (BigInt::one() << (bits - 2));
-            nextprime((BigInt::one() << (bits - 1)) + offset)
+            let offset = Integer::from(state) % (Integer::one() << (bits - 2));
+            nextprime((Integer::one() << (bits - 1)) + offset)
         };
-        let mut inputs: Vec<BigInt> = Vec::new();
+        let mut inputs: Vec<Integer> = Vec::new();
         for _ in 0..4 {
             let (a, b, c) = (prime(17), prime(24), prime(33));
             let (d, e) = (prime(40), prime(44));
@@ -5077,7 +5072,7 @@ mod tests {
                 &a * &b,
                 &a * &a * &b,
                 &a * &b * &b * 12,
-                NumPow::pow(&a, 3u32) * &b,
+                a.pow(3u32) * &b,
                 &a * &b * &c,
                 &c * &c * &a * 45,
                 (&a * &b).pow(2u32) * &c,
@@ -5087,7 +5082,7 @@ mod tests {
                 &c * &c * 7,
                 &big * 3,
                 &big * &big * 3,
-                NumPow::pow(&big, 3u32) * 4,
+                big.pow(3u32) * 4,
                 &c * &c * &big,
                 prime(90),
                 prime(90) * &a * &a,

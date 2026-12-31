@@ -7,6 +7,7 @@
 //! `solve` and `count_roots`, and mpmath's `findroot` for the real roots of
 //! the Lambert-type equations.
 
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 fn dec(ctx: &Context, s: &str, digits: u32) -> Result<String, SymplexError> {
@@ -564,12 +565,12 @@ fn unsupported_nodes_say_so() {
 /// `Σ cᵢ xⁱ` with `cᵢ = ±(7919^(i+13) mod 10^digits)`, signs `(−1)^{i(i+1)/2}`.
 fn family_a(ctx: &Context, degree: u32, digits: u32) -> Ex {
     let x = ctx.symbol("x");
-    let modulus = num_bigint::BigInt::from(10).pow(digits);
+    let modulus = Integer::from(10).pow(digits);
     let mut f = ctx.int(0);
     for i in 0..=degree {
-        let c = num_bigint::BigInt::from(7919).pow(i + 13) % &modulus;
+        let c = Integer::from(7919).pow(i + 13) % &modulus;
         let c = if (i * (i + 1) / 2) % 2 == 1 { -c } else { c };
-        f = &f + ctx.from_bigint(c) * x.powi(i64::from(i));
+        f = &f + ctx.from_integer(c) * x.powi(i64::from(i));
     }
     f
 }
@@ -609,10 +610,10 @@ fn isolation_under_a_huge_root_bound() {
     let mut f = ctx.int(1);
     let mut roots: Vec<Ex> = Vec::new();
     for i in 0u32..20 {
-        let a = num_bigint::BigInt::from(3).pow(i + 40) % num_bigint::BigInt::from(10).pow(20);
+        let a = Integer::from(3).pow(i + 40) % Integer::from(10).pow(20);
         let a = if i % 2 == 1 { -a } else { a };
-        let b = num_bigint::BigInt::from(7).pow(i + 11) % num_bigint::BigInt::from(10).pow(10) + 1;
-        let (a, b) = (ctx.from_bigint(a), ctx.from_bigint(b));
+        let b = Integer::from(7).pow(i + 11) % Integer::from(10).pow(10) + 1;
+        let (a, b) = (ctx.from_integer(a), ctx.from_integer(b));
         roots.push(&a / &b);
         f = &f * (&b * &x - &a);
     }

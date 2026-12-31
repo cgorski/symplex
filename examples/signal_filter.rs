@@ -100,7 +100,7 @@ fn main() {
     // ── 4. Build symbolic filter and generate code ──────────────────
     //
     // Use exact rationals for the coefficients — symplex keeps
-    // everything in Ratio<BigInt>, so 1/21 is exact, not 0.047619...
+    // everything in `Rational`, so 1/21 is exact, not 0.047619...
 
     println!("\n--- Symbolic Filter Expression ---");
 

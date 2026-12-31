@@ -3,8 +3,6 @@
 //! evolution, least-squares polynomial fitting (float and exact) and the
 //! `Ex` conveniences built on `compile`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use std::cell::Cell;
 use std::f64::consts::PI;
 use std::time::Duration;
@@ -16,9 +14,10 @@ use symplex::optimize::{
 use symplex::prelude::*;
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::{Integer, Rational};
 
-fn q(p: i64, d: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(d))
+fn q(p: i64, d: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(d)).unwrap()
 }
 
 fn rosenbrock(p: &[f64]) -> f64 {
@@ -961,7 +960,7 @@ fn eval_poly_horner() {
 #[test]
 fn poly_fit_exact_recovers_rational_quadratic() {
     // y = x²/3 − x/2 + 1/7 at x = −2, −1, 0, 1, 2, 3.
-    let pts: Vec<(Ratio<BigInt>, Ratio<BigInt>)> = (-2..=3)
+    let pts: Vec<(Rational, Rational)> = (-2..=3)
         .map(|i| {
             let x = q(i, 1);
             let y = &x * &x * q(1, 3) - &x * q(1, 2) + q(1, 7);
@@ -1012,11 +1011,9 @@ fn poly_fit_exact_inconsistent_data_is_exact_projection() {
     let c1 = (&n * &sxy - &sx * &sy) / &det;
     assert_eq!(c, vec![c0, c1]);
     // Residual is orthogonal to the columns 1 and x — exactly.
-    let r: Vec<Ratio<BigInt>> = pts.iter().map(|(x, y)| y - (&c[0] + &c[1] * x)).collect();
-    assert!(
-        r.iter().sum::<Ratio<BigInt>>().is_integer() && r.iter().sum::<Ratio<BigInt>>() == q(0, 1)
-    );
-    let s1: Ratio<BigInt> = r.iter().zip(&pts).map(|(ri, (x, _))| ri * x).sum();
+    let r: Vec<Rational> = pts.iter().map(|(x, y)| y - (&c[0] + &c[1] * x)).collect();
+    assert!(r.iter().sum::<Rational>().is_integer() && r.iter().sum::<Rational>() == q(0, 1));
+    let s1: Rational = r.iter().zip(&pts).map(|(ri, (x, _))| ri * x).sum();
     assert_eq!(s1, q(0, 1));
 }
 

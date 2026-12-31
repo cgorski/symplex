@@ -11,13 +11,10 @@
 //! This is a specialized expansion method, separate from `simplify`
 //! because it makes expressions larger (not simpler).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::One;
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
 /// Expand trigonometric functions with composite arguments (the public
 /// `expand_trig`): [`expand_trig_raw`], keeping the value of an expression
@@ -188,7 +185,7 @@ fn integer_multiple(arena: &Arena, inner: ExprId) -> Option<(i64, ExprId)> {
     if !n_ratio.is_integer() {
         return None;
     }
-    let n_int: i64 = n_ratio.to_integer().try_into().ok()?;
+    let n_int: i64 = n_ratio.trunc().try_into().ok()?;
     (2..=20).contains(&n_int).then_some((n_int, children[1]))
 }
 
@@ -209,14 +206,14 @@ fn de_moivre(arena: &mut Arena, n: i64, arg: ExprId, odd_powers: bool) -> ExprId
     let arg = expand_trig_raw(arena, arg);
     let sin_x = arena.sin(arg);
     let cos_x = arena.cos(arg);
-    let mut binom = BigInt::one(); // C(n, k), updated incrementally
+    let mut binom = Integer::one(); // C(n, k), updated incrementally
     // `2 ≤ n ≤ 20` (`integer_multiple`); the capacity is a hint.
     let mut terms = Vec::with_capacity(
         crate::base::cast::clamped_len(n, crate::base::cast::MAX_TERMS).div_ceil(2),
     );
     for k in 0..=n {
         if k > 0 {
-            binom = binom * BigInt::from(n - k + 1) / BigInt::from(k);
+            binom = binom * Integer::from(n - k + 1) / Integer::from(k);
         }
         if (k % 2 == 1) != odd_powers {
             continue;
@@ -228,7 +225,7 @@ fn de_moivre(arena: &mut Arena, n: i64, arg: ExprId, odd_powers: bool) -> ExprId
         } else {
             binom.clone()
         };
-        let coeff_id = arena.num_ratio(Ratio::from_integer(coeff));
+        let coeff_id = arena.num_ratio(Rational::from(coeff));
         let cos_pow = arena.int(n - k);
         let sin_pow = arena.int(k);
         let cos_part = arena.pow(cos_x, cos_pow);

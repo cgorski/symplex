@@ -10,9 +10,6 @@
 mod formula;
 
 use self::formula::Formula;
-use num_integer::Integer as _;
-use num_rational::Ratio;
-use num_traits::{One as _, Signed as _, ToPrimitive as _, Zero as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
@@ -27,19 +24,96 @@ use crate::base::arena::Arena;
 use crate::base::dimension::{DimValue, Style, write};
 use crate::base::errors::{LimitKind, SymplexError};
 use crate::base::node::{ExprId, ExprNode};
-use crate::base::numeric::Q;
+use crate::base::numeric::{Q, gcd_u64};
 use crate::base::symbol::describe_dimension;
 use crate::base::truth::Truth;
 use crate::base::walk::{self, Binder};
 use crate::domains::exact_matrix::QMatrix;
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Dimensions with exact powers
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// A power of a base quantity.  Numerator and denominator stay below
-/// [`MAX_PART`], so a sum or a product of two of them fits.
-type Power = Ratio<i64>;
+/// A power of a base quantity, in lowest terms with a positive denominator.
+/// Numerator and denominator stay below [`MAX_PART`], so a sum or a product of
+/// two of them fits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Power {
+    numer: i64,
+    denom: i64,
+}
+
+impl Power {
+    /// `numer/denom` for `denom > 0`.
+    fn new(numer: i64, denom: i64) -> Self {
+        let g = i64::try_from(gcd_u64(numer.unsigned_abs(), denom.unsigned_abs())).unwrap_or(1);
+        Power {
+            numer: numer / g,
+            denom: denom / g,
+        }
+    }
+
+    fn from_integer(numer: i64) -> Self {
+        Power { numer, denom: 1 }
+    }
+
+    fn zero() -> Self {
+        Power::from_integer(0)
+    }
+
+    fn one() -> Self {
+        Power::from_integer(1)
+    }
+
+    fn is_zero(self) -> bool {
+        self.numer == 0
+    }
+
+    fn is_one(self) -> bool {
+        self == Power::one()
+    }
+
+    fn is_integer(self) -> bool {
+        self.denom == 1
+    }
+}
+
+impl std::ops::Neg for Power {
+    type Output = Power;
+    fn neg(self) -> Power {
+        Power {
+            numer: -self.numer,
+            denom: self.denom,
+        }
+    }
+}
+
+impl std::ops::Add for Power {
+    type Output = Power;
+    fn add(self, b: Power) -> Power {
+        Power::new(
+            self.numer * b.denom + b.numer * self.denom,
+            self.denom * b.denom,
+        )
+    }
+}
+
+impl std::ops::Mul for Power {
+    type Output = Power;
+    fn mul(self, b: Power) -> Power {
+        Power::new(self.numer * b.numer, self.denom * b.denom)
+    }
+}
+
+impl std::fmt::Display for Power {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.denom {
+            1 => write!(f, "{}", self.numer),
+            _ => write!(f, "{}/{}", self.numer, self.denom),
+        }
+    }
+}
 
 const MAX_PART: i64 = 1 << 30;
 
@@ -48,13 +122,16 @@ const MAX_PART: i64 = 1 << 30;
 const MAX_OPEN: usize = 1_000;
 
 fn bounded(power: Power) -> Option<Power> {
-    (power.numer().abs() <= MAX_PART && *power.denom() <= MAX_PART).then_some(power)
+    (power.numer.abs() <= MAX_PART && power.denom <= MAX_PART).then_some(power)
 }
 
 fn to_power(q: &Q) -> Option<Power> {
     let (numer, denom) = (q.numer().to_i64()?, q.denom().to_i64()?);
     // Bounded before anything is computed with it; `Q` is in lowest terms.
-    bounded(Ratio::new_raw(numer.max(-i64::MAX), denom))
+    bounded(Power {
+        numer: numer.max(-i64::MAX),
+        denom,
+    })
 }
 
 /// The powers of the seven base quantities, in the order of [`DimValue`].
@@ -69,7 +146,7 @@ impl Default for Powers {
 
 impl Powers {
     fn of(dim: DimValue) -> Self {
-        Powers(dim.0.map(|halves| Ratio::new(i64::from(halves), 2)))
+        Powers(dim.0.map(|halves| Power::new(i64::from(halves), 2)))
     }
 
     fn is_none(&self) -> bool {
@@ -88,11 +165,11 @@ impl Powers {
     fn halves(&self) -> Option<DimValue> {
         let mut out = [0i8; 7];
         for (half, power) in out.iter_mut().zip(&self.0) {
-            let doubled = power * Power::from_integer(2);
-            *half = doubled
-                .is_integer()
-                .then(|| doubled.to_integer())?
-                .to_i8()?;
+            let doubled = *power * Power::from_integer(2);
+            if !doubled.is_integer() {
+                return None;
+            }
+            *half = i8::try_from(doubled.numer).ok()?;
         }
         Some(DimValue(out))
     }
@@ -1414,11 +1491,11 @@ impl<'a> Pass<'a> {
 /// known as well, for a [`Context::physical_constant`].
 fn library_constant(arena: &Arena, name: &str, value: ExprId) -> Option<DimValue> {
     let (number, pi) = rational_and_pi(arena, value)?;
-    let ten = Q::from_integer(10.into());
+    let ten = Q::from(10);
     let is_worth_it = |unit: &AnyUnit| {
         unit.single_part().is_some_and(|p| {
             i64::from(p.pi) == pi
-                && Q::new(p.num.into(), p.den.into()) * ten.pow(p.ten.into()) == number
+                && Q::from_parts(p.num.into(), p.den.into()) * ten.powi(p.ten.into()) == number
         })
     };
     let symbols = match name {
@@ -1445,7 +1522,7 @@ fn rational_and_pi(arena: &Arena, value: ExprId) -> Option<(Q, i64)> {
             ExprNode::Pi => pi += 1,
             ExprNode::Pow(base, power) if matches!(arena.node(*base), ExprNode::Pi) => {
                 let power = arena.as_num(*power).filter(|p| p.is_integer())?;
-                pi += power.to_i64()?;
+                pi += power.trunc().to_i64()?;
             }
             _ => number *= arena.as_num(factor)?,
         }
@@ -1746,11 +1823,11 @@ pub fn find_exponents(lhs: &Ex, rhs: &Ex, unknowns: &[&Ex]) -> Result<Exponents,
     let mut unique = true;
     let mut values = Vec::with_capacity(ids.len());
     for (number, terms) in solution {
-        let mut value = ctx.from_ratio(number);
+        let mut value = ctx.from_rational(number);
         for (times, factors) in terms {
             unique &= !factors.iter().any(|f| ids.contains(f));
             let product = factors.iter().map(|&f| ctx.make_ex(f));
-            value += product.fold(ctx.from_ratio(times), |p, f| p * f);
+            value += product.fold(ctx.from_rational(times), |p, f| p * f);
         }
         values.push(value);
     }
@@ -1799,7 +1876,7 @@ fn solve_exponents(unknowns: &[ExprId], equations: &[Form]) -> Option<Option<Vec
         }
     }
     let n = unknowns.len();
-    let wide = |p: Power| Q::new((*p.numer()).into(), (*p.denom()).into());
+    let wide = |p: Power| Q::from_parts(p.numer.into(), p.denom.into());
     // The unknowns, and on the other side the numbers and the other
     // exponents.
     let mut rows = Vec::with_capacity(7 * equations.len());
@@ -1911,7 +1988,7 @@ pub fn dimensionless_groups(quantities: &[&Ex]) -> Result<Vec<Ex>, SymplexError>
         .fixed_powers(&ids)
         .map_err(|trouble| trouble.into_error(OPERATION))?;
     drop(inner);
-    let wide = |p: Power| Q::new((*p.numer()).into(), (*p.denom()).into());
+    let wide = |p: Power| Q::from_parts(p.numer.into(), p.denom.into());
     let matrix = QMatrix::from_fn(7, ids.len(), |base, at| wide(columns[at].0[base]))?;
     let ctx = first.context();
     let mut groups = Vec::new();
@@ -1920,14 +1997,12 @@ pub fn dimensionless_groups(quantities: &[&Ex]) -> Result<Vec<Ex>, SymplexError>
         // Whole numbers without a common divisor, the first of them positive.
         let below = powers
             .iter()
-            .fold(num_bigint::BigInt::one(), |lcm, p| lcm.lcm(p.denom()));
+            .fold(Integer::one(), |lcm, p| lcm.lcm(p.denom()));
         let whole: Vec<_> = powers
             .iter()
-            .map(|p| (*p * Q::from_integer(below.clone())).to_integer())
+            .map(|p| (*p * Q::from(below.clone())).trunc())
             .collect();
-        let mut divisor = whole
-            .iter()
-            .fold(num_bigint::BigInt::zero(), |gcd, p| gcd.gcd(p));
+        let mut divisor = whole.iter().fold(Integer::zero(), |gcd, p| gcd.gcd(p));
         if whole
             .iter()
             .find(|p| !p.is_zero())

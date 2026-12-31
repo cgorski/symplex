@@ -14,13 +14,12 @@ use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 use crate::transforms::eval;
 use crate::transforms::evalf;
 use crate::transforms::inequalities::Relation;
 use crate::transforms::solve;
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
+use num_traits::ToPrimitive as _;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // continuous_domain
@@ -72,16 +71,12 @@ fn compute_node_constraint(arena: &mut Arena, node: &ExprNode, var: ExprId) -> O
 
             // Check if exponent is negative → exclude zeros of base
             if let Some(r) = arena.as_num(exp).cloned() {
-                use num_traits::Signed;
                 if r.is_negative() {
                     // base ≠ 0  →  ℝ \ {zeros of base}
                     return Some(domain_exclude_zeros(arena, base, var));
                 }
                 // Check if exponent is 1/2 (sqrt) → require base ≥ 0
-                let half = num_rational::Ratio::new(
-                    num_bigint::BigInt::from(1),
-                    num_bigint::BigInt::from(2),
-                );
+                let half = Rational::from_parts(Integer::from(1), Integer::from(2));
                 if r == half {
                     return solve_ge_zero(arena, base, var);
                 }
@@ -501,7 +496,7 @@ fn push_point(arena: &mut Arena, point: ExprId, kind: BreakKind, scan: &mut Brea
                 ExprNode::Pow(b, e) => {
                     if let Some(r) = arena.as_num(e)
                         && !r.is_integer()
-                        && num_integer::Integer::is_even(r.denom())
+                        && r.denom().is_even()
                         && Truth::from(cache.query(
                             arena,
                             b,
@@ -573,11 +568,11 @@ fn push_trig_zeros(
     for k in ks {
         // x = ((k + d)·π − β)/α.
         let k_d = if half {
-            Ratio::new(BigInt::from(2) * &k + 1, BigInt::from(2))
+            Rational::from_parts(Integer::from(2) * &k + 1, Integer::from(2))
         } else {
-            Ratio::from_integer(k)
+            Rational::from(k)
         };
-        let t_f64 = num_traits::ToPrimitive::to_f64(&k_d).map(|t| t * std::f64::consts::PI);
+        let t_f64 = Some(k_d.to_f64() * std::f64::consts::PI);
         let k_ex = arena.num_ratio(k_d);
         let k_pi = arena.mul(&[k_ex, pi]);
         let num = arena.sub(k_pi, lin.intercept);
@@ -612,7 +607,7 @@ fn family_indices(
     range: ScanRange,
     to_t: impl Fn(&mut Arena, ExprId) -> ExprId,
     scan: &mut BreakScan,
-) -> Option<Vec<BigInt>> {
+) -> Option<Vec<Integer>> {
     if arena.is_zero_structural(lin.slope) {
         return None;
     }
@@ -634,7 +629,7 @@ fn family_indices(
     );
     // Integers between t(a) and t(b), in whichever order they are.
     let (mut k, last) = (ca.min(cb), fa.max(fb));
-    if &last - &k >= BigInt::from(MAX_FAMILY_POINTS) {
+    if &last - &k >= MAX_FAMILY_POINTS {
         scan.crowded = true;
         return None;
     }
@@ -649,7 +644,7 @@ fn family_indices(
 /// `⌊t⌋` (`ceiling`: `⌈t⌉`) of the real constant `t`, certified (`eval`'s
 /// integer part of a constant: exact, or the integer its certified value
 /// lies strictly inside); `None` when it does not settle.
-fn integer_part(arena: &mut Arena, t: ExprId, ceiling: bool) -> Option<BigInt> {
+fn integer_part(arena: &mut Arena, t: ExprId, ceiling: bool) -> Option<Integer> {
     let node = if ceiling {
         arena.ceiling(t)
     } else {
@@ -659,7 +654,7 @@ fn integer_part(arena: &mut Arena, t: ExprId, ceiling: bool) -> Option<BigInt> {
     arena
         .as_num(n)
         .filter(|r| r.is_integer())
-        .map(|r| r.to_integer())
+        .map(|r| r.trunc())
 }
 
 /// The slope and intercept of `lin` as `f64`s, when both evaluate.
@@ -789,11 +784,10 @@ fn split_term_power(arena: &mut Arena, term: ExprId, var: ExprId) -> Option<(usi
             if !r.is_integer() {
                 return None;
             }
-            use num_traits::{Signed, ToPrimitive};
             if r.is_negative() {
                 return None;
             }
-            let k = r.to_integer().to_usize()?;
+            let k = r.trunc().to_usize()?;
             Some((k, arena.one()))
         }
         ExprNode::Mul(children) => {
@@ -852,7 +846,6 @@ fn breakpoints_of_node(
                 return;
             }
             let matters = if let Some(r) = arena.as_num(exp).cloned() {
-                use num_traits::Signed;
                 r.is_negative() || !r.is_integer()
             } else {
                 // Symbolic exponent: assume it can be negative.
@@ -905,7 +898,7 @@ fn breakpoints_of_node(
                 return;
             }
             push_integer_family(arena, inner, var, range, Singular, scan, |n| {
-                !num_traits::Signed::is_positive(n)
+                !n.is_positive()
             });
         }
 
@@ -1003,7 +996,7 @@ fn push_integer_family(
     range: Option<ScanRange>,
     kind: BreakKind,
     scan: &mut BreakScan,
-    keep: impl Fn(&BigInt) -> bool,
+    keep: impl Fn(&Integer) -> bool,
 ) {
     let (Some(lin), Some(range)) = (linear_coeffs_exact(arena, inner, var), range) else {
         scan.complete = false;
@@ -1018,12 +1011,12 @@ fn push_integer_family(
         if !keep(&n) {
             continue;
         }
-        let n_f64 = num_traits::ToPrimitive::to_f64(&n);
-        let n_ex = arena.num_ratio(Ratio::from_integer(n));
+        let n_f64 = n.to_f64();
+        let n_ex = arena.num_ratio(Rational::from(n));
         let num = arena.sub(n_ex, lin.intercept);
         let point = arena.div(num, lin.slope);
         let point = eval::eval(arena, point);
-        let value = affine_point_f64(n_f64, lin_f).or_else(|| expr_to_f64(arena, point));
+        let value = affine_point_f64(Some(n_f64), lin_f).or_else(|| expr_to_f64(arena, point));
         scan.points.push(Breakpoint { point, value, kind });
     }
 }
@@ -1046,8 +1039,7 @@ pub(crate) fn expr_to_f64(arena: &mut Arena, expr: ExprId) -> Option<f64> {
     let evaled = eval::eval(arena, expr);
     // Try exact rational first
     if let Some(r) = arena.as_num(evaled).cloned() {
-        use num_traits::ToPrimitive;
-        return r.to_f64();
+        return Some(r.to_f64());
     }
     // Fall back to numerical evaluation
     evalf::const_value(arena, evaled, 16).ok()?.to_f64()
@@ -1159,8 +1151,7 @@ fn extract_linear_coefficient(arena: &Arena, expr: ExprId, var: ExprId) -> Optio
 /// Try to read a constant expression as an f64 from the arena (exact rational only).
 fn num_value(arena: &Arena, expr: ExprId) -> Option<f64> {
     if let Some(r) = arena.as_num(expr) {
-        use num_traits::ToPrimitive;
-        r.to_f64()
+        Some(r.to_f64())
     } else {
         match arena.node(expr) {
             ExprNode::Neg(inner) => num_value(arena, *inner).map(|v| -v),
@@ -1214,10 +1205,7 @@ pub(crate) fn continuity_scan(arena: &mut Arena, expr: ExprId, var: ExprId) -> C
                     continue;
                 }
                 let negative = match arena.as_num(exp) {
-                    Some(r) => {
-                        use num_traits::Signed;
-                        r.is_negative()
-                    }
+                    Some(r) => r.is_negative(),
                     None => Truth::from(assumptions.query(
                         arena,
                         exp,
@@ -1502,8 +1490,7 @@ fn as_trig_power(arena: &Arena, factor: ExprId) -> Option<(ExprId, TrigKind, i64
             if !r.is_integer() {
                 return None;
             }
-            use num_traits::ToPrimitive;
-            (*base, r.to_integer().to_i64()?)
+            (*base, r.trunc().to_i64()?)
         }
         _ => (factor, 1),
     };
@@ -1597,7 +1584,6 @@ fn lcm_periods(arena: &mut Arena, a: ExprId, b: ExprId) -> Option<ExprId> {
     let ratio = arena.div(a, b);
     let ratio = eval::eval(arena, ratio);
     let r = arena.as_num(ratio)?.clone();
-    use num_traits::Signed;
     if !r.is_positive() {
         return None;
     }
@@ -1681,10 +1667,7 @@ pub(crate) fn hidden_zero(
     use crate::base::arena::FactKey;
     use crate::base::truth::{Evidence, SignSet, Truth, Verdict};
     if let Some(r) = arena.as_num(c) {
-        return Verdict::new(
-            Truth::from_bool(num_traits::Zero::is_zero(r)),
-            Evidence::Exact,
-        );
+        return Verdict::new(Truth::from_bool(r.is_zero()), Evidence::Exact);
     }
     // Only symbol-free constants without unevaluated parts are memoised.
     if !walk::free_symbols(arena, c).is_empty() || walk::has_unevaluated(arena, c) {
@@ -1916,8 +1899,7 @@ impl Span {
 
     /// The integer `n`: exact up to `2⁵³`, the two floats around it
     /// beyond (`None` beyond the `f64` range).
-    fn of_integer(n: &BigInt) -> Option<Span> {
-        use num_traits::{Signed, ToPrimitive};
+    fn of_integer(n: &Integer) -> Option<Span> {
         /// The bits of an `f64` mantissa.
         const MANTISSA_BITS: u64 = 53;
         /// The largest exponent of an `f64` (`2¹⁰²³` is finite).
@@ -1945,7 +1927,7 @@ impl Span {
     }
 
     /// The rational `q`.
-    fn of_rational(q: &Ratio<BigInt>) -> Option<Span> {
+    fn of_rational(q: &Rational) -> Option<Span> {
         let n = Span::of_integer(q.numer())?;
         if q.is_integer() {
             return Some(n);
@@ -2156,7 +2138,6 @@ fn enclosure(arena: &mut Arena, c: ExprId) -> Option<Enclosure> {
                 EnclosedAs::Negation
             }
             ExprNode::Pow(b, e) => {
-                use num_traits::ToPrimitive;
                 let n = arena
                     .as_num(*e)
                     .filter(|q| q.is_integer())
@@ -2805,7 +2786,6 @@ const MAX_LOG_EXPONENT: i64 = 6;
 /// i·L`).  `c` unchanged otherwise.
 fn logs_combined(arena: &mut Arena, c: ExprId) -> ExprId {
     use crate::base::truth::SignSet;
-    use num_traits::{One, ToPrimitive};
     if !arena.is_symbol_free(c) || !matches!(arena.node(c), ExprNode::Add(_)) {
         return c;
     }
@@ -2851,13 +2831,13 @@ fn logs_combined(arena: &mut Arena, c: ExprId) -> ExprId {
     }
     let mut dropped: Vec<usize> = Vec::new();
     for (_, logs, indices) in groups.into_iter().filter(|g| g.1.len() >= 2) {
-        let d = logs.iter().fold(num_bigint::BigInt::one(), |d, (q, _)| {
-            num_integer::Integer::lcm(&d, q.denom())
-        });
+        let d = logs
+            .iter()
+            .fold(Integer::one(), |d, (q, _)| d.lcm(q.denom()));
         let mut factors: Vec<ExprId> = Vec::with_capacity(logs.len());
         for (q, a) in &logs {
-            let e = (q * crate::base::numeric::Q::from_integer(d.clone()))
-                .to_integer()
+            let e = (q * crate::base::numeric::Q::from(d.clone()))
+                .trunc()
                 .to_i64()
                 .filter(|e| e.abs() <= MAX_LOG_EXPONENT);
             let Some(e) = e else {
@@ -3056,7 +3036,7 @@ fn exact_pass(arena: &mut Arena, c: ExprId) -> ExprId {
             ExprNode::Pow(b, e)
                 if matches!(arena.node(*b), ExprNode::Add(_))
                     && arena.as_num(*e).is_some_and(|q| {
-                        *q == crate::base::numeric::Q::new(1.into(), 2.into())
+                        *q == crate::base::numeric::Q::from_parts(1.into(), 2.into())
                     }) =>
             {
                 sqrt_of_squares(arena, *b).unwrap_or(r)
@@ -3190,11 +3170,10 @@ fn special_function_rewrite(
     z: ExprId,
 ) -> Option<ExprId> {
     use crate::base::libfn::LibFn;
-    use num_traits::ToPrimitive;
     let n = arena
         .as_num(order)
         .filter(|q| q.is_integer())?
-        .to_integer()
+        .trunc()
         .to_i64()?;
     if n.abs() > MAX_SPECIAL_ORDER {
         return None;
@@ -3203,13 +3182,15 @@ fn special_function_rewrite(
         LibFn::ExpInt if n <= 0 => {
             let m = -n;
             let mut terms: Vec<ExprId> = Vec::new();
-            let mut factorial = num_bigint::BigInt::from(1);
+            let mut factorial = Integer::from(1);
             for k in 0..=m {
                 if k > 0 {
                     factorial *= k;
                 }
-                let inv =
-                    arena.num_ratio(crate::base::numeric::Q::new(1.into(), factorial.clone()));
+                let inv = arena.num_ratio(crate::base::numeric::Q::from_parts(
+                    1.into(),
+                    factorial.clone(),
+                ));
                 let k = arena.int(k);
                 let zk = arena.pow(z, k);
                 terms.push(arena.mul(&[inv, zk]));
@@ -3232,7 +3213,7 @@ fn special_function_rewrite(
             let (coeff, _) = arena.as_coeff_term(z);
             // Jₙ(−z) = (−1)ⁿ Jₙ(z), likewise Iₙ; not Yₙ, Kₙ (a cut on (−∞, 0]).
             let entire = matches!(lib, LibFn::BesselJ | LibFn::BesselI);
-            let z = if entire && num_traits::Signed::is_negative(&coeff) {
+            let z = if entire && coeff.is_negative() {
                 if n % 2 != 0 {
                     sign = -sign;
                 }
@@ -3337,9 +3318,7 @@ fn sqrt_of_squares(arena: &mut Arena, b: ExprId) -> Option<ExprId> {
     use crate::base::assumptions::{AssumptionCache, Props};
     let (content, factors) = crate::simplify::factor::factor_list(arena, b, None);
     if factors.iter().all(|&(_, m)| m < 2)
-        || !arena
-            .as_num(content)
-            .is_some_and(num_traits::Signed::is_positive)
+        || !arena.as_num(content).is_some_and(Rational::is_positive)
     {
         return None;
     }
@@ -3376,10 +3355,7 @@ fn has_quotient(arena: &Arena, e: ExprId) -> bool {
         .into_iter()
         .any(|id| match arena.node(id) {
             ExprNode::Pow(b, n) => {
-                !arena.node(*b).is_atom()
-                    && arena
-                        .as_num(*n)
-                        .is_some_and(num_traits::Signed::is_negative)
+                !arena.node(*b).is_atom() && arena.as_num(*n).is_some_and(Rational::is_negative)
             }
             _ => false,
         })
@@ -3390,7 +3366,6 @@ fn has_quotient(arena: &Arena, e: ExprId) -> bool {
 /// stays one logarithm) — exact, the logarithm of a positive real being
 /// additive.  `None` for another argument, or when nothing splits.
 fn ln_of_rational_in_primes(arena: &mut Arena, a: ExprId) -> Option<ExprId> {
-    use num_traits::{One, Signed, ToPrimitive};
     let q = arena.as_num(a)?.clone();
     if !q.is_positive() || q.is_one() {
         return None;
@@ -3420,7 +3395,7 @@ fn ln_of_rational_in_primes(arena: &mut Arena, a: ExprId) -> Option<ExprId> {
     let terms: Vec<ExprId> = factors
         .into_iter()
         .map(|(p, e)| {
-            let p = arena.big_int(num_bigint::BigInt::from(p));
+            let p = arena.big_int(Integer::from(p));
             let l = arena.ln(p);
             let e = arena.int(e);
             arena.mul(&[e, l])
@@ -3947,7 +3922,7 @@ pub(crate) fn gamma_pole_arguments(arena: &mut Arena, f: ExprId) -> Vec<ExprId> 
             let u = arena.add(&[a, b]);
             vec![eval::eval(arena, u)]
         }
-        ExprNode::Pow(b, n) if arena.as_num(n).is_some_and(Signed::is_negative) => {
+        ExprNode::Pow(b, n) if arena.as_num(n).is_some_and(Rational::is_negative) => {
             let Some((g, args)) = arena.node(b).func(arena) else {
                 return Vec::new();
             };
@@ -4009,10 +3984,8 @@ fn zero_at_a_gamma_pole(arena: &mut Arena, v: ExprId) -> Truth {
                 continue;
             }
             if let Some((Some(c0), cs)) = integer_combination(arena, u) {
-                let denom = cs.iter().fold(BigInt::one(), |l, c| {
-                    num_integer::Integer::lcm(&l, c.denom())
-                });
-                if (c0 * Q::from_integer(denom)).is_integer() {
+                let denom = cs.iter().fold(Integer::one(), |l, c| l.lcm(c.denom()));
+                if (c0 * Q::from(denom)).is_integer() {
                     result = Truth::Unknown;
                 }
             }
@@ -4056,7 +4029,7 @@ pub(crate) fn vanishes_at_integers(arena: &mut Arena, e: ExprId) -> bool {
             }
             // (a power is 0 only where its base is, and a reciprocal never)
             ExprNode::Pow(b, n) if arena.as_num(n).is_some() => {
-                if arena.as_num(n).is_some_and(Signed::is_positive) {
+                if arena.as_num(n).is_some_and(Rational::is_positive) {
                     stack.push(b);
                 }
                 continue;
@@ -4085,13 +4058,9 @@ pub(crate) fn vanishes_at_integers(arena: &mut Arena, e: ExprId) -> bool {
         let possible = match integer_combination(arena, f) {
             Some((None, _)) => false,
             Some((Some(c0), cs)) => {
-                let numer = cs.iter().fold(BigInt::zero(), |g, c| {
-                    num_integer::Integer::gcd(&g, c.numer())
-                });
-                let denom = cs.iter().fold(BigInt::one(), |l, c| {
-                    num_integer::Integer::lcm(&l, c.denom())
-                });
-                numer.is_zero() || (c0 * Q::new(denom, numer)).is_integer()
+                let numer = cs.iter().fold(Integer::zero(), |g, c| g.gcd(c.numer()));
+                let denom = cs.iter().fold(Integer::one(), |l, c| l.lcm(c.denom()));
+                numer.is_zero() || (c0 * Q::from_parts(denom, numer)).is_integer()
             }
             // (read generically but for the first integers: `E₁(N + 1/2)` is
             // not 0, `sin N` is at 0, `ln(N − 3)` at 4, `2^N − 8` at 3)
@@ -4297,7 +4266,7 @@ impl NonzeroExpr {
     pub(crate) fn number(arena: &Arena, c: ExprId) -> Option<Self> {
         arena
             .as_num(c)
-            .is_some_and(|r| !num_traits::Zero::is_zero(r))
+            .is_some_and(|r| !r.is_zero())
             .then_some(NonzeroExpr(c))
     }
 
@@ -4950,8 +4919,8 @@ mod tests {
 
     /// Is the rational `q` inside the span (exactly: the ends of a span
     /// are dyadic rationals)?
-    fn holds(span: Span, q: &Ratio<BigInt>) -> bool {
-        let exact = |v: f64| Ratio::<BigInt>::from_float(v).unwrap();
+    fn holds(span: Span, q: &Rational) -> bool {
+        let exact = |v: f64| Rational::from_f64_exact(v).unwrap();
         exact(span.lo) <= *q && *q <= exact(span.hi)
     }
 
@@ -4960,34 +4929,33 @@ mod tests {
     /// beyond the `f64` range there is none.
     #[test]
     fn the_span_of_a_rational_holds_it() {
-        use num_traits::Pow;
-        let big = |b: u32, e: u32| BigInt::from(b).pow(e);
-        let small = BigInt::from((1i64 << 53) - 1);
+        let big = |b: u32, e: u32| Integer::from(b).pow(e);
+        let small = Integer::from((1i64 << 53) - 1);
         assert_eq!(
             Span::of_integer(&small),
             Span::point(((1i64 << 53) - 1) as f64)
         );
-        let factorial_28: BigInt = (1..=28).map(BigInt::from).product();
+        let factorial_28: Integer = (1..=28).map(Integer::from).product();
         for n in [
-            BigInt::from((1i64 << 53) + 1),
-            -BigInt::from((1i64 << 53) + 1),
+            Integer::from((1i64 << 53) + 1),
+            -Integer::from((1i64 << 53) + 1),
             factorial_28.clone(),
             big(3, 200),
             -big(10, 300),
             big(2, 1022),
         ] {
             let s = Span::of_integer(&n).unwrap();
-            assert!(holds(s, &Ratio::from_integer(n.clone())), "{n}");
+            assert!(holds(s, &Rational::from(n.clone())), "{n}");
             // (one float wide)
             assert!(s.hi <= s.lo.next_up(), "{n}");
         }
         assert_eq!(Span::of_integer(&big(2, 1023)), None);
         assert_eq!(Span::of_integer(&big(10, 400)), None);
         for q in [
-            Ratio::new(BigInt::from(1), BigInt::from(3)),
-            Ratio::new(BigInt::from(-7), factorial_28),
-            Ratio::new(big(3, 200), big(7, 150)),
-            Ratio::new(-big(10, 300), big(3, 5)),
+            Rational::from_parts(Integer::from(1), Integer::from(3)),
+            Rational::from_parts(Integer::from(-7), factorial_28),
+            Rational::from_parts(big(3, 200), big(7, 150)),
+            Rational::from_parts(-big(10, 300), big(3, 5)),
         ] {
             let s = Span::of_rational(&q).unwrap();
             assert!(holds(s, &q), "{q}");
@@ -5000,7 +4968,7 @@ mod tests {
     /// in it does not exist, and an exact 0 stays exact.
     #[test]
     fn span_arithmetic_rounds_outwards() {
-        let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+        let q = |n: i64, d: i64| Rational::from_parts(Integer::from(n), Integer::from(d));
         let (a, b) = (q(1, 3), q(-22, 7));
         let (sa, sb) = (
             Span::of_rational(&a).unwrap(),

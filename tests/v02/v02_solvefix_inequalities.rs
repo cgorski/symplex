@@ -10,6 +10,7 @@
 use symplex::prelude::*;
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::Rational;
 
 /// Relation of the table entries (`expr rel 0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +52,7 @@ fn oracle(expr: &Ex, x: &Ex, p: &Ex, rel: Rel) -> Option<bool> {
         return Some(false);
     }
     if let Some(r) = v.as_rational() {
-        return Some(rel.holds(r.cmp(&num_rational::Ratio::from_integer(0.into()))));
+        return Some(rel.holds(r.cmp(&Rational::from(0))));
     }
     match v.eval_complex64() {
         Ok(Complex64 { re, im }) => {

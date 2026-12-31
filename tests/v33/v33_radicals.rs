@@ -1,13 +1,13 @@
 //! Radicals of integers with thousands of digits.
 
-use num_bigint::BigInt;
 use std::time::Duration;
 use symplex::prelude::*;
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::Integer;
 
 fn mersenne(ctx: &Context, p: u32) -> Ex {
-    let m: BigInt = (BigInt::from(1) << p) - 1;
+    let m: Integer = (Integer::from(1) << p) - 1;
     ctx.parse(&m.to_string()).unwrap()
 }
 

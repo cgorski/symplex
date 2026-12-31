@@ -5,8 +5,9 @@
 //! exactly; roots, logarithms and floats to 1e-9.
 
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
-use symplex::stats::data::{Ddof, Q};
+use symplex::stats::data::Ddof;
 use symplex::stats::information::{
     self as info, Base, Given, Norm, bhattacharyya_coefficient, bhattacharyya_distance,
     conditional_entropy, cross_entropy, entropy, hellinger, information_gain, joint_entropy,
@@ -61,7 +62,7 @@ fn mvn3(ctx: &Context) -> MultivariateNormal {
 }
 
 /// Five observations of three variables (column 1 = 2 × column 0).
-fn data5x3() -> Vec<Vec<Q>> {
+fn data5x3() -> Vec<Vec<Rational>> {
     [[1, 2, 3], [2, 4, 1], [3, 6, 4], [4, 8, 2], [6, 12, 5]]
         .iter()
         .map(|row| row.iter().map(|&v| qi(v)).collect())
@@ -70,7 +71,7 @@ fn data5x3() -> Vec<Vec<Q>> {
 
 /// Cover & Thomas, *Elements of Information Theory*, Example 2.2.1 (rows
 /// and columns as laid out there; here rows are the first variable).
-fn cover_thomas_joint() -> Vec<Vec<Q>> {
+fn cover_thomas_joint() -> Vec<Vec<Rational>> {
     vec![
         vec![q(1, 8), q(1, 16), q(1, 32), q(1, 32)],
         vec![q(1, 16), q(1, 8), q(1, 32), q(1, 32)],
@@ -131,7 +132,7 @@ fn mvn_symbolic_density_matches_sympy() {
     let sympy = ctx.int(5).sqrt() * exponent.exp() / (10 * ctx.pi());
     assert_ne!(ours.equals(&sympy), Some(false));
     for (xv, yv) in [(q(3, 10), q(-6, 5)), (qi(2), qi(5)), (q(-1, 2), q(7, 3))] {
-        let (xe, ye) = (ctx.from_ratio(xv), ctx.from_ratio(yv));
+        let (xe, ye) = (ctx.from_rational(xv), ctx.from_rational(yv));
         let a = ours.subs(&x, &xe).subs(&y, &ye).eval_f64().unwrap();
         let b = sympy.subs(&x, &xe).subs(&y, &ye).eval_f64().unwrap();
         close(a, b, "symbolic density vs SymPy at a point");
@@ -529,7 +530,7 @@ fn pca_f64_agrees_with_exact_pca() {
         .rows()
         .map(|r| {
             r.iter()
-                .map(|v| ctx.from_ratio(v.clone()).eval_f64().unwrap())
+                .map(|v| ctx.from_rational(v.clone()).eval_f64().unwrap())
                 .collect()
         })
         .collect();
@@ -1030,7 +1031,7 @@ fn joint_from_counts_and_independence() {
     // An outer product has I = 0 exactly and H(Y|X) = H(Y).
     let p = [q(1, 2), q(1, 3), q(1, 6)];
     let r = [q(1, 4), q(3, 4)];
-    let indep: Vec<Vec<Q>> = p
+    let indep: Vec<Vec<Rational>> = p
         .iter()
         .map(|a| r.iter().map(|b| a * b).collect())
         .collect();

@@ -16,9 +16,6 @@
 //! The monomial ordering is parameterized via the `MonomialOrd` trait,
 //! enabling graded reverse lex (default), lex, and graded lex orderings.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -29,6 +26,7 @@ use super::modgcd;
 use super::zpoly::{self, ZPoly, pow_ratio};
 use crate::base::budget::{BudgetKind, Work};
 use crate::base::errors::SymplexError;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Monomial orderings
@@ -355,7 +353,7 @@ pub struct MultiPoly<O: MonomialOrd = GrevLex> {
     /// Number of variables.
     num_vars: usize,
     /// Map from monomial to coefficient, in the order `O`.
-    terms: BTreeMap<Monomial<O>, Ratio<BigInt>>,
+    terms: BTreeMap<Monomial<O>, Rational>,
 }
 
 impl<O: MonomialOrd> PartialEq for MultiPoly<O> {
@@ -369,44 +367,16 @@ impl<O: MonomialOrd> Eq for MultiPoly<O> {}
 // Helper: rational from i64
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn rat(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
-}
-
-// ── Rational arithmetic with integer fast paths ──
-//
-// `num_rational` reduces every sum and product by `gcd(numerator,
-// denominator)`, also when the denominator is 1, and `num_bigint`'s binary
-// gcd of an `n`-bit number and 1 takes about `n/2` shift-and-subtract
-// rounds: `O(n²)` for what is an `O(n)` integer addition (two 10⁴-bit
-// integers: 94 µs against 0.2 µs).  The parametric resultant spent most of
-// its time there.  Integers stay integers, so these give the same values.
-
-/// `a += b`.
-fn q_add_assign(a: &mut Ratio<BigInt>, b: Ratio<BigInt>) {
-    if a.is_integer() && b.is_integer() {
-        let sum = a.numer() + b.numer();
-        *a = Ratio::from_integer(sum);
-    } else {
-        *a += b;
-    }
-}
-
-/// `a · b`.
-fn q_mul(a: &Ratio<BigInt>, b: &Ratio<BigInt>) -> Ratio<BigInt> {
-    if a.is_integer() && b.is_integer() {
-        Ratio::from_integer(a.numer() * b.numer())
-    } else {
-        a * b
-    }
+fn rat(n: i64) -> Rational {
+    Rational::from(n)
 }
 
 /// `a / b` for `b ≠ 0`: an exact integer quotient without a gcd.
-fn q_div(a: &Ratio<BigInt>, b: &Ratio<BigInt>) -> Ratio<BigInt> {
+fn q_div(a: &Rational, b: &Rational) -> Rational {
     if a.is_integer() && b.is_integer() {
-        let (q, r) = num_integer::Integer::div_rem(a.numer(), b.numer());
+        let (q, r) = a.numer().div_rem(b.numer());
         if r.is_zero() {
-            return Ratio::from_integer(q);
+            return Rational::from(q);
         }
     }
     a / b
@@ -480,7 +450,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     }
 
     /// Create a constant polynomial.
-    pub fn constant(num_vars: usize, c: Ratio<BigInt>) -> Self {
+    pub fn constant(num_vars: usize, c: Rational) -> Self {
         let mut p = Self::zero(num_vars);
         if !c.is_zero() {
             p.terms.insert(Monomial::one(num_vars), c);
@@ -508,7 +478,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
         let mut terms = BTreeMap::new();
         terms.insert(
             Monomial::one(num_vars).with_exponent(var_index, 1),
-            Ratio::one(),
+            Rational::one(),
         );
         MultiPoly { num_vars, terms }
     }
@@ -530,7 +500,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// Create a monomial: `c · x₀^e₀ · x₁^e₁ · …`
     ///
     /// The number of variables is inferred from the length of `exponents`.
-    pub fn monomial(c: Ratio<BigInt>, exponents: Exponent) -> Self {
+    pub fn monomial(c: Rational, exponents: Exponent) -> Self {
         let num_vars = exponents.len();
         let mut p = Self::zero(num_vars);
         if !c.is_zero() {
@@ -541,15 +511,12 @@ impl<O: MonomialOrd> MultiPoly<O> {
 
     // ─── internal helper: insert a term, combining with any existing ───
 
-    fn insert_term(&mut self, key: Monomial<O>, coeff: Ratio<BigInt>) {
+    fn insert_term(&mut self, key: Monomial<O>, coeff: Rational) {
         if coeff.is_zero() {
             return;
         }
-        let entry = self
-            .terms
-            .entry(key)
-            .or_insert_with(|| Ratio::from_integer(BigInt::from(0)));
-        q_add_assign(entry, coeff);
+        let entry = self.terms.entry(key).or_insert_with(|| Rational::from(0));
+        *entry += coeff;
     }
 
     /// Look up the coefficient of a given exponent vector.
@@ -561,15 +528,14 @@ impl<O: MonomialOrd> MultiPoly<O> {
     ///
     /// ```
     /// use symplex::multipoly::MultiPoly;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
     /// let [x, y]: [MultiPoly; 2] = [MultiPoly::var(2, 0), MultiPoly::var(2, 1)];
-    /// let f = x.mul(&y).scale(&Ratio::from_integer(BigInt::from(3))).add(&x);
-    /// assert_eq!(f.coeff(&[1, 1]), Some(&Ratio::from_integer(BigInt::from(3))));
+    /// let f = x.mul(&y).scale(&Rational::from(3)).add(&x);
+    /// assert_eq!(f.coeff(&[1, 1]), Some(&Rational::from(3)));
     /// assert_eq!(f.coeff(&[0, 1]), None);
     /// ```
-    pub fn coeff(&self, exp: &[u32]) -> Option<&Ratio<BigInt>> {
+    pub fn coeff(&self, exp: &[u32]) -> Option<&Rational> {
         if exp.len() != self.num_vars {
             return None;
         }
@@ -586,16 +552,15 @@ impl<O: MonomialOrd> MultiPoly<O> {
     ///
     /// ```
     /// use symplex::multipoly::MultiPoly;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
-    /// let r = |n: i64| Ratio::from_integer(BigInt::from(n));
+    /// let r = |n: i64| Rational::from(n);
     /// let f: MultiPoly = MultiPoly::from_terms(2, vec![(vec![1, 0], r(2)), (vec![1, 0], r(-2)), (vec![0, 1], r(5))]).unwrap();
     /// assert_eq!(f.num_terms(), 1);
     /// assert_eq!(f.coeff(&[0, 1]), Some(&r(5)));
     /// assert!(MultiPoly::<symplex::multipoly::GrevLex>::from_terms(2, vec![(vec![1], r(1))]).is_none());
     /// ```
-    pub fn from_terms(num_vars: usize, terms: Vec<(Vec<u32>, Ratio<BigInt>)>) -> Option<Self> {
+    pub fn from_terms(num_vars: usize, terms: Vec<(Vec<u32>, Rational)>) -> Option<Self> {
         let mut p = Self::zero(num_vars);
         for (exp, c) in terms {
             if exp.len() != num_vars {
@@ -615,7 +580,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// not have length `num_vars`.
     pub(crate) fn from_distinct_terms(
         num_vars: usize,
-        terms: Vec<(Vec<u32>, Ratio<BigInt>)>,
+        terms: Vec<(Vec<u32>, Rational)>,
     ) -> Option<Self> {
         let mut p = Self::zero(num_vars);
         for (exp, c) in terms {
@@ -640,10 +605,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
 
     /// A polynomial from a ready-made term map (zero coefficients are
     /// dropped; every key must have `num_vars` exponents).
-    pub(crate) fn from_term_map(
-        num_vars: usize,
-        terms: BTreeMap<Monomial<O>, Ratio<BigInt>>,
-    ) -> Self {
+    pub(crate) fn from_term_map(num_vars: usize, terms: BTreeMap<Monomial<O>, Rational>) -> Self {
         let mut p = MultiPoly { num_vars, terms };
         p.prune();
         p
@@ -655,15 +617,14 @@ impl<O: MonomialOrd> MultiPoly<O> {
     ///
     /// ```
     /// use symplex::multipoly::MultiPoly;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
     /// let x: MultiPoly = MultiPoly::var(1, 0);
-    /// let f = x.scale(&Ratio::from_integer(BigInt::from(6))) + 4;
-    /// let halved = f.map_coeffs(|c| c / Ratio::from_integer(BigInt::from(2)));
-    /// assert_eq!(halved, x.scale(&Ratio::from_integer(BigInt::from(3))) + 2);
+    /// let f = x.scale(&Rational::from(6)) + 4;
+    /// let halved = f.map_coeffs(|c| c / Rational::from(2));
+    /// assert_eq!(halved, x.scale(&Rational::from(3)) + 2);
     /// ```
-    pub fn map_coeffs(&self, mut f: impl FnMut(&Ratio<BigInt>) -> Ratio<BigInt>) -> Self {
+    pub fn map_coeffs(&self, mut f: impl FnMut(&Rational) -> Rational) -> Self {
         let mut terms = BTreeMap::new();
         for (k, c) in &self.terms {
             let nc = f(c);
@@ -743,7 +704,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
 
     /// Leading term (highest monomial under the ordering O).
     /// O(log n) via BTreeMap::last().
-    pub fn leading_term(&self) -> Option<(&[u32], &Ratio<BigInt>)> {
+    pub fn leading_term(&self) -> Option<(&[u32], &Rational)> {
         self.terms.last_key_value().map(|(k, v)| (k.exponents(), v))
     }
 
@@ -753,7 +714,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     }
 
     /// Leading coefficient.
-    pub fn leading_coeff(&self) -> Option<&Ratio<BigInt>> {
+    pub fn leading_coeff(&self) -> Option<&Rational> {
         self.terms.last_key_value().map(|(_, v)| v)
     }
 
@@ -762,7 +723,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// down.
     pub fn terms(
         &self,
-    ) -> impl DoubleEndedIterator<Item = (&[u32], &Ratio<BigInt>)> + ExactSizeIterator {
+    ) -> impl DoubleEndedIterator<Item = (&[u32], &Rational)> + ExactSizeIterator {
         self.terms.iter().map(|(k, v)| (k.exponents(), v))
     }
 
@@ -770,7 +731,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// ascending order of `O`.
     pub(crate) fn monomial_terms(
         &self,
-    ) -> impl DoubleEndedIterator<Item = (&Monomial<O>, &Ratio<BigInt>)> + ExactSizeIterator {
+    ) -> impl DoubleEndedIterator<Item = (&Monomial<O>, &Rational)> + ExactSizeIterator {
         self.terms.iter()
     }
 
@@ -786,9 +747,9 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// assert_eq!(MultiPoly::<symplex::multipoly::GrevLex>::from_int(2, 7).as_constant(), Some(qi(7)));
     /// assert_eq!(x.as_constant(), None);
     /// ```
-    pub fn as_constant(&self) -> Option<Ratio<BigInt>> {
+    pub fn as_constant(&self) -> Option<Rational> {
         match self.terms.len() {
-            0 => Some(Ratio::from_integer(BigInt::from(0))),
+            0 => Some(Rational::from(0)),
             1 => self
                 .terms
                 .iter()
@@ -815,8 +776,8 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// assert_eq!(p.affine_form(), Some((vec![qi(3), qi(-1)], qi(5))));
     /// assert_eq!(x.mul(&y).affine_form(), None);
     /// ```
-    pub fn affine_form(&self) -> Option<(Vec<Ratio<BigInt>>, Ratio<BigInt>)> {
-        let zero = Ratio::from_integer(BigInt::from(0));
+    pub fn affine_form(&self) -> Option<(Vec<Rational>, Rational)> {
+        let zero = Rational::from(0);
         let mut coeffs = vec![zero.clone(); self.num_vars];
         let mut constant = zero;
         for (key, c) in &self.terms {
@@ -872,7 +833,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// assert_eq!(p.eval(&[qi(2), qi(3)]).unwrap(), qi(8));
     /// assert!(p.eval(&[qi(2)]).is_err());
     /// ```
-    pub fn eval(&self, values: &[Ratio<BigInt>]) -> Result<Ratio<BigInt>, SymplexError> {
+    pub fn eval(&self, values: &[Rational]) -> Result<Rational, SymplexError> {
         if values.len() != self.num_vars {
             return Err(SymplexError::invalid_argument(
                 "MultiPoly::eval",
@@ -934,7 +895,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
             if e_i == 0 {
                 continue; // derivative kills this term
             }
-            let new_coeff = coeff * Ratio::from_integer(BigInt::from(e_i));
+            let new_coeff = coeff * Rational::from(e_i);
             result
                 .terms
                 .insert(key.with_exponent(var_index, e_i - 1), new_coeff);
@@ -965,7 +926,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// For `var_index >= num_vars` the polynomial is returned unchanged (it
     /// does not involve that variable).  Before 0.29 an index out of range
     /// panicked.
-    pub fn eval_var(&self, var_index: usize, value: &Ratio<BigInt>) -> MultiPoly<O> {
+    pub fn eval_var(&self, var_index: usize, value: &Rational) -> MultiPoly<O> {
         if var_index >= self.num_vars {
             return self.clone();
         }
@@ -993,7 +954,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     ///
     /// Panics if `var_index >= num_vars` (in particular if `num_vars == 0`);
     /// [`try_substitute`](Self::try_substitute) returns `None` instead.
-    pub fn substitute(&self, var_index: usize, value: &Ratio<BigInt>) -> MultiPoly<O> {
+    pub fn substitute(&self, var_index: usize, value: &Rational) -> MultiPoly<O> {
         // `var_index < num_vars` also makes `num_vars - 1` well defined.
         assert!(
             var_index < self.num_vars,
@@ -1035,7 +996,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// assert_eq!(at3, MultiPoly::var(1, 0).scale(&qi(3)) + 9);
     /// assert_eq!(p.try_substitute(2, &qi(3)), None);
     /// ```
-    pub fn try_substitute(&self, var_index: usize, value: &Ratio<BigInt>) -> Option<MultiPoly<O>> {
+    pub fn try_substitute(&self, var_index: usize, value: &Rational) -> Option<MultiPoly<O>> {
         (var_index < self.num_vars).then(|| self.substitute(var_index, value))
     }
 }
@@ -1208,14 +1169,14 @@ impl<O: MonomialOrd> MultiPoly<O> {
     }
 
     /// Scale by a rational constant.
-    pub fn scale(&self, c: &Ratio<BigInt>) -> MultiPoly<O> {
+    pub fn scale(&self, c: &Rational) -> MultiPoly<O> {
         if c.is_zero() {
             return Self::zero(self.num_vars);
         }
         let terms = self
             .terms
             .iter()
-            .map(|(k, coeff)| (k.clone(), q_mul(coeff, c)))
+            .map(|(k, coeff)| (k.clone(), coeff * c))
             .collect();
         MultiPoly {
             num_vars: self.num_vars,
@@ -1234,7 +1195,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// exponent of the product overflows `u32`; use
     /// [`try_mul_monomial`](Self::try_mul_monomial) to observe either.
     /// (Before 0.29 the exponent wrapped around in release builds.)
-    pub fn mul_monomial(&self, coeff: &Ratio<BigInt>, exp: &[u32]) -> Self {
+    pub fn mul_monomial(&self, coeff: &Rational, exp: &[u32]) -> Self {
         match self.try_mul_monomial(coeff, exp) {
             Some(p) => p,
             // Wrong length or overflow: `mul` reports it exactly as the
@@ -1259,7 +1220,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// assert_eq!(p.try_mul_monomial(&qi(1), &[u32::MAX, 0]), None);
     /// assert_eq!(p.try_mul_monomial(&qi(1), &[1]), None);
     /// ```
-    pub fn try_mul_monomial(&self, coeff: &Ratio<BigInt>, exp: &[u32]) -> Option<Self> {
+    pub fn try_mul_monomial(&self, coeff: &Rational, exp: &[u32]) -> Option<Self> {
         if exp.len() != self.num_vars {
             return None;
         }
@@ -1270,7 +1231,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
         let mut result = BTreeMap::new();
         for (key, c) in &self.terms {
             let new_exp = key.checked_mul(&factor)?;
-            let new_coeff = q_mul(c, coeff);
+            let new_coeff = c * coeff;
             if !new_coeff.is_zero() {
                 result.insert(new_exp, new_coeff);
             }
@@ -1294,7 +1255,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
         let Some(lc) = self.leading_coeff() else {
             return self.clone();
         };
-        self.scale(&(Ratio::one() / lc.clone()))
+        self.scale(&(Rational::one() / lc.clone()))
     }
 
     /// Primitive part over ℚ: clear denominators, then divide by GCD of integer coefficients.
@@ -1307,7 +1268,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
         if content.is_zero() || content.is_one() {
             return integer_poly;
         }
-        integer_poly.scale(&Ratio::new(BigInt::one(), content))
+        integer_poly.scale(&Rational::from_parts(Integer::one(), content))
     }
 }
 
@@ -1327,14 +1288,14 @@ impl<O: MonomialOrd> MultiPoly<O> {
     ///
     /// ```
     /// use symplex::multipoly::MultiPoly;
-    /// use num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let x: MultiPoly = MultiPoly::var(1, 0);
     /// let f = x.clone() * 6 + 9;
-    /// assert_eq!(f.integer_content(), BigInt::from(3));
-    /// assert_eq!(MultiPoly::<symplex::multipoly::GrevLex>::zero(1).integer_content(), BigInt::from(0));
+    /// assert_eq!(f.integer_content(), Integer::from(3));
+    /// assert_eq!(MultiPoly::<symplex::multipoly::GrevLex>::zero(1).integer_content(), Integer::from(0));
     /// ```
-    pub fn integer_content(&self) -> BigInt {
+    pub fn integer_content(&self) -> Integer {
         zpoly::integer_content(self.terms().map(|(_, c)| c.numer()))
     }
 
@@ -1346,28 +1307,26 @@ impl<O: MonomialOrd> MultiPoly<O> {
     ///
     /// ```
     /// use symplex::multipoly::MultiPoly;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
     /// let x: MultiPoly = MultiPoly::var(1, 0);
-    /// let f = x.scale(&Ratio::new(BigInt::from(1), BigInt::from(2))) + 1;   // x/2 + 1
+    /// let f = x.scale(&Rational::new(1, 2).unwrap()) + 1;   // x/2 + 1
     /// let (d, g) = f.clear_denominators();
-    /// assert_eq!(d, BigInt::from(2));
+    /// assert_eq!(d, Integer::from(2));
     /// assert_eq!(g, x + 2);
     /// ```
-    pub fn clear_denominators(&self) -> (BigInt, Self) {
+    pub fn clear_denominators(&self) -> (Integer, Self) {
         let d = zpoly::denominator_lcm(self.terms().map(|(_, c)| c));
         if d.is_one() {
             return (d, self.clone());
         }
-        let scaled = self.scale(&Ratio::from_integer(d.clone()));
+        let scaled = self.scale(&Rational::from(d.clone()));
         (d, scaled)
     }
 
     /// `true` if the leading coefficient (under `O`) is negative.
     fn leading_is_negative(&self) -> bool {
-        self.leading_coeff()
-            .is_some_and(num_traits::Signed::is_negative)
+        self.leading_coeff().is_some_and(Rational::is_negative)
     }
 
     /// Integer-normalised form used by [`gcd`](Self::gcd): denominators
@@ -1444,10 +1403,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     pub fn gcd(a: &Self, b: &Self) -> Self {
         Self::try_gcd(a, b).unwrap_or_else(|| {
             let content = |p: &Self| p.clear_denominators().1.integer_content();
-            Self::constant(
-                a.num_vars,
-                Ratio::from_integer(num_integer::gcd(content(a), content(b))),
-            )
+            Self::constant(a.num_vars, Rational::from(content(a).gcd(&content(b))))
         })
     }
 
@@ -1490,8 +1446,8 @@ impl<O: MonomialOrd> MultiPoly<O> {
     /// fails.
     fn gcd_z_fast(f: &Self, g: &Self) -> Option<Self> {
         let nv = f.num_vars;
-        let ft: Vec<(&[u32], &BigInt)> = f.terms().map(|(e, c)| (e, c.numer())).collect();
-        let gt: Vec<(&[u32], &BigInt)> = g.terms().map(|(e, c)| (e, c.numer())).collect();
+        let ft: Vec<(&[u32], &Integer)> = f.terms().map(|(e, c)| (e, c.numer())).collect();
+        let gt: Vec<(&[u32], &Integer)> = g.terms().map(|(e, c)| (e, c.numer())).collect();
         let c = modgcd::int_gcd(
             &modgcd::content(ft.iter().map(|t| t.1)),
             &modgcd::content(gt.iter().map(|t| t.1)),
@@ -1500,16 +1456,16 @@ impl<O: MonomialOrd> MultiPoly<O> {
             return None;
         }
         if modgcd::coprime_certified(nv, &ft, &gt) {
-            return Some(Self::constant(nv, Ratio::from_integer(c)));
+            return Some(Self::constant(nv, Rational::from(c)));
         }
         // Both in the same single variable: dense, `z_gcd` (Brown's modular
         // algorithm for large inputs), up to `cast::MAX_DENSE_LIST` (up to
         // 0.57 `x^(2³¹ − 1) − 1` asked for a 68 GB coefficient vector).
         let (vf, vg) = (f.variables_present(), g.variables_present());
-        let dense = |t: &[(&[u32], &BigInt)], v: usize| -> Option<Vec<BigInt>> {
+        let dense = |t: &[(&[u32], &Integer)], v: usize| -> Option<Vec<Integer>> {
             let n = t.iter().map(|(e, _)| e[v]).max().unwrap_or(0);
             let len = crate::base::cast::bounded_len(n, crate::base::cast::MAX_DENSE_LIST)?;
-            let mut out = vec![BigInt::zero(); len + 1];
+            let mut out = vec![Integer::zero(); len + 1];
             for (e, x) in t {
                 out[e[v] as usize] = (*x).clone();
             }
@@ -1528,13 +1484,13 @@ impl<O: MonomialOrd> MultiPoly<O> {
                     .map(|(k, x)| {
                         let mut e = vec![0u32; nv];
                         e[*v] = k as u32;
-                        (e, Ratio::from_integer(x * &c))
+                        (e, Rational::from(x * &c))
                     })
                     .collect();
                 return Self::from_distinct_terms(nv, terms);
             }
         }
-        let to_zmap = |t: &[(&[u32], &BigInt)]| -> modgcd::ZMap {
+        let to_zmap = |t: &[(&[u32], &Integer)]| -> modgcd::ZMap {
             t.iter()
                 .map(|(e, x)| (Exps::from_slice(e), (*x).clone()))
                 .collect()
@@ -1545,14 +1501,14 @@ impl<O: MonomialOrd> MultiPoly<O> {
         {
             let terms = h
                 .into_iter()
-                .map(|(e, x)| (e.into_vec(), Ratio::from_integer(x)))
+                .map(|(e, x)| (e.into_vec(), Rational::from(x)))
                 .collect();
             return Self::from_distinct_terms(nv, terms);
         }
         let h = modgcd::heu_gcd(nv, &zf, &zg)?.h;
         let terms = h
             .into_iter()
-            .map(|(e, x)| (e.into_vec(), Ratio::from_integer(x)))
+            .map(|(e, x)| (e.into_vec(), Rational::from(x)))
             .collect();
         Self::from_distinct_terms(nv, terms)
     }
@@ -1579,8 +1535,8 @@ impl<O: MonomialOrd> MultiPoly<O> {
         present.extend(g.variables_present());
         let Some(v) = present.into_iter().max() else {
             // Two integer constants.
-            let c = num_integer::gcd(f.integer_content(), g.integer_content());
-            return Some(Self::constant(nv, Ratio::from_integer(c)));
+            let c = f.integer_content().gcd(&g.integer_content());
+            return Some(Self::constant(nv, Rational::from(c)));
         };
         let (cf, pf) = f.content_in(v)?;
         let (cg, pg) = g.content_in(v)?;
@@ -1657,7 +1613,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
     fn prem_in(&self, b: &Self, v: usize) -> Option<Self> {
         let db = b.degree_in(v);
         let lcb = b.coeff_in(v, db);
-        let one = Ratio::from_integer(BigInt::one());
+        let one = Rational::from(Integer::one());
         // A sparse dividend far above its divisor takes one step per unit
         // of the degree gap: the steps are counted and the division is
         // refused beyond `MAX_PREM_STEPS`.  Up to 0.58
@@ -1769,7 +1725,7 @@ const BROWN_MIN_HEURISTIC_BITS: u64 = 10_000_000;
 /// evaluates the variables one after another at a point about the size of
 /// the coefficients, so each variable multiplies the size of the numbers
 /// by its degree plus one: `(bits + 2)·∏ᵥ (max(degᵥ f, degᵥ g) + 1)`.
-fn heuristic_size(nv: usize, f: &[(&[u32], &BigInt)], g: &[(&[u32], &BigInt)]) -> u64 {
+fn heuristic_size(nv: usize, f: &[(&[u32], &Integer)], g: &[(&[u32], &Integer)]) -> u64 {
     let bits = f.iter().chain(g).map(|(_, c)| c.bits()).max().unwrap_or(0);
     (0..nv).fold(bits.saturating_add(2), |acc, v| {
         let deg = f.iter().chain(g).map(|(e, _)| e[v]).max().unwrap_or(0);
@@ -1811,7 +1767,7 @@ struct Division<O: MonomialOrd> {
 // model, not a clock: the same input counts the same units everywhere.
 
 /// The size of a rational coefficient in 64-bit words, at least 1.
-pub(crate) fn coeff_words(c: &Ratio<BigInt>) -> u64 {
+pub(crate) fn coeff_words(c: &Rational) -> u64 {
     1 + (c.numer().bits() + c.denom().bits()) / 64
 }
 
@@ -1835,7 +1791,7 @@ pub(crate) fn term_units(num_vars: usize) -> u64 {
 
 /// Work units of one product-and-sum of two rational coefficients in the
 /// dense linear algebra of FGLM.
-pub(crate) fn coeff_op_units(a: &Ratio<BigInt>, b: &Ratio<BigInt>) -> u64 {
+pub(crate) fn coeff_op_units(a: &Rational, b: &Rational) -> u64 {
     let words = coeff_words(a).saturating_add(coeff_words(b)) - 1;
     term_units(0).saturating_add(growth_units(words))
 }
@@ -1860,8 +1816,8 @@ fn division_step_units(
     p_terms: usize,
     d_terms: usize,
     d_words: u64,
-    lt_coeff: &Ratio<BigInt>,
-    div_lt_coeff: &Ratio<BigInt>,
+    lt_coeff: &Rational,
+    div_lt_coeff: &Rational,
 ) -> u64 {
     let q_words = coeff_words(lt_coeff).saturating_add(coeff_words(div_lt_coeff)) - 1;
     let words = d_words.saturating_add(q_words) - 1;
@@ -2048,7 +2004,7 @@ impl<O: MonomialOrd> MultiPoly<O> {
             for (key, c) in subtrahend.terms {
                 match p.terms.entry(key) {
                     std::collections::btree_map::Entry::Occupied(mut e) => {
-                        q_add_assign(e.get_mut(), -c);
+                        *e.get_mut() += -c;
                         if e.get().is_zero() {
                             e.remove();
                         }
@@ -2156,7 +2112,7 @@ pub fn try_s_polynomial<O: MonomialOrd>(
 fn s_polynomial_cofactors<O: MonomialOrd>(
     f: &MultiPoly<O>,
     g: &MultiPoly<O>,
-) -> Option<[(Vec<u32>, Ratio<BigInt>); 2]> {
+) -> Option<[(Vec<u32>, Rational); 2]> {
     let (Some((lm_f, lc_f)), Some((lm_g, lc_g))) = (f.leading_term(), g.leading_term()) else {
         return None;
     };
@@ -2168,8 +2124,8 @@ fn s_polynomial_cofactors<O: MonomialOrd>(
     let quot_f: Vec<u32> = lcm.iter().zip(lm_f).map(|(&l, &e)| l - e).collect();
     let quot_g: Vec<u32> = lcm.iter().zip(lm_g).map(|(&l, &e)| l - e).collect();
 
-    let coeff_f = Ratio::one() / lc_f;
-    let coeff_g = Ratio::one() / lc_g;
+    let coeff_f = Rational::one() / lc_f;
+    let coeff_g = Rational::one() / lc_g;
 
     Some([(quot_f, coeff_f), (quot_g, coeff_g)])
 }
@@ -2189,9 +2145,9 @@ impl<O: MonomialOrd> fmt::Display for MultiPoly<O> {
         for (key, coeff) in self.terms.iter().rev() {
             let exp = key.exponents();
             let is_constant = exp.iter().all(|&e| e == 0);
-            let coeff_is_one = *coeff == Ratio::one();
-            let coeff_is_neg_one = *coeff == -Ratio::<BigInt>::one();
-            let is_negative = coeff < &Ratio::from_integer(BigInt::from(0));
+            let coeff_is_one = *coeff == Rational::one();
+            let coeff_is_neg_one = *coeff == -Rational::one();
+            let is_negative = coeff < &Rational::from(0);
 
             if first {
                 if is_constant {
@@ -2341,7 +2297,7 @@ impl<O: MonomialOrd> ops::Sub<i64> for MultiPoly<O> {
 impl<O: MonomialOrd> ops::Mul<i64> for &MultiPoly<O> {
     type Output = MultiPoly<O>;
     fn mul(self, rhs: i64) -> MultiPoly<O> {
-        let c = Ratio::from_integer(BigInt::from(rhs));
+        let c = Rational::from(rhs);
         self.scale(&c)
     }
 }
@@ -2499,8 +2455,8 @@ mod tests {
     fn gcd_clears_rational_denominators() {
         let (x, y) = vars2();
         let s = x.add(&y);
-        let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-        let third = Ratio::new(BigInt::from(1), BigInt::from(3));
+        let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+        let third = Rational::from_parts(Integer::from(1), Integer::from(3));
         let f = s.mul(&x).scale(&half); // (x + y)x / 2
         let g = s.mul(&y).scale(&third); // (x + y)y / 3
         let h = MultiPoly::gcd(&f, &g);
@@ -2511,7 +2467,7 @@ mod tests {
     #[test]
     fn gcd_large_coefficients() {
         let (x, y) = vars2();
-        let big = |s: &str| Ratio::from_integer(s.parse::<BigInt>().unwrap());
+        let big = |s: &str| Rational::from(s.parse::<Integer>().unwrap());
         // h = 123456789012345678901234567890·x + 987654321098765432109876543210·y + 1
         let h = x
             .scale(&big("123456789012345678901234567890"))
@@ -2633,12 +2589,12 @@ mod tests {
     fn integer_content_and_clear_denominators() {
         let (x, y) = vars2();
         let f = x.scale(&rat(6)).add(&y.scale(&rat(9)));
-        assert_eq!(f.integer_content(), BigInt::from(3));
+        assert_eq!(f.integer_content(), Integer::from(3));
         let g = x
-            .scale(&Ratio::new(BigInt::from(1), BigInt::from(2)))
-            .add(&y.scale(&Ratio::new(BigInt::from(2), BigInt::from(3))));
+            .scale(&Rational::from_parts(Integer::from(1), Integer::from(2)))
+            .add(&y.scale(&Rational::from_parts(Integer::from(2), Integer::from(3))));
         let (d, gz) = g.clear_denominators();
-        assert_eq!(d, BigInt::from(6));
+        assert_eq!(d, Integer::from(6));
         assert_eq!(gz, x.scale(&rat(3)).add(&y.scale(&rat(4))));
     }
 }

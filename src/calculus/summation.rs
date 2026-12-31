@@ -97,10 +97,6 @@
 //! Values without an elementary closed form use the dedicated nodes:
 //! `Σ 1/k³ = ζ(3)` (`Zeta`), `Σ (−1)^k/(2k+1)² = G` (`Catalan`).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::bernoulli::bernoulli;
 use crate::base::combinatorics::{binomial, factorial};
@@ -112,6 +108,7 @@ use crate::base::truth::SignSet;
 use crate::base::truth::Truth;
 use crate::base::walk;
 use crate::calculus::gosper;
+use crate::num::{Integer, Rational};
 use crate::poly::Poly;
 use crate::poly::polybridge;
 use crate::transforms::{apart, eval, subs};
@@ -165,7 +162,7 @@ pub(crate) enum SumOutcome {
 // ═══════════════════════════════════════════════════════════════════════════
 
 fn rat_i(n: i64) -> Q {
-    Ratio::from_integer(BigInt::from(n))
+    Rational::from(n)
 }
 
 fn rat_expr(arena: &mut Arena, r: Q) -> ExprId {
@@ -1782,7 +1779,7 @@ fn greatest_integer_root(p: &Poly) -> Option<Option<i64>> {
         }
         let root = -fac.coeff(0) / fac.coeff(1);
         if root.is_integer() {
-            let r = root.to_integer().to_i64()?;
+            let r = root.trunc().to_i64()?;
             greatest = Some(greatest.map_or(r, |g: i64| g.max(r)));
         }
     }
@@ -2092,7 +2089,7 @@ fn integer_linear(arena: &Arena, e: ExprId, v: ExprId) -> Option<(i64, i64)> {
     if !a.is_integer() || !b.is_integer() {
         return None;
     }
-    Some((a.to_integer().to_i64()?, b.to_integer().to_i64()?))
+    Some((a.trunc().to_i64()?, b.trunc().to_i64()?))
 }
 
 /// The largest `K` such that the factor `f` is 0 at every integer `v ≤ K`
@@ -2166,7 +2163,7 @@ fn finite_below(arena: &mut Arena, f: ExprId, v: ExprId) -> Option<i64> {
                 }
                 let root = -fac.coeff(0) / fac.coeff(1);
                 if root.is_integer() {
-                    least = least.min(root.to_integer().to_i64()?);
+                    least = least.min(root.trunc().to_i64()?);
                 }
             }
             Some(least.saturating_sub(1))
@@ -2416,7 +2413,7 @@ pub(crate) fn faulhaber_coefficients(p: usize) -> Poly {
         if bj.is_zero() {
             continue;
         }
-        let c = Q::from_integer(binomial((p + 1) as u64, j as u64));
+        let c = Q::from(binomial((p + 1) as u64, j as u64));
         let power = p + 1 - j;
         coeffs[power] += &inv * c * bj;
     }
@@ -2512,7 +2509,7 @@ fn zero_power_exponent(arena: &mut Arena, f: ExprId, var: ExprId) -> Option<Poly
 /// for another every integer up to Cauchy's bound on the roots is tried, at
 /// most [`MAX_ENUMERATION_TERMS`] of them (`None` beyond), and past the bound
 /// the sign is that of `g` just above it.
-fn exponent_zeros(g: &Poly, lo: &BigInt, hi: Option<&BigInt>) -> Option<(Vec<BigInt>, bool)> {
+fn exponent_zeros(g: &Poly, lo: &Integer, hi: Option<&Integer>) -> Option<(Vec<Integer>, bool)> {
     let deg = g.degree()?;
     let lead = g.leading_coeff()?;
     if hi.is_some_and(|h| h < lo) {
@@ -2521,11 +2518,11 @@ fn exponent_zeros(g: &Poly, lo: &BigInt, hi: Option<&BigInt>) -> Option<(Vec<Big
     if deg == 1 {
         let root = -(g.coeff(0) / lead);
         let negative = if lead.is_positive() {
-            Q::from_integer(lo.clone()) < root
+            lo.clone() < root
         } else {
-            hi.is_none_or(|h| Q::from_integer(h.clone()) > root)
+            hi.is_none_or(|h| h.clone() > root)
         };
-        let at = root.is_integer().then(|| root.to_integer());
+        let at = root.is_integer().then(|| root.trunc());
         let zeros = at
             .into_iter()
             .filter(|k| k >= lo && hi.is_none_or(|h| k <= h))
@@ -2536,18 +2533,17 @@ fn exponent_zeros(g: &Poly, lo: &BigInt, hi: Option<&BigInt>) -> Option<(Vec<Big
         .iter()
         .map(|c| (c / lead).abs())
         .fold(Q::zero(), |m, r| if r > m { r } else { m });
-    let bound = bound.ceil().to_integer() + BigInt::from(2);
+    let bound = bound.ceil() + Integer::from(2);
     let mut zeros = Vec::new();
-    let mut negative = hi.is_none_or(|h| *h > bound)
-        && g.eval(&Q::from_integer(lo.max(&bound).clone()))
-            .is_negative();
+    let mut negative =
+        hi.is_none_or(|h| *h > bound) && g.eval(&Q::from(lo.max(&bound).clone())).is_negative();
     let end = hi.map_or(&bound, |h| h.min(&bound));
-    if end - lo >= BigInt::from(MAX_ENUMERATION_TERMS) {
+    if end - lo >= MAX_ENUMERATION_TERMS {
         return None;
     }
     let mut k = lo.clone();
     while k <= *end {
-        let v = g.eval(&Q::from_integer(k.clone()));
+        let v = g.eval(&Q::from(k.clone()));
         if v.is_zero() {
             zeros.push(k.clone());
         }
@@ -2620,11 +2616,11 @@ fn few_terms_value(
     let integer = |arena: &Arena, e: ExprId| {
         as_rat(arena, e)
             .filter(|q| q.is_integer())
-            .map(|q| q.to_integer())
+            .map(|q| q.trunc())
     };
     let finite_from = rest_finite_from(arena, rest, var)?;
-    let at = |arena: &mut Arena, k: &BigInt| -> Option<ExprId> {
-        let ke = rat_expr(arena, Q::from_integer(k.clone()));
+    let at = |arena: &mut Arena, k: &Integer| -> Option<ExprId> {
+        let ke = rat_expr(arena, Q::from(k.clone()));
         let v = subs::subs(arena, rest, var, ke);
         let v = eval::eval(arena, v);
         is_finite_value(arena, v).then_some(v)
@@ -2640,7 +2636,7 @@ fn few_terms_value(
         && g.coeff(1).is_positive()
     {
         let root = -(g.coeff(0) / g.coeff(1));
-        let c = root.ceil().to_integer();
+        let c = root.ceil();
         let c_i = c.to_i64().filter(|&v| is_limit_point(v));
         let symbolic = lo_i.is_none() || (hi.is_some() && hi_i.is_none());
         if let Some(c_i) = c_i
@@ -2675,10 +2671,10 @@ fn few_terms_value(
 
     // Otherwise from a number on: the integers where every factor is 1.
     let lo_i = lo_i?;
-    if BigInt::from(finite_from) > lo_i {
+    if finite_from > lo_i {
         return None;
     }
-    let mut points: Option<Vec<BigInt>> = None;
+    let mut points: Option<Vec<Integer>> = None;
     for g in exponents {
         let (zeros, negative) = exponent_zeros(g, &lo_i, hi_i.as_ref())?;
         if negative {
@@ -2698,9 +2694,9 @@ fn few_terms_value(
         terms.push(at(arena, k)?);
     }
     let value = add_all(arena, &terms);
-    let last = points.into_iter().max().unwrap_or(lo_i - BigInt::one());
+    let last = points.into_iter().max().unwrap_or(lo_i - Integer::one());
     let holds = if hi.is_some() && hi_i.is_none() {
-        Holds::at_least(rat_expr(arena, Q::from_integer(last)))
+        Holds::at_least(rat_expr(arena, Q::from(last)))
     } else {
         Holds::Everywhere
     };
@@ -2817,7 +2813,7 @@ fn pole_group_partial(arena: &mut Arena, group: &[PoleTerm], n_expr: ExprId) -> 
     let mut csum = Q::zero();
     let mut far = Vec::new();
     for p in group {
-        let d = (&p.beta - &b0).to_integer().to_i64()?;
+        let d = (&p.beta - &b0).trunc().to_i64()?;
         if d > MAX_TELESCOPE_SHIFT {
             far.push(p);
             continue;
@@ -2866,7 +2862,7 @@ fn polygamma_partial_sum(arena: &mut Arena, y: ExprId, m: u32) -> ExprId {
     let y1 = arena.add(&[y, one]);
     let order = arena.int(i64::from(m) - 1);
     let psi = arena.polygamma(order, y1);
-    let mut c = Q::one() / Q::from_integer(factorial(u64::from(m) - 1));
+    let mut c = Q::one() / Q::from(factorial(u64::from(m) - 1));
     if m % 2 == 1 {
         // (−1)^{m−1} = 1 for odd m
     } else {
@@ -2989,7 +2985,7 @@ fn pole_group_lower(group: &[PoleTerm]) -> Option<Lower> {
     if !first.beta.is_integer() {
         return Some(Lower::default());
     }
-    let small = |q: &Q| q.to_integer().to_i64().filter(|&v| is_limit_point(v));
+    let small = |q: &Q| q.trunc().to_i64().filter(|&v| is_limit_point(v));
     let (least, most) = (small(&first.beta)?, small(&last.beta)?);
     let total: Q = group.iter().map(|p| p.c.clone()).sum();
     if total.is_zero() && most - least <= MAX_TELESCOPE_SHIFT {
@@ -3087,7 +3083,7 @@ fn rational_sum_infinite(
             };
             let mut near_sum = Q::zero();
             for p in &group {
-                let d = (&p.beta - &b0).to_integer().to_i64()?;
+                let d = (&p.beta - &b0).trunc().to_i64()?;
                 if d > MAX_TELESCOPE_SHIFT {
                     let x = add_rat(arena, lo, &p.beta);
                     let g = psi(arena, x, p.beta.is_integer());
@@ -3111,7 +3107,7 @@ fn rational_sum_infinite(
         } else if csum.is_zero() {
             // Pure telescoping: −Σ_i c_i Σ_{j=0}^{d_i−1} (lo + β_0 + j)^(−m)
             for p in &group {
-                let d = (&p.beta - &b0).to_integer().to_i64()?;
+                let d = (&p.beta - &b0).trunc().to_i64()?;
                 if d > MAX_TELESCOPE_SHIFT {
                     return None;
                 }
@@ -3169,16 +3165,16 @@ pub(crate) fn zeta_even_rational(m: usize) -> Q {
     let b = bernoulli(two_m);
     let sign = if m % 2 == 1 { Q::one() } else { -Q::one() };
     let two_pow = rat_pow_i(&rat_i(2), two_m as i64);
-    let denom = Q::from_integer(factorial(two_m as u64)) * rat_i(2);
+    let denom = Q::from(factorial(two_m as u64)) * rat_i(2);
     sign * b * two_pow / denom
 }
 
 /// Euler numbers `E_0, E_2, E_4, …` (E_{2n} for the given `n`).
-pub(crate) fn euler_number(n: usize) -> BigInt {
+pub(crate) fn euler_number(n: usize) -> Integer {
     // Σ_{k=0}^{n} C(2n, 2k) E_{2k} = 0 for n ≥ 1, E_0 = 1.
-    let mut e = vec![BigInt::one()];
+    let mut e = vec![Integer::one()];
     for nn in 1..=n {
-        let mut acc = BigInt::zero();
+        let mut acc = Integer::zero();
         for (k, ek) in e.iter().enumerate() {
             acc += binomial(2 * nn as u64, 2 * k as u64) * ek;
         }
@@ -3258,12 +3254,12 @@ fn dirichlet_beta_value(arena: &mut Arena, p: usize) -> Option<ExprId> {
     let m = (p - 1) / 2;
     let e = euler_number(m);
     let sign = if m.is_multiple_of(2) {
-        BigInt::one()
+        Integer::one()
     } else {
-        -BigInt::one()
+        -Integer::one()
     };
-    let denom = rat_pow_i(&rat_i(4), m as i64 + 1) * Q::from_integer(factorial(2 * m as u64));
-    let r = Q::from_integer(sign * e) / denom;
+    let denom = rat_pow_i(&rat_i(4), m as i64 + 1) * Q::from(factorial(2 * m as u64));
+    let r = Q::from(sign * e) / denom;
     let re = rat_expr(arena, r);
     let pi = arena.pi;
     let pip = pow_rat(arena, pi, &rat_i(p as i64));
@@ -3279,7 +3275,7 @@ fn hurwitz_zeta_closed(arena: &mut Arena, m: usize, q: &Q) -> Option<ExprId> {
         return None;
     }
     if q.is_integer() {
-        let qi = q.to_integer().to_i64()?;
+        let qi = q.trunc().to_i64()?;
         // `j^(−m)` for `j < q` is exact.
         if qi > MAX_TELESCOPE_SHIFT || (qi > 1 && !exact_power_exponent(m)) {
             return None;
@@ -3296,7 +3292,7 @@ fn hurwitz_zeta_closed(arena: &mut Arena, m: usize, q: &Q) -> Option<ExprId> {
     // half-integer q = n + 1/2 with n ≥ 0: ζ(m, 1/2) = (2^m − 1) ζ(m)
     let two_q = q * rat_i(2);
     if two_q.is_integer() {
-        let n = ((q - Q::new(BigInt::one(), BigInt::from(2))).to_integer()).to_i64()?;
+        let n = ((q - Q::from_parts(Integer::one(), Integer::from(2))).trunc()).to_i64()?;
         if !(0..=MAX_TELESCOPE_SHIFT).contains(&n) || !exact_power_exponent(m) {
             return None;
         }
@@ -3304,7 +3300,7 @@ fn hurwitz_zeta_closed(arena: &mut Arena, m: usize, q: &Q) -> Option<ExprId> {
         let factor = rat_pow_i(&rat_i(2), m as i64) - Q::one();
         let mut acc = Q::zero();
         for j in 0..n {
-            let x = rat_i(j) + Q::new(BigInt::one(), BigInt::from(2));
+            let x = rat_i(j) + Q::from_parts(Integer::one(), Integer::from(2));
             acc += rat_pow_i(&x, -(m as i64));
         }
         let fe = rat_expr(arena, factor);
@@ -3800,7 +3796,7 @@ fn shape_factor(
             shape_geometric_power(arena, e, &a, b, outer, shape, consts)
         }
         ExprNode::Factorial(arg) => {
-            let e = outer.to_integer();
+            let e = outer.trunc();
             if !outer.is_integer() {
                 return None;
             }
@@ -3815,14 +3811,14 @@ fn shape_factor(
             let (alpha, beta) = linear_in(arena, arg, var)?;
             shape
                 .facts
-                .push((alpha, beta - Q::one(), outer.to_integer().to_i64()?));
+                .push((alpha, beta - Q::one(), outer.trunc().to_i64()?));
             Some(())
         }
         ExprNode::Binomial(n, kk) => {
             if !outer.is_integer() {
                 return None;
             }
-            let e = outer.to_integer().to_i64()?;
+            let e = outer.trunc().to_i64()?;
             if kk == var && !depends_on(arena, n, var) {
                 shape.binomials.push((n, e));
                 return Some(());
@@ -3933,7 +3929,7 @@ fn shape_geometric(
             return None;
         }
         if a.is_integer() {
-            let ai = a.to_integer().to_i64()?;
+            let ai = a.trunc().to_i64()?;
             if r == -Q::one() {
                 if ai.rem_euclid(2) == 1 {
                     shape.alternating = !shape.alternating;
@@ -4285,10 +4281,7 @@ fn binomial_sum(
         let value = if j < 0 {
             arena.zero
         } else {
-            let mut fs = vec![rat_expr(
-                arena,
-                Q::one() / Q::from_integer(factorial(j as u64)),
-            )];
+            let mut fs = vec![rat_expr(arena, Q::one() / Q::from(factorial(j as u64)))];
             for i in 0..j {
                 fs.push(add_rat(arena, hi, &rat_i(-i)));
             }
@@ -4650,7 +4643,7 @@ fn geometric_antidifference(
         for j in (0..m).rev() {
             let mut acc = Poly::zero();
             for (i, mi) in ms.iter().enumerate().skip(j + 1) {
-                let bin = Q::from_integer(binomial(i as u64, j as u64));
+                let bin = Q::from(binomial(i as u64, j as u64));
                 acc = &acc + &mi.scale(&bin);
             }
             let acc = &acc * &r;
@@ -5038,7 +5031,7 @@ fn geometric_rational_infinite(
         if !two_beta.is_integer() {
             return None;
         }
-        let h = two_beta.to_integer().to_i64()?;
+        let h = two_beta.trunc().to_i64()?;
         let m = i64::from(p.m);
         let c = rat_expr(arena, p.c.clone());
         if h % 2 == 0 {
@@ -5057,7 +5050,7 @@ fn geometric_rational_infinite(
             if j0.abs() > 2 * MAX_TELESCOPE_SHIFT + 1 || m > 62 {
                 return None;
             }
-            let w = pow_rat(arena, y, &Q::new(BigInt::one(), BigInt::from(2)));
+            let w = pow_rat(arena, y, &Q::from_parts(Integer::one(), Integer::from(2)));
             let w = eval::eval(arena, w);
             let tail = polylog_tail(arena, m, w, j0, 2, at_one);
             let shift = pow_rat(arena, w, &rat_i(-h));
@@ -5306,7 +5299,7 @@ fn shifted_power_series(
     {
         shift = Some(beta.clone());
     }
-    let s = shift?.to_integer().to_i64()?;
+    let s = shift?.trunc().to_i64()?;
     if s == 0 || s.abs() > MAX_TELESCOPE_SHIFT {
         return None;
     }
@@ -5373,7 +5366,7 @@ fn residue_sum_infinite(
                 return None;
             }
             alternating = !alternating;
-            if num_integer::Integer::is_odd(&c.to_integer()) {
+            if c.trunc().is_odd() {
                 negate = !negate;
             }
             continue;
@@ -5396,7 +5389,7 @@ fn residue_sum_infinite(
         if !s.is_integer() {
             return None;
         }
-        let s = s.to_integer().to_i64()?;
+        let s = s.trunc().to_i64()?;
         np = gosper::poly_shift(&np, s);
         dp = gosper::poly_shift(&dp, s);
         if !is_even_rational(&np, &dp) {
@@ -5481,7 +5474,7 @@ fn residue_sum_infinite(
         rat_expr(arena, v)
     };
     let h0 = h(arena, 0);
-    let half = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(2)));
+    let half = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(2)));
     let from_zero = arena.add(&[full, h0]);
     let mut parts = vec![arena.mul(&[half, from_zero])];
     if start > 0 {
@@ -5525,7 +5518,7 @@ fn alternating_rational_infinite(
             if sign.is_some() || !(a.is_one() || a == -Q::one()) || !c.is_integer() {
                 return None;
             }
-            let odd = num_integer::Integer::is_odd(&c.to_integer());
+            let odd = c.trunc().is_odd();
             sign = Some(if odd { -Q::one() } else { Q::one() });
             continue;
         }
@@ -5571,7 +5564,7 @@ fn eventual_sign(arena: &mut Arena, body: ExprId, var: ExprId) -> SignSet {
     }
     for (b, a) in &shape.bases {
         let even = if a.is_integer() {
-            a.to_integer().to_i64().map(|n| n % 2 == 0)
+            a.trunc().to_i64().map(|n| n % 2 == 0)
         } else {
             Some(false)
         };
@@ -5631,7 +5624,7 @@ fn p_series_infinite(arena: &mut Arena, shape: &TermShape, lo: ExprId) -> Option
     if !exp.is_integer() {
         return None;
     }
-    let p = usize::try_from(-exp.to_integer()).ok()?;
+    let p = usize::try_from(-exp.trunc()).ok()?;
     let lo_r = const_value(arena, lo)?;
     let q = &lo_r + &beta; // first argument k+β
     let value = if !shape.alternating {
@@ -5646,7 +5639,7 @@ fn p_series_infinite(arena: &mut Arena, shape: &TermShape, lo: ExprId) -> Option
         if !q.is_positive() {
             return None;
         }
-        let qi = q.to_integer().to_i64()?;
+        let qi = q.trunc().to_i64()?;
         if qi > MAX_TELESCOPE_SHIFT {
             return None;
         }
@@ -5659,7 +5652,7 @@ fn p_series_infinite(arena: &mut Arena, shape: &TermShape, lo: ExprId) -> Option
         let neg_eta = arena.neg(eta);
         let ce = rat_expr(arena, -acc);
         let inner = arena.add(&[neg_eta, ce]);
-        let sign_beta = if beta.to_integer().to_i64()?.rem_euclid(2) == 0 {
+        let sign_beta = if beta.trunc().to_i64()?.rem_euclid(2) == 0 {
             arena.one
         } else {
             arena.neg_one
@@ -5670,17 +5663,17 @@ fn p_series_infinite(arena: &mut Arena, shape: &TermShape, lo: ExprId) -> Option
         // β = n + 1/2:  (k + β)^(−p) = 2^p (2(k+n) + 1)^(−p).  With j = k + n,
         // Σ_{k=lo}^{∞} (−1)^k (k+β)^(−p) = 2^p (−1)^n [β(p) − Σ_{j=0}^{s−1} (−1)^j (2j+1)^(−p)],
         // where s = lo + n is the first index of the tail.
-        let half = Q::new(BigInt::one(), BigInt::from(2));
+        let half = Q::from_parts(Integer::one(), Integer::from(2));
         let n = &beta - &half;
         let s = &q - &half;
         if !s.is_integer() || s.is_negative() {
             return None;
         }
-        let si = s.to_integer().to_i64()?;
+        let si = s.trunc().to_i64()?;
         if si > MAX_TELESCOPE_SHIFT {
             return None;
         }
-        let ni = n.to_integer().to_i64()?;
+        let ni = n.trunc().to_i64()?;
         let beta_p = dirichlet_beta_value(arena, p)?;
         let mut acc = Q::zero();
         for j in 0..si {
@@ -5999,7 +5992,7 @@ struct SeriesEntry {
 
 fn series_table() -> Vec<SeriesEntry> {
     let one = Q::one;
-    let half = || Q::new(BigInt::one(), BigInt::from(2));
+    let half = || Q::from_parts(Integer::one(), Integer::from(2));
     vec![
         SeriesEntry {
             name: "exp",
@@ -6126,7 +6119,7 @@ fn series_table() -> Vec<SeriesEntry> {
         SeriesEntry {
             name: "asin",
             alternating: false,
-            base_const: Q::new(BigInt::one(), BigInt::from(4)),
+            base_const: Q::from_parts(Integer::one(), Integer::from(4)),
             lin_pows: &[(1, 2, -1)],
             facts: &[(1, 0, -2), (2, 0, 1)],
             a: 2,
@@ -6139,7 +6132,7 @@ fn series_table() -> Vec<SeriesEntry> {
         SeriesEntry {
             name: "asinh",
             alternating: true,
-            base_const: Q::new(BigInt::one(), BigInt::from(4)),
+            base_const: Q::from_parts(Integer::one(), Integer::from(4)),
             lin_pows: &[(1, 2, -1)],
             facts: &[(1, 0, -2), (2, 0, 1)],
             a: 2,
@@ -6176,7 +6169,7 @@ fn series_table() -> Vec<SeriesEntry> {
         SeriesEntry {
             name: "central binomial",
             alternating: false,
-            base_const: Q::new(BigInt::one(), BigInt::from(4)),
+            base_const: Q::from_parts(Integer::one(), Integer::from(4)),
             lin_pows: &[],
             facts: &[(1, 0, -2), (2, 0, 1)],
             a: 1,
@@ -6197,7 +6190,7 @@ fn series_table() -> Vec<SeriesEntry> {
         SeriesEntry {
             name: "besselj0",
             alternating: true,
-            base_const: Q::new(BigInt::one(), BigInt::from(4)),
+            base_const: Q::from_parts(Integer::one(), Integer::from(4)),
             lin_pows: &[],
             facts: &[(1, 0, -2)],
             a: 2,
@@ -6213,7 +6206,7 @@ fn series_table() -> Vec<SeriesEntry> {
         SeriesEntry {
             name: "besseli0",
             alternating: false,
-            base_const: Q::new(BigInt::one(), BigInt::from(4)),
+            base_const: Q::from_parts(Integer::one(), Integer::from(4)),
             lin_pows: &[],
             facts: &[(1, 0, -2)],
             a: 2,
@@ -6232,7 +6225,12 @@ fn series_table() -> Vec<SeriesEntry> {
 fn entry_lin_pows(e: &SeriesEntry) -> Vec<(Q, Q)> {
     e.lin_pows
         .iter()
-        .map(|&(bn, bd, p)| (Q::new(BigInt::from(bn), BigInt::from(bd)), rat_i(p)))
+        .map(|&(bn, bd, p)| {
+            (
+                Q::from_parts(Integer::from(bn), Integer::from(bd)),
+                rat_i(p),
+            )
+        })
         .collect()
 }
 
@@ -6301,7 +6299,7 @@ fn power_series_infinite(
         .position(|(b, p)| b.is_zero() && p.is_integer() && p.is_positive())
     {
         let (_, p) = lin.remove(pos);
-        extra_power = p.to_integer().to_i64()?;
+        extra_power = p.trunc().to_i64()?;
         if extra_power > 6 {
             return None;
         }
@@ -6423,14 +6421,14 @@ fn power_series_infinite(
                 if kb.is_zero() && p.is_negative() {
                     return None;
                 }
-                fs.push(rat_expr(arena, rat_pow_i(&kb, p.to_integer().to_i64()?)));
+                fs.push(rat_expr(arena, rat_pow_i(&kb, p.trunc().to_i64()?)));
             }
             for (al, be, e) in entry_facts(&entry) {
-                let arg = (al * rat_i(k) + be).to_integer().to_i64()?;
+                let arg = (al * rat_i(k) + be).trunc().to_i64()?;
                 if arg < 0 {
                     return None;
                 }
-                let fv = Q::from_integer(factorial(arg as u64));
+                let fv = Q::from(factorial(arg as u64));
                 fs.push(rat_expr(arena, rat_pow_i(&fv, e)));
             }
             if extra_power > 0 {
@@ -6670,8 +6668,8 @@ fn flatten_nested_pows(arena: &mut Arena, expr: ExprId) -> ExprId {
 /// (`(1/2)ⁿ·2ⁿ` was left in `Π (2k − 1)/(2k)`); other bases unchanged.
 fn unit_fraction_base(arena: &mut Arena, base: ExprId, exp: ExprId) -> (ExprId, ExprId) {
     match as_rat(arena, base) {
-        Some(r) if r.numer().is_one() && *r.denom() > BigInt::one() => {
-            let q = rat_expr(arena, Q::from_integer(r.denom().clone()));
+        Some(r) if r.numer().is_one() && *r.denom() > Integer::one() => {
+            let q = rat_expr(arena, Q::from(r.denom().clone()));
             let neg = arena.neg(exp);
             (q, eval::eval(arena, neg))
         }
@@ -6905,7 +6903,7 @@ fn rational_root_bound(arena: &mut Arena, f: ExprId, var: ExprId) -> Option<i64>
             .map(|c| (c / lc).abs())
             .fold(Q::zero(), |m, r| if r > m { r } else { m })
             + Q::one();
-        bound = bound.max(b.ceil().to_integer().to_i64()?.checked_add(1)?);
+        bound = bound.max(b.ceil().to_i64()?.checked_add(1)?);
     }
     Some(bound)
 }
@@ -7119,9 +7117,7 @@ fn linear_symbolic_product(
 /// right for every value of the symbols?
 fn cancels_to_a_polynomial(arena: &mut Arena, lo: ExprId, hi: ExprId) -> bool {
     let d = arena.sub(hi, lo);
-    eval_rat(arena, d).is_some_and(|d| {
-        d.is_integer() && !d.is_negative() && d < Q::from_integer(MAX_GAMMA_SHIFT.into())
-    })
+    eval_rat(arena, d).is_some_and(|d| d.is_integer() && !d.is_negative() && d < MAX_GAMMA_SHIFT)
 }
 
 /// `Π_{k=lo}^{hi} N(k)/D(k)` for rational functions whose numerator and
@@ -7165,7 +7161,7 @@ fn rational_product(
             scale *= rat_pow_i(&alpha, m);
             let offset = &beta / &alpha;
             if offset.is_integer() {
-                let b = offset.to_integer().to_i64()?;
+                let b = offset.trunc().to_i64()?;
                 if !is_limit_point(b) {
                     return None;
                 }
@@ -7258,7 +7254,7 @@ pub(crate) fn gamma_ratio_normalize(arena: &mut Arena, expr: ExprId) -> ExprId {
             let diff = arena.sub(arg, ref_arg);
             if let Some(d) = eval_rat(arena, diff)
                 && d.is_integer()
-                && let Some(di) = d.to_integer().to_i64()
+                && let Some(di) = d.trunc().to_i64()
                 && di.abs() <= MAX_GAMMA_SHIFT
             {
                 g.push((arg, e, di));
@@ -7358,7 +7354,7 @@ fn gamma_arg_to_factorial(arena: &mut Arena, arg: ExprId) -> Option<ExprId> {
     // the right side is `zoo/zoo` (`Π_{k=1}^{n} (2k − 1)` came out
     // `(2n)!/(2ⁿ·n!)`, `nan` at `n = −1` where Karr's product is `−1`), so
     // it is used only where the assumptions give `m ≥ 0`.
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     let m_shift = &const_part - &half;
     if m_shift.is_integer() && !m_shift.is_negative() {
         let m = add_rat(arena, inner, &m_shift);
@@ -7520,8 +7516,14 @@ mod tests {
     fn faulhaber_b1_sign_convention() {
         // Σ_{k=1}^{n} k = n²/2 + n/2  ⇒ coefficient of n is +1/2.
         let p = faulhaber_coefficients(1);
-        assert_eq!(p.coeff(1), Q::new(BigInt::from(1), BigInt::from(2)));
-        assert_eq!(p.coeff(2), Q::new(BigInt::from(1), BigInt::from(2)));
+        assert_eq!(
+            p.coeff(1),
+            Q::from_parts(Integer::from(1), Integer::from(2))
+        );
+        assert_eq!(
+            p.coeff(2),
+            Q::from_parts(Integer::from(1), Integer::from(2))
+        );
     }
 
     #[test]
@@ -7563,7 +7565,7 @@ mod tests {
         let s = closed(summation(&mut arena, body, k, one, inf));
         assert_eq!(
             as_rat(&arena, s),
-            Some(Q::new(BigInt::from(3), BigInt::from(4)))
+            Some(Q::from_parts(Integer::from(3), Integer::from(4)))
         );
     }
 
@@ -7590,7 +7592,7 @@ mod tests {
         let s = closed(summation(&mut arena, body, k, one, inf));
         assert_eq!(
             as_rat(&arena, s),
-            Some(Q::new(BigInt::from(1), BigInt::from(2)))
+            Some(Q::from_parts(Integer::from(1), Integer::from(2)))
         );
     }
 
@@ -7605,7 +7607,7 @@ mod tests {
         assert_eq!(arena.display(s).to_string(), "harmonic(n)");
         assert_eq!(
             eval_at(&mut arena, s, n, 4),
-            Q::new(BigInt::from(25), BigInt::from(12))
+            Q::from_parts(Integer::from(25), Integer::from(12))
         );
     }
 
@@ -7670,29 +7672,29 @@ mod tests {
     fn zeta_even_rationals() {
         assert_eq!(
             zeta_even_rational(1),
-            Q::new(BigInt::from(1), BigInt::from(6))
+            Q::from_parts(Integer::from(1), Integer::from(6))
         );
         assert_eq!(
             zeta_even_rational(2),
-            Q::new(BigInt::from(1), BigInt::from(90))
+            Q::from_parts(Integer::from(1), Integer::from(90))
         );
         assert_eq!(
             zeta_even_rational(3),
-            Q::new(BigInt::from(1), BigInt::from(945))
+            Q::from_parts(Integer::from(1), Integer::from(945))
         );
         assert_eq!(
             zeta_even_rational(4),
-            Q::new(BigInt::from(1), BigInt::from(9450))
+            Q::from_parts(Integer::from(1), Integer::from(9450))
         );
     }
 
     #[test]
     fn euler_numbers() {
-        assert_eq!(euler_number(0), BigInt::from(1));
-        assert_eq!(euler_number(1), BigInt::from(-1));
-        assert_eq!(euler_number(2), BigInt::from(5));
-        assert_eq!(euler_number(3), BigInt::from(-61));
-        assert_eq!(euler_number(4), BigInt::from(1385));
+        assert_eq!(euler_number(0), Integer::from(1));
+        assert_eq!(euler_number(1), Integer::from(-1));
+        assert_eq!(euler_number(2), Integer::from(5));
+        assert_eq!(euler_number(3), Integer::from(-61));
+        assert_eq!(euler_number(4), Integer::from(1385));
     }
 
     #[test]
@@ -7967,17 +7969,20 @@ mod tests {
         let bin = arena.binomial(k3, k);
         let body = arena.mul(&[bin, xk]);
         let s = closed(summation(&mut arena, body, k, zero, inf));
-        assert_eq!(as_rat(&arena, s), Some(Q::new(81.into(), 16.into())));
+        assert_eq!(as_rat(&arena, s), Some(Q::from_parts(81.into(), 16.into())));
         let body_k = arena.mul(&[k, bin, xk]);
         let s = closed(summation(&mut arena, body_k, k, zero, inf));
-        assert_eq!(as_rat(&arena, s), Some(Q::new(81.into(), 8.into())));
+        assert_eq!(as_rat(&arena, s), Some(Q::from_parts(81.into(), 8.into())));
         // Symbolic c with a numeric ratio closes to (2/3)^(-c-1); at c = 2 → 27/8.
         let kc = arena.add(&[k, c]);
         let binc = arena.binomial(kc, k);
         let body = arena.mul(&[binc, xk]);
         let s = closed(summation(&mut arena, body, k, zero, inf));
         assert!(!walk::has_unevaluated(&arena, s), "{}", arena.display(s));
-        assert_eq!(eval_at(&mut arena, s, c, 2), Q::new(27.into(), 8.into()));
+        assert_eq!(
+            eval_at(&mut arena, s, c, 2),
+            Q::from_parts(27.into(), 8.into())
+        );
         // Symbolic ratio: no |x| < 1 assumption → the closed form under
         // |x| < 1 (D2).
         let x = arena.symbol("x");
@@ -8064,7 +8069,7 @@ mod tests {
         let body = arena.sub(one, k2);
         let p = closed(product(&mut arena, body, k, two, n));
         for nv in [2i64, 3, 5, 9] {
-            let expected = Q::new(BigInt::from(nv + 1), BigInt::from(2 * nv));
+            let expected = Q::from_parts(Integer::from(nv + 1), Integer::from(2 * nv));
             assert_eq!(
                 eval_at(&mut arena, p, n, nv),
                 expected,
@@ -8076,7 +8081,7 @@ mod tests {
         let p = closed(product(&mut arena, body, k, two, inf));
         assert_eq!(
             as_rat(&arena, p),
-            Some(Q::new(BigInt::from(1), BigInt::from(2)))
+            Some(Q::from_parts(Integer::from(1), Integer::from(2)))
         );
         // Π (2k−1) = (2n)!/(2^n n!)
         let m1 = arena.neg_one;

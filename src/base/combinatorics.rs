@@ -9,8 +9,7 @@
 //! that the series, summation, ODE and simplification engines below the
 //! `domains` layer can call them without an upward dependency.
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use crate::num::Integer;
 
 /// `n!` as an exact integer, by binary splitting: the product `1·2·…·n`
 /// is split in halves recursively so that the big multiplications happen
@@ -20,27 +19,27 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 ///
 /// ```
 /// use symplex::combinatorics::factorial;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(factorial(0), BigInt::from(1));
-/// assert_eq!(factorial(5), BigInt::from(120));
-/// assert_eq!(factorial(20), BigInt::from(2_432_902_008_176_640_000u64));
+/// assert_eq!(factorial(0), Integer::from(1));
+/// assert_eq!(factorial(5), Integer::from(120));
+/// assert_eq!(factorial(20), Integer::from(2_432_902_008_176_640_000u64));
 /// assert_eq!(factorial(30).to_string(), "265252859812191058636308480000000");
 /// ```
-pub fn factorial(n: u64) -> BigInt {
+pub fn factorial(n: u64) -> Integer {
     if n < 2 {
-        return BigInt::one();
+        return Integer::one();
     }
     product_range(2, n)
 }
 
 /// `lo · (lo+1) · … · hi` for `lo ≤ hi`, by binary splitting.
-fn product_range(lo: u64, hi: u64) -> BigInt {
+fn product_range(lo: u64, hi: u64) -> Integer {
     // Below this width the plain running product is faster than the
     // recursion.
     const LEAF: u64 = 16;
     if hi - lo < LEAF {
-        let mut acc = BigInt::from(lo);
+        let mut acc = Integer::from(lo);
         for i in lo + 1..=hi {
             acc *= i;
         }
@@ -75,19 +74,19 @@ fn product_range(lo: u64, hi: u64) -> BigInt {
 ///
 /// ```
 /// use symplex::combinatorics::binomial;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(binomial(10, 3), BigInt::from(120));
-/// assert_eq!(binomial(5, 7), BigInt::from(0));
-/// assert_eq!(binomial(-3, 2), BigInt::from(6));    // (−3)(−4)/2
+/// assert_eq!(binomial(10, 3), Integer::from(120));
+/// assert_eq!(binomial(5, 7), Integer::from(0));
+/// assert_eq!(binomial(-3, 2), Integer::from(6));    // (−3)(−4)/2
 /// assert_eq!(binomial(100, 50).to_string(), "100891344545564193334812497256");
-/// assert_eq!(binomial(-1, BigInt::from(1) << 64), BigInt::from(1));
+/// assert_eq!(binomial(-1, Integer::from(1) << 64), Integer::from(1));
 /// ```
-pub fn binomial(n: impl Into<BigInt>, k: impl Into<BigInt>) -> BigInt {
-    let n: BigInt = n.into();
-    let k: BigInt = k.into();
+pub fn binomial(n: impl Into<Integer>, k: impl Into<Integer>) -> Integer {
+    let n: Integer = n.into();
+    let k: Integer = k.into();
     if k.is_negative() {
-        return BigInt::zero();
+        return Integer::zero();
     }
     if n.is_negative() {
         // C(−m, k) = (−1)ᵏ·C(m + k − 1, k).
@@ -106,13 +105,13 @@ const KUMMER_MIN_J: u64 = 256;
 const KUMMER_MAX_N: u64 = 1 << 28;
 
 /// `C(n, k)` for `n, k ≥ 0`.
-fn binomial_nonnegative(n: &BigInt, k: &BigInt) -> BigInt {
+fn binomial_nonnegative(n: &Integer, k: &Integer) -> Integer {
     if k > n {
-        return BigInt::zero();
+        return Integer::zero();
     }
     let j = (n - k).min(k.clone());
     let Some(j) = j.to_u64() else {
-        return BigInt::zero();
+        return Integer::zero();
     };
     if let Some(n_u64) = n.to_u64()
         && j >= KUMMER_MIN_J
@@ -129,9 +128,9 @@ fn binomial_nonnegative(n: &BigInt, k: &BigInt) -> BigInt {
             return binomial_by_prime_powers(n_u64, j);
         }
     }
-    let mut result = BigInt::one();
+    let mut result = Integer::one();
     for i in 0..j {
-        result = result * (n - BigInt::from(i)) / BigInt::from(i + 1);
+        result = result * (n - Integer::from(i)) / Integer::from(i + 1);
     }
     result
 }
@@ -140,7 +139,7 @@ fn binomial_nonnegative(n: &BigInt, k: &BigInt) -> BigInt {
 /// `p ≤ n`, `e_p = Σᵢ (⌊n/pⁱ⌋ − ⌊j/pⁱ⌋ − ⌊(n−j)/pⁱ⌋)` (Legendre's formula
 /// for `n!/(j!·(n−j)!)`; Kummer: `p^{e_p} ≤ n`, so each prime power fits
 /// in a word).
-fn binomial_by_prime_powers(n: u64, j: u64) -> BigInt {
+fn binomial_by_prime_powers(n: u64, j: u64) -> Integer {
     let m = n - j;
     let exponent = |p: u64| -> u32 {
         let (mut e, mut q) = (0u32, p);
@@ -153,7 +152,7 @@ fn binomial_by_prime_powers(n: u64, j: u64) -> BigInt {
             }
         }
     };
-    let mut words: Vec<BigInt> = Vec::new();
+    let mut words: Vec<Integer> = Vec::new();
     let mut acc: u64 = 1;
     let mut push = |p: u64| {
         let e = exponent(p);
@@ -164,7 +163,7 @@ fn binomial_by_prime_powers(n: u64, j: u64) -> BigInt {
         match acc.checked_mul(f) {
             Some(v) => acc = v,
             None => {
-                words.push(BigInt::from(acc));
+                words.push(Integer::from(acc));
                 acc = f;
             }
         }
@@ -190,7 +189,7 @@ fn binomial_by_prime_powers(n: u64, j: u64) -> BigInt {
             }
         }
     }
-    words.push(BigInt::from(acc));
+    words.push(Integer::from(acc));
     // Balanced product: pairs of similar size.
     while words.len() > 1 {
         let mut next = Vec::with_capacity(words.len().div_ceil(2));
@@ -203,7 +202,7 @@ fn binomial_by_prime_powers(n: u64, j: u64) -> BigInt {
         }
         words = next;
     }
-    words.pop().unwrap_or_else(BigInt::one)
+    words.pop().unwrap_or_else(Integer::one)
 }
 
 /// Fibonacci number `Fₙ` (`F₀ = 0, F₁ = 1`) for any integer `n`, with
@@ -211,7 +210,7 @@ fn binomial_by_prime_powers(n: u64, j: u64) -> BigInt {
 /// single implementation behind `ntheory::fibonacci` and `eval`'s
 /// `fibonacci(n)`; `|n|` beyond `u64` is taken as `u64::MAX` (a value of
 /// `2⁶³` bits, which no caller reaches: they bound `n` first).
-pub(crate) fn fibonacci(n: i128) -> BigInt {
+pub(crate) fn fibonacci(n: i128) -> Integer {
     let m = u64::try_from(n.unsigned_abs()).unwrap_or(u64::MAX);
     let (f, _) = fibonacci_pair(m);
     if n < 0 && m.is_multiple_of(2) { -f } else { f }
@@ -219,17 +218,17 @@ pub(crate) fn fibonacci(n: i128) -> BigInt {
 
 /// Lucas number `Lₙ = 2Fₙ₊₁ − Fₙ` (`L₀ = 2, L₁ = 1`) for any integer `n`,
 /// with `L₋ₙ = (−1)ⁿ·Lₙ`; see [`fibonacci`].
-pub(crate) fn lucas(n: i128) -> BigInt {
+pub(crate) fn lucas(n: i128) -> Integer {
     let m = u64::try_from(n.unsigned_abs()).unwrap_or(u64::MAX);
     let (f, f1) = fibonacci_pair(m);
-    let l: BigInt = &f1 * 2 - &f;
+    let l: Integer = &f1 * 2 - &f;
     if n < 0 && m % 2 == 1 { -l } else { l }
 }
 
 /// `(Fₙ, Fₙ₊₁)` by fast doubling, iterating over the bits of `n`.
-fn fibonacci_pair(n: u64) -> (BigInt, BigInt) {
-    let mut a = BigInt::zero(); // F_k
-    let mut b = BigInt::one(); // F_{k+1}
+fn fibonacci_pair(n: u64) -> (Integer, Integer) {
+    let mut a = Integer::zero(); // F_k
+    let mut b = Integer::one(); // F_{k+1}
     let bits = 64 - n.leading_zeros();
     for i in (0..bits).rev() {
         // (F_k, F_{k+1}) → (F_{2k}, F_{2k+1})
@@ -252,19 +251,19 @@ fn fibonacci_pair(n: u64) -> (BigInt, BigInt) {
 /// `O(m²)` updates by small factors, in place.  No bound on `m` here: the
 /// callers bound it (`ntheory::euler_number` by `m ≤ 2048`, `eval` by its
 /// digit guard).
-pub(crate) fn euler_even(m: usize) -> BigInt {
-    let mut s: Vec<BigInt> = Vec::with_capacity(m + 1);
-    s.push(BigInt::one());
+pub(crate) fn euler_even(m: usize) -> Integer {
+    let mut s: Vec<Integer> = Vec::with_capacity(m + 1);
+    s.push(Integer::one());
     for k in 1..=m {
-        let next = &s[k - 1] * BigInt::from(k);
+        let next = &s[k - 1] * Integer::from(k);
         s.push(next);
     }
     for k in 1..=m {
         for j in k + 1..=m {
-            s[j] = &s[j - 1] * BigInt::from(j - k) + &s[j] * BigInt::from(j - k + 1);
+            s[j] = &s[j - 1] * Integer::from(j - k) + &s[j] * Integer::from(j - k + 1);
         }
     }
-    let s_m = s.pop().unwrap_or_else(BigInt::one);
+    let s_m = s.pop().unwrap_or_else(Integer::one);
     if m.is_multiple_of(2) { s_m } else { -s_m }
 }
 
@@ -290,37 +289,37 @@ pub(crate) fn euler_even(m: usize) -> BigInt {
 ///
 /// ```
 /// use symplex::combinatorics::multinomial;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// // 6! / (2! * 3! * 1!) = 60
-/// assert_eq!(multinomial(6, &[2, 3, 1]), Some(BigInt::from(60)));
+/// assert_eq!(multinomial(6, &[2, 3, 1]), Some(Integer::from(60)));
 ///
 /// // Reduces to binomial: C(10, 3) = 120
-/// assert_eq!(multinomial(10, &[3, 7]), Some(BigInt::from(120)));
+/// assert_eq!(multinomial(10, &[3, 7]), Some(Integer::from(120)));
 ///
 /// // n beyond u64, and a result of about 2⁴⁰ bits
-/// let big = BigInt::from(u64::MAX) + 2;
-/// assert_eq!(multinomial(big, &[BigInt::from(u64::MAX), BigInt::from(2)]), None);
+/// let big = Integer::from(u64::MAX) + 2;
+/// assert_eq!(multinomial(big, &[Integer::from(u64::MAX), Integer::from(2)]), None);
 /// assert_eq!(multinomial(1u64 << 40, &[1u64 << 39, 1u64 << 39]), None);
 /// ```
-pub fn multinomial(n: impl Into<BigInt>, ks: &[impl Into<BigInt> + Clone]) -> Option<BigInt> {
+pub fn multinomial(n: impl Into<Integer>, ks: &[impl Into<Integer> + Clone]) -> Option<Integer> {
     let n = n.into();
     if n.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
 
-    let ks_big: Vec<BigInt> = ks.iter().map(|k| k.clone().into()).collect();
+    let ks_big: Vec<Integer> = ks.iter().map(|k| k.clone().into()).collect();
 
     // Check all k_i are non-negative and sum to n.
-    let mut sum = BigInt::zero();
+    let mut sum = Integer::zero();
     for k in &ks_big {
         if k.is_negative() {
-            return Some(BigInt::zero());
+            return Some(Integer::zero());
         }
         sum += k;
     }
     if sum != n {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
 
     let n_u64: u64 = (&n).try_into().ok()?;
@@ -352,15 +351,15 @@ const MULTINOMIAL_MAX_BITS: f64 = 4_294_967_296.0;
 /// `(Σ kᵢ)! / Π kᵢ!` for parts that already sum to the total: the
 /// product of binomials `C(n, k₁) · C(n − k₁, k₂) · …` ([`binomial`]).
 /// The caller bounds the size of the result.
-pub fn multinomial_u64(ks: &[u64]) -> BigInt {
-    let mut result = BigInt::one();
+pub fn multinomial_u64(ks: &[u64]) -> Integer {
+    let mut result = Integer::one();
     let mut remaining: u128 = ks.iter().map(|&k| u128::from(k)).sum();
 
     for &k in ks {
         if k == 0 {
             continue;
         }
-        result *= binomial_nonnegative(&BigInt::from(remaining), &BigInt::from(k));
+        result *= binomial_nonnegative(&Integer::from(remaining), &Integer::from(k));
         remaining -= u128::from(k);
     }
 
@@ -373,7 +372,7 @@ mod tests {
 
     #[test]
     fn factorial_matches_the_running_product() {
-        let mut acc = BigInt::one();
+        let mut acc = Integer::one();
         assert_eq!(factorial(0), acc);
         for n in 1..=200u64 {
             acc *= n;
@@ -395,19 +394,19 @@ mod tests {
                 }
             }
         }
-        assert_eq!(binomial(5, -1), BigInt::zero());
-        assert_eq!(binomial(-1, 3), BigInt::from(-1));
-        assert_eq!(binomial(-2, 3), BigInt::from(-4));
+        assert_eq!(binomial(5, -1), Integer::zero());
+        assert_eq!(binomial(-1, 3), Integer::from(-1));
+        assert_eq!(binomial(-2, 3), Integer::from(-4));
     }
 
     /// The prime-power product equals the term-by-term one, across the
     /// switch between them (and for `j` near `n/2`, `n` odd and even).
     #[test]
     fn prime_power_product_matches_the_running_product() {
-        let running = |n: u64, j: u64| -> BigInt {
-            let mut r = BigInt::one();
+        let running = |n: u64, j: u64| -> Integer {
+            let mut r = Integer::one();
             for i in 0..j {
-                r = r * BigInt::from(n - i) / BigInt::from(i + 1);
+                r = r * Integer::from(n - i) / Integer::from(i + 1);
             }
             r
         };
@@ -427,19 +426,19 @@ mod tests {
         }
         // Negative n with a k beyond u64: C(−1, k) = (−1)ᵏ, C(−3, k) =
         // (−1)ᵏ·(k + 1)(k + 2)/2.
-        let k = BigInt::from(1u8) << 64usize;
-        assert_eq!(binomial(-1, k.clone()), BigInt::one());
-        assert_eq!(binomial(-1, &k + 1u32), -BigInt::one());
+        let k = Integer::from(1u8) << 64usize;
+        assert_eq!(binomial(-1, k.clone()), Integer::one());
+        assert_eq!(binomial(-1, &k + 1u32), -Integer::one());
         assert_eq!(binomial(-3, &k + 1u32), -((&k + 2u32) * (&k + 3u32) / 2u32));
     }
 
     #[test]
     fn multinomial_parts() {
-        assert_eq!(multinomial_u64(&[2, 3, 1]), BigInt::from(60));
-        assert_eq!(multinomial_u64(&[0, 4]), BigInt::one());
-        assert_eq!(multinomial(4, &[1, 1, 1, 1]), Some(BigInt::from(24)));
-        assert_eq!(multinomial(4, &[1, 1, 1]), Some(BigInt::zero()));
-        assert_eq!(multinomial(-1, &[1]), Some(BigInt::zero()));
-        assert_eq!(multinomial(3, &[-1, 4]), Some(BigInt::zero()));
+        assert_eq!(multinomial_u64(&[2, 3, 1]), Integer::from(60));
+        assert_eq!(multinomial_u64(&[0, 4]), Integer::one());
+        assert_eq!(multinomial(4, &[1, 1, 1, 1]), Some(Integer::from(24)));
+        assert_eq!(multinomial(4, &[1, 1, 1]), Some(Integer::zero()));
+        assert_eq!(multinomial(-1, &[1]), Some(Integer::zero()));
+        assert_eq!(multinomial(3, &[-1, 4]), Some(Integer::zero()));
     }
 }

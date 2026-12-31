@@ -7,8 +7,8 @@
 //! Run with:
 //!   cd symplex && cargo test --test legacy round4_extreme:: 2>&1
 
-use num_bigint::BigInt;
 use symplex::ntheory;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1314,7 +1314,7 @@ fn ntheory_gcd_zero_zero() {
     // By convention gcd(0,0) = 0
     assert_eq!(
         result,
-        BigInt::from(0),
+        Integer::from(0),
         "gcd(0,0) should be 0, got {result}"
     );
 }
@@ -1325,7 +1325,7 @@ fn ntheory_gcd_zero_n() {
     let result = ntheory::gcd(0_i64, 12_i64);
     assert_eq!(
         result,
-        BigInt::from(12),
+        Integer::from(12),
         "gcd(0,12) should be 12, got {result}"
     );
 }
@@ -1336,7 +1336,7 @@ fn ntheory_gcd_n_zero() {
     let result = ntheory::gcd(15_i64, 0_i64);
     assert_eq!(
         result,
-        BigInt::from(15),
+        Integer::from(15),
         "gcd(15,0) should be 15, got {result}"
     );
 }
@@ -1347,7 +1347,7 @@ fn ntheory_gcd_negative() {
     let result = ntheory::gcd(-12_i64, 8_i64);
     assert_eq!(
         result,
-        BigInt::from(4),
+        Integer::from(4),
         "gcd(-12,8) should be 4, got {result}"
     );
 }
@@ -1447,7 +1447,7 @@ fn ntheory_factorint_negative() {
 fn ntheory_nextprime_near_i64_max() {
     // i64::MAX = 9223372036854775807
     // Use BigInt to avoid i64 overflow
-    let n = BigInt::from(i64::MAX) - BigInt::from(10);
+    let n = Integer::from(i64::MAX) - Integer::from(10);
     let result = ntheory::nextprime(n.clone());
     eprintln!("nextprime({n}) = {result}");
     // Result should be > n and prime
@@ -1464,7 +1464,7 @@ fn ntheory_nextprime_2() {
     let result = ntheory::nextprime(2_i64);
     assert_eq!(
         result,
-        BigInt::from(3),
+        Integer::from(3),
         "nextprime(2) should be 3, got {result}"
     );
 }
@@ -1473,14 +1473,14 @@ fn ntheory_nextprime_2() {
 #[test]
 fn ntheory_totient_one() {
     let result = ntheory::totient(1_i64);
-    assert_eq!(result, BigInt::from(1), "φ(1) should be 1, got {result}");
+    assert_eq!(result, Integer::from(1), "φ(1) should be 1, got {result}");
 }
 
 /// totient(12) = 4
 #[test]
 fn ntheory_totient_twelve() {
     let result = ntheory::totient(12_i64);
-    assert_eq!(result, BigInt::from(4), "φ(12) should be 4, got {result}");
+    assert_eq!(result, Integer::from(4), "φ(12) should be 4, got {result}");
 }
 
 /// lcm(0, n) should be 0
@@ -1489,7 +1489,7 @@ fn ntheory_lcm_zero() {
     let result = ntheory::lcm(0_i64, 5_i64);
     assert_eq!(
         result,
-        BigInt::from(0),
+        Integer::from(0),
         "lcm(0,5) should be 0, got {result}"
     );
 }
@@ -1500,7 +1500,7 @@ fn ntheory_lcm_4_6() {
     let result = ntheory::lcm(4_i64, 6_i64);
     assert_eq!(
         result,
-        BigInt::from(12),
+        Integer::from(12),
         "lcm(4,6) should be 12, got {result}"
     );
 }
@@ -1532,7 +1532,7 @@ fn ntheory_mod_inverse() {
     let result = ntheory::mod_inverse(3_i64, 7_i64).expect("inverse exists");
     assert_eq!(
         result,
-        BigInt::from(5),
+        Integer::from(5),
         "3^(-1) mod 7 should be 5, got {result}"
     );
 }
@@ -2357,7 +2357,7 @@ fn binomial_n_n() {
 #[test]
 fn ntheory_nextprime_i64_max_no_panic() {
     // Pass as BigInt to skip the i64 fast path (which would overflow)
-    let n = BigInt::from(i64::MAX);
+    let n = Integer::from(i64::MAX);
     let result = ntheory::nextprime(n.clone());
     eprintln!("nextprime(i64::MAX) = {result}");
     assert!(result > n, "nextprime(i64::MAX) should be > i64::MAX");
@@ -2376,9 +2376,9 @@ fn ntheory_divisor_count() {
 fn ntheory_divisors_twelve() {
     let mut result = ntheory::divisors(12_i64);
     result.sort();
-    let expected: Vec<BigInt> = vec![1, 2, 3, 4, 6, 12]
+    let expected: Vec<Integer> = vec![1, 2, 3, 4, 6, 12]
         .into_iter()
-        .map(BigInt::from)
+        .map(Integer::from)
         .collect();
     assert_eq!(
         result, expected,
@@ -2421,7 +2421,7 @@ fn ntheory_prevprime_three() {
     let result = ntheory::prevprime(3_i64);
     assert_eq!(
         result,
-        Some(BigInt::from(2)),
+        Some(Integer::from(2)),
         "prevprime(3) should be 2, got {:?}",
         result
     );
@@ -2433,7 +2433,7 @@ fn ntheory_prevprime_ten() {
     let result = ntheory::prevprime(10_i64);
     assert_eq!(
         result,
-        Some(BigInt::from(7)),
+        Some(Integer::from(7)),
         "prevprime(10) should be 7, got {:?}",
         result
     );
@@ -2480,9 +2480,9 @@ fn ntheory_isqrt_i64_max() {
         Some(s) => {
             // s² ≤ i64::MAX < (s+1)²
             let s_sq = &s * &s;
-            let s_plus_1 = &s + BigInt::from(1);
+            let s_plus_1 = &s + Integer::from(1);
             let s_plus_1_sq = &s_plus_1 * &s_plus_1;
-            let n = BigInt::from(i64::MAX);
+            let n = Integer::from(i64::MAX);
             assert!(s_sq <= n, "isqrt(i64::MAX)² should be ≤ i64::MAX");
             assert!(s_plus_1_sq > n, "(isqrt(i64::MAX)+1)² should be > i64::MAX");
             eprintln!("isqrt(i64::MAX) = {s}");
@@ -2497,7 +2497,7 @@ fn ntheory_isqrt_i64_max() {
 #[test]
 fn ntheory_isqrt_zero() {
     let result = ntheory::isqrt(0_i64);
-    assert_eq!(result, Some(BigInt::from(0)), "isqrt(0) should be 0");
+    assert_eq!(result, Some(Integer::from(0)), "isqrt(0) should be 0");
 }
 
 /// isqrt(-1) = None
@@ -2514,7 +2514,7 @@ fn ntheory_factorint_i64_max() {
     let factors = ntheory::factorint(i64::MAX);
     eprintln!("factorint(i64::MAX) = {:?}", factors);
     // Verify the factors multiply back to i64::MAX
-    let mut product = BigInt::from(1);
+    let mut product = Integer::from(1);
     for (p, e) in &factors {
         for _ in 0..*e {
             product *= p;
@@ -2522,7 +2522,7 @@ fn ntheory_factorint_i64_max() {
     }
     assert_eq!(
         product,
-        BigInt::from(i64::MAX),
+        Integer::from(i64::MAX),
         "factors of i64::MAX should multiply back"
     );
 }
@@ -2530,17 +2530,17 @@ fn ntheory_factorint_i64_max() {
 /// CRT basic: x ≡ 2 mod 3, x ≡ 3 mod 5 → x ≡ 8 mod 15
 #[test]
 fn ntheory_crt_basic() {
-    let remainders = vec![BigInt::from(2), BigInt::from(3)];
-    let moduli = vec![BigInt::from(3), BigInt::from(5)];
+    let remainders = vec![Integer::from(2), Integer::from(3)];
+    let moduli = vec![Integer::from(3), Integer::from(5)];
     let result = ntheory::crt(&remainders, &moduli);
     match result {
         Some(x) => {
             // x mod 15 should be 8
-            let fifteen = BigInt::from(15);
+            let fifteen = Integer::from(15);
             let normalized = ((&x % &fifteen) + &fifteen) % &fifteen;
             assert_eq!(
                 normalized,
-                BigInt::from(8),
+                Integer::from(8),
                 "CRT: x ≡ 2 mod 3, x ≡ 3 mod 5 → x mod 15 = 8, got {normalized}"
             );
         }
@@ -2551,8 +2551,8 @@ fn ntheory_crt_basic() {
 /// CRT incompatible: x ≡ 0 mod 2, x ≡ 1 mod 2 → no solution
 #[test]
 fn ntheory_crt_incompatible() {
-    let remainders = vec![BigInt::from(0), BigInt::from(1)];
-    let moduli = vec![BigInt::from(2), BigInt::from(2)];
+    let remainders = vec![Integer::from(0), Integer::from(1)];
+    let moduli = vec![Integer::from(2), Integer::from(2)];
     let result = ntheory::crt(&remainders, &moduli);
     assert!(
         result.is_none(),
@@ -2566,7 +2566,7 @@ fn ntheory_mod_pow_basic() {
     let result = ntheory::mod_pow(2_i64, 10_i64, 1000_i64);
     assert_eq!(
         result,
-        BigInt::from(24),
+        Integer::from(24),
         "2^10 mod 1000 = 1024 mod 1000 = 24, got {result}"
     );
 }
@@ -2575,21 +2575,29 @@ fn ntheory_mod_pow_basic() {
 #[test]
 fn ntheory_mod_pow_zero_exp() {
     let result = ntheory::mod_pow(7_i64, 0_i64, 13_i64);
-    assert_eq!(result, BigInt::from(1), "7^0 mod 13 = 1, got {result}");
+    assert_eq!(result, Integer::from(1), "7^0 mod 13 = 1, got {result}");
 }
 
 /// divisor_sum(12) = 1+2+3+4+6+12 = 28
 #[test]
 fn ntheory_divisor_sum_twelve() {
     let result = ntheory::divisor_sum(12_i64);
-    assert_eq!(result, BigInt::from(28), "σ(12) should be 28, got {result}");
+    assert_eq!(
+        result,
+        Integer::from(28),
+        "σ(12) should be 28, got {result}"
+    );
 }
 
 /// totient(p) = p-1 for prime p
 #[test]
 fn ntheory_totient_prime() {
     let result = ntheory::totient(13_i64);
-    assert_eq!(result, BigInt::from(12), "φ(13) should be 12, got {result}");
+    assert_eq!(
+        result,
+        Integer::from(12),
+        "φ(13) should be 12, got {result}"
+    );
 }
 
 /// Solve x⁵ + x + 1 = 0 — degree 5, no general radical solution.

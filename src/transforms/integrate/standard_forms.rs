@@ -1,6 +1,7 @@
 //! standard forms (part of [`integrate`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 /// Try to recognise standard‑form integrals of the shape
 /// `(x² ± a²)^n` where `n` is −1 or −1/2.
@@ -16,8 +17,8 @@ pub(super) fn try_standard_form_integral(
 ) -> Option<ExprId> {
     // ── Check exponent ─────────────────────────────────────────────
     let exp_val = arena.as_num(exp)?.clone();
-    let neg_one = num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
-    let neg_half = num_rational::Ratio::<num_bigint::BigInt>::new((-1).into(), 2.into());
+    let neg_one = Rational::from(-1);
+    let neg_half = Rational::from_parts((-1).into(), 2.into());
 
     let is_neg_one = exp_val == neg_one;
     let is_neg_half = exp_val == neg_half;
@@ -59,7 +60,7 @@ pub(super) fn try_standard_form_integral(
     }
 
     // ── Build x/a and 1/a (simplify when a²=1) ────────────────────
-    let a_sq_is_one = a_squared == num_rational::Ratio::<num_bigint::BigInt>::one();
+    let a_sq_is_one = a_squared == Rational::one();
 
     let x_over_a = if a_sq_is_one {
         var
@@ -152,8 +153,8 @@ pub(super) fn try_complete_square_integral(
     _var_sym: SymbolId,
 ) -> Option<ExprId> {
     let exp_r = arena.as_num(exp)?.clone();
-    let neg_one = num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
-    let neg_half = num_rational::Ratio::<num_bigint::BigInt>::new((-1).into(), 2.into());
+    let neg_one = Rational::from(-1);
+    let neg_half = Rational::from_parts((-1).into(), 2.into());
 
     let is_neg_one = exp_r == neg_one;
     let is_neg_half = exp_r == neg_half;
@@ -241,7 +242,7 @@ pub(super) fn try_complete_square_integral(
         }
 
         // Complete the square: x² + bx + c = (x + b/2)² + (c - b²/4)
-        let half_b = &b / &num_rational::Ratio::from_integer(2.into());
+        let half_b = &b / &Rational::from(2);
         let d = &c - &(&half_b * &half_b); // d = c - b²/4
 
         if d.is_zero() || d.is_negative() {
@@ -283,8 +284,8 @@ pub(super) fn try_complete_square_integral(
     // Complete the square: ax²+bx+c = a·(x + b/(2a))² + (c − b²/(4a))
     // Let u = x + b/(2a),  d = c − b²/(4a).
     // Then ∫ 1/√(a·u² + d) du.
-    let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
-    let four_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(4.into());
+    let two_r = Rational::from(2);
+    let four_r = Rational::from(4);
 
     let shift = &b_coeff / &(&a_coeff * &two_r); // b/(2a)
     let d = &c_coeff - &(&b_coeff * &b_coeff / &(&a_coeff * &four_r)); // c − b²/(4a)
@@ -366,7 +367,7 @@ pub(super) fn try_trig_recip_product(
         return None;
     }
 
-    let neg_two = num_rational::Ratio::<num_bigint::BigInt>::from_integer((-2).into());
+    let neg_two = Rational::from(-2);
 
     for (i, j) in [(0usize, 1usize), (1, 0)] {
         let node_i = arena.node(dependent[i]).clone();
@@ -448,7 +449,7 @@ pub(super) fn try_x_over_sqrt_quadratic(
     };
 
     let exp_r = arena.as_num(exp_id)?.clone();
-    let neg_half = num_rational::Ratio::<num_bigint::BigInt>::new((-1).into(), 2.into());
+    let neg_half = Rational::from_parts((-1).into(), 2.into());
     if exp_r != neg_half {
         return None;
     }
@@ -492,7 +493,7 @@ pub(super) fn try_x_over_sqrt_quadratic(
     }
 
     // b/(2a)
-    let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+    let two_r = Rational::from(2);
     let b_over_2a = &b_coeff / &(&a_coeff * &two_r);
     let b_over_2a_id = arena.num_ratio(b_over_2a.clone());
 
@@ -517,7 +518,7 @@ pub(super) fn try_trig_sub_sqrt_integral(
 ) -> Option<ExprId> {
     // ── Check exponent is 1/2 ──────────────────────────────────────
     let exp_val = arena.as_num(exp)?.clone();
-    let pos_half = num_rational::Ratio::<num_bigint::BigInt>::new(1.into(), 2.into());
+    let pos_half = Rational::from_parts(1.into(), 2.into());
     if exp_val != pos_half {
         return None;
     }
@@ -556,7 +557,7 @@ pub(super) fn try_trig_sub_sqrt_integral(
     }
 
     let half = arena.rational(1, 2);
-    let a_sq_is_one = a_squared == num_rational::Ratio::<num_bigint::BigInt>::one();
+    let a_sq_is_one = a_squared == Rational::one();
 
     // √(base) for reuse in the result
     let sqrt_base = arena.pow(base, half);
@@ -670,7 +671,7 @@ pub(super) fn try_linear_over_quadratic(
 
     // Exponent must be exactly −1.
     let exp_val = arena.as_num(pow_exp)?.clone();
-    let neg_one = num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
+    let neg_one = Rational::from(-1);
     if exp_val != neg_one {
         return None;
     }
@@ -687,10 +688,9 @@ pub(super) fn try_linear_over_quadratic(
             let c_coeff = qp.coeff(2);
             let d_coeff = qp.coeff(1);
 
-            use num_traits::Zero;
             if !c_coeff.is_zero() && !a_coeff.is_zero() {
                 // Decompose: ax+b = (a/(2c))·(2cx+d) + (b − ad/(2c))
-                let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+                let two_r = Rational::from(2);
                 let a_over_2c = &a_coeff / &(&c_coeff * &two_r);
                 let remainder = &b_coeff - &(&a_coeff * &d_coeff / &(&c_coeff * &two_r));
 

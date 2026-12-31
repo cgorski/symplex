@@ -2663,8 +2663,8 @@ fn robotics_two_link_fk_position() {
 // 7. COMBINATORICS EDGE CASES
 // ═══════════════════════════════════════════════════════════════════════════
 
-use num_bigint::BigInt;
 use symplex::combinatorics::{multinomial, partition_count, stirling1, stirling2};
+use symplex::num::Integer;
 
 // ---------------------------------------------------------------------------
 // 7a. Stirling2 edge cases
@@ -2672,7 +2672,7 @@ use symplex::combinatorics::{multinomial, partition_count, stirling1, stirling2}
 
 #[test]
 fn combinatorics_stirling2_zero_zero() {
-    assert_eq!(stirling2(0, 0), Some(BigInt::from(1)));
+    assert_eq!(stirling2(0, 0), Some(Integer::from(1)));
 }
 
 #[test]
@@ -2680,7 +2680,7 @@ fn combinatorics_stirling2_n_zero_is_zero() {
     for n in 1..=10 {
         assert_eq!(
             stirling2(n, 0),
-            Some(BigInt::from(0)),
+            Some(Integer::from(0)),
             "S({n}, 0) should be 0"
         );
     }
@@ -2691,7 +2691,7 @@ fn combinatorics_stirling2_n_n_is_one() {
     for n in 0..=20 {
         assert_eq!(
             stirling2(n, n),
-            Some(BigInt::from(1)),
+            Some(Integer::from(1)),
             "S({n}, {n}) should be 1"
         );
     }
@@ -2702,7 +2702,7 @@ fn combinatorics_stirling2_n_1_is_one() {
     for n in 1..=20 {
         assert_eq!(
             stirling2(n, 1),
-            Some(BigInt::from(1)),
+            Some(Integer::from(1)),
             "S({n}, 1) should be 1"
         );
     }
@@ -2710,32 +2710,32 @@ fn combinatorics_stirling2_n_1_is_one() {
 
 #[test]
 fn combinatorics_stirling2_k_gt_n_is_zero() {
-    assert_eq!(stirling2(3, 5), Some(BigInt::from(0)));
-    assert_eq!(stirling2(0, 1), Some(BigInt::from(0)));
-    assert_eq!(stirling2(5, 10), Some(BigInt::from(0)));
+    assert_eq!(stirling2(3, 5), Some(Integer::from(0)));
+    assert_eq!(stirling2(0, 1), Some(Integer::from(0)));
+    assert_eq!(stirling2(5, 10), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_stirling2_negative_is_zero() {
-    assert_eq!(stirling2(-1, 0), Some(BigInt::from(0)));
-    assert_eq!(stirling2(5, -1), Some(BigInt::from(0)));
-    assert_eq!(stirling2(-3, -2), Some(BigInt::from(0)));
+    assert_eq!(stirling2(-1, 0), Some(Integer::from(0)));
+    assert_eq!(stirling2(5, -1), Some(Integer::from(0)));
+    assert_eq!(stirling2(-3, -2), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_stirling2_known_values() {
     // S(4, 2) = 7
-    assert_eq!(stirling2(4, 2), Some(BigInt::from(7)));
+    assert_eq!(stirling2(4, 2), Some(Integer::from(7)));
     // S(5, 3) = 25
-    assert_eq!(stirling2(5, 3), Some(BigInt::from(25)));
+    assert_eq!(stirling2(5, 3), Some(Integer::from(25)));
     // S(6, 3) = 90
-    assert_eq!(stirling2(6, 3), Some(BigInt::from(90)));
+    assert_eq!(stirling2(6, 3), Some(Integer::from(90)));
     // S(7, 4) = 350
-    assert_eq!(stirling2(7, 4), Some(BigInt::from(350)));
+    assert_eq!(stirling2(7, 4), Some(Integer::from(350)));
     // S(8, 5) = 1050  (verified via recurrence)
-    assert_eq!(stirling2(8, 5), Some(BigInt::from(1050)));
+    assert_eq!(stirling2(8, 5), Some(Integer::from(1050)));
     // S(10, 3) = 9330
-    assert_eq!(stirling2(10, 3), Some(BigInt::from(9330)));
+    assert_eq!(stirling2(10, 3), Some(Integer::from(9330)));
 }
 
 #[test]
@@ -2745,7 +2745,7 @@ fn combinatorics_stirling2_n_2_is_2_pow_nm1_minus_1() {
         let expected = (1i64 << (n - 1)) - 1;
         assert_eq!(
             stirling2(n, 2),
-            Some(BigInt::from(expected)),
+            Some(Integer::from(expected)),
             "S({n}, 2) = 2^({}) - 1 = {expected}",
             n - 1
         );
@@ -2759,7 +2759,7 @@ fn combinatorics_stirling2_n_nm1_is_binomial() {
         let expected = n * (n - 1) / 2;
         assert_eq!(
             stirling2(n, n - 1),
-            Some(BigInt::from(expected)),
+            Some(Integer::from(expected)),
             "S({n}, {}) = C({n},2) = {expected}",
             n - 1
         );
@@ -2772,7 +2772,7 @@ fn combinatorics_stirling2_recurrence() {
     for n in 2..=10 {
         for k in 1..=n {
             let lhs = stirling2(n, k).unwrap();
-            let t1 = BigInt::from(k) * stirling2(n - 1, k).unwrap();
+            let t1 = Integer::from(k) * stirling2(n - 1, k).unwrap();
             let t2 = stirling2(n - 1, k - 1).unwrap();
             let rhs = t1 + t2;
             assert_eq!(lhs, rhs, "Recurrence failed for S({n}, {k})");
@@ -2785,13 +2785,13 @@ fn combinatorics_stirling2_recurrence() {
 fn combinatorics_stirling2_bell_numbers() {
     let bell: Vec<i64> = vec![1, 1, 2, 5, 15, 52, 203, 877, 4140, 21147, 115975];
     for (n, &expected) in bell.iter().enumerate() {
-        let mut sum = BigInt::from(0);
+        let mut sum = Integer::from(0);
         for k in 0..=n {
             sum += stirling2(n as i64, k as i64).unwrap();
         }
         assert_eq!(
             sum,
-            BigInt::from(expected),
+            Integer::from(expected),
             "B({n}) = sum S({n},k) = {expected}"
         );
     }
@@ -2803,7 +2803,7 @@ fn combinatorics_stirling2_bell_numbers() {
 
 #[test]
 fn combinatorics_stirling1_zero_zero() {
-    assert_eq!(stirling1(0, 0), Some(BigInt::from(1)));
+    assert_eq!(stirling1(0, 0), Some(Integer::from(1)));
 }
 
 #[test]
@@ -2811,7 +2811,7 @@ fn combinatorics_stirling1_n_zero_is_zero() {
     for n in 1..=10 {
         assert_eq!(
             stirling1(n, 0),
-            Some(BigInt::from(0)),
+            Some(Integer::from(0)),
             "s({n}, 0) should be 0"
         );
     }
@@ -2822,7 +2822,7 @@ fn combinatorics_stirling1_n_n_is_one() {
     for n in 0..=20 {
         assert_eq!(
             stirling1(n, n),
-            Some(BigInt::from(1)),
+            Some(Integer::from(1)),
             "s({n}, {n}) should be 1"
         );
     }
@@ -2830,29 +2830,29 @@ fn combinatorics_stirling1_n_n_is_one() {
 
 #[test]
 fn combinatorics_stirling1_k_gt_n_is_zero() {
-    assert_eq!(stirling1(3, 5), Some(BigInt::from(0)));
+    assert_eq!(stirling1(3, 5), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_stirling1_negative_is_zero() {
-    assert_eq!(stirling1(-1, 0), Some(BigInt::from(0)));
-    assert_eq!(stirling1(5, -1), Some(BigInt::from(0)));
+    assert_eq!(stirling1(-1, 0), Some(Integer::from(0)));
+    assert_eq!(stirling1(5, -1), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_stirling1_known_values() {
     // s(3, 1) = 2
-    assert_eq!(stirling1(3, 1), Some(BigInt::from(2)));
+    assert_eq!(stirling1(3, 1), Some(Integer::from(2)));
     // s(4, 1) = -6
-    assert_eq!(stirling1(4, 1), Some(BigInt::from(-6)));
+    assert_eq!(stirling1(4, 1), Some(Integer::from(-6)));
     // s(4, 2) = 11
-    assert_eq!(stirling1(4, 2), Some(BigInt::from(11)));
+    assert_eq!(stirling1(4, 2), Some(Integer::from(11)));
     // s(4, 3) = -6
-    assert_eq!(stirling1(4, 3), Some(BigInt::from(-6)));
+    assert_eq!(stirling1(4, 3), Some(Integer::from(-6)));
     // s(5, 1) = 24
-    assert_eq!(stirling1(5, 1), Some(BigInt::from(24)));
+    assert_eq!(stirling1(5, 1), Some(Integer::from(24)));
     // s(5, 2) = -50
-    assert_eq!(stirling1(5, 2), Some(BigInt::from(-50)));
+    assert_eq!(stirling1(5, 2), Some(Integer::from(-50)));
 }
 
 #[test]
@@ -2862,7 +2862,7 @@ fn combinatorics_stirling1_n_nm1() {
         let expected = -(n * (n - 1) / 2);
         assert_eq!(
             stirling1(n, n - 1),
-            Some(BigInt::from(expected)),
+            Some(Integer::from(expected)),
             "s({n}, {}) = {expected}",
             n - 1
         );
@@ -2875,7 +2875,7 @@ fn combinatorics_stirling1_recurrence() {
     for n in 2..=10 {
         for k in 1..=n {
             let lhs = stirling1(n, k).unwrap();
-            let t1 = BigInt::from(-(n - 1) as i64) * stirling1(n - 1, k).unwrap();
+            let t1 = Integer::from(-(n - 1) as i64) * stirling1(n - 1, k).unwrap();
             let t2 = stirling1(n - 1, k - 1).unwrap();
             let rhs = t1 + t2;
             assert_eq!(lhs, rhs, "Recurrence failed for s({n}, {k})");
@@ -2889,11 +2889,11 @@ fn combinatorics_stirling1_row_sum_zero_for_n_ge_2() {
     // Actually: sum s(n,k) * 1^k = 1^{(n)} = 1*(1-1)*(1-2)*...*(1-(n-1))
     // = 0 for n >= 2
     for n in 2..=10 {
-        let mut sum = BigInt::from(0);
+        let mut sum = Integer::from(0);
         for k in 0..=n {
             sum += stirling1(n as i64, k as i64).unwrap();
         }
-        assert_eq!(sum, BigInt::from(0), "sum s({n}, k) = 0 for n={n}");
+        assert_eq!(sum, Integer::from(0), "sum s({n}, k) = 0 for n={n}");
     }
 }
 
@@ -2902,7 +2902,7 @@ fn combinatorics_stirling1_unsigned_row_sum_is_n_factorial() {
     // sum_{k=0}^{n} |s(n, k)| = n!
     // |s(n,k)| = (-1)^(n-k) * s(n,k) for signed Stirling
     for n in 0..=8 {
-        let mut sum = BigInt::from(0);
+        let mut sum = Integer::from(0);
         for k in 0..=n {
             let val = stirling1(n as i64, k as i64).unwrap();
             // Unsigned: (-1)^(n-k) * val
@@ -2910,7 +2910,7 @@ fn combinatorics_stirling1_unsigned_row_sum_is_n_factorial() {
             sum += unsigned;
         }
         let fact: i64 = (1..=n as i64).product::<i64>().max(1);
-        assert_eq!(sum, BigInt::from(fact), "sum |s({n}, k)| = {n}! = {fact}");
+        assert_eq!(sum, Integer::from(fact), "sum |s({n}, k)| = {n}! = {fact}");
     }
 }
 
@@ -2923,16 +2923,16 @@ fn combinatorics_stirling_orthogonality() {
     // sum_{j=k}^{n} s(n, j) * S(j, k) = delta(n, k)
     for n in 0..=6 {
         for k in 0..=n {
-            let mut sum = BigInt::from(0);
+            let mut sum = Integer::from(0);
             for j in k..=n {
                 let s1 = stirling1(n as i64, j as i64).unwrap();
                 let s2 = stirling2(j as i64, k as i64).unwrap();
                 sum += s1 * s2;
             }
             let expected = if n == k {
-                BigInt::from(1)
+                Integer::from(1)
             } else {
-                BigInt::from(0)
+                Integer::from(0)
             };
             assert_eq!(
                 sum, expected,
@@ -2949,67 +2949,70 @@ fn combinatorics_stirling_orthogonality() {
 #[test]
 fn combinatorics_multinomial_basic() {
     // 6! / (2! 3! 1!) = 60
-    assert_eq!(multinomial(6, &[2, 3, 1]), Some(BigInt::from(60)));
+    assert_eq!(multinomial(6, &[2, 3, 1]), Some(Integer::from(60)));
 }
 
 #[test]
 fn combinatorics_multinomial_reduces_to_binomial() {
     // C(10, 3) = 10! / (3! 7!) = 120
-    assert_eq!(multinomial(10, &[3, 7]), Some(BigInt::from(120)));
+    assert_eq!(multinomial(10, &[3, 7]), Some(Integer::from(120)));
     // C(20, 10) = 184756
-    assert_eq!(multinomial(20, &[10, 10]), Some(BigInt::from(184756)));
+    assert_eq!(multinomial(20, &[10, 10]), Some(Integer::from(184756)));
 }
 
 #[test]
 fn combinatorics_multinomial_all_ones_is_factorial() {
     // n! / (1! * 1! * ... * 1!) = n!
-    assert_eq!(multinomial(5, &[1, 1, 1, 1, 1]), Some(BigInt::from(120)));
-    assert_eq!(multinomial(6, &[1, 1, 1, 1, 1, 1]), Some(BigInt::from(720)));
+    assert_eq!(multinomial(5, &[1, 1, 1, 1, 1]), Some(Integer::from(120)));
+    assert_eq!(
+        multinomial(6, &[1, 1, 1, 1, 1, 1]),
+        Some(Integer::from(720))
+    );
 }
 
 #[test]
 fn combinatorics_multinomial_single_group() {
     // n! / n! = 1
-    assert_eq!(multinomial(5, &[5]), Some(BigInt::from(1)));
-    assert_eq!(multinomial(100, &[100]), Some(BigInt::from(1)));
+    assert_eq!(multinomial(5, &[5]), Some(Integer::from(1)));
+    assert_eq!(multinomial(100, &[100]), Some(Integer::from(1)));
 }
 
 #[test]
 fn combinatorics_multinomial_with_zeros() {
-    assert_eq!(multinomial(5, &[5, 0, 0]), Some(BigInt::from(1)));
-    assert_eq!(multinomial(3, &[0, 3, 0]), Some(BigInt::from(1)));
+    assert_eq!(multinomial(5, &[5, 0, 0]), Some(Integer::from(1)));
+    assert_eq!(multinomial(3, &[0, 3, 0]), Some(Integer::from(1)));
 }
 
 #[test]
 fn combinatorics_multinomial_sum_mismatch_returns_zero() {
     // If k's don't sum to n, result is 0
-    assert_eq!(multinomial(6, &[2, 2]), Some(BigInt::from(0)));
-    assert_eq!(multinomial(10, &[3, 3, 3]), Some(BigInt::from(0)));
+    assert_eq!(multinomial(6, &[2, 2]), Some(Integer::from(0)));
+    assert_eq!(multinomial(10, &[3, 3, 3]), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_multinomial_negative_k_returns_zero() {
-    assert_eq!(multinomial(5, &[3, -1, 3]), Some(BigInt::from(0)));
+    assert_eq!(multinomial(5, &[3, -1, 3]), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_multinomial_negative_n() {
-    assert_eq!(multinomial(-1, &[1, 2]), Some(BigInt::from(0)));
+    assert_eq!(multinomial(-1, &[1, 2]), Some(Integer::from(0)));
 }
 
 #[test]
 fn combinatorics_multinomial_zero_n_zero_ks() {
     // 0! / (0! * 0!) = 1 if sum = 0
-    assert_eq!(multinomial(0, &[0, 0]), Some(BigInt::from(1)));
-    assert_eq!(multinomial(0, &[0]), Some(BigInt::from(1)));
+    assert_eq!(multinomial(0, &[0, 0]), Some(Integer::from(1)));
+    assert_eq!(multinomial(0, &[0]), Some(Integer::from(1)));
 }
 
 #[test]
 fn combinatorics_multinomial_larger_values() {
     // 12! / (4! 4! 4!) = 34650
-    assert_eq!(multinomial(12, &[4, 4, 4]), Some(BigInt::from(34650)));
+    assert_eq!(multinomial(12, &[4, 4, 4]), Some(Integer::from(34650)));
     // 10! / (2! 3! 5!) = 2520
-    assert_eq!(multinomial(10, &[2, 3, 5]), Some(BigInt::from(2520)));
+    assert_eq!(multinomial(10, &[2, 3, 5]), Some(Integer::from(2520)));
 }
 
 // ---------------------------------------------------------------------------
@@ -3019,39 +3022,39 @@ fn combinatorics_multinomial_larger_values() {
 #[test]
 fn combinatorics_partition_count_small() {
     // p(0) = 1 (empty partition)
-    assert_eq!(partition_count(0), Some(BigInt::from(1)));
+    assert_eq!(partition_count(0), Some(Integer::from(1)));
     // p(1) = 1
-    assert_eq!(partition_count(1), Some(BigInt::from(1)));
+    assert_eq!(partition_count(1), Some(Integer::from(1)));
     // p(2) = 2
-    assert_eq!(partition_count(2), Some(BigInt::from(2)));
+    assert_eq!(partition_count(2), Some(Integer::from(2)));
     // p(3) = 3
-    assert_eq!(partition_count(3), Some(BigInt::from(3)));
+    assert_eq!(partition_count(3), Some(Integer::from(3)));
     // p(4) = 5
-    assert_eq!(partition_count(4), Some(BigInt::from(5)));
+    assert_eq!(partition_count(4), Some(Integer::from(5)));
     // p(5) = 7
-    assert_eq!(partition_count(5), Some(BigInt::from(7)));
+    assert_eq!(partition_count(5), Some(Integer::from(7)));
 }
 
 #[test]
 fn combinatorics_partition_count_medium() {
     // p(10) = 42
-    assert_eq!(partition_count(10), Some(BigInt::from(42)));
+    assert_eq!(partition_count(10), Some(Integer::from(42)));
     // p(20) = 627
-    assert_eq!(partition_count(20), Some(BigInt::from(627)));
+    assert_eq!(partition_count(20), Some(Integer::from(627)));
     // p(50) = 204226
-    assert_eq!(partition_count(50), Some(BigInt::from(204226)));
+    assert_eq!(partition_count(50), Some(Integer::from(204226)));
 }
 
 #[test]
 fn combinatorics_partition_count_100() {
     // p(100) = 190569292
-    assert_eq!(partition_count(100), Some(BigInt::from(190569292i64)));
+    assert_eq!(partition_count(100), Some(Integer::from(190569292i64)));
 }
 
 #[test]
 fn combinatorics_partition_count_negative() {
-    assert_eq!(partition_count(-1), Some(BigInt::from(0)));
-    assert_eq!(partition_count(-100), Some(BigInt::from(0)));
+    assert_eq!(partition_count(-1), Some(Integer::from(0)));
+    assert_eq!(partition_count(-100), Some(Integer::from(0)));
 }
 
 // ---------------------------------------------------------------------------
@@ -3061,25 +3064,25 @@ fn combinatorics_partition_count_negative() {
 #[test]
 fn combinatorics_bell_numbers_larger() {
     // B(11) = 678570
-    let mut b11 = BigInt::from(0);
+    let mut b11 = Integer::from(0);
     for k in 0..=11 {
         b11 += stirling2(11, k).unwrap();
     }
-    assert_eq!(b11, BigInt::from(678570));
+    assert_eq!(b11, Integer::from(678570));
 
     // B(12) = 4213597
-    let mut b12 = BigInt::from(0);
+    let mut b12 = Integer::from(0);
     for k in 0..=12 {
         b12 += stirling2(12, k).unwrap();
     }
-    assert_eq!(b12, BigInt::from(4213597));
+    assert_eq!(b12, Integer::from(4213597));
 
     // B(15) = 1382958545
-    let mut b15 = BigInt::from(0);
+    let mut b15 = Integer::from(0);
     for k in 0..=15 {
         b15 += stirling2(15, k).unwrap();
     }
-    assert_eq!(b15, BigInt::from(1382958545i64));
+    assert_eq!(b15, Integer::from(1382958545i64));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

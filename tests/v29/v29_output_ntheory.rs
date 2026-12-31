@@ -10,6 +10,7 @@
 // Reference values are quoted at the digits mpmath printed them.
 #![allow(clippy::excessive_precision)]
 
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 /// `e` displays as `shown` and parses back to the same tree.
@@ -339,10 +340,9 @@ fn a_huge_rational_constant_is_rounded_not_divided() {
 fn polynomial_congruence_finds_roots_modulo_a_prime_above_2_to_the_63() {
     // Roots modulo a prime p ≥ 2⁶³ need Fₚ[x] beyond machine words, which
     // the general case did not have: they were reported as none.
-    use num_bigint::BigInt;
     use symplex::ntheory::polynomial_congruence;
-    let big = |s: &str| s.parse::<BigInt>().unwrap();
-    let c = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+    let big = |s: &str| s.parse::<Integer>().unwrap();
+    let c = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
     // sympy: isprime(697145390090109847836526411) -> True;
     // polynomial_congruence(-2*x**4 + 5*x**3 - 6*x**2 - 15*x - 16,
     //     697145390090109847836526411)
@@ -374,32 +374,31 @@ fn number_theory_agrees_with_sympy_on_the_hunter_edge_cases() {
     // Apart from `polynomial_congruence` above, the hunter (13,931 SymPy
     // cases, exhaustive small ranges) found no disagreement; these are the
     // edge inputs it leaned on.
-    use num_bigint::BigInt;
     use symplex::ntheory as nt;
     // sympy: isprime(3317044064679887385961981) -> False (spsp to the first 13 prime bases)
     assert!(!nt::isprime(
-        "3317044064679887385961981".parse::<BigInt>().unwrap()
+        "3317044064679887385961981".parse::<Integer>().unwrap()
     ));
     // sympy: is_carmichael(512461) -> True
     assert!(nt::is_carmichael(512_461));
     // sympy: factorint(2**64 + 1) -> {274177: 1, 67280421310721: 1}
-    let f = nt::factorint(BigInt::from(2u8).pow(64) + 1);
+    let f = nt::factorint(Integer::from(2u8).pow(64) + 1);
     assert_eq!(
         f,
         vec![
-            (BigInt::from(274_177), 1),
-            (BigInt::from(67_280_421_310_721_u64), 1)
+            (Integer::from(274_177), 1),
+            (Integer::from(67_280_421_310_721_u64), 1)
         ]
     );
     // sympy: sqrt_mod(16, 35, all_roots=True) -> [4, 11, 24, 31]
-    let r: Vec<BigInt> = [4, 11, 24, 31].iter().map(|&v| BigInt::from(v)).collect();
+    let r: Vec<Integer> = [4, 11, 24, 31].iter().map(|&v| Integer::from(v)).collect();
     assert_eq!(nt::sqrt_mod_all(16, 35), r);
     // sympy: discrete_log(147878, 67246, 6) raises ValueError ("base is not
     // invertible for the given modulus"), but 6^3955 ≡ 67246 (mod 147878)
     // (python: pow(6, 3955, 147878) -> 67246): the brute-force branch for
     // non-coprime bases finds a solution.
     let x = nt::discrete_log(6, 67_246, 147_878).expect("a solution exists");
-    assert_eq!(nt::mod_pow(6, x, 147_878), BigInt::from(67_246));
+    assert_eq!(nt::mod_pow(6, x, 147_878), Integer::from(67_246));
 }
 
 /// Before: `(1/3125·10⁻²¹·W^(−1/3)·(x·y)^(3/2)) / W^(−4/3)` with

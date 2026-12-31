@@ -31,14 +31,11 @@
 //! - Width-scoped fraction bars span only their own content
 //! - Nesting depth > 2 falls back to slashed fractions `a/b`
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed};
-
 use crate::base::arena::Arena;
 use crate::base::func::{Func, Pretty, func_nodes};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Render mode
@@ -635,7 +632,7 @@ fn render_product(arena: &Arena, factors: &[ExprId], mode: RenderMode, depth: u8
                 // Skip coefficient of 1.
                 continue;
             }
-            if (*r == Ratio::from(BigInt::from(-1))) && factors.len() > 1 {
+            if (*r == -1) && factors.len() > 1 {
                 // Coefficient of -1: just show minus.
                 parts.push(MathBox::text("-"));
                 skip_dot_before_next = true;
@@ -693,13 +690,14 @@ fn denom_factor_box(
     depth: u8,
 ) -> MathBox {
     let (base, pos) = match arena.node(factor).clone() {
-        ExprNode::Pow(base, exp) if arena.as_num(exp).is_some_and(Signed::is_negative) => {
-            (base, -arena.as_num(exp).cloned().unwrap_or_else(Ratio::one))
-        }
+        ExprNode::Pow(base, exp) if arena.as_num(exp).is_some_and(Rational::is_negative) => (
+            base,
+            -arena.as_num(exp).cloned().unwrap_or_else(Rational::one),
+        ),
         // `pretty_mul` hands over the bare base of a `base^(-1)`.
-        _ => (factor, Ratio::one()),
+        _ => (factor, Rational::one()),
     };
-    if pos == Ratio::new(BigInt::from(1), BigInt::from(2)) {
+    if pos == Rational::from_parts(Integer::from(1), Integer::from(2)) {
         return sqrt_box(arena, base, mode, depth);
     }
     let base_box = pretty_node(arena, base, mode, depth);
@@ -753,16 +751,16 @@ fn mul_dot(mode: RenderMode) -> MathBox {
 fn pretty_pow(arena: &Arena, base: ExprId, exp: ExprId, mode: RenderMode, depth: u8) -> MathBox {
     // Special case: exp = 1/2 → sqrt
     if let Some(r) = arena.as_num(exp) {
-        if *r == Ratio::new(BigInt::from(1), BigInt::from(2)) {
+        if *r == Rational::from_parts(Integer::from(1), Integer::from(2)) {
             return sqrt_box(arena, base, mode, depth);
         }
         // exp = -1/2 → 1/sqrt
-        if *r == Ratio::new(BigInt::from(-1), BigInt::from(2)) {
+        if *r == Rational::from_parts(Integer::from(-1), Integer::from(2)) {
             let numer = MathBox::text("1");
             return MathBox::frac(numer, sqrt_box(arena, base, mode, depth), depth, mode);
         }
         // exp = -1 → handled by Mul as denominator
-        if *r == Ratio::from(BigInt::from(-1)) {
+        if *r == -1 {
             let base_box = pretty_node(arena, base, mode, depth);
             let numer = MathBox::text("1");
             return MathBox::frac(numer, base_box, depth, mode);
@@ -809,11 +807,11 @@ fn pretty_pow(arena: &Arena, base: ExprId, exp: ExprId, mode: RenderMode, depth:
     MathBox::superscript(base_box, exp_box)
 }
 
-/// Convert a BigInt to Unicode superscript string, but ONLY use the
+/// Convert a Integer to Unicode superscript string, but ONLY use the
 /// EAW Neutral codepoints (⁰, ⁵, ⁶, ⁷, ⁸, ⁹). For digits 1-4
 /// (which are EAW Ambiguous and break in CJK terminals), return None
 /// to force the 2D superscript layout.
-fn to_unicode_superscript_safe(n: &BigInt) -> Option<String> {
+fn to_unicode_superscript_safe(n: &Integer) -> Option<String> {
     let s = n.to_string();
     let mut result = String::new();
 

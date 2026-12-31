@@ -8,10 +8,10 @@
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::num::Rational;
 use crate::simplify::{identically_zero, zero_identities};
 use crate::transforms::pattern::RawStep;
-use num_bigint::BigInt;
-use num_traits::Signed;
+use num_integer::Integer as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 // ── Public configuration types ─────────────────────────────────────────
@@ -182,7 +182,7 @@ fn compute_flags(arena: &Arena, expr: ExprId) -> ExprFlags {
                         flags.has_neg_pow = true;
                     }
                     // Check for sqrt: exponent == 1/2
-                    if *r.numer() == BigInt::from(1) && *r.denom() == BigInt::from(2) {
+                    if *r.numer() == 1 && *r.denom() == 2 {
                         flags.has_sqrt = true;
                     }
                 }
@@ -268,8 +268,6 @@ impl Best {
 /// `sin`, `cos` and `tan` take in `expr` (strategy 5e writes `π = L·θ`),
 /// when it is at most 720.
 fn common_angle_denominator(arena: &Arena, expr: ExprId) -> Option<i64> {
-    use num_integer::Integer;
-    use num_traits::ToPrimitive;
     let mut l: i64 = 1;
     for id in crate::base::walk::post_order_ids(arena, expr) {
         let (ExprNode::Sin(u) | ExprNode::Cos(u) | ExprNode::Tan(u)) = *arena.node(id) else {
@@ -868,7 +866,7 @@ fn undefined_argument(arena: &mut Arena, expr: ExprId) -> Option<ExprId> {
     let mut with_denominator: FxHashSet<ExprId> = FxHashSet::default();
     for &id in &order {
         let node = arena.node(id);
-        let own = matches!(node, ExprNode::Pow(_, e) if arena.as_num(*e).is_some_and(Signed::is_negative));
+        let own = matches!(node, ExprNode::Pow(_, e) if arena.as_num(*e).is_some_and(Rational::is_negative));
         if own || node.children().iter().any(|c| with_denominator.contains(c)) {
             with_denominator.insert(id);
         }
@@ -1177,11 +1175,7 @@ mod tests {
         let eval_expr = crate::transforms::eval::eval(&mut a, expr);
         let (gcd, inner) = crate::simplify::factor_terms::factor_terms_pair(&mut a, eval_expr);
         let inner_s = display(&a, inner);
-        assert_eq!(
-            gcd,
-            num_rational::Ratio::from_integer(num_bigint::BigInt::from(6)),
-            "GCD should be 6"
-        );
+        assert_eq!(gcd, Rational::from(6), "GCD should be 6");
         assert!(
             inner_s.contains("x") && inner_s.contains("2"),
             "inner should be x+2, got: {inner_s}"

@@ -4,8 +4,9 @@
 //! (`fn(&T, &T) -> T`) and one that updates the left operand in place
 //! (`fn(&mut T, &T)`); [`number_ops`] turns the list into every form a
 //! caller can write, so that no combination exists for one type or one
-//! operator and is missing for another.  `S` is a *scalar* of `T`: each of
-//! the twelve primitive integer types, and `Integer` for `Rational`.
+//! operator and is missing for another.  `S` is a *scalar* of `T`: for
+//! `Rational` each of the twelve primitive integer types and `Integer`
+//! (`Integer` has its own macro for these forms, `integer_scalar_ops!`).
 //!
 //! | form | example | goes through |
 //! |---|---|---|
@@ -117,7 +118,7 @@ macro_rules! number_ops {
         }
     };
     // One operator in all of its forms.
-    (@op $T:ty, [$($S:ty),+], $Op:ident :: $op:ident, $Assign:ident :: $assign:ident, $by_ref:path, $in_place:path) => {
+    (@op $T:ty, [$($S:ty),*], $Op:ident :: $op:ident, $Assign:ident :: $assign:ident, $by_ref:path, $in_place:path) => {
         $crate::base::number::ops::number_ops!(
             @right $T, $Op::$op, $Assign::$assign, $T, $by_ref, $in_place, |b| b
         );
@@ -130,19 +131,19 @@ macro_rules! number_ops {
                 @forms $T, $Op::$op, $S, $T,
                 |a, b| $by_ref(&$crate::base::number::ops::lift::<$S, $T>(a), b)
             );
-        )+
+        )*
     };
     (
         $T:ty,
         neg: $neg:path,
         scalars: $scalars:tt,
-        { $( $Op:ident :: $op:ident / $Assign:ident :: $assign:ident => $by_ref:path, $in_place:path );+ $(;)? }
+        { $( $Op:ident :: $op:ident / $Assign:ident :: $assign:ident => $by_ref:path, $in_place:path; )* }
     ) => {
         $(
             $crate::base::number::ops::number_ops!(
                 @op $T, $scalars, $Op::$op, $Assign::$assign, $by_ref, $in_place
             );
-        )+
+        )*
         impl ::core::ops::Neg for $T {
             type Output = $T;
             #[inline]

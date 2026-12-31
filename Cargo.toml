@@ -32,12 +32,8 @@ symplex-macros = { version = "0.5.0", path = "symplex-macros" }
 # regression): `matrix_exp` of a 6×6 unitary matrix over ℚ(√2, √3, i) makes
 # 31 M allocations instead of 194 M and takes 6.0 s instead of 8.9 s.
 num-bigint = "0.4.8"
-num-rational = "0.4.2"
 num-integer = "0.1.46"
 num-traits = "0.2.18"
-# `std` only forwards to `num-traits/std` (already on) and unlocks
-# `Complex64::norm`/`arg`; the crate is pure Rust and `no_std`-capable.
-num-complex = { version = "0.4", default-features = false, features = ["std"] }
 # `union`: the inline and heap representations share their storage, so an
 # `ExprNode` is 40 bytes instead of 48.
 smallvec = { version = "1.13", features = ["union"] }
@@ -53,6 +49,9 @@ typenum = "1.19"
 
 [dev-dependencies]
 criterion = "0.5"
+# The number types `symplex::num` replaced: the oracles of its property tests and benchmarks.
+num-rational = "0.4.2"
+num-complex = { version = "0.4", default-features = false, features = ["std"] }
 proptest = "1.10"
 trybuild = "1"
 static_assertions = "1.1"

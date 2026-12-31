@@ -85,10 +85,8 @@
 
 use std::ops::RangeInclusive;
 
-use num_bigint::BigInt;
-use num_traits::ToPrimitive;
-
 use crate::base::numeric::Q;
+use crate::num::Integer;
 
 /// The largest degree of a polynomial in one variable that the internals
 /// lay out densely (`calculus_util::poly_coeffs_symbolic`,
@@ -123,7 +121,7 @@ pub(crate) const MAX_DENSE_LIST: usize = 1 << 24;
 pub(crate) const MAX_POWER_BITS: u64 = 1 << 16;
 
 /// A length, count or degree read from the data: what [`bounded_len`]
-/// accepts (the primitive integers, and `&BigInt` / `&Q`).
+/// accepts (the primitive integers, and `&Integer` / `&Q`).
 pub(crate) trait DataLen {
     /// The value when it is a non-negative integer that fits a `u64`.
     fn non_negative(self) -> Option<u64>;
@@ -143,7 +141,7 @@ data_len_primitive!(
     u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize
 );
 
-impl DataLen for &BigInt {
+impl DataLen for &Integer {
     fn non_negative(self) -> Option<u64> {
         self.to_u64()
     }
@@ -319,16 +317,16 @@ mod tests {
         assert_eq!(bounded_len(64i64, 64i64), Some(64));
         assert_eq!(bounded_len(65i64, 64i64), None);
         assert_eq!(bounded_len(1u8, -1i64), None);
-        // Exact integers: `&BigInt`, and `&Q` only when integral.
-        let big = BigInt::from(1u64 << 40);
+        // Exact integers: `&Integer`, and `&Q` only when integral.
+        let big = Integer::from(1u64 << 40);
         assert_eq!(bounded_len(&big, MAX_TERMS), None);
-        assert_eq!(bounded_len(&BigInt::from(7), MAX_TERMS), Some(7));
-        assert_eq!(bounded_len(&-BigInt::from(7), MAX_TERMS), None);
-        let q = Q::from_integer(BigInt::from(5));
+        assert_eq!(bounded_len(&Integer::from(7), MAX_TERMS), Some(7));
+        assert_eq!(bounded_len(&-Integer::from(7), MAX_TERMS), None);
+        let q = Q::from(5);
         assert_eq!(bounded_len(&q, MAX_TERMS), Some(5));
-        let half = Q::new(BigInt::from(1), BigInt::from(2));
+        let half = Q::from_parts(Integer::from(1), Integer::from(2));
         assert_eq!(bounded_len(&half, MAX_TERMS), None);
-        let neg = Q::from_integer(BigInt::from(-5));
+        let neg = Q::from(-5);
         assert_eq!(bounded_len(&neg, MAX_TERMS), None);
         // 2³² + 1, which `as u32` read as 1.
         assert_eq!(bounded_len((1u64 << 32) + 1, MAX_DENSE_DEGREE), None);

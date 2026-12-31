@@ -2,6 +2,7 @@
 //! `numdist` log-quantile iterations, and `Distribution::quantile_f64` near
 //! `p = 1` for families without a closed quantile.
 
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 use symplex::stats::numdist::{chi2, f, gamma};
@@ -81,10 +82,8 @@ fn gamma_and_chi2_isf_of_a_tiny_shape_meet_their_level() {
 /// `(1 − c)/2`, the small tail itself.
 #[test]
 fn ols_conf_int_takes_its_t_value_from_the_small_tail() {
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
     use symplex::stats::regression::ols;
-    let q = |v: i64| Ratio::from_integer(BigInt::from(v));
+    let q = |v: i64| Rational::from(v);
     let y: Vec<_> = [1, 3, 2, 5, 4, 6].iter().map(|&v| q(v)).collect();
     let x: Vec<Vec<_>> = (1..=6).map(|i| vec![q(i)]).collect();
     let fit = ols(&y, &x, true).unwrap();

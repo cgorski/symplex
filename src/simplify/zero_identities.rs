@@ -35,9 +35,7 @@
 //! `π²`) that is read off its digits — a guess — and then **proved** by the
 //! zero test of constants that the caller hands in.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_integer::Integer as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::base::arena::Arena;
@@ -47,6 +45,7 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::{SignSet, Truth};
 use crate::base::walk;
+use crate::num::Integer;
 
 /// Most distinct nodes of an expression that is looked at: the tests behind
 /// it (`MAX_IDENTITY_SIZE`, `PROOF_NODES`) stop at 150 and 300.
@@ -75,7 +74,7 @@ const MAX_RADICAL_PRIME: u64 = 1 << 10;
 /// The order `n + 1/2` of a Bessel function as the odd number `2n + 1`.
 fn half_integer_order(arena: &Arena, order: ExprId) -> Option<i64> {
     let q = arena.as_num(order)?;
-    if *q.denom() != BigInt::from(2) {
+    if *q.denom() != 2 {
         return None;
     }
     let k = q.numer().to_i64()?;
@@ -378,7 +377,7 @@ fn shifted_gammas(arena: &mut Arena, order: &[ExprId]) -> FxHashMap<ExprId, Expr
             let shift = arena
                 .as_num(d)
                 .filter(|q| q.is_integer())
-                .and_then(|q| q.to_integer().to_i64())
+                .and_then(|q| q.trunc().to_i64())
                 .filter(|n| n.abs() <= MAX_GAMMA_SHIFT);
             if let Some(n) = shift {
                 group.push((id, a, n));
@@ -538,11 +537,11 @@ fn proved_sign(arena: &mut Arena, v: ExprId) -> SignSet {
 }
 
 /// A polynomial in `1/z` by its coefficients.
-type InReciprocal = Vec<BigInt>;
+type InReciprocal = Vec<Integer>;
 
 /// `α·k·(1/z)·a + β·b` for the recurrences of the Bessel functions.
 fn recurrence(a: &InReciprocal, alpha_k: i64, b: &InReciprocal, beta: i64) -> InReciprocal {
-    let mut out = vec![BigInt::zero(); (a.len() + 1).max(b.len())];
+    let mut out = vec![Integer::zero(); (a.len() + 1).max(b.len())];
     for (i, c) in a.iter().enumerate() {
         out[i + 1] += c * alpha_k;
     }
@@ -556,8 +555,8 @@ fn recurrence(a: &InReciprocal, alpha_k: i64, b: &InReciprocal, beta: i64) -> In
 /// and `−1/2` are, for the order `k/2` (`k` odd), by the recurrence
 /// `F_{ν±1} = α·(2ν/z)·F_ν + β·F_{ν∓1}`, `(α, β)` given for each direction.
 fn ladder(k: i64, up: (i64, i64), down: (i64, i64)) -> (InReciprocal, InReciprocal) {
-    let first = (vec![BigInt::one()], vec![BigInt::zero()]);
-    let second = (vec![BigInt::zero()], vec![BigInt::one()]);
+    let first = (vec![Integer::one()], vec![Integer::zero()]);
+    let second = (vec![Integer::zero()], vec![Integer::one()]);
     let (step, (alpha, beta), mut behind, mut here) = if k > 0 {
         (2, up, second, first)
     } else {
@@ -696,7 +695,7 @@ fn positive_power(arena: &mut Arena, p: ExprId, q: &Q) -> ExprId {
     let mut factors: Vec<ExprId> = Vec::new();
     for (n, sign) in [(value.numer(), 1i64), (value.denom(), -1i64)] {
         for (prime, e) in small_primes(n) {
-            let exponent = arena.num_ratio(q * Q::from_integer(BigInt::from(sign * e)));
+            let exponent = arena.num_ratio(q * Q::from(sign * e));
             let prime = arena.big_int(prime);
             factors.push(arena.pow(prime, exponent));
         }
@@ -706,11 +705,11 @@ fn positive_power(arena: &mut Arena, p: ExprId, q: &Q) -> ExprId {
 
 /// The positive integer `n` as powers of primes up to
 /// [`MAX_RADICAL_PRIME`] and one cofactor.
-fn small_primes(n: &BigInt) -> Vec<(BigInt, i64)> {
-    let mut out: Vec<(BigInt, i64)> = Vec::new();
+fn small_primes(n: &Integer) -> Vec<(Integer, i64)> {
+    let mut out: Vec<(Integer, i64)> = Vec::new();
     let mut n = n.clone();
     for d in 2..=MAX_RADICAL_PRIME {
-        let d = BigInt::from(d);
+        let d = Integer::from(d);
         if &d * &d > n {
             break;
         }
@@ -781,7 +780,7 @@ pub(crate) fn tanh_multiples_reduced(arena: &mut Arena, e: ExprId) -> Option<Exp
             let multiple = arena
                 .as_num(ratio)
                 .filter(|q| q.is_integer())
-                .and_then(|q| q.to_integer().to_i64())
+                .and_then(|q| q.trunc().to_i64())
                 .filter(|n| (2..=6).contains(n));
             let Some(n) = multiple else { continue };
             // (P, Q) with tanh(nu) = P/Q: P' = P + tQ, Q' = Q + tP.
@@ -854,34 +853,34 @@ pub(crate) fn has_costly_radicals(arena: &Arena, e: ExprId) -> bool {
 /// number of the interval `[v − 10⁻⁹, v + 10⁻⁹]`, by its continued fraction
 /// (a few steps; up to 0.61 every denominator was tried, 10 ms a guess).
 pub(crate) fn rational_near(v: &Q) -> Option<Q> {
-    let bound = Q::from_integer(BigInt::from(1_000_000_000));
+    let bound = Q::from(1_000_000_000);
     if v.abs() >= bound {
         return None;
     }
-    let largest = BigInt::from(RECOGNISED_DENOMINATOR);
-    let tolerance = bound.recip();
+    let largest = Integer::from(RECOGNISED_DENOMINATOR);
+    let tolerance = bound.inverse();
     let (mut low, mut high) = (v - &tolerance, v + &tolerance);
     // The convergents p/q of the partial quotients found so far.
-    let (mut p, mut p_before) = (BigInt::one(), BigInt::zero());
-    let (mut q, mut q_before) = (BigInt::zero(), BigInt::one());
+    let (mut p, mut p_before) = (Integer::one(), Integer::zero());
+    let (mut q, mut q_before) = (Integer::zero(), Integer::one());
     loop {
         // The smallest integer of the interval ends the fraction; without
         // one both ends have the same integer part, and what is left is the
         // interval of the reciprocals of their fractional parts.
         let ceiling = low.ceil();
-        let last = ceiling <= high;
+        let last = ceiling.clone() <= high;
         let c = if last { ceiling } else { low.floor() };
-        let next = c.to_integer() * &p + &p_before;
+        let next = &c * &p + &p_before;
         (p_before, p) = (p, next);
-        let next = c.to_integer() * &q + &q_before;
+        let next = &c * &q + &q_before;
         (q_before, q) = (q, next);
         if q > largest {
             return None;
         }
         if last {
-            return Some(Q::new(p, q));
+            return Some(Q::from_parts(p, q));
         }
-        (low, high) = ((high - &c).recip(), (low - &c).recip());
+        (low, high) = ((high - &c).inverse(), (low - &c).inverse());
     }
 }
 
@@ -901,9 +900,9 @@ fn recognised(arena: &mut Arena, c: ExprId, zero: ProvedZero) -> Option<ExprId> 
         .and_then(|v| v.re_decimal())
         .and_then(|d| d.to_ratio(18))?;
     // π to 20 digits: beyond the tolerance of the guess.
-    let pi = Q::new(
-        BigInt::from(314_159_265_358_979_323_846_i128),
-        BigInt::from(100_000_000_000_000_000_000_i128),
+    let pi = Q::from_parts(
+        Integer::from(314_159_265_358_979_323_846_i128),
+        Integer::from(100_000_000_000_000_000_000_i128),
     );
     let mut scaled = digits;
     for power in 0..3i64 {
@@ -1122,9 +1121,9 @@ mod tests {
     /// 3/z·cos z`, and 10.49.12 for `K_{5/2}`: `1 + 3/z + 3/z²`.
     #[test]
     fn ladders_match_the_tables() {
-        let big = |v: &[i64]| v.iter().map(|&c| BigInt::from(c)).collect::<Vec<_>>();
+        let big = |v: &[i64]| v.iter().map(|&c| Integer::from(c)).collect::<Vec<_>>();
         let trim = |mut v: InReciprocal| {
-            while v.len() > 1 && v.last().is_some_and(Zero::is_zero) {
+            while v.len() > 1 && v.last().is_some_and(Integer::is_zero) {
                 v.pop();
             }
             v
@@ -1187,7 +1186,7 @@ mod tests {
     /// denominator; a number that is none has no guess.
     #[test]
     fn rational_guesses() {
-        let q = |a: i64, b: i64| Q::new(BigInt::from(a), BigInt::from(b));
+        let q = |a: i64, b: i64| Q::from_parts(Integer::from(a), Integer::from(b));
         assert_eq!(
             rational_near(&q(333_333_333_333, 1_000_000_000_000)),
             Some(q(1, 3))

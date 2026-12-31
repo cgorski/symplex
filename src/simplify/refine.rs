@@ -28,9 +28,6 @@
 //! Rewrites that need to **create new nodes** (e.g., `abs(x) → -x` needs
 //! `arena.neg()`) are handled in a separate mutable pass.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -38,6 +35,7 @@ use crate::base::assumptions::{AssumptionCache, Props};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::truth::Truth;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Cached property snapshot
@@ -185,8 +183,8 @@ fn refine_pow_immut(
     exp: ExprId,
     prop_cache: &FxHashMap<ExprId, CachedProps>,
 ) -> Option<ExprId> {
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-    let two = Ratio::from(BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+    let two = Rational::from(2);
 
     // ── Pattern: Pow(Pow(inner, 2), 1/2) = sqrt(x²) ───────────────
     // Only applies when exponent is literally 1/2.
@@ -212,7 +210,7 @@ fn refine_pow_immut(
     if let Some(exp_props) = prop_cache.get(&exp)
         && Truth::from(exp_props.is_even).is_true()
         && let Some(base_num) = arena.as_num(base)
-        && *base_num == Ratio::from(BigInt::from(-1))
+        && *base_num == -1
     {
         tracing::debug!("refine: (-1)^(even) -> 1");
         return Some(arena.one);
@@ -268,8 +266,8 @@ fn refine_mutable(arena: &mut Arena, assumptions: &mut AssumptionCache, root: Ex
                 let base = cache.get(&orig_base).copied().unwrap_or(orig_base);
                 let exp = cache.get(&orig_exp).copied().unwrap_or(orig_exp);
 
-                let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-                let two = Ratio::from(BigInt::from(2));
+                let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+                let two = Rational::from(2);
 
                 if let Some(exp_num) = arena.as_num(exp)
                     && *exp_num == half

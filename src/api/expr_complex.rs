@@ -287,7 +287,7 @@ impl Expr<Numeric> {
         if parts.exact {
             // A structurally non-zero *number* as imaginary part → not real.
             if let Some(r) = arena.as_num(parts.im)
-                && !num_traits::Zero::is_zero(r)
+                && !r.is_zero()
             {
                 return Some(false);
             }

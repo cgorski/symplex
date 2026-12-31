@@ -55,9 +55,6 @@
 use super::ball::CBall;
 use super::wp::{RM, Wp};
 use astro_float::{BigFloat, RoundingMode};
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use super::accuracy::{self, Bound, ErrExp};
@@ -66,6 +63,7 @@ use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, bigint_to_bigfloat, ratio_to_bigfloat};
 use crate::base::walk;
+use crate::num::Integer;
 use crate::poly::dense::Poly;
 
 /// Highest degree of a numerator or denominator built.
@@ -181,7 +179,7 @@ fn power(
         if !q.is_integer() {
             return None;
         }
-        let n = q.to_integer().to_i64()?;
+        let n = q.trunc().to_i64()?;
         let m = usize::try_from(n.unsigned_abs())
             .ok()
             .filter(|&m| m <= MAX_DEGREE)?;
@@ -210,8 +208,8 @@ fn power(
     if ep.degree()? > 1 || ep.coeffs().iter().any(|c| !c.is_integer()) {
         return None;
     }
-    let s = ep.coeff(1).to_integer();
-    let c = ep.coeff(0).to_integer();
+    let s = ep.coeff(1).trunc();
+    let c = ep.coeff(0).trunc();
     let sign = if c.is_odd() { -Q::one() } else { Q::one() };
     Some(Rational {
         num: Poly::constant(sign),
@@ -229,7 +227,7 @@ pub(super) fn rational_sum(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
 ) -> Option<Result<CBall, SymplexError>> {
     let r = rational_summand(arena, body, var)?;
@@ -290,7 +288,7 @@ fn sum_rational(
     arena: &Arena,
     body: ExprId,
     r: &Rational,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
 ) -> Result<CBall, SymplexError> {
     let wp = prec + 64;
@@ -313,13 +311,13 @@ fn sum_rational(
         let n = cut_point(&r.den, lo, wp)?;
         let (direct, mut err) = direct_sum(&r.num, &r.den, lo, &n, true, wp)?;
         let shift = |p: &Poly, extra: i64| -> Poly {
-            let q = p.taylor_shift(&(Q::from_integer(n.clone() + extra)));
+            let q = p.taylor_shift(&(Q::from(n.clone() + extra)));
             // q(2m)
             let coeffs: Vec<Q> = q
                 .coeffs()
                 .iter()
                 .enumerate()
-                .map(|(i, c)| c * Q::from_integer(BigInt::one() << i))
+                .map(|(i, c)| c * Q::from(Integer::one() << i))
                 .collect();
             Poly::from_coeffs(coeffs)
         };
@@ -336,8 +334,8 @@ fn sum_rational(
             } else {
                 (gn, gd)
             };
-            let m0 = cut_point(&gd, &BigInt::zero(), wp)?;
-            let (head, mut e) = direct_sum(&gn, &gd, &BigInt::zero(), &m0, false, wp)?;
+            let m0 = cut_point(&gd, &Integer::zero(), wp)?;
+            let (head, mut e) = direct_sum(&gn, &gd, &Integer::zero(), &m0, false, wp)?;
             let (rest, e2) = zeta_tail(&gn, &gd, &m0, wp)?;
             e.add(&e2.0);
             (head.add(&rest, wp, RM), e)
@@ -401,8 +399,8 @@ pub(super) fn power_summand(arena: &Arena, body: ExprId, var: ExprId) -> Option<
             if ep.degree()? > 1 || ep.coeffs().iter().any(|c| !c.is_integer()) {
                 return None;
             }
-            alt ^= ep.coeff(1).to_integer().is_odd();
-            negate ^= ep.coeff(0).to_integer().is_odd();
+            alt ^= ep.coeff(1).trunc().is_odd();
+            negate ^= ep.coeff(0).trunc().is_odd();
             continue;
         }
         let r = arena.as_num(*e)?;
@@ -443,11 +441,11 @@ pub(super) fn power_summand(arena: &Arena, body: ExprId, var: ExprId) -> Option<
 pub(super) fn power_sum(
     p: &PowerSummand,
     consts: &[CBall],
-    lo: &BigInt,
+    lo: &Integer,
     w: &mut Wp<'_>,
 ) -> Result<CBall, SymplexError> {
     let prec = w.bits();
-    let x = Q::from_integer(lo.clone()) + &p.b / &p.a;
+    let x = Q::from(lo.clone()) + &p.b / &p.a;
     if !x.is_positive() {
         return Err(unevaluable(
             "infinite sum: the power's base vanishes or is negative in the range".into(),
@@ -462,7 +460,7 @@ pub(super) fn power_sum(
     let wp = prec + 64 + super::magnitude_bits(sf.abs() + 1.0);
     let s = ratio_to_bigfloat(&p.s, wp, RM);
     let (sum, largest) = if p.alt {
-        let half = Q::new(BigInt::one(), BigInt::from(2));
+        let half = Q::from_parts(Integer::one(), Integer::from(2));
         let x1 = ratio_to_bigfloat(&(&x * &half), wp, RM);
         let x2 = ratio_to_bigfloat(&((&x + Q::one()) * &half), wp, RM);
         let (h1, l1) = super::polylog::hurwitz_real(&s, &x1, &mut w.at(wp))?;
@@ -503,7 +501,7 @@ pub(super) fn rational_product(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
 ) -> Option<Result<CBall, SymplexError>> {
     let r = rational_summand(arena, body, var)?;
@@ -517,7 +515,7 @@ fn product_rational(
     arena: &Arena,
     body: ExprId,
     r: &Rational,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
 ) -> Result<CBall, SymplexError> {
     let wp = prec + 64;
@@ -558,7 +556,7 @@ fn product_rational(
     let n = cut_point(&gd, lo, wp)?;
     // The factors below N exactly.
     let (ai, bi) = integer_coefficients(a, b);
-    let (mut num, mut den) = (BigInt::one(), BigInt::one());
+    let (mut num, mut den) = (Integer::one(), Integer::one());
     let mut k = lo.clone();
     while k < n {
         let bk = eval_int(&bi, &k);
@@ -579,7 +577,7 @@ fn product_rational(
         den *= bk;
         k += 1;
     }
-    let head = ratio_to_bigfloat(&Q::new(num, den), wp, RM);
+    let head = ratio_to_bigfloat(&Q::from_parts(num, den), wp, RM);
     let (tail, tail_err) = if gn.is_zero() {
         (BigFloat::new(wp), ErrSum::new())
     } else {
@@ -608,14 +606,14 @@ fn product_rational(
 /// An integer `R ≥ 4` with `|bᵢ| ≤ |bₙ|·(R/4)^(n−i)` for the integer
 /// coefficients `b` of degree `n`: every root has modulus below `R/2`
 /// (Fujiwara), and on `|x| = R`, `|B(x)| ≥ ⅔·|bₙ|·Rⁿ`.
-fn root_radius(b: &[BigInt]) -> BigInt {
+fn root_radius(b: &[Integer]) -> Integer {
     let n = b.len() - 1;
     let lc = b[n].abs();
-    let mut r = BigInt::from(4);
+    let mut r = Integer::from(4);
     loop {
         let ok = (0..n).all(|i| {
             let k = u32::try_from(n - i).unwrap_or(u32::MAX);
-            b[i].abs() * BigInt::from(4).pow(k) <= &lc * r.pow(k)
+            b[i].abs() * Integer::from(4).pow(k) <= &lc * r.pow(k)
         });
         if ok {
             return r;
@@ -625,22 +623,22 @@ fn root_radius(b: &[BigInt]) -> BigInt {
 }
 
 /// The coefficients of `p` and `q` scaled to integers by a common factor.
-fn integer_coefficients(p: &Poly, q: &Poly) -> (Vec<BigInt>, Vec<BigInt>) {
-    let mut lcm = BigInt::one();
+fn integer_coefficients(p: &Poly, q: &Poly) -> (Vec<Integer>, Vec<Integer>) {
+    let mut lcm = Integer::one();
     for c in p.coeffs().iter().chain(q.coeffs()) {
         lcm = lcm.lcm(c.denom());
     }
-    let scale = |poly: &Poly| -> Vec<BigInt> {
+    let scale = |poly: &Poly| -> Vec<Integer> {
         poly.coeffs()
             .iter()
-            .map(|c| (c * Q::from_integer(lcm.clone())).to_integer())
+            .map(|c| (c * Q::from(lcm.clone())).trunc())
             .collect()
     };
     (scale(p), scale(q))
 }
 
-fn eval_int(coeffs: &[BigInt], k: &BigInt) -> BigInt {
-    let mut acc = BigInt::zero();
+fn eval_int(coeffs: &[Integer], k: &Integer) -> Integer {
+    let mut acc = Integer::zero();
     for c in coeffs.iter().rev() {
         acc = acc * k + c;
     }
@@ -651,10 +649,10 @@ fn eval_int(coeffs: &[BigInt], k: &BigInt) -> BigInt {
 /// `N = max(lo, 4R, wp)`, with `R` from [`root_radius`] (the Laurent
 /// series converges fast) and at least `wp` (the Euler–Maclaurin terms of
 /// `ζ(j, N)` shrink like `((j + 2m)/(2πN))^(2m)`).
-fn cut_point(den: &Poly, lo: &BigInt, wp: usize) -> Result<BigInt, SymplexError> {
+fn cut_point(den: &Poly, lo: &Integer, wp: usize) -> Result<Integer, SymplexError> {
     let (_, b) = integer_coefficients(&Poly::one(), den);
     let r = root_radius(&b);
-    let n = lo.clone().max(r * 4).max(BigInt::from(wp));
+    let n = lo.clone().max(r * 4).max(Integer::from(wp));
     let count = (&n - lo).to_u64().unwrap_or(u64::MAX);
     if count > MAX_DIRECT_TERMS {
         return Err(unevaluable(format!(
@@ -670,8 +668,8 @@ fn cut_point(den: &Poly, lo: &BigInt, wp: usize) -> Result<BigInt, SymplexError>
 fn direct_sum(
     num: &Poly,
     den: &Poly,
-    lo: &BigInt,
-    hi: &BigInt,
+    lo: &Integer,
+    hi: &Integer,
     alt: bool,
     wp: usize,
 ) -> Result<(BigFloat, ErrSum), SymplexError> {
@@ -713,9 +711,9 @@ fn bernoulli_numbers(n: usize) -> Vec<Q> {
     let mut a: Vec<Q> = Vec::with_capacity(n + 1);
     let mut out = Vec::with_capacity(n + 1);
     for m in 0..=n {
-        a.push(Q::new(BigInt::one(), BigInt::from(m + 1)));
+        a.push(Q::from_parts(Integer::one(), Integer::from(m + 1)));
         for j in (1..=m).rev() {
-            a[j - 1] = Q::from_integer(BigInt::from(j)) * (&a[j - 1] - &a[j]);
+            a[j - 1] = Q::from(j) * (&a[j - 1] - &a[j]);
         }
         out.push(a[0].clone());
     }
@@ -734,12 +732,12 @@ fn bernoulli_over_factorial(count: usize) -> Vec<Q> {
         let mut table = cell.borrow_mut();
         if table.len() < count {
             let b = bernoulli_numbers(2 * count);
-            let mut fact = BigInt::one();
+            let mut fact = Integer::one();
             let mut out = Vec::with_capacity(count);
             for (i, bi) in b.iter().enumerate().skip(1) {
-                fact *= BigInt::from(i);
+                fact *= Integer::from(i);
                 if i % 2 == 0 {
-                    out.push(bi / Q::from_integer(fact.clone()));
+                    out.push(bi / Q::from(fact.clone()));
                 }
             }
             *table = out;
@@ -757,7 +755,7 @@ const MAX_EM_TERMS: usize = 200;
 fn zeta_tail(
     num: &Poly,
     den: &Poly,
-    n: &BigInt,
+    n: &Integer,
     wp: usize,
 ) -> Result<(BigFloat, ErrSum), SymplexError> {
     zeta_tail_with(num, den, n, wp, false)
@@ -770,7 +768,7 @@ fn zeta_tail(
 fn zeta_tail_with(
     num: &Poly,
     den: &Poly,
-    n: &BigInt,
+    n: &Integer,
     wp: usize,
     log: bool,
 ) -> Result<(BigFloat, ErrSum), SymplexError> {
@@ -786,30 +784,30 @@ fn zeta_tail_with(
     let d = deg_b - deg_a - usize::from(log);
     let r = root_radius(&b);
     // max_{|x| = R} |A/B| ≤ Σ|αᵢ|Rⁱ / (⅔·|bₙ|·Rⁿ).
-    let a_plus: BigInt = a
+    let a_plus: Integer = a
         .iter()
         .enumerate()
         .map(|(i, c)| c.abs() * r.pow(u32::try_from(i).unwrap_or(u32::MAX)))
         .sum();
     let b_minus = b[deg_b].abs() * r.pow(u32::try_from(deg_b).unwrap_or(u32::MAX)) * 2;
-    let lg = |x: &BigInt| x.bits() as f64; // ≥ log₂ x ≥ bits − 1 for x ≥ 1
+    let lg = |x: &Integer| x.bits() as f64; // ≥ log₂ x ≥ bits − 1 for x ≥ 1
     // log₂(3·A⁺/(2|bₙ|Rⁿ)) = log₂(3·A⁺/b_minus) with b_minus = 2|bₙ|Rⁿ·2/2;
     // for `h`, |cⱼ| ≤ max|A/B|·R^(j+1)/j: one more factor R.
     let log_max_f =
         lg(&a_plus) - (lg(&b_minus) - 1.0) + 3f64.log2() + if log { lg(&r) } else { 0.0 };
     let log_ratio = lg(&r) - (lg(n) - 1.0); // ≥ log₂(R/N)
-    let nf = n.to_f64().unwrap_or(f64::INFINITY);
+    let nf = n.to_f64();
 
     // Laurent coefficients cᵢ = a_{d+i} of γ(w)/β(w), γᵢ = α_{m−i},
     // βᵢ = b_{n−i}, as cᵢ = Cᵢ/β₀^(i+1) with integers
     // Cᵢ = γᵢ·β₀^i − Σ_{l=1}^{min(i,n)} βₗ·C_{i−l}·β₀^(l−1)
     // (no rational normalisation in the loop).
-    let beta: Vec<BigInt> = (0..=deg_b).map(|i| b[deg_b - i].clone()).collect();
-    let gamma = |i: usize| -> BigInt {
+    let beta: Vec<Integer> = (0..=deg_b).map(|i| b[deg_b - i].clone()).collect();
+    let gamma = |i: usize| -> Integer {
         if i <= deg_a {
             a[deg_a - i].clone()
         } else {
-            BigInt::zero()
+            Integer::zero()
         }
     };
 
@@ -828,12 +826,12 @@ fn zeta_tail_with(
         terms += 1;
     };
     // β₀^p for p = 0..=max(terms, deg_b).
-    let mut beta0_pow: Vec<BigInt> = vec![BigInt::one()];
+    let mut beta0_pow: Vec<Integer> = vec![Integer::one()];
     for p in 1..=terms.max(deg_b) + 1 {
         let next = &beta0_pow[p - 1] * &beta0;
         beta0_pow.push(next);
     }
-    let mut big_c: Vec<BigInt> = Vec::with_capacity(terms);
+    let mut big_c: Vec<Integer> = Vec::with_capacity(terms);
     for i in 0..terms {
         super::pace(i as u64, wp)?;
         let mut acc = gamma(i) * &beta0_pow[i];

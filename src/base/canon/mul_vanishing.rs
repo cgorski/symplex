@@ -1,6 +1,7 @@
 //! mul vanishing (part of [`canon`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 /// The sums whose vanishing identically makes `f` vanish identically:
 /// `f` itself if it is a sum, those of the factors of a product, of the
@@ -31,7 +32,7 @@ pub(crate) fn zero_candidate_sums(arena: &Arena, f: ExprId) -> SmallVec<[ExprId;
             ExprNode::Add(_) => sums.push(id),
             ExprNode::Mul(children) => stack.extend_from_slice(children),
             ExprNode::Neg(inner) => stack.push(*inner),
-            ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Signed::is_positive) => {
+            ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Rational::is_positive) => {
                 stack.push(*base);
             }
             node => stack.extend(node.unary_arg_if(zero_through)),
@@ -119,10 +120,10 @@ pub(super) fn cancels_vanishing_sum(
                 && (!arena.node(b).is_atom() || pinned_zero_symbol(arena, b))
                 && exps
                     .iter()
-                    .any(|&e| arena.as_num(e).is_some_and(Signed::is_positive))
+                    .any(|&e| arena.as_num(e).is_some_and(Rational::is_positive))
                 && exps
                     .iter()
-                    .any(|&e| arena.as_num(e).is_some_and(Signed::is_negative))
+                    .any(|&e| arena.as_num(e).is_some_and(Rational::is_negative))
         })
         .map(|(&b, _)| b)
         .collect();
@@ -180,7 +181,9 @@ pub(crate) fn identity_denominator_candidates(
     nodes: &[ExprId],
 ) -> SmallVec<[ExprId; 2]> {
     let negative_base = |c: ExprId| match arena.node(c) {
-        ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Signed::is_negative) => Some(*base),
+        ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Rational::is_negative) => {
+            Some(*base)
+        }
         _ => None,
     };
     let mut transcendental: FxHashMap<ExprId, bool> = FxHashMap::default();
@@ -275,7 +278,7 @@ pub(crate) fn sum_partner_denominators(
         factors
             .iter()
             .filter_map(|&f| match arena.node(f) {
-                ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Signed::is_negative) => {
+                ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Rational::is_negative) => {
                     Some(*base)
                 }
                 _ => None,
@@ -389,7 +392,7 @@ fn sum_under_zero_chain(arena: &Arena, f: ExprId) -> Option<ExprId> {
         id = match arena.node(id) {
             ExprNode::Add(_) => return Some(id),
             ExprNode::Neg(inner) => *inner,
-            ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Signed::is_positive) => *base,
+            ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Rational::is_positive) => *base,
             node => node.unary_arg_if(zero_through)?,
         };
     }
@@ -588,7 +591,7 @@ fn is_costly_node(arena: &Arena, id: ExprId) -> bool {
         args,
     ) = node
     {
-        let degree_bound = Q::from_integer(BigInt::from(COSTLY_DEGREE));
+        let degree_bound = Q::from(COSTLY_DEGREE);
         if args
             .first()
             .and_then(|&n| arena.as_num(n))
@@ -597,7 +600,7 @@ fn is_costly_node(arena: &Arena, id: ExprId) -> bool {
             return true;
         }
     }
-    let bound = Q::from_integer(BigInt::from(COSTLY_PARAMETER));
+    let bound = Q::from(COSTLY_PARAMETER);
     let mut costly = false;
     node.for_each_child(|c| costly |= arena.as_num(c).is_some_and(|q| q.abs() >= bound));
     costly

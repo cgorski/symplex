@@ -34,7 +34,7 @@
 
 use std::fmt;
 
-use num_bigint::BigUint;
+use crate::num::Integer;
 
 use crate::base::rng::XorShift64Star as XorShift;
 
@@ -320,10 +320,9 @@ pub struct ExtendedGcd<R: RingOps> {
 /// ```
 /// use symplex::factor_zassenhaus::domain::QQ;
 /// use symplex::factor_zassenhaus::modpoly::DensePoly;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |n: i64| Ratio::from_integer(BigInt::from(n));
+/// let q = |n: i64| Rational::from(n);
 /// // (x − 1)²(x + 2) and (x − 1)(x + 3)
 /// let f = DensePoly::from_coeffs(QQ, vec![q(2), q(-3), q(0), q(1)]);
 /// let g = DensePoly::from_coeffs(QQ, vec![q(-3), q(2), q(1)]);
@@ -633,11 +632,11 @@ impl<R: RingOps> DensePoly<R> {
     /// leading coefficient is not a unit.
     ///
     /// ```
-    /// use num_bigint::BigInt;
     /// use symplex::factor_zassenhaus::domain::ZZ;
     /// use symplex::factor_zassenhaus::modpoly::DensePoly;
+    /// use symplex::num::Integer;
     ///
-    /// let p = |c: &[i64]| DensePoly::from_coeffs(ZZ, c.iter().map(|&k| BigInt::from(k)).collect());
+    /// let p = |c: &[i64]| DensePoly::from_coeffs(ZZ, c.iter().map(|&k| Integer::from(k)).collect());
     /// assert_eq!(p(&[3, -1]).try_monic(), Some(p(&[-3, 1])));
     /// assert_eq!(p(&[1, 2]).try_monic(), None); // 2 is not a unit of ℤ
     /// assert_eq!(p(&[]).try_monic(), None);
@@ -928,7 +927,7 @@ impl<R: RingOps> DensePoly<R> {
 
     /// `self^exp mod m` with an arbitrary-precision exponent.
     #[must_use]
-    pub fn powmod_big(&self, exp: &BigUint, m: &Self) -> Self {
+    pub fn powmod_big(&self, exp: &Integer, m: &Self) -> Self {
         let mut result = Self::one(self.ring.clone());
         let mut b = self.rem(m);
         let bits = exp.bits();
@@ -1220,7 +1219,7 @@ mod tests {
             &[25, 51, 64, 76, 31]
         );
         assert_eq!(
-            fp(101, &[2, 1]).powmod_big(&BigUint::from(50u32), &f),
+            fp(101, &[2, 1]).powmod_big(&Integer::from(50), &f),
             fp(101, &[2, 1]).powmod(50, &f)
         );
         assert_eq!(x.powmod(0, &f).coeffs(), &[1]);

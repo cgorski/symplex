@@ -1,17 +1,16 @@
 //! v0.2 ergonomics — numeric ingestion on `Context`.
 //!
 //! Covers `from_f64` (exact dyadic), `from_f64_approx` / `from_f64_nice`,
-//! `from_bigint` / `from_ratio` / `from_i128` / `from_u64`,
+//! `from_integer` / `from_rational`,
 //! `rational_str` / `decimal_str`, `complex`, `symbols` /
 //! `symbols_indexed`, `apply`, and `sum` / `product`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
+use symplex::num::{Integer, Rational};
 use symplex::numeric::{f64_to_ratio_exact, ratio_to_f64};
 use symplex::prelude::*;
 
-fn r(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn r(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 // ── from_f64 (exact) ───────────────────────────────────────────────────
@@ -170,47 +169,34 @@ fn from_f64_nice_examples() {
 #[test]
 fn from_bigint_large_value() {
     let ctx = Context::new();
-    let n = BigInt::from(2).pow(200);
-    let e = ctx.from_bigint(n.clone());
-    assert_eq!(e.as_bigint(), Some(n));
-    assert_eq!(format!("{}", e), format!("{}", BigInt::from(2).pow(200)));
+    let n = Integer::from(2).pow(200);
+    let e = ctx.from_integer(n.clone());
+    assert_eq!(e.as_integer(), Some(n));
+    assert_eq!(format!("{}", e), format!("{}", Integer::from(2).pow(200)));
 }
 
 #[test]
 fn from_ratio_normalises() {
     let ctx = Context::new();
-    assert_eq!(ctx.from_ratio(r(6, -4)), ctx.rational(-3, 2));
-    assert_eq!(ctx.from_ratio(r(0, 5)), ctx.zero());
-    assert_eq!(ctx.from_ratio(r(8, 4)), ctx.int(2));
-}
-
-#[test]
-fn from_ratio_raw_zero_denominator_is_not_a_panic() {
-    let ctx = Context::new();
-    assert_eq!(
-        ctx.from_ratio(Ratio::new_raw(BigInt::from(3), BigInt::from(0))),
-        ctx.complex_infinity()
-    );
-    assert_eq!(
-        ctx.from_ratio(Ratio::new_raw(BigInt::from(0), BigInt::from(0))),
-        ctx.nan()
-    );
+    assert_eq!(ctx.from_rational(r(6, -4)), ctx.rational(-3, 2));
+    assert_eq!(ctx.from_rational(r(0, 5)), ctx.zero());
+    assert_eq!(ctx.from_rational(r(8, 4)), ctx.int(2));
 }
 
 #[test]
 fn from_i128_and_u64_extremes() {
     let ctx = Context::new();
-    assert_eq!(ctx.from_i128(0), ctx.zero());
-    assert_eq!(ctx.from_i128(-1), ctx.int(-1));
+    assert_eq!(ctx.from_integer(0), ctx.zero());
+    assert_eq!(ctx.from_integer(-1), ctx.int(-1));
     assert_eq!(
-        ctx.from_i128(i128::MAX).as_bigint(),
-        Some(BigInt::from(i128::MAX))
+        ctx.from_integer(i128::MAX).as_integer(),
+        Some(Integer::from(i128::MAX))
     );
     assert_eq!(
-        ctx.from_u64(u64::MAX).as_bigint(),
-        Some(BigInt::from(u64::MAX))
+        ctx.from_integer(u64::MAX).as_integer(),
+        Some(Integer::from(u64::MAX))
     );
-    assert_eq!(ctx.from_u64(7), ctx.int(7));
+    assert_eq!(ctx.from_integer(7), ctx.int(7));
 }
 
 #[test]
@@ -218,7 +204,7 @@ fn ingestion_is_hash_consed() {
     let ctx = Context::new();
     let a = ctx.from_f64(0.25).unwrap();
     let b = ctx.rational(1, 4);
-    let c = ctx.from_ratio(r(2, 8));
+    let c = ctx.from_rational(r(2, 8));
     let d = ctx.decimal_str("0.25").unwrap();
     assert!(a == b && b == c && c == d);
 }
@@ -241,7 +227,7 @@ fn rational_str_arbitrary_precision() {
     let e = ctx
         .rational_str("340282366920938463463374607431768211456/2")
         .unwrap();
-    assert_eq!(e.as_bigint(), Some(BigInt::from(2).pow(127)));
+    assert_eq!(e.as_integer(), Some(Integer::from(2).pow(127)));
 }
 
 #[test]
@@ -275,7 +261,7 @@ fn decimal_str_exponents() {
     assert_eq!(ctx.decimal_str("-1.5e+1").unwrap(), ctx.int(-15));
     assert_eq!(
         ctx.decimal_str("6.02e23").unwrap(),
-        ctx.from_bigint(BigInt::from(602) * BigInt::from(10).pow(21))
+        ctx.from_integer(Integer::from(602) * Integer::from(10).pow(21))
     );
 }
 
@@ -284,9 +270,9 @@ fn decimal_str_is_exact_for_long_inputs() {
     let ctx = Context::new();
     let s = "3.14159265358979323846264338327950288419716939937510";
     let e = ctx.decimal_str(s).unwrap();
-    let scaled = &e * &ctx.from_bigint(BigInt::from(10).pow(50));
+    let scaled = &e * &ctx.from_integer(Integer::from(10).pow(50));
     assert_eq!(
-        scaled.as_bigint().unwrap().to_string(),
+        scaled.as_integer().unwrap().to_string(),
         "314159265358979323846264338327950288419716939937510"
     );
 }

@@ -5,9 +5,10 @@
 //! (difference quotients at `x = ±10⁻³⁰` with `mp.dps` 90 and 130, which
 //! agree; values at `x = 10², 10³, 10⁴` or more at `∞`).
 
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
-fn c64(e: &Ex) -> num_complex::Complex64 {
+fn c64(e: &Ex) -> Complex64 {
     e.eval_complex64().unwrap()
 }
 

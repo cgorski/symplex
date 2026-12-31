@@ -7,7 +7,6 @@
 //! `linter.style.longLine` enabled; the emitter must reproduce it byte for
 //! byte.
 
-use num_traits::Signed;
 use symplex::certificates::{SosCertificate, SosOpts, SosOutcome, is_sos, prove_sos};
 use symplex::lean::LeanOpts;
 use symplex::linprog::{q, qi};
@@ -129,7 +128,7 @@ fn refutations_and_honest_unknowns() {
             assert!(value.is_negative());
             let mut e = x.powi(4) + y.powi(4) - 4 * &x * &y + 1;
             for (v, q) in &point {
-                e = e.subs(v, &ctx.from_ratio(q.clone()));
+                e = e.subs(v, &ctx.from_rational(q.clone()));
             }
             assert_eq!(e.eval().as_rational().unwrap(), value);
         }

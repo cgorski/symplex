@@ -5,7 +5,7 @@
 //! 1.14 (`solve`, `solveset`), the solution substituted back, and a real
 //! root scan where completeness is claimed.
 
-use symplex::num_complex::Complex64;
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 fn parse(ctx: &Context, s: &str) -> Ex {

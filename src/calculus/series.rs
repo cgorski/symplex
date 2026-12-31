@@ -109,9 +109,6 @@
 //! real) or the precision is widened until the side shows
 //! ([`Obstruction::CutUndecided`]): `ln(−1 − i·x⁶) = −iπ + …`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -129,6 +126,7 @@ use crate::base::walk;
 use crate::calculus::calculus_util::{
     EvaluationScope, NonzeroExpr, ZeroDecision, ZeroTest, div_by, recip, settle_constant,
 };
+use crate::num::{Integer, Rational};
 use crate::transforms::{eval, subs};
 
 /// Maximum number of sub-expressions expanded by differentiation before the
@@ -1684,11 +1682,11 @@ fn rat_expr(arena: &mut Arena, r: Q) -> ExprId {
 }
 
 fn rat_i(n: i64) -> Q {
-    Ratio::from_integer(BigInt::from(n))
+    Rational::from(n)
 }
 
 /// The central binomial coefficient `C(2n, n)`.
-fn central_binomial(n: u64) -> BigInt {
+fn central_binomial(n: u64) -> Integer {
     binomial(2 * n, n)
 }
 
@@ -1756,10 +1754,10 @@ impl FnKind {
             -Q::one()
         };
         match self {
-            FnKind::Exp => Q::new(BigInt::one(), factorial(n as u64)),
+            FnKind::Exp => Q::from_parts(Integer::one(), factorial(n as u64)),
             FnKind::Sin => {
                 if odd {
-                    sign_m / Q::from_integer(factorial(n as u64))
+                    sign_m / Q::from(factorial(n as u64))
                 } else {
                     Q::zero()
                 }
@@ -1768,12 +1766,12 @@ impl FnKind {
                 if odd {
                     Q::zero()
                 } else {
-                    sign_m / Q::from_integer(factorial(n as u64))
+                    sign_m / Q::from(factorial(n as u64))
                 }
             }
             FnKind::Sinh => {
                 if odd {
-                    Q::new(BigInt::one(), factorial(n as u64))
+                    Q::from_parts(Integer::one(), factorial(n as u64))
                 } else {
                     Q::zero()
                 }
@@ -1782,7 +1780,7 @@ impl FnKind {
                 if odd {
                     Q::zero()
                 } else {
-                    Q::new(BigInt::one(), factorial(n as u64))
+                    Q::from_parts(Integer::one(), factorial(n as u64))
                 }
             }
             FnKind::Ln1p => {
@@ -1812,7 +1810,7 @@ impl FnKind {
                     return Q::zero();
                 }
                 // C(2m,m) / (4^m (2m+1))
-                let c = Q::from_integer(central_binomial(m as u64));
+                let c = Q::from(central_binomial(m as u64));
                 let d = pow_rat_i(&rat_i(4), m as i64) * rat_i(n as i64);
                 let v = c / d;
                 if self == FnKind::Asinh { sign_m * v } else { v }
@@ -1826,8 +1824,7 @@ impl FnKind {
                 let mm = m + 1; // n = 2mm − 1
                 let two_pow = pow_rat_i(&rat_i(2), 2 * mm as i64);
                 let b = bernoulli(2 * mm);
-                let v = &two_pow * (&two_pow - Q::one()) * b
-                    / Q::from_integer(factorial(2 * mm as u64));
+                let v = &two_pow * (&two_pow - Q::one()) * b / Q::from(factorial(2 * mm as u64));
                 if self == FnKind::Tan {
                     if (mm - 1).is_multiple_of(2) { v } else { -v }
                 } else {
@@ -1838,7 +1835,7 @@ impl FnKind {
                 if !odd {
                     return Q::zero();
                 }
-                sign_m / (Q::from_integer(factorial(m as u64)) * rat_i(n as i64))
+                sign_m / (Q::from(factorial(m as u64)) * rat_i(n as i64))
             }
             FnKind::LambertW => {
                 if n == 0 {
@@ -1846,7 +1843,7 @@ impl FnKind {
                 }
                 // (−n)^{n−1} / n!
                 let base = rat_i(-(n as i64));
-                pow_rat_i(&base, n as i64 - 1) / Q::from_integer(factorial(n as u64))
+                pow_rat_i(&base, n as i64 - 1) / Q::from(factorial(n as u64))
             }
         }
     }
@@ -1869,7 +1866,7 @@ fn gen_binomial_expr(arena: &mut Arena, alpha: ExprId, n: usize) -> ExprId {
         let ie = arena.int(-(i as i64));
         factors.push(arena.add(&[alpha, ie]));
     }
-    let inv_fact = rat_expr(arena, Q::new(BigInt::one(), factorial(n as u64)));
+    let inv_fact = rat_expr(arena, Q::from_parts(Integer::one(), factorial(n as u64)));
     factors.push(inv_fact);
     let p = arena.mul(&factors);
     eval::eval(arena, p)
@@ -3492,7 +3489,7 @@ fn structural_series(
             {
                 let e = arena.as_num(exp).cloned().ok_or(Obstruction::Unknown)?;
                 if e.is_integer() {
-                    let ei = e.to_integer().to_i64().ok_or(Obstruction::Unknown)?;
+                    let ei = e.trunc().to_i64().ok_or(Obstruction::Unknown)?;
                     if ei.abs() <= MAX_INT_POWER {
                         return TSeries::pow_int(arena, &b, ei).ok_or(Obstruction::Unknown);
                     }
@@ -3691,11 +3688,11 @@ fn complete_elliptic_at_zero(
     // `(a)ₖ(½)ₖ/k!²` with `a = ½` (`K`) or `a = −½` (`E`), by its ratio
     // `(a + k − 1)(k − ½)/k²`.
     let a = if f == crate::base::libfn::LibFn::EllipticK {
-        Q::new(1.into(), 2.into())
+        Q::from_parts(1.into(), 2.into())
     } else {
-        Q::new((-1).into(), 2.into())
+        Q::from_parts((-1).into(), 2.into())
     };
-    let half = Q::new(1.into(), 2.into());
+    let half = Q::from_parts(1.into(), 2.into());
     let half_pi = {
         let h = rat_expr(arena, half.clone());
         let pi = arena.pi;
@@ -3766,7 +3763,7 @@ fn elliptic_pi_at_small_m(
     }
     let terms = usize::try_from(m_ts.known.max(0)).map_err(|_| Obstruction::Unknown)? + 1;
     let half_pi = {
-        let h = rat_expr(arena, Q::new(1.into(), 2.into()));
+        let h = rat_expr(arena, Q::from_parts(1.into(), 2.into()));
         let pi = arena.pi;
         arena.mul(&[h, pi])
     };
@@ -3796,7 +3793,7 @@ fn elliptic_pi_at_small_m(
         let next = crate::transforms::expand::expand(arena, next);
         i_k = eval::eval(arena, next);
         let kq = rat_i(k as i64);
-        q = q * (&kq + Q::new(1.into(), 2.into())) / (&kq + Q::one());
+        q = q * (&kq + Q::from_parts(1.into(), 2.into())) / (&kq + Q::one());
     }
     Ok(TSeries::compose(
         arena,
@@ -3982,7 +3979,7 @@ fn apply_exp_like(arena: &mut Arena, kind: FnKind, a: &TSeries, mode: Mode) -> O
     let m = eval::eval(arena, m);
     let (m, r) = match arena.as_num(m).filter(|q| q.is_integer()) {
         Some(q) => {
-            let m = q.to_integer().to_i64()?;
+            let m = q.trunc().to_i64()?;
             let zero = arena.zero;
             let r = subs::subs(arena, u0, l, zero);
             (m, eval::eval(arena, r))
@@ -3996,7 +3993,7 @@ fn apply_exp_like(arena: &mut Arena, kind: FnKind, a: &TSeries, mode: Mode) -> O
             if !q.is_integer() {
                 return None;
             }
-            (q.to_integer().to_i64()?, r)
+            (q.trunc().to_i64()?, r)
         }
         None => return None,
     };
@@ -4216,7 +4213,7 @@ fn bessel_series(
     let n = arena
         .as_num(order)
         .filter(|r| r.is_integer())
-        .and_then(|r| r.to_integer().to_i64())
+        .and_then(|r| r.trunc().to_i64())
         .ok_or(Obstruction::NoExpansion)?;
     let alternate = lib == LibFn::BesselJ;
     let reflect_sign = alternate && n < 0 && n % 2 != 0;
@@ -4227,8 +4224,8 @@ fn bessel_series(
             return ar.zero;
         }
         let kk = (m - n) / 2;
-        let denom = factorial(kk) * factorial(kk + n) * (BigInt::one() << (2 * kk + n));
-        let mut c = Q::new(BigInt::one(), denom);
+        let denom = factorial(kk) * factorial(kk + n) * (Integer::one() << (2 * kk + n));
+        let mut c = Q::from_parts(Integer::one(), denom);
         if alternate && kk % 2 == 1 {
             c = -c;
         }
@@ -4684,7 +4681,7 @@ fn inverse_at_branch_point(
             let s_arg = shifted_arg(arena, one, k);
             let g = sqrt2s_times_f(arena, &s, false, mode, s_arg)?;
             let half_pi = {
-                let h = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(2)));
+                let h = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(2)));
                 let p = arena.mul(&[arena.pi, h]);
                 eval::eval(arena, p)
             };
@@ -4781,7 +4778,7 @@ fn inverse_at_branch_point(
             let lm = apply_ln(arena, &one_minus, mode, minus_arg).map_err(definite)?;
             let neg_lm = TSeries::neg(arena, &lm);
             let diff = TSeries::add(arena, &lp, &neg_lm);
-            let half = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(2)));
+            let half = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(2)));
             Ok(Some(TSeries::scale(arena, &diff, half)))
         }
         InverseFn::Asinh | InverseFn::Atan => {
@@ -5187,13 +5184,13 @@ fn sqrt2s_times_f(
     let root = pow_rational(arena, &two_s, half_exp, mode, s_arg)?;
     let factor = rat_expr(
         arena,
-        Q::new(
+        Q::from_parts(
             if negate {
-                -BigInt::one()
+                -Integer::one()
             } else {
-                BigInt::one()
+                Integer::one()
             },
-            BigInt::from(2),
+            Integer::from(2),
         ),
     );
     let z = TSeries::scale(arena, s, factor);
@@ -5202,8 +5199,8 @@ fn sqrt2s_times_f(
         &|ar: &mut Arena, k: usize| {
             let k64 = k as u64;
             let num = binomial(2 * k64, k64);
-            let den = (BigInt::one() << (2 * k)) * BigInt::from(2 * k64 + 1);
-            rat_expr(ar, Q::new(num, den))
+            let den = (Integer::one() << (2 * k)) * Integer::from(2 * k64 + 1);
+            rat_expr(ar, Q::from_parts(num, den))
         },
         &z,
     );
@@ -5314,8 +5311,8 @@ fn apply_ln(
 pub(crate) fn ln_of_constant(arena: &mut Arena, c: ExprId) -> ExprId {
     let l = match arena.as_num(c).cloned() {
         Some(r) if r.is_positive() && !r.is_integer() => {
-            let p = rat_expr(arena, Q::from_integer(r.numer().clone()));
-            let q = rat_expr(arena, Q::from_integer(r.denom().clone()));
+            let p = rat_expr(arena, Q::from(r.numer().clone()));
+            let q = rat_expr(arena, Q::from(r.denom().clone()));
             let lp = arena.ln(p);
             let lq = arena.ln(q);
             arena.sub(lp, lq)
@@ -5414,7 +5411,7 @@ fn pow_rational(
                 return Err(Obstruction::NoExpansion); // would introduce |x|
             }
         }
-        outer_shift = va.to_integer().to_i64().ok_or(Obstruction::Unknown)?;
+        outer_shift = va.trunc().to_i64().ok_or(Obstruction::Unknown)?;
         a.shift -= v;
         a.known -= v;
     }
@@ -5499,7 +5496,7 @@ fn nonpositive_integer(arena: &Arena, u0: ExprId) -> Option<i64> {
     }
     let r = arena.as_num(u0)?;
     if r.is_integer() && !r.is_positive() {
-        r.to_integer().to_i64().map(|n| -n)
+        r.trunc().to_i64().map(|n| -n)
     } else {
         None
     }
@@ -5548,7 +5545,7 @@ fn ln_gamma_one_plus(arena: &mut Arena, w: &TSeries) -> TSeries {
             _ => {
                 let z = zeta_int(ar, k);
                 let sign = if k.is_multiple_of(2) { 1 } else { -1 };
-                let c = rat_expr(ar, Q::new(BigInt::from(sign), BigInt::from(k)));
+                let c = rat_expr(ar, Q::from_parts(Integer::from(sign), Integer::from(k)));
                 let p = ar.mul(&[c, z]);
                 eval::eval(ar, p)
             }
@@ -5580,7 +5577,7 @@ fn gamma_one_plus(arena: &mut Arena, w: &TSeries) -> TSeries {
         } else {
             let z = zeta_int(arena, k);
             let sign = if k.is_multiple_of(2) { 1 } else { -1 };
-            let q = rat_expr(arena, Q::new(BigInt::from(sign), BigInt::from(k)));
+            let q = rat_expr(arena, Q::from_parts(Integer::from(sign), Integer::from(k)));
             let p = arena.mul(&[q, z]);
             eval::eval(arena, p)
         });
@@ -5590,7 +5587,7 @@ fn gamma_one_plus(arena: &mut Arena, w: &TSeries) -> TSeries {
     for n in 1..=n_max {
         let mut terms = Vec::with_capacity(n);
         for k in 1..=n {
-            let kq = rat_expr(arena, Q::new(BigInt::from(k), BigInt::from(n)));
+            let kq = rat_expr(arena, Q::from_parts(Integer::from(k), Integer::from(n)));
             terms.push(arena.mul(&[kq, c[k], g[n - k]]));
         }
         let s = arena.add(&terms);
@@ -5615,8 +5612,7 @@ fn polygamma_one_plus(arena: &mut Arena, m: usize, w: &TSeries) -> TSeries {
                 return ar.neg(g);
             }
             let z = zeta_int(ar, m + j + 1);
-            let mut c =
-                Q::from_integer(factorial((m + j) as u64)) / Q::from_integer(factorial(j as u64));
+            let mut c = Q::from(factorial((m + j) as u64)) / Q::from(factorial(j as u64));
             if (m + j + 1) % 2 == 1 {
                 c = -c;
             }
@@ -5756,7 +5752,11 @@ fn special_series(
             {
                 // ψ(a) = ln a − 1/(2a) − Σ B₂ₖ/(2k a^{2k}) (DLMF 5.11.2)
                 let k_max = asymptotic_terms(a.known - a.shift, p);
-                let half = scale_rat(arena, &inv, Q::new(BigInt::from(-1), BigInt::from(2)));
+                let half = scale_rat(
+                    arena,
+                    &inv,
+                    Q::from_parts(Integer::from(-1), Integer::from(2)),
+                );
                 let mut acc = TSeries::add(arena, &ln_a, &half);
                 let tail = odd_even_sum(arena, &inv, k_max, 0, &|k| {
                     -bernoulli(2 * k) / rat_i(2 * k as i64)
@@ -5797,7 +5797,7 @@ fn special_series(
             let Some(m) = arena
                 .as_num(m)
                 .filter(|r| r.is_integer() && r.is_positive())
-                .and_then(|r| r.to_integer().to_usize())
+                .and_then(|r| r.trunc().to_usize())
                 .filter(|&m| m <= MAX_INT_POWER as usize)
             else {
                 return unknown;
@@ -5810,21 +5810,17 @@ fn special_series(
                 let mi = m as i64;
                 let sign = if m % 2 == 1 { Q::one() } else { -Q::one() };
                 let lead = TSeries::pow_int(arena, &inv, mi).ok_or(Obstruction::Unknown)?;
-                let lead = scale_rat(
-                    arena,
-                    &lead,
-                    &sign * Q::from_integer(factorial(m as u64 - 1)),
-                );
+                let lead = scale_rat(arena, &lead, &sign * Q::from(factorial(m as u64 - 1)));
                 let second = TSeries::pow_int(arena, &inv, mi + 1).ok_or(Obstruction::Unknown)?;
                 let second = scale_rat(
                     arena,
                     &second,
-                    &sign * Q::from_integer(factorial(m as u64)) / rat_i(2),
+                    &sign * Q::from(factorial(m as u64)) / rat_i(2),
                 );
                 let mut acc = TSeries::add(arena, &lead, &second);
                 let tail = odd_even_sum(arena, &inv, k_max, mi, &|k| {
-                    &sign * bernoulli(2 * k) * Q::from_integer(factorial((2 * k + m - 1) as u64))
-                        / Q::from_integer(factorial(2 * k as u64))
+                    &sign * bernoulli(2 * k) * Q::from(factorial((2 * k + m - 1) as u64))
+                        / Q::from(factorial(2 * k as u64))
                 })
                 .ok_or(Obstruction::Unknown)?;
                 acc = TSeries::add(arena, &acc, &tail);
@@ -5841,7 +5837,7 @@ fn special_series(
             }
             // ψ⁽ᵐ⁾(−n + w) = ψ⁽ᵐ⁾(1 + w) − (−1)ᵐ m! Σ_{k=0}^{n} (w − n + k)^{−m−1}
             let mut acc = polygamma_one_plus(arena, m, &w);
-            let mut c = Q::from_integer(factorial(m as u64));
+            let mut c = Q::from(factorial(m as u64));
             if m.is_multiple_of(2) {
                 c = -c;
             }
@@ -5874,7 +5870,7 @@ fn special_series(
             if let Some((ln_a, inv, p)) = at_plus_infinity(arena, &a, mode) {
                 // Stirling: (a − ½) ln a − a + ½ ln 2π + Σ B₂ₖ/(2k(2k−1) a^{2k−1})
                 let k_max = asymptotic_terms(a.known - a.shift, p);
-                let half = rat_expr(arena, Q::new(BigInt::from(-1), BigInt::from(2)));
+                let half = rat_expr(arena, Q::from_parts(Integer::from(-1), Integer::from(2)));
                 let hc = constant_like(arena, half, &a);
                 let a_half = TSeries::add(arena, &a, &hc);
                 let main = TSeries::mul(arena, &a_half, &ln_a);
@@ -5887,7 +5883,7 @@ fn special_series(
                     let l2 = arena.ln(two);
                     let lp = arena.ln(pi);
                     let s = arena.add(&[l2, lp]);
-                    let h = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(2)));
+                    let h = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(2)));
                     let p = arena.mul(&[h, s]);
                     let p = crate::transforms::expand::expand(arena, p);
                     eval::eval(arena, p)
@@ -6245,12 +6241,14 @@ fn power_asymptotic_series(
     for k in 0..=k_max {
         if k > 0 {
             let factor = match kind {
-                PowerAsymptotic::Erfi => {
-                    rat_expr(arena, Q::new(BigInt::from(2 * k - 1), BigInt::from(2)))
-                }
-                PowerAsymptotic::Erfc => {
-                    rat_expr(arena, Q::new(BigInt::from(1 - 2 * k), BigInt::from(2)))
-                }
+                PowerAsymptotic::Erfi => rat_expr(
+                    arena,
+                    Q::from_parts(Integer::from(2 * k - 1), Integer::from(2)),
+                ),
+                PowerAsymptotic::Erfc => rat_expr(
+                    arena,
+                    Q::from_parts(Integer::from(1 - 2 * k), Integer::from(2)),
+                ),
                 PowerAsymptotic::BesselI | PowerAsymptotic::BesselK => {
                     let odd = (2 * k - 1) * (2 * k - 1);
                     let odd = arena.int(odd);
@@ -6261,7 +6259,7 @@ fn power_asymptotic_series(
                     } else {
                         1
                     };
-                    let q = rat_expr(arena, Q::new(BigInt::from(s), BigInt::from(8 * k)));
+                    let q = rat_expr(arena, Q::from_parts(Integer::from(s), Integer::from(8 * k)));
                     arena.mul(&[q, d])
                 }
                 PowerAsymptotic::UpperGamma => {
@@ -6347,7 +6345,7 @@ fn integral_at_zero(
     }
     let coefficient = move |ar: &mut Arena, k: usize| -> ExprId {
         let kq = rat_i(k as i64);
-        let fact = Q::from_integer(factorial(k as u64));
+        let fact = Q::from(factorial(k as u64));
         let odd = k % 2 == 1;
         let m = k / 2;
         let alt = if m.is_multiple_of(2) {
@@ -6462,7 +6460,7 @@ fn log_bessel_series(
         }
         let kk = (m / 2) as u64;
         let f = factorial(kk);
-        let mut c = Q::new(BigInt::one(), &f * &f * (BigInt::one() << (2 * kk)));
+        let mut c = Q::from_parts(Integer::one(), &f * &f * (Integer::one() << (2 * kk)));
         if alternate && kk % 2 == 1 {
             c = -c;
         }
@@ -6474,10 +6472,10 @@ fn log_bessel_series(
         }
         let kk = (m / 2) as u64;
         let h: Q = (1..=kk)
-            .map(|j| Q::new(BigInt::one(), BigInt::from(j)))
+            .map(|j| Q::from_parts(Integer::one(), Integer::from(j)))
             .sum();
         let f = factorial(kk);
-        let mut c = h / Q::from_integer(&f * &f * (BigInt::one() << (2 * kk)));
+        let mut c = h / Q::from(&f * &f * (Integer::one() << (2 * kk)));
         if alternate && kk.is_multiple_of(2) {
             c = -c;
         }
@@ -6702,7 +6700,7 @@ mod tests {
 
     /// Compare a series numerically against the target function at a small point.
     fn check_close(a: &mut Arena, series: ExprId, target: ExprId, x: ExprId, at: f64, tol: f64) {
-        let nid = a.intern_num(Ratio::from_float(at).unwrap());
+        let nid = a.intern_num(Rational::from_f64_exact(at).unwrap());
         let pt = a.intern(ExprNode::Num(nid));
         let s = subs::subs(a, series, x, pt);
         let t = subs::subs(a, target, x, pt);
@@ -7069,7 +7067,7 @@ mod tests {
             let c = FnKind::Tan.rational_coefficient(*n as usize);
             assert_eq!(
                 c,
-                Q::new(BigInt::from(*num), BigInt::from(denoms[i])),
+                Q::from_parts(Integer::from(*num), Integer::from(denoms[i])),
                 "n={n}"
             );
         }

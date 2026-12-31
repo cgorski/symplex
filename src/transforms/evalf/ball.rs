@@ -64,10 +64,10 @@ use super::accuracy::{self, Bound, Cut, CutSide};
 use super::wp::RM;
 use crate::base::bigcomplex::Complex;
 use crate::base::node::ExprId;
-use crate::base::numeric::{Q, ratio_to_bigfloat};
+use crate::base::numeric::{Q, quotient_to_bigfloat};
 use crate::base::truth::SignSet;
+use crate::num::Integer;
 use astro_float::BigFloat;
-use num_traits::Zero;
 use rustc_hash::FxHashMap;
 
 /// A complex value and the error bound of each of its parts (see the
@@ -281,8 +281,15 @@ impl RBall {
     /// The rational `q` at `wp` bits: exact when it is representable,
     /// otherwise with two ulps of rounding.
     pub(super) fn from_q(q: &Q, wp: usize) -> RBall {
-        let m = ratio_to_bigfloat(q, wp, RM);
-        let r = if q.is_zero() || accuracy::exactly_representable(q, wp) {
+        RBall::from_quotient(q.numer(), q.denom(), wp)
+    }
+
+    /// [`from_q`](Self::from_q) of `numer/denom`, `denom > 0`, which need not
+    /// be in lowest terms.
+    pub(super) fn from_quotient(numer: &Integer, denom: &Integer, wp: usize) -> RBall {
+        let m = quotient_to_bigfloat(numer, denom, wp, RM);
+        let exact = denom.is_power_of_two() && numer.bits() <= wp as u64;
+        let r = if numer.is_zero() || exact {
             f64::NEG_INFINITY
         } else {
             two_ulps(&m, wp)
@@ -516,9 +523,9 @@ mod tests {
     #[test]
     fn real_ball_arithmetic() {
         let wp = 64;
-        let third = RBall::from_q(&Q::new(1.into(), 3.into()), wp);
+        let third = RBall::from_q(&Q::from_parts(1.into(), 3.into()), wp);
         assert!((-66.0..=-62.0).contains(&third.r));
-        let half = RBall::from_q(&Q::new(1.into(), 2.into()), wp);
+        let half = RBall::from_q(&Q::from_parts(1.into(), 2.into()), wp);
         assert_eq!(half.r, f64::NEG_INFINITY);
         let one = third.mul(&RBall::from_int(3, wp), wp);
         assert!(one.certainly_positive());

@@ -10,10 +10,10 @@
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
 
-use num_bigint::BigInt;
 use symplex::certificates::{PolyhedronOpts, SosOpts};
 use symplex::combinatorics::{binomial, factorial, multinomial};
 use symplex::linprog::{Budget, BudgetHit, LpProblem, LpStatus, qi};
+use symplex::num::Integer;
 use symplex::optimize::{DeOpts, differential_evolution};
 use symplex::prelude::*;
 use symplex::stats::hypothesis::{BootstrapMethod, bootstrap_ci};
@@ -82,11 +82,11 @@ fn xorshift64star_stream_is_pinned() {
         XorShift64Star::new(0).next_u64(),
         XorShift64Star::new(1).next_u64()
     );
-    let n = BigInt::from(1_000_000_007u64);
+    let n = Integer::from(1_000_000_007u64);
     let mut rng = XorShift64Star::new(5);
     for _ in 0..20 {
         let x = rng.next_big_below(&n);
-        assert!(x >= BigInt::from(0) && x < n);
+        assert!(x >= 0 && x < n);
     }
 }
 
@@ -391,10 +391,10 @@ fn set_normal_form_over_extended_ranks() {
 /// (`python3 -c 'import math; print(math.factorial(52), math.comb(70, 35))'`).
 #[test]
 fn factorial_and_binomial_match_python_math() {
-    assert_eq!(factorial(0), BigInt::from(1));
-    assert_eq!(factorial(1), BigInt::from(1));
-    assert_eq!(factorial(5), BigInt::from(120));
-    assert_eq!(factorial(20), BigInt::from(2_432_902_008_176_640_000u64));
+    assert_eq!(factorial(0), Integer::from(1));
+    assert_eq!(factorial(1), Integer::from(1));
+    assert_eq!(factorial(5), Integer::from(120));
+    assert_eq!(factorial(20), Integer::from(2_432_902_008_176_640_000u64));
     assert_eq!(factorial(25).to_string(), "15511210043330985984000000");
     assert_eq!(
         factorial(52).to_string(),
@@ -406,13 +406,13 @@ fn factorial_and_binomial_match_python_math() {
     );
     // Binary splitting agrees with the running product at every size,
     // including across the leaf width.
-    let mut running = BigInt::from(1);
+    let mut running = Integer::from(1);
     for n in 1..=120u64 {
         running *= n;
         assert_eq!(factorial(n), running, "{n}!");
     }
 
-    assert_eq!(binomial(10, 3), BigInt::from(120));
+    assert_eq!(binomial(10, 3), Integer::from(120));
     assert_eq!(binomial(64, 32).to_string(), "1832624140942590534");
     assert_eq!(binomial(66, 33).to_string(), "7219428434016265740");
     assert_eq!(binomial(70, 35).to_string(), "112186277816662845432");
@@ -420,9 +420,9 @@ fn factorial_and_binomial_match_python_math() {
         binomial(200, 100).to_string(),
         "90548514656103281165404177077484163874504589675413336841320"
     );
-    assert_eq!(binomial(5, 7), BigInt::from(0));
-    assert_eq!(binomial(-3, 2), BigInt::from(6));
-    assert_eq!(multinomial(12, &[3, 4, 5]), Some(BigInt::from(27_720)));
+    assert_eq!(binomial(5, 7), Integer::from(0));
+    assert_eq!(binomial(-3, 2), Integer::from(6));
+    assert_eq!(multinomial(12, &[3, 4, 5]), Some(Integer::from(27_720)));
 }
 
 /// The symbolic `binomial` node keeps SymPy's semantics through the shared

@@ -19,9 +19,9 @@
 //! units and control are experimental there.
 
 #![allow(unused_imports)]
-use num_bigint::BigInt;
 use symplex::linprog::qi;
 use symplex::ntheory;
+use symplex::num::Integer;
 use symplex::prelude::*;
 use symplex::quantities::unit::RPM;
 use symplex::stats::Distribution;
@@ -676,7 +676,7 @@ fn context_query_and_ex_query_give_one_answer() {
 /// Oracle: Python `pow(2, -1, 7)` = 4.
 #[test]
 fn mod_pow_with_a_negative_exponent_is_not_the_residue_zero() {
-    assert_eq!(ntheory::mod_pow(2, -1, 7), BigInt::from(4));
+    assert_eq!(ntheory::mod_pow(2, -1, 7), Integer::from(4));
 }
 
 // ── Review E: core types ────────────────────────────────────────────────────

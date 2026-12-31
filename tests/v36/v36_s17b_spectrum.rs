@@ -2,6 +2,7 @@
 //! Every test says what was wrong before and cites its oracle.
 
 use symplex::control::{StateSpace, is_routh_stable};
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -296,8 +297,7 @@ fn a_rational_matrix_has_its_whole_spectrum() {
         let pairs = m.eigenvals_with_multiplicity().unwrap();
         assert_eq!(pairs.iter().map(|(_, k)| *k).sum::<usize>(), n);
         // Σλ = tr(A) = 0
-        let sum: num_complex::Complex64 =
-            pairs.iter().map(|(v, _)| v.eval_complex64().unwrap()).sum();
+        let sum: Complex64 = pairs.iter().map(|(v, _)| v.eval_complex64().unwrap()).sum();
         assert!(sum.norm() < 1e-12, "{sum}");
     }
 }

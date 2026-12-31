@@ -25,11 +25,10 @@
 //! - Bronstein, *Symbolic Integration I*, Chapter 3
 //! - SymPy `integrals/risch.py`, class `DifferentialExtension`
 
-use num_traits::Signed;
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -343,9 +342,7 @@ fn find_integer_multiples(
     }
 
     let mut ratios: Vec<Q> = Vec::new();
-    ratios.push(num_rational::Ratio::from_integer(num_bigint::BigInt::from(
-        1,
-    )));
+    ratios.push(Rational::from(1));
 
     for poly in &polys[1..] {
         let (quot, rem) = poly.div_rem(ref_poly);
@@ -392,7 +389,7 @@ fn find_integer_multiples(
         .iter()
         .zip(int_multiples.iter())
         .map(|(&arg, m)| {
-            let k = i64::try_from(m.to_integer()).unwrap_or(0);
+            let k = i64::try_from(m.trunc()).unwrap_or(0);
             (arg, k)
         })
         .collect();
@@ -480,7 +477,7 @@ fn build_ln_tower(
 /// where each entry is `(power, coefficient_as_ExprId)`.
 ///
 /// The coefficients remain as arena expressions — they are NOT converted
-/// to `Ratio<BigInt>`.  This allows coefficients to be rational functions
+/// to `Rational`.  This allows coefficients to be rational functions
 /// of `x` (e.g., `1/x · θ` gives `[(1, 1/x)]`).
 ///
 /// Returns `None` if the expression structure can't be decomposed into
@@ -580,7 +577,7 @@ fn extract_terms(
                         {
                             let r = arena.as_num(exp)?;
                             if r.is_integer() && !(*r).is_negative() {
-                                if let Ok(n) = usize::try_from(r.to_integer()) {
+                                if let Ok(n) = usize::try_from(r.trunc()) {
                                     theta_power += n;
                                 } else {
                                     return None;
@@ -624,7 +621,7 @@ fn extract_terms(
                 && let Some(r) = arena.as_num(exp)
                 && r.is_integer()
                 && !(*r).is_negative()
-                && let Ok(n) = usize::try_from(r.to_integer())
+                && let Ok(n) = usize::try_from(r.trunc())
             {
                 coeffs.entry(n).or_default().push(arena.one());
                 return Some(());

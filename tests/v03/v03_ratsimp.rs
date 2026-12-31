@@ -2,25 +2,24 @@
 //! fraction, common factors cancelled, integer-primitive numerator and
 //! denominator), the multivariate GCD behind it, and its use in `solve`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use proptest::prelude::*;
 use symplex::prelude::*;
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::{Integer, Rational};
 
 fn s(e: &Ex) -> String {
     format!("{e}")
 }
 
-fn rat(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn rat(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 /// Exact value of `e` at rational points, or `None` if undefined there.
-fn value_at(e: &Ex, vars: &[&Ex], pts: &[Ratio<BigInt>]) -> Option<Ratio<BigInt>> {
+fn value_at(e: &Ex, vars: &[&Ex], pts: &[Rational]) -> Option<Rational> {
     let ctx = e.context();
-    let vals: Vec<Ex> = pts.iter().map(|r| ctx.from_ratio(r.clone())).collect();
+    let vals: Vec<Ex> = pts.iter().map(|r| ctx.from_rational(r.clone())).collect();
     let pairs: Vec<(&Ex, &Ex)> = vars.iter().copied().zip(vals.iter()).collect();
     let v = e.subs_map(&pairs).eval();
     v.as_rational()
@@ -29,7 +28,7 @@ fn value_at(e: &Ex, vars: &[&Ex], pts: &[Ratio<BigInt>]) -> Option<Ratio<BigInt>
 /// `a` and `b` agree exactly wherever both are defined, at a grid of
 /// rational points; at least three points must be defined for both.
 fn assert_same_function(a: &Ex, b: &Ex, vars: &[&Ex], label: &str) {
-    let grid: Vec<Ratio<BigInt>> = vec![
+    let grid: Vec<Rational> = vec![
         rat(2, 1),
         rat(-3, 1),
         rat(1, 2),
@@ -260,7 +259,7 @@ fn denominator_leading_coefficient_is_positive() {
     let r = e.ratsimp();
     let (_n, d) = r.as_numer_denom();
     let lc = d.leading_coeff(&x).unwrap().as_rational().unwrap();
-    assert!(lc > Ratio::from_integer(BigInt::from(0)), "{r}");
+    assert!(lc > 0, "{r}");
     assert_same_function(&r, &e, &[&x], "sign");
 }
 

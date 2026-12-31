@@ -2,19 +2,18 @@
 //! Every test says what was wrong before and cites its oracle.
 
 #![allow(unused_imports)]
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::factor_zassenhaus::GenPoly;
 use symplex::factor_zassenhaus::domain::{GaussQ, QQ, ZZ};
 use symplex::factor_zassenhaus::modpoly::DensePoly;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn q(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn q(n: i64) -> Rational {
+    Rational::from(n)
 }
 
 fn zp(c: &[i64]) -> DensePoly<ZZ> {
-    DensePoly::from_coeffs(ZZ, c.iter().map(|&k| BigInt::from(k)).collect())
+    DensePoly::from_coeffs(ZZ, c.iter().map(|&k| Integer::from(k)).collect())
 }
 
 fn qp(c: &[i64]) -> DensePoly<QQ> {

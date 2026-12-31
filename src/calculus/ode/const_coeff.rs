@@ -1,6 +1,8 @@
 //! nth-order linear constant-coefficient ODEs: Σ a_k y^(k) = g(x) (part of [`ode`](super)).
 
 use super::*;
+use crate::num::Complex64;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // nth-order linear constant-coefficient ODEs: Σ a_k y^(k) = g(x)
@@ -35,7 +37,6 @@ pub(super) fn extract_linear_cc(
     var: ExprId,
     func_sym: SymbolId,
 ) -> Option<LinearCcOde> {
-    use num_traits::Zero;
     let chain = derivative_chain(arena, func, var);
     let children: Vec<ExprId> = match arena.node(expr).clone() {
         ExprNode::Add(c) => c.to_vec(),
@@ -75,13 +76,10 @@ impl CQ {
         Self { re, im }
     }
     fn real(re: Q) -> Self {
-        Self {
-            re,
-            im: num_traits::Zero::zero(),
-        }
+        Self { re, im: Q::zero() }
     }
     fn is_zero(&self) -> bool {
-        num_traits::Zero::is_zero(&self.re) && num_traits::Zero::is_zero(&self.im)
+        self.re.is_zero() && self.im.is_zero()
     }
     fn add(&self, o: &CQ) -> CQ {
         CQ::new(&self.re + &o.re, &self.im + &o.im)
@@ -109,10 +107,10 @@ impl CQ {
 /// coefficients) at a Gaussian rational `λ`.
 fn shifted_coefficient(p: &[Q], j: usize, lambda: &CQ) -> CQ {
     // p^(j)(λ)/j! = Σ_{k≥j} C(k, j) a_k λ^{k-j}
-    let mut acc = CQ::real(num_traits::Zero::zero());
-    let mut lambda_pow = CQ::real(num_traits::One::one());
+    let mut acc = CQ::real(Q::zero());
+    let mut lambda_pow = CQ::real(Q::one());
     for (k, a_k) in p.iter().enumerate().skip(j) {
-        let binom = Q::from_integer(binomial(k as u64, j as u64));
+        let binom = Q::from(binomial(k as u64, j as u64));
         let term = lambda_pow.scale(&(a_k * binom));
         acc = acc.add(&term);
         lambda_pow = lambda_pow.mul(lambda);
@@ -143,7 +141,6 @@ pub(super) fn parse_forcing_term(
     term: ExprId,
     var: ExprId,
 ) -> Option<ForcingTerm> {
-    use num_traits::{Signed, Zero};
     let (mut coeff, t) = arena.as_coeff_term(term);
     let factors: Vec<ExprId> = if t == arena.one {
         Vec::new()
@@ -169,7 +166,7 @@ pub(super) fn parse_forcing_term(
                 if !n.is_integer() || n.is_negative() {
                     return None;
                 }
-                degree += usize::try_from(n.to_integer()).ok()?;
+                degree += usize::try_from(n.trunc()).ok()?;
             }
             ExprNode::Exp(inner) => {
                 if seen_exp {
@@ -243,7 +240,6 @@ fn particular_for_group(
     kind: TrigKind,
     var: ExprId,
 ) -> Option<ExprId> {
-    use num_traits::Zero;
     let lambda = CQ::new(a.clone(), b.clone());
     let n = p.len() - 1;
     // c_j = p^(j)(λ)/j!
@@ -371,7 +367,7 @@ fn parse_forcing_term_sym(arena: &mut Arena, term: ExprId, var: ExprId) -> Optio
                 if !n.is_integer() || n.is_negative() {
                     return None;
                 }
-                degree += usize::try_from(n.to_integer()).ok()?;
+                degree += usize::try_from(n.trunc()).ok()?;
             }
             ExprNode::Exp(inner) if !seen_exp => {
                 let (rate, offset) = linear_real_constants(arena, inner, var)?;
@@ -556,7 +552,7 @@ fn particular_for_group_sym(
             im: arena.zero,
         };
         for (k, a_k) in p.iter().enumerate().skip(j) {
-            let coef = a_k * Q::from_integer(binomial(k as u64, j as u64));
+            let coef = a_k * Q::from(binomial(k as u64, j as u64));
             let term = lambda_pow.scale(arena, &coef);
             acc = acc.add(arena, term);
             lambda_pow = lambda_pow.mul(arena, lambda);
@@ -676,7 +672,7 @@ fn hyperbolic_forcing_as_exp(arena: &mut Arena, terms: &[ExprId]) -> Option<Vec<
                 let neg = arena.exp(neg_u);
                 let neg = if is_sinh { arena.neg(neg) } else { neg };
                 let s = arena.add(&[pos, neg]);
-                let half = ode_ratio_to_expr(arena, &Q::new(1.into(), 2.into()));
+                let half = ode_ratio_to_expr(arena, &Q::from_parts(1.into(), 2.into()));
                 arena.mul(&[half, s])
             }
             _ => rebuilt,
@@ -717,11 +713,7 @@ fn exp_pairs_as_hyperbolic(arena: &mut Arena, e: ExprId, var: ExprId) -> ExprId 
             match *arena.node(f) {
                 ExprNode::Exp(arg) if rate.is_none() => {
                     match extract_linear_numeric(arena, arg, var) {
-                        Some((k, c0))
-                            if num_traits::Zero::is_zero(&c0) && !num_traits::Zero::is_zero(&k) =>
-                        {
-                            rate = Some(k)
-                        }
+                        Some((k, c0)) if c0.is_zero() && !k.is_zero() => rate = Some(k),
                         _ => rest.push(f),
                     }
                 }
@@ -764,7 +756,7 @@ fn exp_pairs_as_hyperbolic(arena: &mut Arena, e: ExprId, var: ExprId) -> ExprId 
         } else {
             (arena.sinh(arg), pos_c)
         };
-        let two_c = ode_ratio_to_expr(arena, &(Q::from_integer(2.into()) * scale));
+        let two_c = ode_ratio_to_expr(arena, &(Q::from(2) * scale));
         out.push(arena.mul(&[two_c, rest, func]));
     }
     let sum = arena.add(&out);
@@ -773,9 +765,9 @@ fn exp_pairs_as_hyperbolic(arena: &mut Arena, e: ExprId, var: ExprId) -> ExprId 
 
 /// `n·(n-1)·…·(n-j+1)` as a rational.
 pub(super) fn falling_factorial_rat(n: usize, j: usize) -> Q {
-    let mut r = Q::from_integer(1.into());
+    let mut r = Q::from(1);
     for i in 0..j {
-        r *= Q::from_integer(((n - i) as i64).into());
+        r *= Q::from((n - i) as i64);
     }
     r
 }
@@ -900,7 +892,7 @@ fn radical_char_roots(
         values.push(z);
     }
     let n_real = crate::poly::sturm::SturmChain::new(f).count_real_roots();
-    let rel_im = |z: &num_complex::Complex64| z.im.abs() / z.norm().max(1.0);
+    let rel_im = |z: &Complex64| z.im.abs() / z.norm().max(1.0);
     let mut order: Vec<usize> = (0..deg).collect();
     order.sort_by(|&a, &b| rel_im(&values[a]).total_cmp(&rel_im(&values[b])));
     if (n_real > 0 && rel_im(&values[order[n_real - 1]]) > IM_REAL)
@@ -988,7 +980,7 @@ pub(super) fn real_imag_parts(arena: &mut Arena, z: ExprId) -> (ExprId, ExprId) 
                 ExprNode::Pow(b, e)
                     if arena
                         .as_num(e)
-                        .is_some_and(|q| *q == Q::new(1.into(), 2.into()))
+                        .is_some_and(|q| *q == Q::from_parts(1.into(), 2.into()))
                         && is_real_radical(arena, b)
                         && crate::transforms::evalf::evalf_complex64(arena, b)
                             .is_ok_and(|v| v.re < -1e-12) =>
@@ -1348,8 +1340,8 @@ pub(crate) fn linear_cc_ivp_lagrange(
         d = crate::transforms::diff::diff(arena, d, var);
     }
     // b_{n−1} = 1, b_{k−1} = a_k + t·b_k (p monic).
-    let t_poly = Poly::from_coeffs(vec![Q::from_integer(0.into()), Q::from_integer(1.into())]);
-    let mut b = vec![Poly::from_coeffs(vec![Q::from_integer(1.into())]); n];
+    let t_poly = Poly::from_coeffs(vec![Q::from(0), Q::from(1)]);
+    let mut b = vec![Poly::from_coeffs(vec![Q::from(1)]); n];
     for k in (1..n).rev() {
         let ak = Poly::from_coeffs(vec![p.coeff(k)]);
         b[k - 1] = ak.add(&t_poly.mul(&b[k]));
@@ -1461,7 +1453,6 @@ pub(super) fn try_nth_order_linear_const_coeff(
     var: ExprId,
     func_sym: SymbolId,
 ) -> Option<OdeResult> {
-    use num_traits::Zero;
     let ode = extract_linear_cc(arena, expr, func, var, func_sym)?;
     let n = ode.coeffs.len() - 1;
     if n < 2 {
@@ -1536,7 +1527,7 @@ pub(super) fn try_nth_order_linear_const_coeff(
     }
     let mut particular = Vec::with_capacity(groups.len() + sym_groups.len());
     for ((a, b, kind), q) in &groups {
-        if q.iter().all(Zero::is_zero) {
+        if q.iter().all(Rational::is_zero) {
             continue;
         }
         let y_p = particular_for_group(arena, &ode.coeffs, q, a, b, *kind, var)?;
@@ -1867,7 +1858,7 @@ fn real_symbolic_basis(
             // √u with −u declared positive is i·√(−u).
             let post = crate::base::walk::post_order_ids(arena, r);
             let mut cache: rustc_hash::FxHashMap<ExprId, ExprId> = rustc_hash::FxHashMap::default();
-            let half = Q::new(1.into(), 2.into());
+            let half = Q::from_parts(1.into(), 2.into());
             for &id in &post {
                 let rebuilt = crate::base::walk::rebuild_with_cache(arena, id, &cache);
                 let new = match *arena.node(rebuilt) {

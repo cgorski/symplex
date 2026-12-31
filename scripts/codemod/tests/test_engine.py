@@ -68,7 +68,7 @@ class DocViews(unittest.TestCase):
                          "use num_bigint::BigInt;\n/// ```\n/// # use symplex::num::Integer;\n/// let n = Integer::from(1);\n"
                          "/// ```\npub fn f(n: BigInt) {}\n")
         self.assertEqual(out("numbers", src, corpus="src", src_code=True),
-                         "use symplex::num::Integer;\n/// ```\n/// # use symplex::num::Integer;\n/// let n = Integer::from(1);\n"
+                         "use crate::num::Integer;\n/// ```\n/// # use symplex::num::Integer;\n/// let n = Integer::from(1);\n"
                          "/// ```\npub fn f(n: Integer) {}\n")
 
     def test_multi_line_replacement_keeps_the_comment_marker(self):

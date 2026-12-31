@@ -4,16 +4,16 @@
 //!
 //! Everything here works on a **cell** type ([`Cell`]): a machine integer
 //! with overflow detection (`i64`, `i128`, the 256-bit [`W256`]) or
-//! `BigInt`.  The one operation every fraction-free algorithm repeats is
+//! `Integer`.  The one operation every fraction-free algorithm repeats is
 //! the pivot row update `row ← (row·p − row[s]·pivot_row) / d`
 //! ([`pivot_row_update`]); every division in it is exact by Sylvester's
 //! identity, and every cell type **verifies** that in release builds — the
 //! fixed-width cells by one checking multiplication of the quotient
-//! candidate produced by the modular-inverse scheme (Jebelean), `BigInt`
+//! candidate produced by the modular-inverse scheme (Jebelean), `Integer`
 //! by the remainder of its `div_rem`.  A cell operation that fails
 //! (`None`) means, for a fixed-width cell, that a value did not fit and the
 //! caller should retry with wider cells ([`KernelError::Overflow`]); for
-//! `BigInt`, which never overflows, it means the fraction-free invariant
+//! `Integer`, which never overflows, it means the fraction-free invariant
 //! was violated ([`KernelError::Inexact`]) — an internal error that the
 //! callers surface as `ComputationFailed` instead of a truncated result.
 //!
@@ -32,14 +32,11 @@
 //! objective row and its own restart-based escalation — so it shares only
 //! the [`Cell`] trait and [`pivot_row_update`].
 
+use num_traits::One as _;
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Cells
@@ -47,11 +44,11 @@ use crate::base::numeric::Q;
 
 /// A tableau cell: an integer type with the handful of exact operations
 /// the fraction-free algorithms need.  Fallible operations return `None`
-/// when the result does not fit (or, for `BigInt`, when a division that
+/// when the result does not fit (or, for `Integer`, when a division that
 /// should have been exact was not).
 pub(crate) trait Cell: Clone + PartialEq + Eq + Ord + fmt::Debug {
     /// `true` for the fixed-width cells, whose operations fail when a value
-    /// does not fit; `false` for `BigInt`, whose only failure is an inexact
+    /// does not fit; `false` for `Integer`, whose only failure is an inexact
     /// division.  Decides which [`KernelError`] a failed operation becomes.
     const BOUNDED: bool;
     /// The outgoing common denominator `d` of one pivot, prepared once for
@@ -62,11 +59,11 @@ pub(crate) trait Cell: Clone + PartialEq + Eq + Ord + fmt::Debug {
     fn divisor(d: &Self) -> Self::Divisor;
     fn cell_zero() -> Self;
     fn cell_one() -> Self;
-    fn from_big(v: &BigInt) -> Option<Self>;
+    fn from_big(v: &Integer) -> Option<Self>;
     /// `n / d` as a cell (`None` if it does not fit) — the entries of the
     /// initial tableau, `numer · (s / denom)`, for a row scale `s`.
-    fn from_ratio_scaled(q: &Q, s: &BigInt) -> Option<Self>;
-    fn to_big(&self) -> BigInt;
+    fn from_ratio_scaled(q: &Q, s: &Integer) -> Option<Self>;
+    fn to_big(&self) -> Integer;
     fn is_zero(&self) -> bool;
     fn is_negative(&self) -> bool;
     /// `Ordering` of `self` against zero.
@@ -84,30 +81,30 @@ pub(crate) trait Cell: Clone + PartialEq + Eq + Ord + fmt::Debug {
     fn cmp_products(a: &Self, b: &Self, c: &Self, d: &Self) -> std::cmp::Ordering;
 }
 
-/// The outgoing denominator of a `BigInt` pivot: the value itself, with
+/// The outgoing denominator of an `Integer` pivot: the value itself, with
 /// `±1` (the first pivot of every elimination) flagged so that its `O(m·n)`
 /// divisions are skipped.
 #[derive(Clone, Debug)]
 pub(crate) struct BigDivisor {
-    d: BigInt,
+    d: Integer,
     unit: bool,
 }
 
 /// `t / d` when the division is exact, `None` otherwise.  The fraction-free
 /// update is exact by Sylvester's identity, so a remainder means the
 /// invariant was violated; the fixed-width cells verify their quotient by
-/// one multiplication (Jebelean), and `BigInt` — whose division computes
+/// one multiplication (Jebelean), and `Integer` — whose division computes
 /// the remainder anyway — checks it here, so that a violation surfaces as
 /// `ComputationFailed` in release builds instead of a truncated tableau.
-fn big_div_exact(t: BigInt, d: &BigDivisor) -> Option<BigInt> {
+fn big_div_exact(t: Integer, d: &BigDivisor) -> Option<Integer> {
     if d.unit {
-        return Some(if Signed::is_negative(&d.d) { -t } else { t });
+        return Some(if d.d.is_negative() { -t } else { t });
     }
     let (q, r) = t.div_rem(&d.d);
-    Zero::is_zero(&r).then_some(q)
+    r.is_zero().then_some(q)
 }
 
-impl Cell for BigInt {
+impl Cell for Integer {
     const BOUNDED: bool = false;
     type Divisor = BigDivisor;
     fn divisor(d: &Self) -> BigDivisor {
@@ -117,32 +114,28 @@ impl Cell for BigInt {
         }
     }
     fn cell_zero() -> Self {
-        <BigInt as Zero>::zero()
+        Integer::zero()
     }
     fn cell_one() -> Self {
-        <BigInt as One>::one()
+        Integer::one()
     }
-    fn from_big(v: &BigInt) -> Option<Self> {
+    fn from_big(v: &Integer) -> Option<Self> {
         Some(v.clone())
     }
-    fn from_ratio_scaled(q: &Q, s: &BigInt) -> Option<Self> {
+    fn from_ratio_scaled(q: &Q, s: &Integer) -> Option<Self> {
         Some(q.numer() * (s / q.denom()))
     }
-    fn to_big(&self) -> BigInt {
+    fn to_big(&self) -> Integer {
         self.clone()
     }
     fn is_zero(&self) -> bool {
-        Zero::is_zero(self)
+        self.is_zero()
     }
     fn is_negative(&self) -> bool {
-        Signed::is_negative(self)
+        self.is_negative()
     }
     fn signum(&self) -> std::cmp::Ordering {
-        match self.sign() {
-            num_bigint::Sign::Minus => std::cmp::Ordering::Less,
-            num_bigint::Sign::NoSign => std::cmp::Ordering::Equal,
-            num_bigint::Sign::Plus => std::cmp::Ordering::Greater,
-        }
+        self.cmp_zero()
     }
     fn neg(&self) -> Option<Self> {
         Some(-self)
@@ -151,9 +144,9 @@ impl Cell for BigInt {
         Some(self * o)
     }
     fn pivot_update(v: &Self, p: &Self, f: &Self, pr: &Self, d: &BigDivisor) -> Option<Self> {
-        let t = if Zero::is_zero(pr) {
+        let t = if pr.is_zero() {
             v * p
-        } else if Zero::is_zero(v) {
+        } else if v.is_zero() {
             -(f * pr)
         } else {
             v * p - f * pr
@@ -228,9 +221,9 @@ fn inverse_mod_2_64(d: u64) -> u64 {
 
 /// `numer · (s / denom)` of a small rational without touching the heap:
 /// `None` if `numer`, `denom` or `s` does not fit an `i64` (the caller then
-/// takes the `BigInt` route).  `denom` divides `s`.
+/// takes the `Integer` route).  `denom` divides `s`.
 #[inline]
-fn ratio_scaled_i128(q: &Q, s: &BigInt) -> Option<i128> {
+fn ratio_scaled_i128(q: &Q, s: &Integer) -> Option<i128> {
     let numer = i64::try_from(q.numer()).ok()?;
     let denom = i64::try_from(q.denom()).ok()?;
     let s = i64::try_from(s).ok()?;
@@ -249,17 +242,17 @@ impl Cell for i64 {
     fn cell_one() -> Self {
         1
     }
-    fn from_big(v: &BigInt) -> Option<Self> {
+    fn from_big(v: &Integer) -> Option<Self> {
         i64::try_from(v).ok()
     }
-    fn from_ratio_scaled(q: &Q, s: &BigInt) -> Option<Self> {
+    fn from_ratio_scaled(q: &Q, s: &Integer) -> Option<Self> {
         match ratio_scaled_i128(q, s) {
             Some(v) => i64::try_from(v).ok(),
             None => i64::try_from(q.numer() * (s / q.denom())).ok(),
         }
     }
-    fn to_big(&self) -> BigInt {
-        BigInt::from(*self)
+    fn to_big(&self) -> Integer {
+        Integer::from(*self)
     }
     fn is_zero(&self) -> bool {
         *self == 0
@@ -469,17 +462,17 @@ impl Cell for i128 {
     fn cell_one() -> Self {
         1
     }
-    fn from_big(v: &BigInt) -> Option<Self> {
+    fn from_big(v: &Integer) -> Option<Self> {
         i128::try_from(v).ok()
     }
-    fn from_ratio_scaled(q: &Q, s: &BigInt) -> Option<Self> {
+    fn from_ratio_scaled(q: &Q, s: &Integer) -> Option<Self> {
         match ratio_scaled_i128(q, s) {
             Some(v) => Some(v),
             None => i128::try_from(q.numer() * (s / q.denom())).ok(),
         }
     }
-    fn to_big(&self) -> BigInt {
-        BigInt::from(*self)
+    fn to_big(&self) -> Integer {
+        Integer::from(*self)
     }
     fn is_zero(&self) -> bool {
         *self == 0
@@ -646,7 +639,7 @@ impl W256 {
 
     /// `None` if `|v| ≥ 2^255` (the minimum itself is not accepted — it is
     /// merely reported as not fitting, which only widens the cells).
-    fn from_big(v: &BigInt) -> Option<Self> {
+    fn from_big(v: &Integer) -> Option<Self> {
         let mut mag = [0u64; 4];
         for (i, digit) in v.iter_u64_digits().enumerate() {
             *mag.get_mut(i)? = digit;
@@ -654,7 +647,7 @@ impl W256 {
         if mag[3] >> 63 == 1 {
             return None;
         }
-        Some(W256(if Signed::is_negative(v) {
+        Some(W256(if v.is_negative() {
             limbs::neg(&mag)
         } else {
             mag
@@ -785,30 +778,23 @@ impl Cell for W256 {
     fn cell_one() -> Self {
         W256::ONE
     }
-    fn from_big(v: &BigInt) -> Option<Self> {
+    fn from_big(v: &Integer) -> Option<Self> {
         W256::from_big(v)
     }
-    fn from_ratio_scaled(q: &Q, s: &BigInt) -> Option<Self> {
+    fn from_ratio_scaled(q: &Q, s: &Integer) -> Option<Self> {
         match ratio_scaled_i128(q, s) {
             Some(v) => Some(W256::from_i128(v)),
             None => W256::from_big(&(q.numer() * (s / q.denom()))),
         }
     }
-    fn to_big(&self) -> BigInt {
+    fn to_big(&self) -> Integer {
         let neg = self.is_negative();
         let mag = if neg { limbs::neg(&self.0) } else { self.0 };
         let mut bytes = [0u8; 32];
         for (i, limb) in mag.iter().enumerate() {
             bytes[8 * i..8 * i + 8].copy_from_slice(&limb.to_le_bytes());
         }
-        BigInt::from_bytes_le(
-            if neg {
-                num_bigint::Sign::Minus
-            } else {
-                num_bigint::Sign::Plus
-            },
-            &bytes,
-        )
+        Integer::from_bytes_le(neg, &bytes)
     }
     fn is_zero(&self) -> bool {
         W256::is_zero(self)
@@ -859,7 +845,7 @@ pub(crate) enum KernelError {
     /// cells.  Only [`Cell::BOUNDED`] types report this.
     Overflow,
     /// A division that Sylvester's identity guarantees to be exact was not:
-    /// the fraction-free invariant was violated.  Reported by `BigInt` cells
+    /// the fraction-free invariant was violated.  Reported by `Integer` cells
     /// (which cannot overflow); an internal error — the caller maps it to
     /// `ComputationFailed` or a slower, invariant-free algorithm, never to
     /// a truncated result.
@@ -1411,7 +1397,7 @@ impl<C: Cell> Berkowitz<C> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Width escalation: i64 → i128 → W256 → BigInt, resuming where the narrower
+// Width escalation: i64 → i128 → W256 → Integer, resuming where the narrower
 // cells overflowed
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1435,9 +1421,9 @@ fn run_bounded<S: Clone>(
 
 /// Where the fixed-width stages of an escalating run left off.
 enum Staged<T> {
-    /// Finished on fixed-width cells; the result is converted to `BigInt`.
+    /// Finished on fixed-width cells; the result is converted to `Integer`.
     Done(T),
-    /// The 256-bit cells overflowed too: continue on `BigInt` from here.
+    /// The 256-bit cells overflowed too: continue on `Integer` from here.
     Resume(T),
     /// The input itself does not fit 256-bit cells.
     TooWide,
@@ -1446,11 +1432,11 @@ enum Staged<T> {
 /// The fixed-width stages of [`try_scaled_rref`]: start on the narrowest
 /// cells that hold the input, widen on overflow.  Reads `a` only.
 fn gauss_jordan_fixed(
-    a: &[BigInt],
+    a: &[Integer],
     nrows: usize,
     ncols: usize,
     pivot_limit: usize,
-) -> Staged<Elimination<BigInt>> {
+) -> Staged<Elimination<Integer>> {
     let e128 = match a
         .iter()
         .map(|v| i64::try_from(v).ok())
@@ -1460,7 +1446,7 @@ fn gauss_jordan_fixed(
             Elimination::new(cells, nrows, ncols, pivot_limit),
             Elimination::step,
         ) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(i128::from)),
         },
         None => a
@@ -1471,7 +1457,7 @@ fn gauss_jordan_fixed(
     };
     let e256 = match e128 {
         Some(e) => match run_bounded(e, Elimination::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(W256::from_i128)),
         },
         None => a
@@ -1492,15 +1478,15 @@ fn gauss_jordan_fixed(
 /// Fraction-free Gauss–Jordan of integer rows with width escalation: the
 /// contract of [`fraction_free_gauss_jordan`] (on return `a` holds `d ·
 /// RREF`; the pivot columns and `d` are returned), computed on `i64`,
-/// `i128` and 256-bit cells as long as they hold the values and on `BigInt`
-/// beyond.  The only error is [`KernelError::Inexact`] — the `BigInt`
+/// `i128` and 256-bit cells as long as they hold the values and on `Integer`
+/// beyond.  The only error is [`KernelError::Inexact`] — the `Integer`
 /// stage found a division inexact — after which `a` is unspecified.
 pub(crate) fn try_scaled_rref(
-    a: &mut Vec<BigInt>,
+    a: &mut Vec<Integer>,
     nrows: usize,
     ncols: usize,
     pivot_limit: usize,
-) -> Result<(Vec<usize>, BigInt), KernelError> {
+) -> Result<(Vec<usize>, Integer), KernelError> {
     let mut e = match gauss_jordan_fixed(a, nrows, ncols, pivot_limit) {
         Staged::Done(done) => {
             let r = done.finish();
@@ -1517,17 +1503,17 @@ pub(crate) fn try_scaled_rref(
 }
 
 /// [`try_scaled_rref`] for the infallible callers (`rank`, `rref`, …).
-/// Should the `BigInt` stage ever report an inexact division — a violated
+/// Should the `Integer` stage ever report an inexact division — a violated
 /// internal invariant, never observed — the result is recomputed by plain
-/// Gauss–Jordan over `Ratio<BigInt>` ([`rational_scaled_rref`]), which
+/// Gauss–Jordan over `Rational` ([`rational_scaled_rref`]), which
 /// does not rely on the invariant, so the answer is still correct; the
 /// event is logged at `error` level.
 pub(crate) fn scaled_rref(
-    a: &mut Vec<BigInt>,
+    a: &mut Vec<Integer>,
     nrows: usize,
     ncols: usize,
     pivot_limit: usize,
-) -> (Vec<usize>, BigInt) {
+) -> (Vec<usize>, Integer) {
     // `a` is read but not written until a stage has succeeded, so the
     // fallback always sees the original rows.
     let mut e = match gauss_jordan_fixed(a, nrows, ncols, pivot_limit) {
@@ -1559,18 +1545,18 @@ pub(crate) fn scaled_rref(
     }
 }
 
-/// Plain Gauss–Jordan over `Ratio<BigInt>` with the result brought to the
+/// Plain Gauss–Jordan over `Rational` with the result brought to the
 /// common denominator `d > 0` (the lcm of the entries' denominators), so
 /// that it satisfies the contract of [`fraction_free_gauss_jordan`].  The
 /// invariant-free fallback of [`scaled_rref`]; about an order of magnitude
 /// slower than the fraction-free kernel.
 pub(crate) fn rational_scaled_rref(
-    a: &mut [BigInt],
+    a: &mut [Integer],
     nrows: usize,
     ncols: usize,
     pivot_limit: usize,
-) -> (Vec<usize>, BigInt) {
-    let mut q: Vec<Q> = a.iter().map(|v| Ratio::from_integer(v.clone())).collect();
+) -> (Vec<usize>, Integer) {
+    let mut q: Vec<Q> = a.iter().map(|v| Rational::from(v.clone())).collect();
     let mut pivots = Vec::new();
     let mut pr = 0usize;
     for c in 0..pivot_limit.min(ncols) {
@@ -1594,7 +1580,7 @@ pub(crate) fn rational_scaled_rref(
             if i == pr {
                 continue;
             }
-            let f = std::mem::replace(&mut q[i * ncols + c], Q::zero());
+            let f = std::mem::take(&mut q[i * ncols + c]);
             if f.is_zero() {
                 continue;
             }
@@ -1611,7 +1597,7 @@ pub(crate) fn rational_scaled_rref(
         pivots.push(c);
         pr += 1;
     }
-    let d = q.iter().fold(BigInt::one(), |l, v| l.lcm(v.denom()));
+    let d = q.iter().fold(Integer::one(), |l, v| l.lcm(v.denom()));
     for (slot, v) in a.iter_mut().zip(q) {
         *slot = v.numer() * (&d / v.denom());
     }
@@ -1619,14 +1605,14 @@ pub(crate) fn rational_scaled_rref(
 }
 
 /// The fixed-width stages of [`try_det`].
-fn bareiss_fixed(a: &[BigInt], n: usize) -> Staged<Bareiss<BigInt>> {
+fn bareiss_fixed(a: &[Integer], n: usize) -> Staged<Bareiss<Integer>> {
     let b128 = match a
         .iter()
         .map(|v| i64::try_from(v).ok())
         .collect::<Option<Vec<i64>>>()
     {
         Some(cells) => match run_bounded(Bareiss::new(cells, n), Bareiss::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(i128::from)),
         },
         None => a
@@ -1637,7 +1623,7 @@ fn bareiss_fixed(a: &[BigInt], n: usize) -> Staged<Bareiss<BigInt>> {
     };
     let b256 = match b128 {
         Some(b) => match run_bounded(b, Bareiss::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(W256::from_i128)),
         },
         None => a
@@ -1657,7 +1643,7 @@ fn bareiss_fixed(a: &[BigInt], n: usize) -> Staged<Bareiss<BigInt>> {
 
 /// Bareiss determinant of a square row-major integer buffer with width
 /// escalation (see [`try_scaled_rref`]).  `Err(Inexact)` only.
-pub(crate) fn try_det(a: Vec<BigInt>, n: usize) -> Result<BigInt, KernelError> {
+pub(crate) fn try_det(a: Vec<Integer>, n: usize) -> Result<Integer, KernelError> {
     let mut b = match bareiss_fixed(&a, n) {
         Staged::Done(done) => return done.finish().ok_or(KernelError::Inexact),
         Staged::Resume(b) => b,
@@ -1668,14 +1654,14 @@ pub(crate) fn try_det(a: Vec<BigInt>, n: usize) -> Result<BigInt, KernelError> {
 }
 
 /// The fixed-width stages of [`try_lu`].
-fn lu_fixed(a: &[BigInt], n: usize) -> Staged<FractionFreeLu<BigInt>> {
+fn lu_fixed(a: &[Integer], n: usize) -> Staged<FractionFreeLu<Integer>> {
     let b128 = match a
         .iter()
         .map(|v| i64::try_from(v).ok())
         .collect::<Option<Vec<i64>>>()
     {
         Some(cells) => match run_bounded(FractionFreeLu::new(cells, n), FractionFreeLu::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(i128::from)),
         },
         None => a
@@ -1686,7 +1672,7 @@ fn lu_fixed(a: &[BigInt], n: usize) -> Staged<FractionFreeLu<BigInt>> {
     };
     let b256 = match b128 {
         Some(b) => match run_bounded(b, FractionFreeLu::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(W256::from_i128)),
         },
         None => a
@@ -1707,7 +1693,7 @@ fn lu_fixed(a: &[BigInt], n: usize) -> Staged<FractionFreeLu<BigInt>> {
 /// Fraction-free LU of a square row-major integer buffer with width
 /// escalation (see [`try_scaled_rref`]): `Err(Inexact)` only for a violated
 /// exactness invariant.
-pub(crate) fn try_lu(a: Vec<BigInt>, n: usize) -> Result<LuParts<BigInt>, KernelError> {
+pub(crate) fn try_lu(a: Vec<Integer>, n: usize) -> Result<LuParts<Integer>, KernelError> {
     let mut b = match lu_fixed(&a, n) {
         Staged::Done(done) => return Ok(done.finish()),
         Staged::Resume(b) => b,
@@ -1718,7 +1704,7 @@ pub(crate) fn try_lu(a: Vec<BigInt>, n: usize) -> Result<LuParts<BigInt>, Kernel
 }
 
 /// The fixed-width stages of [`try_char_poly`].
-fn berkowitz_fixed(a: &[BigInt], n: usize) -> Staged<Berkowitz<BigInt>> {
+fn berkowitz_fixed(a: &[Integer], n: usize) -> Staged<Berkowitz<Integer>> {
     let b128 = match a
         .iter()
         .map(|v| i64::try_from(v).ok())
@@ -1726,7 +1712,7 @@ fn berkowitz_fixed(a: &[BigInt], n: usize) -> Staged<Berkowitz<BigInt>> {
         .and_then(|cells| Berkowitz::new(cells, n).ok())
     {
         Some(b) => match run_bounded(b, Berkowitz::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(i128::from)),
         },
         None => a
@@ -1737,7 +1723,7 @@ fn berkowitz_fixed(a: &[BigInt], n: usize) -> Staged<Berkowitz<BigInt>> {
     };
     let b256 = match b128 {
         Some(b) => match run_bounded(b, Berkowitz::step) {
-            Ok(done) => return Staged::Done(done.convert(BigInt::from)),
+            Ok(done) => return Staged::Done(done.convert(Integer::from)),
             Err(snap) => Some(snap.convert(W256::from_i128)),
         },
         None => a
@@ -1758,9 +1744,9 @@ fn berkowitz_fixed(a: &[BigInt], n: usize) -> Staged<Berkowitz<BigInt>> {
 /// Berkowitz characteristic polynomial `det(λI − A)` of a square row-major
 /// integer buffer, highest degree first (length `n + 1`), with width
 /// escalation (see [`try_scaled_rref`]).  The algorithm is division-free,
-/// so the `BigInt` stage cannot fail; the `Result` is the shape shared with
+/// so the `Integer` stage cannot fail; the `Result` is the shape shared with
 /// the other drivers.
-pub(crate) fn try_char_poly(a: Vec<BigInt>, n: usize) -> Result<Vec<BigInt>, KernelError> {
+pub(crate) fn try_char_poly(a: Vec<Integer>, n: usize) -> Result<Vec<Integer>, KernelError> {
     let mut b = match berkowitz_fixed(&a, n) {
         Staged::Done(done) => return Ok(done.finish()),
         Staged::Resume(b) => b,
@@ -1788,17 +1774,17 @@ mod tests {
             self.0 >> 11
         }
 
-        fn small(&mut self) -> BigInt {
-            BigInt::from((self.next() % 19) as i64 - 9)
+        fn small(&mut self) -> Integer {
+            Integer::from((self.next() % 19) as i64 - 9)
         }
 
         /// A random integer of about `bits` bits, either sign.
-        fn wide(&mut self, bits: u32) -> BigInt {
-            let mut v = BigInt::from(0);
+        fn wide(&mut self, bits: u32) -> Integer {
+            let mut v = Integer::from(0);
             let mut left = bits;
             while left > 0 {
                 let take = left.min(50);
-                v = (v << take) + BigInt::from(self.next() & ((1u64 << take) - 1));
+                v = (v << take) + Integer::from(self.next() & ((1u64 << take) - 1));
                 left -= take;
             }
             if self.next() & 1 == 1 { -v } else { v }
@@ -1806,10 +1792,10 @@ mod tests {
     }
 
     /// The rational matrix `cells / d`.
-    fn rational(cells: &[BigInt], d: &BigInt) -> Vec<Q> {
+    fn rational(cells: &[Integer], d: &Integer) -> Vec<Q> {
         cells
             .iter()
-            .map(|v| Ratio::new(v.clone(), d.clone()))
+            .map(|v| Rational::from_parts(v.clone(), d.clone()))
             .collect()
     }
 
@@ -1831,14 +1817,14 @@ mod tests {
         fn cell_one() -> Self {
             Faulty(1)
         }
-        fn from_big(v: &BigInt) -> Option<Self> {
+        fn from_big(v: &Integer) -> Option<Self> {
             i64::try_from(v).ok().map(Faulty)
         }
-        fn from_ratio_scaled(_: &Q, _: &BigInt) -> Option<Self> {
+        fn from_ratio_scaled(_: &Q, _: &Integer) -> Option<Self> {
             None
         }
-        fn to_big(&self) -> BigInt {
-            BigInt::from(self.0)
+        fn to_big(&self) -> Integer {
+            Integer::from(self.0)
         }
         fn is_zero(&self) -> bool {
             self.0 == 0
@@ -1933,7 +1919,7 @@ mod tests {
 
     /// Width escalation resumes the very same elimination, so on random
     /// matrices whose minors outgrow `i64`, `i128` and 256 bits in turn the
-    /// escalating drivers return the `BigInt` kernel's result bit for bit —
+    /// escalating drivers return the `Integer` kernel's result bit for bit —
     /// the same pivots, the same (signed) `d`, the same buffer.
     #[test]
     fn escalating_drivers_match_the_bigint_kernel() {
@@ -1946,16 +1932,16 @@ mod tests {
             (30, 36, 3),  // into 256-bit cells
             (12, 14, 40), // i64 overflows at once, i128 soon, then 256-bit
             (10, 12, 90), // starts on 256-bit cells
-            (6, 8, 300),  // does not fit 256-bit cells: BigInt from the start
+            (6, 8, 300),  // does not fit 256-bit cells: Integer from the start
             (9, 9, 60),   // square, into 256-bit cells
         ];
         for (nrows, ncols, bits) in cases {
             for round in 0..3 {
-                let a: Vec<BigInt> = (0..nrows * ncols)
+                let a: Vec<Integer> = (0..nrows * ncols)
                     .map(|k| {
                         // A few zeros so that row swaps and zero pivots occur.
                         if (k + round) % 7 == 0 {
-                            BigInt::from(0)
+                            Integer::from(0)
                         } else if bits <= 3 {
                             g.small()
                         } else {
@@ -1966,7 +1952,7 @@ mod tests {
                 for &limit in &[ncols, ncols - 1, nrows.min(ncols)] {
                     let mut reference = a.clone();
                     let want = fraction_free_gauss_jordan(&mut reference, nrows, ncols, limit)
-                        .expect("BigInt kernel is exact");
+                        .expect("Integer kernel is exact");
                     let mut escalated = a.clone();
                     let got = try_scaled_rref(&mut escalated, nrows, ncols, limit)
                         .expect("escalating driver is exact");
@@ -1988,53 +1974,53 @@ mod tests {
     /// are singular, or are empty.
     #[test]
     fn escalating_det_edge_cases() {
-        let m = |rows: &[&[i64]]| -> Vec<BigInt> {
+        let m = |rows: &[&[i64]]| -> Vec<Integer> {
             rows.iter()
-                .flat_map(|r| r.iter().map(|&v| BigInt::from(v)))
+                .flat_map(|r| r.iter().map(|&v| Integer::from(v)))
                 .collect()
         };
-        assert_eq!(try_det(Vec::new(), 0), Ok(BigInt::from(1)));
-        assert_eq!(try_det(m(&[&[0, 1], &[1, 0]]), 2), Ok(BigInt::from(-1)));
-        assert_eq!(try_det(m(&[&[1, 2], &[2, 4]]), 2), Ok(BigInt::from(0)));
+        assert_eq!(try_det(Vec::new(), 0), Ok(Integer::from(1)));
+        assert_eq!(try_det(m(&[&[0, 1], &[1, 0]]), 2), Ok(Integer::from(-1)));
+        assert_eq!(try_det(m(&[&[1, 2], &[2, 4]]), 2), Ok(Integer::from(0)));
         assert_eq!(
             try_det(m(&[&[0, 0, 1], &[0, 1, 0], &[1, 0, 0]]), 3),
-            Ok(BigInt::from(-1))
+            Ok(Integer::from(-1))
         );
         assert_eq!(
             try_det(m(&[&[2, 1, 0], &[1, 3, 1], &[0, 1, 4]]), 3),
-            Ok(BigInt::from(18))
+            Ok(Integer::from(18))
         );
         // Entries around 2^40: the i64 stage overflows on the first pivot.
-        let big = BigInt::from(1i64 << 40);
-        let a: Vec<BigInt> = m(&[&[3, 1, 2], &[1, 5, 1], &[2, 1, 3]])
+        let big = Integer::from(1i64 << 40);
+        let a: Vec<Integer> = m(&[&[3, 1, 2], &[1, 5, 1], &[2, 1, 3]])
             .into_iter()
             .map(|v| v * &big)
             .collect();
         assert_eq!(
             try_det(a, 3),
-            Ok(BigInt::from(3 * (15 - 1) - (3 - 2) + 2 * (1 - 10)) * &big * &big * &big)
+            Ok(Integer::from(3 * (15 - 1) - (3 - 2) + 2 * (1 - 10)) * &big * &big * &big)
         );
     }
 
-    /// Berkowitz on `BigInt` cells, written out with plain `+`/`*` (no
+    /// Berkowitz on `Integer` cells, written out with plain `+`/`*` (no
     /// `Cell` operations): `det(λI − A)`, highest degree first.
-    fn reference_char_poly(a: &[BigInt], n: usize) -> Vec<BigInt> {
+    fn reference_char_poly(a: &[Integer], n: usize) -> Vec<Integer> {
         if n == 0 {
-            return vec![BigInt::from(1)];
+            return vec![Integer::from(1)];
         }
         let at = |i: usize, j: usize| &a[i * n + j];
-        let mut vec = vec![BigInt::from(1), -at(n - 1, n - 1)];
+        let mut vec = vec![Integer::from(1), -at(n - 1, n - 1)];
         for k in 2..=n {
             let s = n - k;
-            let mut c: Vec<BigInt> = (s + 1..n).map(|i| at(i, s).clone()).collect();
-            let mut diags = vec![BigInt::from(1), -at(s, s)];
+            let mut c: Vec<Integer> = (s + 1..n).map(|i| at(i, s).clone()).collect();
+            let mut diags = vec![Integer::from(1), -at(s, s)];
             for step in 0..k - 1 {
                 if step > 0 {
                     c = (s + 1..n)
                         .map(|i| (s + 1..n).zip(&c).map(|(j, cj)| at(i, j) * cj).sum())
                         .collect();
                 }
-                let rc: BigInt = (s + 1..n).zip(&c).map(|(j, cj)| at(s, j) * cj).sum();
+                let rc: Integer = (s + 1..n).zip(&c).map(|(j, cj)| at(s, j) * cj).sum();
                 diags.push(-rc);
             }
             vec = (0..=k)
@@ -2050,18 +2036,18 @@ mod tests {
         vec
     }
 
-    /// The escalating Berkowitz driver returns the plain `BigInt`
+    /// The escalating Berkowitz driver returns the plain `Integer`
     /// computation exactly, whichever cell widths the coefficients pass
     /// through, and the small cases by hand: `det(λI − A)` of the empty
     /// matrix is `1`, of `[a]` is `λ − a`, of a 2×2 is `λ² − tr·λ + det`.
     #[test]
     fn escalating_char_poly_matches_the_bigint_computation() {
-        let m = |rows: &[&[i64]]| -> Vec<BigInt> {
+        let m = |rows: &[&[i64]]| -> Vec<Integer> {
             rows.iter()
-                .flat_map(|r| r.iter().map(|&v| BigInt::from(v)))
+                .flat_map(|r| r.iter().map(|&v| Integer::from(v)))
                 .collect()
         };
-        let ints = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&x| BigInt::from(x)).collect() };
+        let ints = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&x| Integer::from(x)).collect() };
         assert_eq!(try_char_poly(Vec::new(), 0), Ok(ints(&[1])));
         assert_eq!(try_char_poly(m(&[&[7]]), 1), Ok(ints(&[1, -7])));
         assert_eq!(
@@ -2074,8 +2060,8 @@ mod tests {
         );
         // i64::MIN cannot be negated on i64 cells: the driver widens.
         assert_eq!(
-            try_char_poly(vec![BigInt::from(i64::MIN)], 1),
-            Ok(vec![BigInt::from(1), -BigInt::from(i64::MIN)])
+            try_char_poly(vec![Integer::from(i64::MIN)], 1),
+            Ok(vec![Integer::from(1), -Integer::from(i64::MIN)])
         );
         let mut g = Lcg(5);
         let cases: Vec<(usize, u32)> = vec![
@@ -2084,15 +2070,15 @@ mod tests {
             (7, 12),  // into i128
             (9, 24),  // into 256-bit cells
             (6, 45),  // i64 overflows at once
-            (5, 100), // starts on 256-bit cells, overflows into BigInt
-            (4, 300), // does not fit 256-bit cells: BigInt from the start
+            (5, 100), // starts on 256-bit cells, overflows into Integer
+            (4, 300), // does not fit 256-bit cells: Integer from the start
         ];
         for (n, bits) in cases {
             for round in 0..3 {
-                let a: Vec<BigInt> = (0..n * n)
+                let a: Vec<Integer> = (0..n * n)
                     .map(|k| {
                         if (k + round) % 5 == 0 {
-                            BigInt::from(0)
+                            Integer::from(0)
                         } else if bits <= 3 {
                             g.small()
                         } else {
@@ -2102,7 +2088,7 @@ mod tests {
                     .collect();
                 let want = reference_char_poly(&a, n);
                 assert_eq!(want.len(), n + 1);
-                assert_eq!(want[0], BigInt::from(1));
+                assert_eq!(want[0], Integer::from(1));
                 assert_eq!(
                     try_char_poly(a.clone(), n),
                     Ok(want.clone()),
@@ -2123,10 +2109,10 @@ mod tests {
         let mut g = Lcg(11);
         for &(nrows, ncols) in &[(1usize, 1usize), (3, 5), (6, 4), (7, 9), (5, 5)] {
             for round in 0..4 {
-                let a: Vec<BigInt> = (0..nrows * ncols)
+                let a: Vec<Integer> = (0..nrows * ncols)
                     .map(|k| {
                         if (k + round) % 5 == 0 {
-                            BigInt::from(0)
+                            Integer::from(0)
                         } else {
                             g.small()
                         }
@@ -2139,21 +2125,21 @@ mod tests {
                     let mut fallback = a.clone();
                     let (fp, fd) = rational_scaled_rref(&mut fallback, nrows, ncols, limit);
                     assert_eq!(fp, pivots);
-                    assert!(Signed::is_positive(&fd));
+                    assert!(fd.is_positive());
                     assert_eq!(rational(&fallback, &fd), rational(&kernel, &d));
                 }
             }
         }
     }
 
-    /// `pivot_row_update` is the LP's row update verbatim: on `BigInt`
+    /// `pivot_row_update` is the LP's row update verbatim: on `Integer`
     /// cells it reproduces `(v·p − f·pr) / d` entry by entry, clears the
     /// pivot column, and only rescales a row with a zero pivot-column entry.
     #[test]
     fn pivot_row_update_is_the_fraction_free_rule() {
-        let b = |v: i64| BigInt::from(v);
+        let b = |v: i64| Integer::from(v);
         let prow = vec![b(6), b(4), b(-2), b(10)];
-        let d = <BigInt as Cell>::divisor(&b(2));
+        let d = <Integer as Cell>::divisor(&b(2));
         let p = b(4); // pivot column s = 1
         let mut row = vec![b(2), b(3), b(8), b(-4)];
         pivot_row_update(&mut row, &prow, 1, &p, &d).expect("exact");
@@ -2165,12 +2151,12 @@ mod tests {
         let mut zero_col = vec![b(2), b(0), b(8), b(-4)];
         pivot_row_update(&mut zero_col, &prow, 1, &p, &d).expect("exact");
         assert_eq!(zero_col, vec![b(4), b(0), b(16), b(-8)]);
-        // The `BigInt` cells check the remainder: an inexact operand fails.
-        let d3 = <BigInt as Cell>::divisor(&b(3));
+        // The `Integer` cells check the remainder: an inexact operand fails.
+        let d3 = <Integer as Cell>::divisor(&b(3));
         let mut bad = vec![b(1), b(1), b(0), b(0)];
         assert_eq!(pivot_row_update(&mut bad, &prow, 1, &p, &d3), None);
         // … unless the divisor is ±1, which is skipped.
-        let unit = <BigInt as Cell>::divisor(&b(-1));
+        let unit = <Integer as Cell>::divisor(&b(-1));
         let mut r = vec![b(1), b(0), b(0), b(0)];
         pivot_row_update(&mut r, &prow, 1, &p, &unit).expect("exact");
         assert_eq!(r, vec![b(-4), b(0), b(0), b(0)]);
@@ -2259,7 +2245,7 @@ mod tests {
         }
     }
 
-    /// Every [`Cell`] operation of the 256-bit cells agrees with `BigInt`
+    /// Every [`Cell`] operation of the 256-bit cells agrees with `Integer`
     /// on random operands up to the full width, including the fit/no-fit
     /// boundaries of the checked operations and the exact division.
     #[test]
@@ -2271,21 +2257,21 @@ mod tests {
             state ^= state << 17;
             state as u64
         };
-        // A random BigInt of at most `bits` bits, either sign.
-        let mut rand_big = |bits: u32| -> BigInt {
-            let mut v = BigInt::from(0);
+        // A random Integer of at most `bits` bits, either sign.
+        let mut rand_big = |bits: u32| -> Integer {
+            let mut v = Integer::from(0);
             let mut left = bits;
             while left > 0 {
                 let take = left.min(64);
                 let w = word() & (u64::MAX >> (64 - take));
-                v = (v << take) + BigInt::from(w);
+                v = (v << take) + Integer::from(w);
                 left -= take;
             }
             if word() & 1 == 1 { -v } else { v }
         };
-        let min256: BigInt = -(BigInt::from(1) << 255u32);
-        let fits256 = |v: &BigInt| v.bits() <= 255 && *v != min256;
-        let to_opt = |v: &BigInt| -> Option<BigInt> { fits256(v).then(|| v.clone()) };
+        let min256: Integer = -(Integer::from(1) << 255u32);
+        let fits256 = |v: &Integer| v.bits() <= 255 && *v != min256;
+        let to_opt = |v: &Integer| -> Option<Integer> { fits256(v).then(|| v.clone()) };
         for round in 0..4000 {
             // Sizes chosen so that products and quotients straddle 256 bits.
             let bits = [60, 120, 127, 128, 200, 250, 254, 255][round % 8];
@@ -2302,7 +2288,7 @@ mod tests {
                 W256::from_big(&d).expect("fits"),
             );
             assert_eq!(wa.to_big(), a);
-            assert_eq!(<W256 as Cell>::signum(&wa), a.cmp(&BigInt::from(0)));
+            assert_eq!(<W256 as Cell>::signum(&wa), a.cmp(&Integer::from(0)));
             assert_eq!(wa.cmp(&wb), a.cmp(&b), "{a} vs {b}");
             assert_eq!(<W256 as Cell>::neg(&wa).map(|v| v.to_big()), to_opt(&-&a));
             assert_eq!(
@@ -2319,7 +2305,7 @@ mod tests {
                 to_opt(&(&a - &b * &c))
             );
             // Exact division: (v·p − f·pr)/d with v and f multiples of d.
-            if !Zero::is_zero(&d) {
+            if !d.is_zero() {
                 let dv = <W256 as Cell>::divisor(&wd);
                 let k = rand_big(bits.min(250));
                 let v = &k * &d;
@@ -2343,7 +2329,7 @@ mod tests {
         }
         // Edges: the minimum is rejected on input and by negation, and
         // values just inside the range round-trip.
-        let two255: BigInt = BigInt::from(1) << 255u32;
+        let two255: Integer = Integer::from(1) << 255u32;
         assert!(W256::from_big(&two255).is_none());
         assert!(W256::from_big(&-&two255).is_none());
         let max = &two255 - 1;
@@ -2361,19 +2347,19 @@ mod tests {
         assert_eq!(<W256 as Cell>::signum(&wmin), std::cmp::Ordering::Less);
         // Row-scaled entries take the small path and the big path alike.
         assert_eq!(
-            <W256 as Cell>::from_ratio_scaled(&q(5, 3), &BigInt::from(6)).map(|v| v.to_big()),
-            Some(BigInt::from(10))
+            <W256 as Cell>::from_ratio_scaled(&q(5, 3), &Integer::from(6)).map(|v| v.to_big()),
+            Some(Integer::from(10))
         );
-        let huge = Ratio::new(&two255 / 2, BigInt::from(3)); // 2^254 / 3
+        let huge = Rational::from_parts(&two255 / 2, Integer::from(3)); // 2^254 / 3
         assert_eq!(
-            <W256 as Cell>::from_ratio_scaled(&huge, &BigInt::from(3)).map(|v| v.to_big()),
+            <W256 as Cell>::from_ratio_scaled(&huge, &Integer::from(3)).map(|v| v.to_big()),
             Some(&two255 / 2)
         );
         // … and 2^254 · 2 = 2^255 does not fit.
-        assert!(<W256 as Cell>::from_ratio_scaled(&huge, &BigInt::from(6)).is_none());
+        assert!(<W256 as Cell>::from_ratio_scaled(&huge, &Integer::from(6)).is_none());
     }
 
-    /// The 256-bit intermediates of the `i128` cells agree with `BigInt`
+    /// The 256-bit intermediates of the `i128` cells agree with `Integer`
     /// on random operands spanning the whole range, including the exact
     /// division's fit/no-fit boundary.
     #[test]
@@ -2393,7 +2379,7 @@ mod tests {
         };
         for _ in 0..3000 {
             let (a, b, c, d) = (next(120), next(120), next(120), next(120));
-            let big = |x: i128| BigInt::from(x);
+            let big = |x: i128| Integer::from(x);
             // Products and comparisons.
             let ab = I256::mul(a, b);
             let cd = I256::mul(c, d);
@@ -2434,7 +2420,7 @@ mod tests {
             let diff = ab.sub(cd);
             let exp = big(a) * big(b) - big(c) * big(d);
             assert_eq!(diff.to_i128(), i128::try_from(&exp).ok(), "{exp}");
-            assert_eq!(diff.is_negative(), Signed::is_negative(&exp));
+            assert_eq!(diff.is_negative(), exp.is_negative());
         }
         // Exact quotients that fill the whole i128 range.
         for &(x, d) in &[
@@ -2447,7 +2433,7 @@ mod tests {
             let prod = I256::mul(x, d);
             let got = prod.div_exact(d);
             let expected =
-                i128::try_from(&(BigInt::from(x) * BigInt::from(d) / BigInt::from(d))).ok();
+                i128::try_from(&(Integer::from(x) * Integer::from(d) / Integer::from(d))).ok();
             assert_eq!(got, expected, "{x} · {d} / {d}");
         }
         // A quotient one past the range is reported as not fitting.

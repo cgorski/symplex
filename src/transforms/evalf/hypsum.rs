@@ -53,9 +53,6 @@ use super::ball::{CBall, RBall};
 use super::wp::RM;
 use crate::base::truth::SignSet;
 use astro_float::{BigFloat, RoundingMode};
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use super::accuracy::{self, Bound};
@@ -65,6 +62,7 @@ use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, bigint_to_bigfloat};
 use crate::base::walk;
+use crate::num::Integer;
 use crate::poly::dense::Poly;
 
 /// Highest degree of `P` or `Q` [`term_ratio`] builds.
@@ -82,12 +80,12 @@ const MAX_SERIES_TERMS: u64 = 100_000;
 
 /// The summand at an integer index, at a given precision: its value and
 /// error bound.
-pub(super) type TermFn<'a> = dyn FnMut(&BigInt, usize) -> Result<CBall, SymplexError> + 'a;
+pub(super) type TermFn<'a> = dyn FnMut(&Integer, usize) -> Result<CBall, SymplexError> + 'a;
 
 /// A sub-expression of the summand (the summand itself, a factor, a
 /// constant) at an integer index, at a given precision: its value and error
 /// bound.
-pub(super) type PartFn<'a> = dyn FnMut(ExprId, &BigInt, usize) -> Result<CBall, SymplexError> + 'a;
+pub(super) type PartFn<'a> = dyn FnMut(ExprId, &Integer, usize) -> Result<CBall, SymplexError> + 'a;
 
 /// The shape of a sub-expression of the summand, as a function of the
 /// index `k`.
@@ -122,7 +120,7 @@ fn linear(shape: &Shape) -> Option<(i64, Poly)> {
             if !slope.is_integer() {
                 return None;
             }
-            let slope = slope.to_integer().to_i64()?;
+            let slope = slope.trunc().to_i64()?;
             (slope.abs() <= MAX_SHIFT).then(|| (slope, p.clone()))
         }
         _ => None,
@@ -131,7 +129,7 @@ fn linear(shape: &Shape) -> Option<(i64, Poly)> {
 
 /// `x + j` as a polynomial.
 fn plus(x: &Poly, j: i64) -> Poly {
-    x.add(&Poly::constant(Q::from_integer(BigInt::from(j))))
+    x.add(&Poly::constant(Q::from(j)))
 }
 
 /// `Γ(x(k+1) + 1)/Γ(x(k) + 1)` for `x(k+1) = x(k) + s`, as `(num, den)`:
@@ -229,11 +227,11 @@ pub(super) fn shape_of(
                 if !m.is_integer() {
                     return None;
                 }
-                let m = m.to_integer().to_i32()?;
+                let m = m.trunc().to_i32()?;
                 if i64::from(m).abs() > 8 * MAX_SHIFT {
                     return None;
                 }
-                Shape::Ratio(Poly::constant(c.pow(m)), Poly::one(), false)
+                Shape::Ratio(Poly::constant(c.powi(m)), Poly::one(), false)
             }
             // c^(m·k + b0) for a constant c that is not a rational number:
             // ratio c^m, a constant `infinite_sum` recovers from the terms.
@@ -244,7 +242,7 @@ pub(super) fn shape_of(
                 Shape::Ratio(Poly::one(), Poly::one(), true)
             }
             (base, Shape::Free(Some(n))) if n.is_integer() => {
-                let n = n.to_integer().to_i64()?;
+                let n = n.trunc().to_i64()?;
                 if n == 0 || n.abs() > 4 * MAX_SHIFT {
                     return None;
                 }
@@ -323,22 +321,22 @@ fn term_ratio(arena: &Arena, body: ExprId, var: ExprId) -> Option<(Poly, Poly, b
 
 /// The coefficients of `P` and `Q` scaled to integers by a common factor
 /// (the ratio is unchanged).
-fn integer_coefficients(p: &Poly, q: &Poly) -> (Vec<BigInt>, Vec<BigInt>) {
-    let mut lcm = BigInt::one();
+fn integer_coefficients(p: &Poly, q: &Poly) -> (Vec<Integer>, Vec<Integer>) {
+    let mut lcm = Integer::one();
     for c in p.coeffs().iter().chain(q.coeffs()) {
         lcm = lcm.lcm(c.denom());
     }
-    let scale = |poly: &Poly| -> Vec<BigInt> {
+    let scale = |poly: &Poly| -> Vec<Integer> {
         poly.coeffs()
             .iter()
-            .map(|c| (c * Q::from_integer(lcm.clone())).to_integer())
+            .map(|c| (c * Q::from(lcm.clone())).trunc())
             .collect()
     };
     (scale(p), scale(q))
 }
 
-fn eval_int(coeffs: &[BigInt], k: &BigInt) -> BigInt {
-    let mut acc = BigInt::zero();
+fn eval_int(coeffs: &[Integer], k: &Integer) -> Integer {
+    let mut acc = Integer::zero();
     for c in coeffs.iter().rev() {
         acc = acc * k + c;
     }
@@ -346,21 +344,21 @@ fn eval_int(coeffs: &[BigInt], k: &BigInt) -> BigInt {
 }
 
 /// An integer beyond the modulus of every root (Cauchy: `1 + max |cᵢ/c_d|`).
-fn root_bound(coeffs: &[BigInt]) -> BigInt {
+fn root_bound(coeffs: &[Integer]) -> Integer {
     let Some((lc, rest)) = coeffs.split_last() else {
-        return BigInt::zero();
+        return Integer::zero();
     };
-    let max = rest.iter().map(BigInt::abs).max().unwrap_or_default();
-    BigInt::one() + max.div_ceil(&lc.abs())
+    let max = rest.iter().map(Integer::abs).max().unwrap_or_default();
+    Integer::one() + max.div_ceil(&lc.abs())
 }
 
 /// `ρ(N)/(1 − ρ(N))` (see the module documentation) as the exponent of an
 /// upper bound, when `ρ(N) < 1`.
-fn tail_factor_exp(p: &[BigInt], q: &[BigInt], n: &BigInt) -> Option<i64> {
+fn tail_factor_exp(p: &[Integer], q: &[Integer], n: &Integer) -> Option<i64> {
     let (q_lc, q_rest) = q.split_last()?;
-    let mut power = BigInt::one();
-    let mut p_plus = BigInt::zero();
-    let mut q_rest_sum = BigInt::zero();
+    let mut power = Integer::one();
+    let mut p_plus = Integer::zero();
+    let mut q_rest_sum = Integer::zero();
     for i in 0..q.len() {
         if let Some(c) = p.get(i) {
             p_plus += c.abs() * &power;
@@ -378,7 +376,7 @@ fn tail_factor_exp(p: &[BigInt], q: &[BigInt], n: &BigInt) -> Option<i64> {
         return None;
     }
     // ρ/(1 − ρ) = P⁺/(Q⁻ − P⁺) < 2^bits(P⁺) / 2^(bits(gap) − 1).
-    let bits = |x: &BigInt| i64::try_from(x.bits()).unwrap_or(i64::MAX / 8);
+    let bits = |x: &Integer| i64::try_from(x.bits()).unwrap_or(i64::MAX / 8);
     Some(bits(&p_plus) - bits(&gap) + 1)
 }
 
@@ -397,7 +395,7 @@ pub(super) fn infinite_sum(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
     part: &mut PartFn<'_>,
 ) -> Result<CBall, SymplexError> {
@@ -417,7 +415,7 @@ pub(super) fn infinite_sum(
             arena.display(body)
         )));
     };
-    let term = &mut |k: &BigInt, p: usize| part(body, k, p);
+    let term = &mut |k: &Integer, p: usize| part(body, k, p);
     if q_ratio.is_zero() {
         return Err(unevaluable(
             "infinite sum: the term ratio has a zero denominator",
@@ -427,7 +425,7 @@ pub(super) fn infinite_sum(
 
     // Terms before the ratio is regular, one by one.
     let bound = root_bound(&p).max(root_bound(&q));
-    let start = lo.clone().max(bound + 1).max(BigInt::one());
+    let start = lo.clone().max(bound + 1).max(Integer::one());
     let direct = (&start - lo).to_u64().unwrap_or(u64::MAX);
     if direct > MAX_DIRECT_TERMS {
         return Err(unevaluable(format!(
@@ -507,12 +505,10 @@ pub(super) fn infinite_sum(
 
 /// `|x|` of a positive integer ratio `a/b` as an `f64`, rounded up (with a
 /// margin for the conversions); `+∞` when it does not fit.
-fn ratio_up(a: &BigInt, b: &BigInt) -> f64 {
+fn ratio_up(a: &Integer, b: &Integer) -> f64 {
     let shift = a.bits().max(b.bits()).saturating_sub(900);
     let (a, b) = (a.abs() >> shift, b.abs() >> shift);
-    let (Some(a), Some(b)) = (a.to_f64(), b.to_f64()) else {
-        return f64::INFINITY;
-    };
+    let (a, b) = (a.to_f64(), b.to_f64());
     // (An upper bound: a denominator lost to `f64` gives `+∞`.)
     if b == 0.0 {
         return f64::INFINITY;
@@ -536,9 +532,9 @@ fn ratio_up(a: &BigInt, b: &BigInt) -> f64 {
 fn scaled_series(
     arena: &Arena,
     body: ExprId,
-    p: &[BigInt],
-    q: &[BigInt],
-    start: &BigInt,
+    p: &[Integer],
+    q: &[Integer],
+    start: &Integer,
     first: (&Complex, Bound),
     prec: usize,
     term: &mut TermFn<'_>,
@@ -625,9 +621,7 @@ fn scaled_series(
         // A certified lower bound: the `1 − 10⁻¹²` covers the three `f64`
         // roundings of the ratio and of the product (the divergence claim
         // stands on it); the converse test below only refuses.
-        let g_lo = (p[dp].abs().to_f64().unwrap_or(0.0)
-            / q[dq].abs().to_f64().unwrap_or(f64::INFINITY))
-            * (1.0 - 1e-12);
+        let g_lo = (p[dp].abs().to_f64() / q[dq].abs().to_f64()) * (1.0 - 1e-12);
         if c_lo * g_lo > 1.0 {
             return Err(divergent(format!(
                 "the terms of the infinite sum of `{}` grow geometrically",
@@ -730,11 +724,11 @@ fn c_one_at(wp: usize) -> Complex {
 /// `(P⁺(k), Q⁻(k))` of the tail bound (see the module documentation):
 /// `Σ|pᵢ|·k^(i−e)` and `|qₑ| − Σ_{i<e} |qᵢ|·k^(i−e)` scaled by `k^e`, when the
 /// latter is positive.
-fn tail_parts(p: &[BigInt], q: &[BigInt], n: &BigInt) -> Option<(BigInt, BigInt)> {
+fn tail_parts(p: &[Integer], q: &[Integer], n: &Integer) -> Option<(Integer, Integer)> {
     let (q_lc, q_rest) = q.split_last()?;
-    let mut power = BigInt::one();
-    let mut p_plus = BigInt::zero();
-    let mut q_rest_sum = BigInt::zero();
+    let mut power = Integer::one();
+    let mut p_plus = Integer::zero();
+    let mut q_rest_sum = Integer::zero();
     for i in 0..q.len() {
         if let Some(c) = p.get(i) {
             p_plus += c.abs() * &power;
@@ -752,7 +746,7 @@ fn tail_parts(p: &[BigInt], q: &[BigInt], n: &BigInt) -> Option<(BigInt, BigInt)
 
 /// Refuse a sum that diverges or converges only polynomially (see the
 /// module documentation), for a non-zero ratio `P/Q`.
-fn classify(p: &[BigInt], q: &[BigInt], arena: &Arena, body: ExprId) -> Result<(), SymplexError> {
+fn classify(p: &[Integer], q: &[Integer], arena: &Arena, body: ExprId) -> Result<(), SymplexError> {
     let shown = || arena.display(body).to_string();
     let (dp, dq) = (p.len() - 1, q.len() - 1);
     if dp > dq {
@@ -765,7 +759,7 @@ fn classify(p: &[BigInt], q: &[BigInt], arena: &Arena, body: ExprId) -> Result<(
     if dp < dq {
         return Ok(()); // factorial convergence
     }
-    let g = Q::new(p[dp].clone(), q[dq].clone());
+    let g = Q::from_parts(p[dp].clone(), q[dq].clone());
     let one = Q::one();
     if g.abs() < one {
         return Ok(()); // geometric convergence
@@ -780,7 +774,8 @@ fn classify(p: &[BigInt], q: &[BigInt], arena: &Arena, body: ExprId) -> Result<(
     let e = if dp == 0 {
         Q::zero()
     } else {
-        Q::new(q[dq - 1].clone(), q[dq].clone()) - Q::new(p[dp - 1].clone(), p[dp].clone())
+        Q::from_parts(q[dq - 1].clone(), q[dq].clone())
+            - Q::from_parts(p[dp - 1].clone(), p[dp].clone())
     };
     let converges = if g.is_positive() {
         e > one
@@ -805,9 +800,9 @@ fn classify(p: &[BigInt], q: &[BigInt], arena: &Arena, body: ExprId) -> Result<(
 /// `wp` bits, summed until a rigorous bound on the tail is below
 /// `2^(−prec)` relative to the partial sums: `F` and its error bound.
 fn normalised_series(
-    p: &[BigInt],
-    q: &[BigInt],
-    start: &BigInt,
+    p: &[Integer],
+    q: &[Integer],
+    start: &Integer,
     prec: usize,
     wp: usize,
 ) -> Result<RBall, SymplexError> {
@@ -1004,13 +999,13 @@ impl Envelope {
 }
 
 /// `log₂ x` of a positive integer, as `(lower, upper)` bounds.
-fn lg_big(x: &BigInt) -> Option<(f64, f64)> {
+fn lg_big(x: &Integer) -> Option<(f64, f64)> {
     if !x.is_positive() {
         return None;
     }
     let bits = x.bits();
     let shift = bits.saturating_sub(53);
-    let top = (x >> shift).to_f64()?;
+    let top = (x >> shift).to_f64();
     let s = shift as f64;
     // Exact below 2⁵³; above, x lies in [top, top + 1)·2^shift.
     let next = if shift == 0 { top } else { top + 1.0 };
@@ -1027,13 +1022,13 @@ fn lg_upper(v: &Complex, b: Bound) -> Option<f64> {
 /// A polynomial with rational coefficients of degree `d ≥ 1` on `k ≥ N`,
 /// where it has no root: `(L, U, d, lc > 0)` with `L·k^d ≤ |c(k)| ≤ U·k^d`
 /// (`L` rounded down, `U` up).
-fn poly_bounds(p: &Poly, n: &BigInt) -> Option<(f64, f64, usize, bool)> {
+fn poly_bounds(p: &Poly, n: &Integer) -> Option<(f64, f64, usize, bool)> {
     let d = p.degree()?;
     let lc = p.coeff(d);
     if lc.is_zero() {
         return None;
     }
-    let nq = Q::from_integer(n.clone());
+    let nq = Q::from(n.clone());
     let mut upper = Q::zero();
     let mut rest = Q::zero();
     for i in 0..=d {
@@ -1064,8 +1059,8 @@ struct Dominated {
     factors: Vec<ExprId>,
     /// `H(k+1)/H(k) = C·P(k)/Q(k)`, integer coefficients, and `log₂` of an
     /// upper bound on `|C|` (the exponential factors).
-    p: Vec<BigInt>,
-    q: Vec<BigInt>,
+    p: Vec<Integer>,
+    q: Vec<Integer>,
     log_c: f64,
     /// `−log₂` of the limit of `|C·P/Q|`: bits gained per term in the end.
     rate: f64,
@@ -1086,7 +1081,7 @@ struct Facts {
 struct Analysis<'s, 'p, 'q> {
     arena: &'s Arena,
     var: ExprId,
-    n: BigInt,
+    n: Integer,
     shapes: FxHashMap<ExprId, Shape>,
     facts: FxHashMap<ExprId, Facts>,
     part: &'p mut PartFn<'q>,
@@ -1495,7 +1490,7 @@ fn exponential_factor(
             if !m.is_integer() {
                 return None;
             }
-            Some(Exponential::Power(*b, m.to_integer().to_i64()?))
+            Some(Exponential::Power(*b, m.trunc().to_i64()?))
         }
         ExprNode::Exp(e) => {
             let a = crate::base::numeric::ratio_to_f64(&linear(e)?)?;
@@ -1539,12 +1534,12 @@ fn lg_q(x: &Q) -> Option<(f64, f64)> {
 
 /// For integer coefficients `c` of degree `d` and `k ≥ N` beyond the roots:
 /// `log₂` bounds `(lower, upper)` of `L`, `U` with `L·k^d ≤ |c(k)| ≤ U·k^d`.
-fn ratio_bounds(c: &[BigInt], n: &BigInt) -> Option<(f64, f64)> {
+fn ratio_bounds(c: &[Integer], n: &Integer) -> Option<(f64, f64)> {
     let (lc, rest) = c.split_last()?;
     let d = rest.len();
     // Scaled by N^d: U·N^d = Σ|cᵢ|N^i, L·N^d = |c_d|N^d − Σ_{i<d}|cᵢ|N^i.
-    let mut power = BigInt::one();
-    let mut rest_sum = BigInt::zero();
+    let mut power = Integer::one();
+    let mut rest_sum = Integer::zero();
     for ci in rest {
         rest_sum += ci.abs() * &power;
         power *= n;
@@ -1566,9 +1561,9 @@ fn analyse(
     arena: &Arena,
     list: &[ExprId],
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     part: &mut PartFn<'_>,
-) -> Option<(Vec<Dominated>, BigInt, bool)> {
+) -> Option<(Vec<Dominated>, Integer, bool)> {
     // The shapes of every node (see `shape_of`).
     let mut shapes: FxHashMap<ExprId, Shape> = FxHashMap::default();
     for &root in list {
@@ -1582,7 +1577,7 @@ fn analyse(
         }
     }
     // N: beyond the roots of every polynomial and ratio in sight.
-    let mut n = lo.clone().max(BigInt::from(3));
+    let mut n = lo.clone().max(Integer::from(3));
     for s in shapes.values() {
         let (p, q) = match s {
             Shape::Poly(p) => (p.clone(), Poly::one()),
@@ -1682,8 +1677,8 @@ fn analyse(
 
 /// `log₂` of a bound on `Σ_{k ≥ m} |Hᵢ(k)·Sᵢ(k)|` over the addends, for
 /// `m ≥ N`; `None` while `ργ ≥ 1` or without a value of `H(m)`.
-fn dominated_tail(addends: &[Dominated], m: &BigInt, part: &mut PartFn<'_>) -> Option<f64> {
-    let mf = m.to_f64()?;
+fn dominated_tail(addends: &[Dominated], m: &Integer, part: &mut PartFn<'_>) -> Option<f64> {
+    let mf = m.to_f64();
     let mut total = f64::NEG_INFINITY;
     for d in addends {
         let (pp, qm) = tail_parts(&d.p, &d.q, m)?;
@@ -1735,7 +1730,7 @@ pub(super) fn dominated_sum(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
     part: &mut PartFn<'_>,
 ) -> Option<Result<CBall, SymplexError>> {
@@ -1794,7 +1789,7 @@ pub(super) fn dominated_product(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
     part: &mut PartFn<'_>,
 ) -> Option<Result<CBall, SymplexError>> {

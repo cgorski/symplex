@@ -9,7 +9,7 @@
 //! with the domain as its third argument, `reduce_inequalities`, or the
 //! values substituted back.
 
-use symplex::num_complex::Complex64;
+use symplex::num::Complex64;
 use symplex::polysys::solve_system_ex;
 use symplex::prelude::*;
 

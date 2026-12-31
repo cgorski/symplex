@@ -46,8 +46,6 @@ use std::fmt;
 
 use crate::api::context::Context;
 use crate::api::expr::Ex;
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
 
 use crate::base::errors::SymplexError;
 use crate::base::interval::{Interval, IntervalKind};
@@ -60,6 +58,7 @@ use super::family::{Distribution, Family, Level, Sampler, TailOrders, family_boi
 use super::numdist::beta;
 use super::sample::Rng;
 use super::support::{Kind, Support, is_neg_inf, is_pos_inf};
+use crate::num::Integer;
 
 const OP: &str = "stats::order";
 
@@ -262,7 +261,7 @@ impl Family for OrderStatistic {
         match self.inner.kind() {
             Kind::Continuous => {
                 let (_, k) = self.nk();
-                let choose = ctx.from_ratio(binomial_q(self.n, self.k));
+                let choose = ctx.from_rational(binomial_q(self.n, self.k));
                 let mut acc = k * choose * self.inner.density(x);
                 if self.k > 1 {
                     acc *= f_x.powi(usize_to_i64(self.k - 1));
@@ -537,8 +536,8 @@ const EXACT_TABLE_BUDGET: u64 = 1 << 26;
 enum Tails {
     /// `F(vᵢ) = numerators[i] / denominator`.
     Exact {
-        numerators: Vec<BigInt>,
-        denominator: BigInt,
+        numerators: Vec<Integer>,
+        denominator: Integer,
     },
     /// Rationals, too long for [`EXACT_TABLE_BUDGET`].
     OverBudget,
@@ -587,7 +586,7 @@ fn exact_tails(dist: &Distribution, table: &[(Ex, Ex)], n: usize, budget: Option
     };
     // The common denominator: each step one gcd of the size reached, which
     // the budget bounds before it is taken.
-    let mut denominator = BigInt::one();
+    let mut denominator = Integer::one();
     for r in &rationals {
         let d = r.denom();
         if over(d.bits().max(denominator.bits())) {
@@ -603,7 +602,7 @@ fn exact_tails(dist: &Distribution, table: &[(Ex, Ex)], n: usize, budget: Option
         return Tails::OverBudget;
     }
     let mut numerators = Vec::with_capacity(atoms);
-    let mut sum = BigInt::zero();
+    let mut sum = Integer::zero();
     for r in &rationals {
         let a = r.numer() * (&denominator / r.denom());
         if cumulative {
@@ -628,7 +627,7 @@ fn exact_tails(dist: &Distribution, table: &[(Ex, Ex)], n: usize, budget: Option
 /// terms.  A prime `p` is done after at most `n` rounds (a round removes
 /// all of it from `num`, or `v_p(d)` of the at most `n·v_p(d)` in `den`):
 /// at most `n + 1` rounds.
-fn reduced(mut num: BigInt, d: &BigInt, d_n: &BigInt) -> Q {
+fn reduced(mut num: Integer, d: &Integer, d_n: &Integer) -> Q {
     if num.is_zero() {
         return Q::zero();
     }
@@ -645,30 +644,30 @@ fn reduced(mut num: BigInt, d: &BigInt, d_n: &BigInt) -> Q {
         num /= &h;
         den /= &h;
     }
-    Q::new_raw(num, den)
+    Q::new_raw_reduced(num, den)
 }
 
 /// The masses `G(Fᵢ) − G(Fᵢ₋₁)` of the `k`-th of `n` draws, with
 /// `G(u) = Σ_{j≥k} C(n, j) uʲ (1 − u)ⁿ⁻ʲ` and `Fᵢ = aᵢ/d`: in integers,
 /// `dⁿ·G(a/d) = Σ_{j≥k} C(n, j) aʲ (d − a)ⁿ⁻ʲ`, and one reduction to lowest
 /// terms per mass.  `None` only for an `n` beyond `u32` (no such table).
-fn exact_masses(numerators: &[BigInt], d: &BigInt, n: usize, k: usize) -> Option<Vec<Q>> {
+fn exact_masses(numerators: &[Integer], d: &Integer, n: usize, k: usize) -> Option<Vec<Q>> {
     let exp = |e: usize| u32::try_from(e).ok();
     let d_n = d.pow(exp(n)?);
-    let choose: Vec<BigInt> = (k..=n).map(|j| binomial_q(n, j).to_integer()).collect();
-    let mut previous = BigInt::zero();
+    let choose: Vec<Integer> = (k..=n).map(|j| binomial_q(n, j).trunc()).collect();
+    let mut previous = Integer::zero();
     let mut out = Vec::with_capacity(numerators.len());
     for a in numerators {
         let b = d - a;
         // b⁰, …, b^{n−k}; the term of j = k + i takes b^{n−k−i}.
         let mut b_pows = Vec::with_capacity(choose.len());
-        let mut b_pow = BigInt::one();
+        let mut b_pow = Integer::one();
         for _ in &choose {
             b_pows.push(b_pow.clone());
             b_pow *= &b;
         }
         let mut a_pow = a.pow(exp(k)?);
-        let mut current = BigInt::zero();
+        let mut current = Integer::zero();
         for (c, b_pow) in choose.iter().zip(b_pows.iter().rev()) {
             current += c * &a_pow * b_pow;
             a_pow *= a;
@@ -705,7 +704,7 @@ fn enumerate(dist: &Distribution, table: &[(Ex, Ex)], n: usize, k: usize) -> Opt
             let out = table
                 .iter()
                 .zip(masses)
-                .map(|((v, _), mass)| (v.clone(), ctx.from_ratio(mass)))
+                .map(|((v, _), mass)| (v.clone(), ctx.from_rational(mass)))
                 .collect();
             Some(Distribution::from_law(Finite::new(&ctx, out)))
         }
@@ -725,7 +724,7 @@ fn symbolic_table(dist: &Distribution, table: &[(Ex, Ex)], n: usize, k: usize) -
     let g = |u: &Ex| -> Ex {
         let mut acc = ctx.zero();
         for j in k..=n {
-            let mut term = ctx.from_ratio(binomial_q(n, j));
+            let mut term = ctx.from_rational(binomial_q(n, j));
             if j > 0 {
                 term *= u.powi(usize_to_i64(j));
             }

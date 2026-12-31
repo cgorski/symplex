@@ -162,7 +162,7 @@ struct TrigSquare {
 ///
 /// Also recognises `sin²(x) - cos²(x)` → `-cos(2x)`.
 fn try_combine_add_trig(arena: &mut Arena, original: ExprId, children: &[ExprId]) -> ExprId {
-    // We use `as_coeff_term` to split each child into (Ratio<BigInt>, core_term)
+    // We use `as_coeff_term` to split each child into (Rational, core_term)
     // so we can recognise both positive and negative squared-trig terms.
 
     let two_id = arena.int(2);

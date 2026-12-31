@@ -81,8 +81,6 @@
 use super::ball::{CBall, RBall, two_ulps, ulp};
 use super::wp::{RM, Wp};
 use astro_float::{BigFloat, Consts};
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use super::accuracy::{self, Bound};
@@ -93,6 +91,7 @@ use crate::base::libfn::LibFn;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, ratio_to_bigfloat};
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
 const LOG2E: f64 = std::f64::consts::LOG2_E;
 /// `log₂ 2π`.
@@ -278,7 +277,7 @@ impl Ctx {
         if !d.is_integer() || d.is_negative() {
             return None;
         }
-        let mut out = self.shift(a, d.to_integer().to_usize()?)?;
+        let mut out = self.shift(a, d.trunc().to_usize()?)?;
         out.beta = beta.clone();
         Some(out)
     }
@@ -591,7 +590,7 @@ impl Ctx {
             return None;
         }
         let (sup, _, _) = self.v_bounds(&v);
-        let af = alpha.to_f64()?;
+        let af = alpha.to_f64();
         if (self.j as f64 + 1.0) <= af.abs() || !self.below_one(sup, -1e-3) {
             return None;
         }
@@ -599,8 +598,7 @@ impl Ctx {
         let mut binom = Q::one();
         for i in 0..=self.j {
             coeffs.push(RBall::from_q(&binom, self.wp));
-            binom = binom * (alpha - Q::from_integer(BigInt::from(i)))
-                / Q::from_integer(BigInt::from(i + 1));
+            binom = binom * (alpha - Q::from(i)) / Q::from(i + 1);
         }
         // Σ_{i>J} abs(C(α, i))·V^(i−J−1) ≤ abs(C(α, J+1))/(1 − ρV): the ratio
         // abs(C(α, i+1)/C(α, i)) = abs(α − i)/(i + 1) is at most ρ = max(1, (J + 1 +
@@ -611,7 +609,7 @@ impl Ctx {
         if !self.below_one(vr.log2(), -1e-3) {
             return None;
         }
-        let lb = binom.abs().to_f64().map(f64::log2)?;
+        let lb = Some(f64::log2(binom.abs().to_f64()))?;
         let tail = lb - (1.0 - vr).log2();
         let s = self.compose(&v, &coeffs, tail)?;
         // c₀^α = exp(α ln c₀).
@@ -649,9 +647,9 @@ impl Ctx {
         }
         let mut coeffs = vec![RBall::zero(self.wp)];
         for i in 1..=self.j {
-            let q = Q::new(
-                BigInt::from(if !i.is_multiple_of(2) { 1 } else { -1 }),
-                BigInt::from(i),
+            let q = Q::from_parts(
+                Integer::from(if !i.is_multiple_of(2) { 1 } else { -1 }),
+                Integer::from(i),
             );
             coeffs.push(RBall::from_q(&q, self.wp));
         }
@@ -707,7 +705,7 @@ impl Ctx {
         let mut f = Q::one();
         for i in 0..=self.j {
             coeffs.push(RBall::from_q(&f, self.wp));
-            f /= Q::from_integer(BigInt::from(i + 1));
+            f /= Q::from(i + 1);
         }
         let tail = sup.exp2() * LOG2E - log2_factorial(self.j + 1);
         let s = self.compose(&v, &coeffs, tail)?;
@@ -749,7 +747,7 @@ impl Ctx {
             };
             sin_c.push(s);
             cos_c.push(c);
-            f /= Q::from_integer(BigInt::from(i + 1));
+            f /= Q::from(i + 1);
         }
         let tail = -log2_factorial(self.j + 1);
         let sv = self.compose(&v, &sin_c, tail)?;
@@ -782,7 +780,7 @@ impl Ctx {
                     RBall::zero(wp)
                 } else {
                     let sign = if (i / 2).is_multiple_of(2) { 1 } else { -1 };
-                    RBall::from_q(&Q::new(BigInt::from(sign), BigInt::from(i)), wp)
+                    RBall::from_q(&Q::from_parts(Integer::from(sign), Integer::from(i)), wp)
                 }
             })
             .collect();
@@ -849,10 +847,10 @@ impl Ctx {
         out = self.add(&out, &self.constant(gamma.clone()))?;
         out = self.add(
             &out,
-            &self.scale(&y, &RBall::from_q(&Q::new(1.into(), 2.into()), wp)),
+            &self.scale(&y, &RBall::from_q(&Q::from_parts(1.into(), 2.into()), wp)),
         )?;
         // −Σ_{i≤I} B₂ᵢ/(2i)·y^(2i), with 2I·β_y ≥ J + 1.
-        let by = y.beta.to_integer().to_usize()?.max(1);
+        let by = y.beta.trunc().to_usize()?.max(1);
         let big_i = (self.j + 1).div_ceil(2 * by).max(1);
         let y2 = self.mul(&y, &y)?;
         let mut pw = y2.clone();
@@ -860,12 +858,12 @@ impl Ctx {
             if i > 1 {
                 pw = self.mul(&pw, &y2)?;
             }
-            let b = super::bernoulli::even(i) / Q::from_integer(BigInt::from(2 * i));
+            let b = super::bernoulli::even(i) / Q::from(2 * i);
             out = self.add(&out, &self.scale(&pw, &RBall::from_q(&-b, wp)))?;
         }
         // |R| ≤ |B₂ᵢ|/(2I)·y^(2I) with y ≤ Y·u^β_y, Y = sup over x ≥ N.
-        let b = super::bernoulli::even(big_i) / Q::from_integer(BigInt::from(2 * big_i));
-        let lb = b.abs().to_f64().map(f64::log2)?;
+        let b = super::bernoulli::even(big_i) / Q::from(2 * big_i);
+        let lb = Some(f64::log2(b.abs().to_f64()))?;
         let (ysup, _, _) = self.v_bounds(&{
             let mut t = y.clone();
             t.beta = Q::zero();
@@ -904,7 +902,7 @@ fn build(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     ctx: &Ctx,
     gamma: &RBall,
     part: &mut PartFn<'_>,
@@ -966,7 +964,7 @@ fn build(
                         let base = get(b)?;
                         if q.is_integer() {
                             let n = q
-                                .to_integer()
+                                .trunc()
                                 .to_i64()
                                 .filter(|n| n.abs() <= 64)
                                 .ok_or(Fail::Unsupported)?;
@@ -1017,7 +1015,7 @@ fn linear_integer(arena: &Arena, e: ExprId, var: ExprId) -> Option<(i64, i64)> {
     let int = |id: ExprId| -> Option<i64> {
         let q = arena.as_num(id)?;
         if q.is_integer() {
-            q.to_integer().to_i64()
+            q.trunc().to_i64()
         } else {
             None
         }
@@ -1306,7 +1304,7 @@ pub(super) fn asymptotic_sum(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
+    lo: &Integer,
     prec: usize,
     part: &mut PartFn<'_>,
 ) -> Option<Result<CBall, SymplexError>> {
@@ -1366,7 +1364,7 @@ pub(super) fn asymptotic_sum(
             }
         };
         // The terms below N.
-        let n_big = BigInt::from(n);
+        let n_big = Integer::from(n);
         while k < n_big {
             match part(body, &k, prec) {
                 Ok(CBall { mid: t, err: e }) => direct.add(&t, e),
@@ -1435,9 +1433,7 @@ fn tail(model: &Model, ctx: &Ctx, n: u64, cc: &mut Consts) -> TailResult {
     let lln = ctx.ln_n.log2();
     let mut lead = f64::NEG_INFINITY;
     for (j, row) in model.c.iter().enumerate() {
-        let sf = (&model.beta + Q::from_integer(BigInt::from(j)))
-            .to_f64()
-            .unwrap_or(0.0);
+        let sf = (&model.beta + Q::from(j)).to_f64();
         for (m, c) in row.iter().enumerate() {
             if !c.exact_zero() {
                 let e = model.pow_at(m) as f64;
@@ -1455,8 +1451,8 @@ fn tail(model: &Model, ctx: &Ctx, n: u64, cc: &mut Consts) -> TailResult {
     }
     let floor = lead - wp as f64 - 12.0;
     for (j, row) in model.c.iter().enumerate() {
-        let s_q = &model.beta + Q::from_integer(BigInt::from(j));
-        let sf = match s_q.to_f64() {
+        let s_q = &model.beta + Q::from(j);
+        let sf = match Some(s_q.to_f64()) {
             Some(v) => v,
             None => return TailResult::Failed,
         };
@@ -1465,7 +1461,7 @@ fn tail(model: &Model, ctx: &Ctx, n: u64, cc: &mut Consts) -> TailResult {
                 continue;
             }
             let e = model.pow_at(m);
-            let min_q = Q::from_integer(BigInt::from(if model.alt { 0 } else { 1 }));
+            let min_q = Q::from(if model.alt { 0 } else { 1 });
             if s_q < min_q || (s_q == min_q && e > max_e_at_min) {
                 return if c.certainly_nonzero() {
                     TailResult::Divergent
@@ -1501,7 +1497,7 @@ fn tail(model: &Model, ctx: &Ctx, n: u64, cc: &mut Consts) -> TailResult {
         }
     }
     if model.le > f64::NEG_INFINITY {
-        let q: f64 = match (&model.beta + Q::from_integer(BigInt::from(ctx.j + 1))).to_f64() {
+        let q: f64 = match Some((&model.beta + Q::from(ctx.j + 1)).to_f64()) {
             Some(v) => v,
             None => return TailResult::Failed,
         };
@@ -1524,7 +1520,7 @@ fn tail(model: &Model, ctx: &Ctx, n: u64, cc: &mut Consts) -> TailResult {
 fn log_in_denominator(arena: &Arena, body: ExprId, var: ExprId) -> bool {
     walk::post_order_ids(arena, body).into_iter().any(|id| {
         matches!(arena.node(id), ExprNode::Pow(b, e)
-        if arena.as_num(*e).is_some_and(Signed::is_negative)
+        if arena.as_num(*e).is_some_and(Rational::is_negative)
             && walk::post_order_ids(arena, *b).into_iter().any(|c| {
                 matches!(arena.node(c), ExprNode::Ln(a) if walk::contains(arena, *a, var))
             }))

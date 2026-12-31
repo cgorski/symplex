@@ -34,6 +34,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::num::{Integer, Rational};
 use crate::poly::factor_zassenhaus::factor_multivariate_many;
 use crate::poly::multipoly::{GrevLex, MultiPoly};
 use crate::poly::paramfield::factored_expr;
@@ -369,7 +370,7 @@ fn divided_by_open(arena: &mut Arena, value: ExprId, x: ExprId) -> bool {
                 }
                 continue;
             }
-            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Signed::is_negative) => base,
+            ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(Rational::is_negative) => base,
             ExprNode::Ln(argument) => argument,
             node => {
                 node.for_each_child(|c| stack.push((c, excluded.clone())));
@@ -478,7 +479,7 @@ fn product_integral(
             ExprNode::Pow(base, e) => arena
                 .as_num(e)
                 .filter(|r| r.is_integer() && r.is_negative())
-                .map(|r| (-r.to_integer()).to_u32())
+                .map(|r| (-r.trunc()).to_u32())
                 .map(|n| (base, n)),
             _ => None,
         };
@@ -715,7 +716,7 @@ fn read_poly(arena: &Arena, expr: ExprId, vars: &[ExprId]) -> Option<MPoly> {
             ExprNode::Num(_) => MPoly::constant(nv, arena.as_num(id)?.clone()),
             ExprNode::Neg(inner) => done.get(inner)?.neg(),
             ExprNode::Pow(base, e) => {
-                let n = arena.as_num(*e)?.to_integer().to_u32()?;
+                let n = arena.as_num(*e)?.trunc().to_u32()?;
                 power_of(done.get(base)?, Some(n).filter(|&n| n <= MAX_ORDER)?)?
             }
             ExprNode::Add(children) => {
@@ -1123,12 +1124,12 @@ fn one_factor(job: &Job<'_>, line: &Linear, table: &Table) -> Option<Frac> {
     let top = u32::try_from(m.len().checked_sub(1)?).ok()?;
     let mut sum = MPoly::zero(line.p.num_vars());
     for (i, mi) in (0u32..).zip(&m) {
-        let c = crate::base::combinatorics::binomial(top, i) * BigInt::from(top + 1);
+        let c = crate::base::combinatorics::binomial(top, i) * Integer::from(top + 1);
         let term = times(
             &times(mi, &power_of(&line.lower, i)?)?,
             &power_of(&line.upper, top - i)?,
         )?;
-        sum = sum.try_add(&term.scale(&Ratio::new(BigInt::one(), c)))?;
+        sum = sum.try_add(&term.scale(&Rational::from_parts(Integer::one(), c)))?;
     }
     let mut out = table.zero()?;
     out.numer = times(&sum, &job.form.width)?;
@@ -1245,7 +1246,7 @@ fn pair_integral(
     };
     let difference = at(table.upper(top), table.lower(bottom))?
         .try_sub(&at(table.lower(top), table.upper(bottom))?)?
-        .scale(&Ratio::new(BigInt::one(), BigInt::from(e + 1)));
+        .scale(&Rational::from_parts(Integer::one(), Integer::from(e + 1)));
     let part = table.scaled(&t, &difference, table.upper(bottom), k)?;
     let part = table.scaled(&part, &MPoly::from_int(nv, 1), table.lower(bottom), k)?;
     *rational = table.add(rational, &part)?;
@@ -1276,7 +1277,7 @@ fn reduced(t: &Frac, table: &Table, scale: &Scale) -> Option<(MPoly, Denominator
             primitive = primitive.neg();
         }
         let c = base.leading_coeff()? / primitive.leading_coeff()?;
-        let c = num_traits::pow(c, usize::try_from(e).ok()?);
+        let c = c.pow_u64(u64::from(e));
         numer = numer.scale(&(Q::one() / c));
         if primitive.as_constant().is_some() {
             continue;

@@ -67,9 +67,6 @@
 //! - SymPy `polys/numberfields/minpoly.py`
 
 use astro_float::{BigFloat, Consts, RoundingMode};
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 
 use super::dense::Poly;
 use super::generic::GenPoly;
@@ -77,6 +74,7 @@ use crate::base::arena::Arena;
 use crate::base::bigcomplex::{c_add, c_div, c_from_real, c_mul, c_one, c_zero};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Arena-free algebraic expressions
@@ -88,7 +86,7 @@ use crate::base::numeric;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AlgExpr {
     /// A rational number.
-    Rat(Ratio<BigInt>),
+    Rat(Rational),
     /// The imaginary unit `i`.
     I,
     /// The golden ratio `φ = (1 + √5)/2`.
@@ -100,7 +98,7 @@ pub(crate) enum AlgExpr {
     /// `a₁ · a₂ · …` (at least two factors).
     Mul(Vec<AlgExpr>),
     /// `base^exp` with a rational exponent.
-    Pow(Box<AlgExpr>, Ratio<BigInt>),
+    Pow(Box<AlgExpr>, Rational),
 }
 
 impl AlgExpr {
@@ -324,11 +322,11 @@ fn minpoly_add(mp_a: &Poly, mp_b: &Poly, value: &Complex) -> Option<Poly> {
     // res_y(m_a(y), m_b(x - y)) by evaluation at x = 0, 1, …, deg_a·deg_b
     // and interpolation.
     let result_degree = deg_a * deg_b;
-    let mut points: Vec<(i64, Ratio<BigInt>)> = Vec::with_capacity(result_degree + 1);
+    let mut points: Vec<(i64, Rational)> = Vec::with_capacity(result_degree + 1);
     for k in 0..=result_degree {
         let x_val = rat(k as i64, 1);
         let mb_shifted = substitute_shift(mp_b, &x_val);
-        let res = GenPoly::<Ratio<BigInt>>::resultant(mp_a, &mb_shifted);
+        let res = GenPoly::<Rational>::resultant(mp_a, &mb_shifted);
         points.push((k as i64, res));
     }
 
@@ -349,11 +347,11 @@ fn minpoly_mul(mp_a: &Poly, mp_b: &Poly, value: &Complex) -> Option<Poly> {
     let deg_b = mp_b.degree()?;
 
     let result_degree = deg_a * deg_b;
-    let mut points: Vec<(i64, Ratio<BigInt>)> = Vec::with_capacity(result_degree + 1);
+    let mut points: Vec<(i64, Rational)> = Vec::with_capacity(result_degree + 1);
     for k in 0..=result_degree {
         let x_val = rat(k as i64, 1);
         let mb_scaled = reciprocal_scale(mp_b, &x_val);
-        let res = GenPoly::<Ratio<BigInt>>::resultant(mp_a, &mb_scaled);
+        let res = GenPoly::<Rational>::resultant(mp_a, &mb_scaled);
         points.push((k as i64, res));
     }
 
@@ -377,7 +375,7 @@ fn minpoly_mul(mp_a: &Poly, mp_b: &Poly, value: &Complex) -> Option<Poly> {
 /// exponent, or the work is beyond the bounds: a degree `q·deg m_base` or
 /// a fold length `|p|` above [`MAX_POWER_DEGREE`], an exact rational power
 /// or an estimated coefficient size of the result above [`MAX_POWER_BITS`].
-fn minpoly_pow(base: &AlgExpr, exp: &Ratio<BigInt>, cc: &mut Consts) -> Option<(Poly, Complex)> {
+fn minpoly_pow(base: &AlgExpr, exp: &Rational, cc: &mut Consts) -> Option<(Poly, Complex)> {
     let prec = VERIFY_PREC_BITS;
     let rm = RoundingMode::None;
     let p: i64 = exp.numer().try_into().ok()?;
@@ -394,7 +392,7 @@ fn minpoly_pow(base: &AlgExpr, exp: &Ratio<BigInt>, cc: &mut Consts) -> Option<(
                 c_from_real(ratio_to_bigfloat(&r_pow_p, prec), prec),
             ));
         }
-        let mut coeffs = vec![Ratio::zero(); q + 1];
+        let mut coeffs = vec![Rational::zero(); q + 1];
         coeffs[0] = -r_pow_p;
         coeffs[q] = rat(1, 1);
         let exp_bf = ratio_to_bigfloat(exp, prec);
@@ -429,7 +427,7 @@ fn minpoly_pow(base: &AlgExpr, exp: &Ratio<BigInt>, cc: &mut Consts) -> Option<(
             principal_root(&mp_base, &base_val, q, cc)?
         };
         let deg = mp_base.degree()?;
-        let mut coeffs = vec![Ratio::zero(); deg * q + 1];
+        let mut coeffs = vec![Rational::zero(); deg * q + 1];
         for (i, c) in mp_base.coeffs().iter().enumerate() {
             coeffs[i * q] = c.clone();
         }
@@ -445,7 +443,7 @@ fn minpoly_pow(base: &AlgExpr, exp: &Ratio<BigInt>, cc: &mut Consts) -> Option<(
         if mp.coeff(0).is_zero() {
             return None;
         }
-        let reversed: Vec<Ratio<BigInt>> = mp.coeffs().iter().rev().cloned().collect();
+        let reversed: Vec<Rational> = mp.coeffs().iter().rev().cloned().collect();
         mp = Poly::from_coeffs(reversed).make_monic();
         alpha = c_div(&c_one(prec), &alpha, prec, rm);
     }
@@ -470,16 +468,15 @@ fn minpoly_pow(base: &AlgExpr, exp: &Ratio<BigInt>, cc: &mut Consts) -> Option<(
 /// most `M(m)^n ≤ ‖m‖₂^n` (`m` the integer multiple of `mp` by the lcm of
 /// its denominators), and a coefficient at most `2^d` times that.
 fn power_bits_estimate(mp: &Poly, n: u64) -> f64 {
-    use num_integer::Integer;
     let d = mp.degree().unwrap_or(0) as f64;
     let lcm = mp
         .coeffs()
         .iter()
-        .fold(BigInt::one(), |acc, c| acc.lcm(c.denom()));
+        .fold(Integer::one(), |acc, c| acc.lcm(c.denom()));
     let max_bits = mp
         .coeffs()
         .iter()
-        .map(|c| (c * Ratio::from_integer(lcm.clone())).to_integer().bits())
+        .map(|c| (c * Rational::from(lcm.clone())).trunc().bits())
         .max()
         .unwrap_or(0);
     n as f64 * (max_bits as f64 + 0.5 * (d + 1.0).log2()) + d
@@ -583,7 +580,6 @@ const BRANCH_NOISE_BITS: usize = VERIFY_TOLERANCE_BITS as usize;
 /// and `M(f) ≤ ‖f‖₂`): an imaginary part below half of that, error
 /// included, is 0.
 fn proved_real(mp: &Poly, z: &Complex, noise: &BigFloat) -> bool {
-    use num_integer::Integer;
     let Some(d) = mp.degree() else {
         return false;
     };
@@ -593,11 +589,11 @@ fn proved_real(mp: &Poly, z: &Complex, noise: &BigFloat) -> bool {
     let lcm = mp
         .coeffs()
         .iter()
-        .fold(BigInt::one(), |acc, c| acc.lcm(c.denom()));
+        .fold(Integer::one(), |acc, c| acc.lcm(c.denom()));
     let max_bits = mp
         .coeffs()
         .iter()
-        .map(|c| (c * Ratio::from_integer(lcm.clone())).to_integer().bits())
+        .map(|c| (c * Rational::from(lcm.clone())).trunc().bits())
         .max()
         .unwrap_or(0);
     let df = d as f64;
@@ -621,7 +617,7 @@ fn proved_real(mp: &Poly, z: &Complex, noise: &BigFloat) -> bool {
 ///
 /// If `m(t)` is the minimal polynomial of `α`, then `r·α` has minimal
 /// polynomial `m(t/r)` scaled to be monic with integer (or rational) coefficients.
-fn minpoly_rational_mul(mp_alpha: &Poly, r: &Ratio<BigInt>) -> Poly {
+fn minpoly_rational_mul(mp_alpha: &Poly, r: &Rational) -> Poly {
     if r.is_zero() {
         // r·α = 0, minimal polynomial is t.
         return Poly::x();
@@ -631,7 +627,7 @@ fn minpoly_rational_mul(mp_alpha: &Poly, r: &Ratio<BigInt>) -> Poly {
     // m(t/r) = Σ a_k (t/r)^k = Σ a_k / r^k · t^k
     // To make monic: multiply through by r^n / a_n
     let mut r_power = rat(1, 1);
-    let r_inv = Ratio::new(r.denom().clone(), r.numer().clone());
+    let r_inv = Rational::from_parts(r.denom().clone(), r.numer().clone());
     for k in 0..=deg {
         let c = mp_alpha.coeff(k);
         coeffs.push(c * r_power.clone());
@@ -763,10 +759,10 @@ fn is_real_positive(z: &Complex, prec: usize) -> bool {
     im.abs().cmp(&noise).is_some_and(|c| c < 0)
 }
 
-/// Convert a `Ratio<BigInt>` to a `BigFloat` at `prec` bits (exactly up to
+/// Convert a `Rational` to a `BigFloat` at `prec` bits (exactly up to
 /// the final rounding, whatever the size of numerator and denominator; see
 /// [`numeric::ratio_to_bigfloat`]).
-fn ratio_to_bigfloat(r: &Ratio<BigInt>, prec: usize) -> BigFloat {
+fn ratio_to_bigfloat(r: &Rational, prec: usize) -> BigFloat {
     numeric::ratio_to_bigfloat(r, prec, RoundingMode::None)
 }
 
@@ -1028,7 +1024,7 @@ fn negate_variable(p: &Poly) -> Poly {
 
 /// Substitute `t → x_val - t` in polynomial `p(t)`.
 /// Returns `p(x_val - t)` as a polynomial in `t`.
-fn substitute_shift(p: &Poly, x_val: &Ratio<BigInt>) -> Poly {
+fn substitute_shift(p: &Poly, x_val: &Rational) -> Poly {
     let deg = p.degree().unwrap_or(0);
     // p(x - t) = Σ a_k (x - t)^k
     // Expand using binomial theorem and collect by powers of t.
@@ -1046,12 +1042,12 @@ fn substitute_shift(p: &Poly, x_val: &Ratio<BigInt>) -> Poly {
             let x_power = rational_pow_usize(x_val, k - j);
             let coeff_j = &a_k * &binom * &sign * &x_power;
             // Add coeff_j to the j-th coefficient of result.
-            let mut result_coeffs: Vec<Ratio<BigInt>> =
+            let mut result_coeffs: Vec<Rational> =
                 (0..=std::cmp::max(result.degree().unwrap_or(0), j))
                     .map(|i| result.coeff(i))
                     .collect();
             while result_coeffs.len() <= j {
-                result_coeffs.push(Ratio::zero());
+                result_coeffs.push(Rational::zero());
             }
             result_coeffs[j] = result_coeffs[j].clone() + coeff_j;
             result = Poly::from_coeffs(result_coeffs);
@@ -1063,9 +1059,9 @@ fn substitute_shift(p: &Poly, x_val: &Ratio<BigInt>) -> Poly {
 /// Compute `y^d · m_b(x_val/y)` as a polynomial in `y`.
 /// If `m_b(t) = Σ b_i t^i` with degree d, then
 /// `y^d · m_b(x/y) = Σ b_i x^i y^{d-i}`.
-fn reciprocal_scale(p: &Poly, x_val: &Ratio<BigInt>) -> Poly {
+fn reciprocal_scale(p: &Poly, x_val: &Rational) -> Poly {
     let deg = p.degree().unwrap_or(0);
-    let mut coeffs = vec![Ratio::zero(); deg + 1];
+    let mut coeffs = vec![Rational::zero(); deg + 1];
     for i in 0..=deg {
         let b_i = p.coeff(i);
         if b_i.is_zero() {
@@ -1082,9 +1078,9 @@ fn reciprocal_scale(p: &Poly, x_val: &Ratio<BigInt>) -> Poly {
 // Numeric / rational helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Shorthand for creating a `Ratio<BigInt>`.
-fn rat(n: i64, d: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(n), BigInt::from(d))
+/// Shorthand for creating a `Rational`.
+fn rat(n: i64, d: i64) -> Rational {
+    Rational::from_parts(Integer::from(n), Integer::from(d))
 }
 
 /// `base^exp` exactly, or `None` when it would have more than about
@@ -1093,23 +1089,23 @@ fn rat(n: i64, d: i64) -> Ratio<BigInt> {
 /// `as u32` — `2^(2³² + 1)` was `2`, so `2^4294967297 − 2` was called zero
 /// and `3^(2⁴⁰) − 1` not positive — and the power had no size bound
 /// (`1000000007^1000000007 − 2` never finished).
-fn rational_pow(base: &Ratio<BigInt>, exp: &BigInt) -> Option<Ratio<BigInt>> {
+fn rational_pow(base: &Rational, exp: &Integer) -> Option<Rational> {
     let e = u32::try_from(exp.magnitude()).ok()?;
     let size = base.numer().bits() + base.denom().bits() - 1;
     if size.saturating_mul(u64::from(e)) > MAX_POWER_BITS || (base.is_zero() && exp.is_negative()) {
         return None;
     }
-    let n = num_traits::Pow::pow(base.numer(), e);
-    let d = num_traits::Pow::pow(base.denom(), e);
+    let n = base.numer().pow(e);
+    let d = base.denom().pow(e);
     Some(if exp.is_negative() {
-        Ratio::new(d, n)
+        Rational::from_parts(d, n)
     } else {
-        Ratio::new(n, d)
+        Rational::from_parts(n, d)
     })
 }
 
 /// Raise a rational number to a non-negative `usize` power.
-fn rational_pow_usize(base: &Ratio<BigInt>, exp: usize) -> Ratio<BigInt> {
+fn rational_pow_usize(base: &Rational, exp: usize) -> Rational {
     if exp == 0 {
         return rat(1, 1);
     }
@@ -1121,15 +1117,15 @@ fn rational_pow_usize(base: &Ratio<BigInt>, exp: usize) -> Ratio<BigInt> {
 }
 
 /// Binomial coefficient C(n, k) as a rational number.
-fn binomial_rational(n: usize, k: usize) -> Ratio<BigInt> {
+fn binomial_rational(n: usize, k: usize) -> Rational {
     if k > n {
-        return Ratio::zero();
+        return Rational::zero();
     }
     let k = k.min(n - k);
     let mut result = rat(1, 1);
     for i in 0..k {
-        result *= Ratio::from_integer(BigInt::from(n - i));
-        result /= Ratio::from_integer(BigInt::from(i + 1));
+        result *= Rational::from(n - i);
+        result /= Rational::from(i + 1);
     }
     result
 }
@@ -1137,8 +1133,8 @@ fn binomial_rational(n: usize, k: usize) -> Ratio<BigInt> {
 /// Convert an `f64` to the exact rational it represents.  Non-finite
 /// inputs map to `0`.
 #[cfg(test)]
-fn f64_to_rational_approx(x: f64) -> Ratio<BigInt> {
-    crate::base::numeric::f64_to_ratio_exact(x).unwrap_or_else(Ratio::zero)
+fn f64_to_rational_approx(x: f64) -> Rational {
+    crate::base::numeric::f64_to_ratio_exact(x).unwrap_or_else(Rational::zero)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1149,8 +1145,8 @@ fn f64_to_rational_approx(x: f64) -> Ratio<BigInt> {
 mod tests {
     use super::*;
 
-    fn r(n: i64, d: i64) -> Ratio<BigInt> {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+    fn r(n: i64, d: i64) -> Rational {
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     // ── Minimal polynomial computation ─────────────────────────────
@@ -1163,10 +1159,7 @@ mod tests {
         // min_poly of 3/4 is t - 3/4, but we return monic integer-coeff form:
         // 4t - 3 → monic: t - 3/4
         assert_eq!(mp.degree(), Some(1));
-        assert!(
-            num_traits::Zero::is_zero(&mp.eval(&r(3, 4))),
-            "3/4 should be a root"
-        );
+        assert!(mp.eval(&r(3, 4)).is_zero(), "3/4 should be a root");
     }
 
     #[test]

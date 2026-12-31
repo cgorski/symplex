@@ -93,9 +93,6 @@
 //! nothing is taken from it.
 
 use astro_float::BigFloat;
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::accuracy::{self, Bound};
@@ -107,6 +104,7 @@ use crate::base::bigcomplex::{c_add, c_zero};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, bigint_to_bigfloat};
 use crate::base::walk;
+use crate::num::Integer;
 use crate::poly::dense::Poly;
 use crate::poly::sturm::{SturmChain, cauchy_bound};
 
@@ -160,13 +158,13 @@ fn positive(x: f64) -> bool {
 
 /// `log₂|x|` of an integer to about `2⁻⁵⁰` (`−∞` for 0): a guide, and
 /// with [`up`] a bound.
-fn lg_int(x: &BigInt) -> f64 {
+fn lg_int(x: &Integer) -> f64 {
     if x.is_zero() {
         return f64::NEG_INFINITY;
     }
     let bits = x.bits();
     let shift = bits.saturating_sub(64);
-    let top = (x.abs() >> shift).to_f64().unwrap_or(f64::INFINITY);
+    let top = (x.abs() >> shift).to_f64();
     top.log2() + shift as f64
 }
 
@@ -176,16 +174,16 @@ fn lg_q_up(x: &Q) -> f64 {
 }
 
 /// `p(k)` by Horner's rule.
-fn eval_int(coeffs: &[BigInt], k: &BigInt) -> BigInt {
-    let mut acc = BigInt::zero();
+fn eval_int(coeffs: &[Integer], k: &Integer) -> Integer {
+    let mut acc = Integer::zero();
     for c in coeffs.iter().rev() {
         acc = acc * k + c;
     }
     acc
 }
 
-fn int_q(n: &BigInt) -> Q {
-    Q::from_integer(n.clone())
+fn int_q(n: &Integer) -> Q {
+    Q::from(n.clone())
 }
 
 /// `|X(K + d·j)| ≤ 2^(a + b·j)·(1 + j)^p` for every `j ≥ 0` inside the
@@ -282,8 +280,8 @@ struct Weight {
     /// Its post-order (for the evaluation at the mode).
     order: Vec<ExprId>,
     /// `W(k + 1)/W(k) = C·p(k)/q(k)`, integer coefficients.
-    p: Vec<BigInt>,
-    q: Vec<BigInt>,
+    p: Vec<Integer>,
+    q: Vec<Integer>,
     /// `C` is not 1: it is recovered from two consecutive values.
     constant: bool,
 }
@@ -394,21 +392,21 @@ fn exp_shape(arena: &Arena, arg: ExprId, shapes: &FxHashMap<ExprId, Shape>) -> O
 }
 
 /// `P`, `Q` scaled to integer coefficients by a common factor.
-fn integer_coefficients(p: &Poly, q: &Poly) -> (Vec<BigInt>, Vec<BigInt>) {
-    let mut lcm = BigInt::one();
+fn integer_coefficients(p: &Poly, q: &Poly) -> (Vec<Integer>, Vec<Integer>) {
+    let mut lcm = Integer::one();
     for c in p.coeffs().iter().chain(q.coeffs()) {
         lcm = lcm.lcm(c.denom());
     }
-    let scale = |poly: &Poly| -> Vec<BigInt> {
+    let scale = |poly: &Poly| -> Vec<Integer> {
         poly.coeffs()
             .iter()
-            .map(|c| (c * int_q(&lcm)).to_integer())
+            .map(|c| (c * int_q(&lcm)).trunc())
             .collect()
     };
     (scale(p), scale(q))
 }
 
-fn poly_of(coeffs: &[BigInt]) -> Poly {
+fn poly_of(coeffs: &[Integer]) -> Poly {
     Poly::from_coeffs(coeffs.iter().map(int_q).collect())
 }
 
@@ -504,7 +502,7 @@ fn complex_ball(r: &RBall, wp: usize) -> CBall {
 }
 
 /// Has `poly` no real root in `[a, b]` (`b = None`: in `[a, ∞)`)?
-fn root_free(poly: &Poly, a: &BigInt, b: Option<&BigInt>) -> bool {
+fn root_free(poly: &Poly, a: &Integer, b: Option<&Integer>) -> bool {
     let Some(degree) = poly.degree() else {
         return false;
     };
@@ -534,15 +532,15 @@ struct Constant {
 /// The state of a sweep: the index and the weights there.
 #[derive(Clone)]
 struct State {
-    k: BigInt,
+    k: Integer,
     vals: Vec<RBall>,
 }
 
 struct Sum<'a, 'w, 'c> {
     arena: &'a Arena,
     plan: &'a Plan,
-    lo: &'a BigInt,
-    hi: Option<&'a BigInt>,
+    lo: &'a Integer,
+    hi: Option<&'a Integer>,
     constants: Vec<Constant>,
     /// The constants' balls (kept), and per term the index, the weights
     /// and the composites.
@@ -570,18 +568,17 @@ impl Sum<'_, '_, '_> {
             if pk.is_zero() || qk.is_zero() {
                 return None;
             }
-            // (Not reduced: only its value is read.)
             let sign = if qk.is_negative() == pk.is_negative() {
-                BigInt::one()
+                Integer::one()
             } else {
-                -BigInt::one()
+                -Integer::one()
             };
-            let (ratio, constant) = if up {
-                (Q::new_raw(sign * pk.abs(), qk.abs()), &c.c)
+            let (numer, denom, constant) = if up {
+                (sign * pk.abs(), qk.abs(), &c.c)
             } else {
-                (Q::new_raw(sign * qk.abs(), pk.abs()), &c.c_inv)
+                (sign * qk.abs(), pk.abs(), &c.c_inv)
             };
-            let mut next = val.mul(&RBall::from_q(&ratio, wp), wp);
+            let mut next = val.mul(&RBall::from_quotient(&numer, &denom, wp), wp);
             if let Some(c) = constant {
                 next = next.mul(c, wp);
             }
@@ -621,7 +618,7 @@ impl Sum<'_, '_, '_> {
         let c = &self.constants[i];
         let val = &st.vals[i];
         // The indices of the steps of the rest, `[a, b]`.
-        let (a, b): (BigInt, Option<BigInt>) = if up_side {
+        let (a, b): (Integer, Option<Integer>) = if up_side {
             (st.k.clone(), self.hi.map(|h| h - 1))
         } else {
             (self.lo.clone(), Some(&st.k - 1))
@@ -647,18 +644,18 @@ impl Sum<'_, '_, '_> {
                     return None;
                 }
                 let whole = hi.floor();
-                let frac = Q::from_float((hi - whole).exp2() * (1.0 + 1e-12))?;
+                let frac = Q::from_f64_exact((hi - whole).exp2() * (1.0 + 1e-12))?;
                 let shift = i32::try_from(crate::base::cast::f64_to_i64(whole)?).ok()?;
-                let two = Q::from_integer(BigInt::from(2));
-                (frac * two.pow(shift), lo)
+                let two = Q::from(2);
+                (frac * two.powi(shift), lo)
             }
         };
         let abs_num = num_poly.scale(&int_q(&s_num));
         let abs_den = den_poly.scale(&int_q(&s_den));
-        let margin = Q::one() + Q::new(BigInt::one(), BigInt::from(1u32 << 20));
-        let at = |i: &BigInt| -> Option<Q> {
+        let margin = Q::one() + Q::from_parts(Integer::one(), Integer::from(1u32 << 20));
+        let at = |i: &Integer| -> Option<Q> {
             let d = eval_int(den, i).abs();
-            (!d.is_zero()).then(|| &c_hi * Q::new(eval_int(num, i).abs(), d))
+            (!d.is_zero()).then(|| &c_hi * Q::from_parts(eval_int(num, i).abs(), d))
         };
         let near = if up_side { Some(a.clone()) } else { b.clone() };
         let far = if up_side { b.clone() } else { Some(a.clone()) };
@@ -668,7 +665,7 @@ impl Sum<'_, '_, '_> {
         if b.is_none() && num.len() == den.len() {
             // The limit of the ratio at infinity.
             if let (Some(n), Some(d)) = (num.last(), den.last()) {
-                candidates.push(&c_hi * Q::new(n.abs(), d.abs()));
+                candidates.push(&c_hi * Q::from_parts(n.abs(), d.abs()));
             }
         }
         let mut lg_rho = None;
@@ -678,7 +675,7 @@ impl Sum<'_, '_, '_> {
             }
             let rho = &t * &margin;
             let f = abs_den.scale(&rho).sub(&abs_num.scale(&c_hi));
-            let positive_at = |x: &BigInt| f.eval(&int_q(x)).is_positive();
+            let positive_at = |x: &Integer| f.eval(&int_q(x)).is_positive();
             if positive_at(&a)
                 && b.as_ref().is_none_or(&positive_at)
                 && root_free(&f, &a, b.as_ref())
@@ -698,7 +695,7 @@ impl Sum<'_, '_, '_> {
         let positive = c.positive && (&s_num * &s_den).is_positive() && val.certainly_positive();
         let log = positive.then(|| {
             let degree = den.len().saturating_sub(1) as f64;
-            let total: BigInt = den.iter().map(BigInt::abs).sum();
+            let total: Integer = den.iter().map(Integer::abs).sum();
             let lk = lg_int(&st.k).max(0.0);
             let low = (up(lg_int(&total)) + up(degree * lk) - lg_c_lo).max(0.0);
             LogEnv {
@@ -713,7 +710,7 @@ impl Sum<'_, '_, '_> {
     /// A polynomial positive on the values of the rest: its logarithm's
     /// envelope and `log₂ D` (`poly(k) ≥ 1/D` at the integers).
     fn poly_log(&self, poly: &Poly, st: &State, up_side: bool) -> Option<(LogEnv, f64)> {
-        let (a, b): (BigInt, Option<BigInt>) = if up_side {
+        let (a, b): (Integer, Option<Integer>) = if up_side {
             (st.k.clone(), self.hi.cloned())
         } else {
             (self.lo.clone(), Some(st.k.clone()))
@@ -721,7 +718,7 @@ impl Sum<'_, '_, '_> {
         if !root_free(poly, &a, b.as_ref()) || !poly.eval(&int_q(&a)).is_positive() {
             return None;
         }
-        let mut lcm = BigInt::one();
+        let mut lcm = Integer::one();
         let mut total = Q::zero();
         for c in poly.coeffs() {
             lcm = lcm.lcm(c.denom());
@@ -744,7 +741,7 @@ impl Sum<'_, '_, '_> {
     /// Is the polynomial 0 at the lower end of the values of the rest and
     /// positive at every other integer there?
     fn poly_nonneg(&self, poly: &Poly, st: &State, up_side: bool) -> bool {
-        let (a, b): (BigInt, Option<BigInt>) = if up_side {
+        let (a, b): (Integer, Option<Integer>) = if up_side {
             (st.k.clone(), self.hi.cloned())
         } else {
             (self.lo.clone(), Some(st.k.clone()))
@@ -959,7 +956,7 @@ impl Sum<'_, '_, '_> {
 
 /// `log₂` of the step ratio at `k` of the product of the guide weights, in
 /// `f64`.
-fn growth(plan: &Plan, constants: &[Constant], k: &BigInt) -> f64 {
+fn growth(plan: &Plan, constants: &[Constant], k: &Integer) -> f64 {
     let mut g = 0.0;
     for &i in &plan.guide {
         let wt = &plan.weights[i];
@@ -983,9 +980,9 @@ fn growth(plan: &Plan, constants: &[Constant], k: &BigInt) -> f64 {
 fn width(
     plan: &Plan,
     constants: &[Constant],
-    mode: &BigInt,
-    lo: &BigInt,
-    hi: Option<&BigInt>,
+    mode: &Integer,
+    lo: &Integer,
+    hi: Option<&Integer>,
     prec: usize,
 ) -> Width {
     let half = MAX_WINDOW_TERMS / 2;
@@ -1075,24 +1072,24 @@ pub(super) enum Windowed {
 fn guide_mode(
     plan: &Plan,
     constants: &[Constant],
-    lo: &BigInt,
-    hi: Option<&BigInt>,
-) -> Option<BigInt> {
-    let growth = |k: &BigInt| growth(plan, constants, k);
+    lo: &Integer,
+    hi: Option<&Integer>,
+) -> Option<Integer> {
+    let growth = |k: &Integer| growth(plan, constants, k);
     if hi.is_some_and(|h| h <= lo) || !positive(growth(lo)) {
         return Some(lo.clone());
     }
     let mut a = lo.clone();
     let mut b = match hi {
         Some(h) => {
-            let last: BigInt = h - 1;
+            let last: Integer = h - 1;
             if positive(growth(&last)) {
                 return Some(h.clone());
             }
             last
         }
         None => {
-            let mut step = BigInt::one();
+            let mut step = Integer::one();
             loop {
                 let c = &a + &step;
                 if !positive(growth(&c)) {
@@ -1106,8 +1103,8 @@ fn guide_mode(
             }
         }
     };
-    while &b - &a > BigInt::one() {
-        let mid: BigInt = (&a + &b) >> 1;
+    while &b - &a > Integer::one() {
+        let mid: Integer = (&a + &b) >> 1;
         if positive(growth(&mid)) {
             a = mid;
         } else {
@@ -1126,8 +1123,8 @@ pub(super) fn windowed_sum(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
-    hi: Option<&BigInt>,
+    lo: &Integer,
+    hi: Option<&Integer>,
     min_offset: u32,
     w: &mut Wp<'_>,
 ) -> Windowed {
@@ -1145,8 +1142,8 @@ fn window(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &BigInt,
-    hi: Option<&BigInt>,
+    lo: &Integer,
+    hi: Option<&Integer>,
     min_offset: u32,
     w: &mut Wp<'_>,
     hopeless: &mut bool,
@@ -1170,11 +1167,11 @@ fn window(
     }
 
     // The constant of each weight's ratio, from two consecutive values.
-    let weight_at = |wt: &Weight, k: &BigInt, ww: &mut Wp<'_>| -> Option<RBall> {
+    let weight_at = |wt: &Weight, k: &Integer, ww: &mut Wp<'_>| -> Option<RBall> {
         let ball = super::evaluate_at_integer(arena, wt.id, &wt.order, var, k, ww).ok()?;
         real_ball(&ball)
     };
-    let probes: Vec<BigInt> = match hi {
+    let probes: Vec<Integer> = match hi {
         Some(h) => vec![(lo + h) >> 1, lo.clone(), h - 1],
         None => vec![lo.clone(), lo + 1, lo + 16],
     };
@@ -1204,7 +1201,7 @@ fn window(
             };
             let c = w1
                 .mul(&inverse, wp)
-                .mul(&RBall::from_q(&Q::new(qk, pk), wp), wp);
+                .mul(&RBall::from_q(&Q::from_parts(qk, pk), wp), wp);
             if let Some(c_inv) = c.recip(wp) {
                 found = Some(Constant {
                     positive: c.certainly_positive(),
@@ -1219,7 +1216,7 @@ fn window(
 
     let mode = guide_mode(&plan, &constants, lo, hi)?;
     let hypergeometric = plan.shapes.contains_key(&body);
-    if hi.is_none() && hypergeometric && &mode - lo < BigInt::from(min_offset) {
+    if hi.is_none() && hypergeometric && &mode - lo < min_offset {
         return None;
     }
     match width(&plan, &constants, &mode, lo, hi, prec) {

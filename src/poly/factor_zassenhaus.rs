@@ -10,7 +10,7 @@
 //! 2. **Factor mod p** with Cantor–Zassenhaus (distinct-degree splitting
 //!    followed by equal-degree splitting).  Arithmetic in `GF(p)[x]` is
 //!    the value-level ring [`PolyIn<Fp64>`](modpoly::PolyIn) (`u64`
-//!    coefficients, `p < 2³¹`); the integer side is `GenPoly<BigInt>`.
+//!    coefficients, `p < 2³¹`); the integer side is `GenPoly<Integer>`.
 //! 3. **Hensel lift** the modular factorization to `p^k` where
 //!    `p^k > 2 · 2ⁿ · ‖f‖₂ · |lc(f)|` (the Mignotte bound) using linear
 //!    multifactor lifting.
@@ -35,21 +35,15 @@
 //!
 //! ```
 //! use symplex::factor_zassenhaus::{factor_zassenhaus, Poly};
-//! use num_bigint::BigInt;
-//! use num_rational::Ratio;
+//! use symplex::num::{Integer, Rational};
 //!
-//! let c = |n: i64| Ratio::from_integer(BigInt::from(n));
+//! let c = |n: i64| Rational::from(n);
 //! // x^4 + 4 = (x^2 - 2x + 2)(x^2 + 2x + 2)   (Sophie Germain identity)
 //! let f = Poly::from_coeffs(vec![c(4), c(0), c(0), c(0), c(1)]);
 //! let factors = factor_zassenhaus(&f);
 //! assert_eq!(factors.len(), 2);
 //! assert!(factors.iter().all(|(g, m)| g.degree() == Some(2) && *m == 1));
 //! ```
-
-use num_bigint::{BigInt, BigUint};
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 
 use super::modpoly::{Fp64, PolyIn, RingOps};
 use super::multipoly::{MonomialOrd, MultiPoly};
@@ -94,7 +88,7 @@ pub type ModPFactorization = (u64, Vec<(Vec<u64>, u32)>);
 
 /// A factorization over ℤ of a multivariate polynomial: rational content
 /// and `(factor, multiplicity)` pairs.  Returned by [`factor_multivariate`].
-pub type MultiFactorization<O> = (Ratio<BigInt>, Vec<(MultiPoly<O>, u32)>);
+pub type MultiFactorization<O> = (Rational, Vec<(MultiPoly<O>, u32)>);
 
 /// Number of usable primes whose modular factorizations are compared; the
 /// one with the fewest factors is used for lifting.
@@ -147,10 +141,9 @@ const MAX_MULTIVARIATE_SUBSETS: usize = 20_000;
 ///
 /// ```
 /// use symplex::factor_zassenhaus::{factor_zassenhaus, Poly};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let c = |n: i64| Ratio::from_integer(BigInt::from(n));
+/// let c = |n: i64| Rational::from(n);
 /// // 2·(x − 1)²·(x + 1) = 2x³ − 2x² − 2x + 2
 /// let f = Poly::from_coeffs(vec![c(2), c(-2), c(-2), c(2)]);
 /// let factors = factor_zassenhaus(&f);
@@ -174,10 +167,9 @@ pub fn factor_zassenhaus(f: &Poly) -> Vec<(Poly, u32)> {
 ///
 /// ```
 /// use symplex::factor_zassenhaus::{factor_zassenhaus_with_content, Poly};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let c = |n: i64| Ratio::from_integer(BigInt::from(n));
+/// let c = |n: i64| Rational::from(n);
 /// // -3x² + 3 = -3·(x − 1)(x + 1)
 /// let f = Poly::from_coeffs(vec![c(3), c(0), c(-3)]);
 /// let (content, factors) = factor_zassenhaus_with_content(&f);
@@ -185,7 +177,7 @@ pub fn factor_zassenhaus(f: &Poly) -> Vec<(Poly, u32)> {
 /// assert_eq!(factors.len(), 2);
 /// ```
 #[must_use]
-pub fn factor_zassenhaus_with_content(f: &Poly) -> (Ratio<BigInt>, Vec<(Poly, u32)>) {
+pub fn factor_zassenhaus_with_content(f: &Poly) -> (Rational, Vec<(Poly, u32)>) {
     let (content, factors, _complete) = factor_zassenhaus_checked(f);
     (content, factors)
 }
@@ -197,9 +189,9 @@ pub fn factor_zassenhaus_with_content(f: &Poly) -> (Ratio<BigInt>, Vec<(Poly, u3
 /// prime was found, or the multiply-back verification failed and the
 /// input was returned unfactored.  The product identity
 /// `f = content · ∏ factorᵢ^multᵢ` holds in either case.
-pub(crate) fn factor_zassenhaus_checked(f: &Poly) -> (Ratio<BigInt>, Vec<(Poly, u32)>, bool) {
+pub(crate) fn factor_zassenhaus_checked(f: &Poly) -> (Rational, Vec<(Poly, u32)>, bool) {
     if f.is_zero() {
-        return (Ratio::zero(), vec![], true);
+        return (Rational::zero(), vec![], true);
     }
     if f.is_constant() {
         return (f.coeff(0), vec![], true);
@@ -250,7 +242,7 @@ pub(crate) fn factor_zassenhaus_checked(f: &Poly) -> (Ratio<BigInt>, Vec<(Poly, 
         }
     }
     let verified = prim.coeffs.len() == check.coeffs.len().saturating_add(shift)
-        && prim.coeffs.iter().take(shift).all(Zero::is_zero)
+        && prim.coeffs.iter().take(shift).all(Rational::is_zero)
         && prim.coeffs.iter().skip(shift).eq(check.coeffs.iter());
     if !verified {
         tracing::error!(
@@ -280,9 +272,9 @@ pub(crate) fn factor_zassenhaus_checked(f: &Poly) -> (Ratio<BigInt>, Vec<(Poly, 
 ///
 /// ```
 /// use symplex::factor_zassenhaus::factor_squarefree_z;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |n: i64| BigInt::from(n);
+/// let b = |n: i64| Integer::from(n);
 /// // 6x⁴ − 7x³ − 8x² + 7x + 2 = (x − 1)(x + 1)(6x² − 7x − 2)
 /// let f = vec![b(2), b(7), b(-8), b(-7), b(6)];
 /// let factors = factor_squarefree_z(&f);
@@ -293,7 +285,7 @@ pub(crate) fn factor_zassenhaus_checked(f: &Poly) -> (Ratio<BigInt>, Vec<(Poly, 
 /// ]);
 /// ```
 #[must_use]
-pub fn factor_squarefree_z(f: &[BigInt]) -> Vec<Vec<BigInt>> {
+pub fn factor_squarefree_z(f: &[Integer]) -> Vec<Vec<Integer>> {
     factor_squarefree_z_checked(&GenPoly::from_coeffs(f.to_vec()))
         .0
         .into_iter()
@@ -301,7 +293,7 @@ pub fn factor_squarefree_z(f: &[BigInt]) -> Vec<Vec<BigInt>> {
         .collect()
 }
 
-/// [`factor_squarefree_z`] on a `GenPoly<BigInt>` that also reports whether
+/// [`factor_squarefree_z`] on a `GenPoly<Integer>` that also reports whether
 /// every returned factor is certified irreducible (see
 /// [`factor_zassenhaus_checked`]).
 fn factor_squarefree_z_checked(f: &ZPoly) -> (Vec<ZPoly>, bool) {
@@ -393,10 +385,9 @@ fn factor_squarefree_z_checked(f: &ZPoly) -> (Vec<ZPoly>, bool) {
 ///
 /// ```
 /// use symplex::factor_zassenhaus::{is_irreducible_z, Poly};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let c = |n: i64| Ratio::from_integer(BigInt::from(n));
+/// let c = |n: i64| Rational::from(n);
 /// let x2_plus_1 = Poly::from_coeffs(vec![c(1), c(0), c(1)]);
 /// let x2_minus_1 = Poly::from_coeffs(vec![c(-1), c(0), c(1)]);
 /// assert_eq!(is_irreducible_z(&x2_plus_1), Some(true));
@@ -431,10 +422,9 @@ pub fn is_irreducible_z(f: &Poly) -> Option<bool> {
 ///
 /// ```
 /// use symplex::factor_zassenhaus::{factor_mod_p, Poly};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let c = |n: i64| Ratio::from_integer(BigInt::from(n));
+/// let c = |n: i64| Rational::from(n);
 /// // x² + 1 ≡ (x + 2)(x + 3) (mod 5)
 /// let f = Poly::from_coeffs(vec![c(1), c(0), c(1)]);
 /// let (lc, factors) = factor_mod_p(&f, 5).unwrap();
@@ -451,7 +441,7 @@ pub fn factor_mod_p(f: &Poly, p: u64) -> Option<ModPFactorization> {
         return None;
     }
     let ring = Fp64::new(p);
-    let pb = BigInt::from(p);
+    let pb = Integer::from(p);
     let mut coeffs: Vec<u64> = Vec::with_capacity(f.coeffs().len());
     for c in f.coeffs() {
         let d = c.denom().mod_floor(&pb).to_u64()?;
@@ -582,7 +572,7 @@ fn factor_multivariate_route<O: MonomialOrd>(
 ) -> Option<MultiFactorization<O>> {
     let nv = f.num_vars();
     if f.is_zero() {
-        return Some((Ratio::zero(), vec![]));
+        return Some((Rational::zero(), vec![]));
     }
 
     // 1. Rational content and sign.
@@ -670,7 +660,7 @@ fn factor_multivariate_route<O: MonomialOrd>(
             back = back.try_mul(&g.try_pow(*m)?)?;
         }
     }
-    let back = back.try_mul_monomial(&Ratio::one(), &monomial)?;
+    let back = back.try_mul_monomial(&Rational::one(), &monomial)?;
     if back != *f {
         tracing::error!("factor_multivariate: verification failed; returning None");
         return None;
@@ -765,7 +755,7 @@ fn kronecker_factor_with_order<O: MonomialOrd>(
     let total_slots = radix;
 
     // Univariate image.
-    let mut coeffs = vec![Ratio::zero(); total_slots];
+    let mut coeffs = vec![Rational::zero(); total_slots];
     for (exp, c) in f.terms() {
         let k: usize = order
             .iter()
@@ -873,7 +863,7 @@ fn normalize_sign<O: MonomialOrd>(p: MultiPoly<O>) -> MultiPoly<O> {
 /// vector was sized by the `u32` degree).
 fn multipoly_to_uni<O: MonomialOrd>(p: &MultiPoly<O>, v: usize) -> Option<Poly> {
     let deg = crate::base::cast::bounded_len(p.degree_in(v), crate::base::cast::MAX_DENSE_LIST)?;
-    let mut coeffs = vec![Ratio::zero(); deg + 1];
+    let mut coeffs = vec![Rational::zero(); deg + 1];
     for (exp, c) in p.terms() {
         coeffs[exp[v] as usize] += c;
     }
@@ -895,10 +885,8 @@ fn uni_to_multipoly<O: MonomialOrd>(p: &Poly, v: usize, num_vars: usize) -> Mult
 }
 
 fn cmp_multipoly<O: MonomialOrd>(a: &MultiPoly<O>, b: &MultiPoly<O>) -> std::cmp::Ordering {
-    let ta: Vec<(Vec<u32>, Ratio<BigInt>)> =
-        a.terms().map(|(e, c)| (e.to_vec(), c.clone())).collect();
-    let tb: Vec<(Vec<u32>, Ratio<BigInt>)> =
-        b.terms().map(|(e, c)| (e.to_vec(), c.clone())).collect();
+    let ta: Vec<(Vec<u32>, Rational)> = a.terms().map(|(e, c)| (e.to_vec(), c.clone())).collect();
+    let tb: Vec<(Vec<u32>, Rational)> = b.terms().map(|(e, c)| (e.to_vec(), c.clone())).collect();
     a.total_degree()
         .cmp(&b.total_degree())
         .then_with(|| ta.len().cmp(&tb.len()))
@@ -910,7 +898,7 @@ fn cmp_multipoly<O: MonomialOrd>(a: &MultiPoly<O>, b: &MultiPoly<O>) -> std::cmp
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Integer polynomial: dense `ℤ[x]`, ascending degree order, normalized.
-type ZPoly = GenPoly<BigInt>;
+type ZPoly = GenPoly<Integer>;
 /// Polynomial over `GF(p)`: the value-level ring [`PolyIn<Fp64>`], with
 /// coefficients in `[0, p)`.
 type FpPoly = PolyIn<Fp64>;
@@ -989,7 +977,7 @@ fn zassenhaus_core(f: &ZPoly) -> Option<(Vec<ZPoly>, bool)> {
     // ── 2. Lifting target from the Mignotte bound ──────────────────────
     let bound = mignotte_bound(f);
     let two_bound = &bound * 2;
-    let pb = BigInt::from(p);
+    let pb = Integer::from(p);
     let mut pk = pb.clone();
     let mut k = 1u32;
     while pk <= two_bound {
@@ -1062,20 +1050,20 @@ fn kronecker_fallback(f: &ZPoly) -> (Vec<ZPoly>, bool) {
 
 /// Mignotte-style bound `2ⁿ · ⌈‖f‖₂⌉ · |lc(f)|` on the coefficients of
 /// `lc(f) · g` for any monic-scaled factor `g` of `f`.
-fn mignotte_bound(f: &ZPoly) -> BigInt {
+fn mignotte_bound(f: &ZPoly) -> Integer {
     let n = f.degree().unwrap_or(0);
-    let sum_sq: BigInt = f.coeffs.iter().map(|c| c * c).sum();
+    let sum_sq: Integer = f.coeffs.iter().map(|c| c * c).sum();
     let norm = isqrt_ceil(&sum_sq);
     let lc_abs = f.coeffs[n].abs();
-    (BigInt::one() << n) * norm * lc_abs
+    (Integer::one() << n) * norm * lc_abs
 }
 
 /// Smallest integer `s` with `s² ≥ n` (for `n ≥ 0`).
-fn isqrt_ceil(n: &BigInt) -> BigInt {
+fn isqrt_ceil(n: &Integer) -> Integer {
     if n.is_zero() {
-        return BigInt::zero();
+        return Integer::zero();
     }
-    let s = n.sqrt();
+    let s = n.floor_sqrt();
     if &s * &s < *n { s + 1 } else { s }
 }
 
@@ -1113,7 +1101,7 @@ fn subset_sums(degs: &[usize], n: usize) -> Vec<bool> {
 /// 5,000-digit coefficients needs `3^{21000}`, and the 21,000 steps (each
 /// a product of all factors at full size) took 3.8 s.
 fn hensel_lift(f: &ZPoly, p: u64, factors: &[FpPoly], k: u32) -> Vec<ZPoly> {
-    let pk = BigInt::from(p).pow(k);
+    let pk = Integer::from(p).pow(k);
     lift_tree(&f.coeffs, p, factors, k)
         .into_iter()
         .map(|g| GenPoly::from_coeffs(g.iter().map(|c| c.mod_floor(&pk)).collect()))
@@ -1123,8 +1111,8 @@ fn hensel_lift(f: &ZPoly, p: u64, factors: &[FpPoly], k: u32) -> Vec<ZPoly> {
 /// The multifactor lift of [`hensel_lift`] on coefficient vectors: monic
 /// factors modulo `p^k` (any representatives) of `f`, which is congruent
 /// to `lc(f)·∏ factors` modulo `p^j` for some `j ≥ k`.
-fn lift_tree(f: &[BigInt], p: u64, factors: &[FpPoly], k: u32) -> Vec<Vec<BigInt>> {
-    let pk = BigInt::from(p).pow(k);
+fn lift_tree(f: &[Integer], p: u64, factors: &[FpPoly], k: u32) -> Vec<Vec<Integer>> {
+    let pk = Integer::from(p).pow(k);
     let Some(lc) = f.last() else {
         return Vec::new();
     };
@@ -1146,7 +1134,7 @@ fn lift_tree(f: &[BigInt], p: u64, factors: &[FpPoly], k: u32) -> Vec<Vec<BigInt
     }
     let eg = g.extended_gcd(&h);
     let to_z =
-        |a: &FpPoly| -> Vec<BigInt> { a.coeffs().iter().map(|&c| BigInt::from(c)).collect() };
+        |a: &FpPoly| -> Vec<Integer> { a.coeffs().iter().map(|&c| Integer::from(c)).collect() };
     let mut lift = HenselPair {
         g: to_z(&g),
         h: to_z(&h),
@@ -1163,7 +1151,7 @@ fn lift_tree(f: &[BigInt], p: u64, factors: &[FpPoly], k: u32) -> Vec<Vec<BigInt
         e = e.div_ceil(2);
     }
     for &e in exponents.iter().rev() {
-        lift = hensel_step(&BigInt::from(p).pow(e), f, &lift, e == k);
+        lift = hensel_step(&Integer::from(p).pow(e), f, &lift, e == k);
     }
     let mut out = lift_tree(&lift.g, p, &factors[..half], k);
     out.extend(lift_tree(&lift.h, p, &factors[half..], k));
@@ -1173,19 +1161,19 @@ fn lift_tree(f: &[BigInt], p: u64, factors: &[FpPoly], k: u32) -> Vec<Vec<BigInt
 /// `f ≡ g·h` and `s·g + t·h ≡ 1` modulo the current modulus, `h` monic,
 /// `deg s < deg h`, `deg t < deg g` (coefficient vectors).
 struct HenselPair {
-    g: Vec<BigInt>,
-    h: Vec<BigInt>,
-    s: Vec<BigInt>,
-    t: Vec<BigInt>,
+    g: Vec<Integer>,
+    h: Vec<Integer>,
+    s: Vec<Integer>,
+    t: Vec<Integer>,
 }
 
 /// One quadratic Hensel step (SymPy's `dup_zz_hensel_step`, von zur Gathen
 /// & Gerhard Algorithm 15.10): the [`HenselPair`] relations modulo `p^d`
 /// lifted to `mm = p^e`, `e ≤ 2d` (symmetric representatives).  The Bézout
 /// cofactors serve the next step only: the last one leaves them.
-fn hensel_step(mm: &BigInt, f: &[BigInt], lift: &HenselPair, last: bool) -> HenselPair {
+fn hensel_step(mm: &Integer, f: &[Integer], lift: &HenselPair, last: bool) -> HenselPair {
     let HenselPair { g, h, s, t } = lift;
-    let tr = |a: Vec<BigInt>| trunc_symmetric(a, mm);
+    let tr = |a: Vec<Integer>| trunc_symmetric(a, mm);
     let e = tr(vz_sub(f, &vz_mul(g, h)));
     let (q, r) = vz_div_rem_monic(&vz_mul(s, &e), h, mm);
     let u = vz_add(&vz_mul(t, &e), &vz_mul(&q, g));
@@ -1200,7 +1188,7 @@ fn hensel_step(mm: &BigInt, f: &[BigInt], lift: &HenselPair, last: bool) -> Hens
         };
     }
     let u = vz_add(&vz_mul(s, &gg), &vz_mul(t, &hh));
-    let b = tr(vz_sub(&u, &[BigInt::one()]));
+    let b = tr(vz_sub(&u, &[Integer::one()]));
     let (c, d) = vz_div_rem_monic(&vz_mul(s, &b), &hh, mm);
     let u = vz_add(&vz_mul(t, &b), &vz_mul(&c, &gg));
     HenselPair {
@@ -1212,28 +1200,28 @@ fn hensel_step(mm: &BigInt, f: &[BigInt], lift: &HenselPair, last: bool) -> Hens
 }
 
 /// `c mod p` in `[0, p)`.
-fn residue(c: &BigInt, p: u64) -> u64 {
-    c.mod_floor(&BigInt::from(p)).to_u64().unwrap_or(0)
+fn residue(c: &Integer, p: u64) -> u64 {
+    c.mod_floor(&Integer::from(p)).to_u64().unwrap_or(0)
 }
 
 /// `a⁻¹ mod p^k` for `p ∤ a` (Newton's iteration `x ← x(2 − a·x)` from
 /// the inverse modulo `p`, doubling the precision each step).
-fn inverse_mod_prime_power(a: &BigInt, p: u64, k: u32) -> BigInt {
+fn inverse_mod_prime_power(a: &Integer, p: u64, k: u32) -> Integer {
     let ring = Fp64::new(p);
-    let mut x = BigInt::from(ring.inv(&residue(a, p)).unwrap_or(0));
-    let pb = BigInt::from(p);
+    let mut x = Integer::from(ring.inv(&residue(a, p)).unwrap_or(0));
+    let pb = Integer::from(p);
     let mut e = 1u32;
     while e < k {
         e = e.saturating_mul(2).min(k);
         let m = pb.pow(e);
-        let two = BigInt::from(2);
+        let two = Integer::from(2);
         x = (&x * (two - (a * &x).mod_floor(&m))).mod_floor(&m);
     }
     x
 }
 
 /// Coefficients reduced into `(−m/2, m/2]`, trailing zeros dropped.
-fn trunc_symmetric(mut a: Vec<BigInt>, m: &BigInt) -> Vec<BigInt> {
+fn trunc_symmetric(mut a: Vec<Integer>, m: &Integer) -> Vec<Integer> {
     for c in &mut a {
         let r = c.mod_floor(m);
         *c = symmetric(r, m);
@@ -1241,43 +1229,43 @@ fn trunc_symmetric(mut a: Vec<BigInt>, m: &BigInt) -> Vec<BigInt> {
     vz_trim(a)
 }
 
-fn vz_trim(mut a: Vec<BigInt>) -> Vec<BigInt> {
-    while a.last().is_some_and(Zero::is_zero) {
+fn vz_trim(mut a: Vec<Integer>) -> Vec<Integer> {
+    while a.last().is_some_and(Integer::is_zero) {
         a.pop();
     }
     a
 }
 
-fn vz_add(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+fn vz_add(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     vz_trim(
         (0..a.len().max(b.len()))
             .map(|i| match (a.get(i), b.get(i)) {
                 (Some(x), Some(y)) => x + y,
                 (Some(x), None) | (None, Some(x)) => x.clone(),
-                (None, None) => BigInt::zero(),
+                (None, None) => Integer::zero(),
             })
             .collect(),
     )
 }
 
-fn vz_sub(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+fn vz_sub(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     vz_trim(
         (0..a.len().max(b.len()))
             .map(|i| match (a.get(i), b.get(i)) {
                 (Some(x), Some(y)) => x - y,
                 (Some(x), None) => x.clone(),
                 (None, Some(y)) => -y,
-                (None, None) => BigInt::zero(),
+                (None, None) => Integer::zero(),
             })
             .collect(),
     )
 }
 
-fn vz_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+fn vz_mul(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     if a.is_empty() || b.is_empty() {
         return Vec::new();
     }
-    let mut out = vec![BigInt::zero(); a.len() + b.len() - 1];
+    let mut out = vec![Integer::zero(); a.len() + b.len() - 1];
     for (i, x) in a.iter().enumerate() {
         if x.is_zero() {
             continue;
@@ -1295,13 +1283,13 @@ fn vz_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
 /// 0.60, the coefficients grow by the size of `m` at every step, to `deg q`
 /// times its bits — the factorization of `x⁶⁰⁰ + x + 1` spent more than a
 /// minute in the lift of its four factors modulo 11.
-fn vz_div_rem_monic(a: &[BigInt], h: &[BigInt], m: &BigInt) -> (Vec<BigInt>, Vec<BigInt>) {
+fn vz_div_rem_monic(a: &[Integer], h: &[Integer], m: &Integer) -> (Vec<Integer>, Vec<Integer>) {
     let mut r = vz_trim(a.to_vec());
     if h.is_empty() || r.len() < h.len() {
         return (Vec::new(), trunc_symmetric(r, m));
     }
     let d = h.len() - 1;
-    let mut q = vec![BigInt::zero(); r.len() - d];
+    let mut q = vec![Integer::zero(); r.len() - d];
     while r.len() > d {
         let k = r.len() - 1;
         let Some(top) = r.pop() else {
@@ -1326,7 +1314,7 @@ fn hensel_lift_linear(f: &ZPoly, p: u64, factors: &[FpPoly], k: u32) -> Vec<ZPol
     let ring = Fp64::new(p);
     let n = f.degree().unwrap_or(0);
     let lc_p = f.coeffs[n]
-        .mod_floor(&BigInt::from(p))
+        .mod_floor(&Integer::from(p))
         .to_u64()
         .unwrap_or(0);
     let lc_inv = ring.inv(&lc_p).unwrap_or(0);
@@ -1345,10 +1333,10 @@ fn hensel_lift_linear(f: &ZPoly, p: u64, factors: &[FpPoly], k: u32) -> Vec<ZPol
         s_coeffs.push(u.rem(&factors[i]));
     }
 
-    let pb = BigInt::from(p);
+    let pb = Integer::from(p);
     let mut lifted: Vec<ZPoly> = factors
         .iter()
-        .map(|g| GenPoly::from_coeffs(g.coeffs().iter().map(|&c| BigInt::from(c)).collect()))
+        .map(|g| GenPoly::from_coeffs(g.coeffs().iter().map(|&c| Integer::from(c)).collect()))
         .collect();
     let mut modulus = pb.clone();
 
@@ -1384,7 +1372,7 @@ fn hensel_lift_linear(f: &ZPoly, p: u64, factors: &[FpPoly], k: u32) -> Vec<ZPol
                 // normalization invariant) is untouched.
                 for (j, &d) in delta.coeffs().iter().enumerate() {
                     if d != 0 {
-                        g.coeffs[j] += &modulus * BigInt::from(d);
+                        g.coeffs[j] += &modulus * Integer::from(d);
                     }
                 }
             }
@@ -1406,7 +1394,7 @@ fn hensel_lift_linear(f: &ZPoly, p: u64, factors: &[FpPoly], k: u32) -> Vec<ZPol
 /// search budget was exhausted and it may still be reducible.
 fn recombine(
     f: &ZPoly,
-    pk: &BigInt,
+    pk: &Integer,
     mut g: Vec<ZPoly>,
     degree_mask: &[bool],
 ) -> (Vec<ZPoly>, Option<ZPoly>, bool) {
@@ -1515,7 +1503,7 @@ fn next_combination(idx: &mut [usize], n: usize) -> bool {
 }
 
 /// Symmetric residue of `x ∈ [0, m)` in `(−m/2, m/2]`.
-fn symmetric(x: BigInt, m: &BigInt) -> BigInt {
+fn symmetric(x: Integer, m: &Integer) -> Integer {
     if &x * 2 > *m { x - m } else { x }
 }
 
@@ -1533,7 +1521,7 @@ fn positive_lc(f: ZPoly) -> ZPoly {
 }
 
 fn z_to_fp(f: &ZPoly, p: u64) -> FpPoly {
-    let pb = BigInt::from(p);
+    let pb = Integer::from(p);
     FpPoly::from_coeffs(
         Fp64::new(p),
         f.coeffs
@@ -1546,7 +1534,7 @@ fn z_to_fp(f: &ZPoly, p: u64) -> FpPoly {
 fn poly_to_z(p: &Poly) -> ZPoly {
     // Callers pass polynomials that are already primitive integer
     // polynomials; clear any stray denominators defensively.
-    let mut denom = BigInt::one();
+    let mut denom = Integer::one();
     for c in p.coeffs() {
         denom = denom.lcm(c.denom());
     }
@@ -1559,7 +1547,7 @@ fn poly_to_z(p: &Poly) -> ZPoly {
 }
 
 fn z_to_poly(f: &ZPoly) -> Poly {
-    Poly::from_coeffs(f.coeffs.iter().cloned().map(Ratio::from_integer).collect())
+    Poly::from_coeffs(f.coeffs.iter().cloned().map(Rational::from).collect())
 }
 
 /// Degree, then coefficients lexicographically (ascending order).
@@ -1614,6 +1602,7 @@ fn odd_primes() -> impl Iterator<Item = u64> {
 /// split is found first depends on its stream, so it is the shared,
 /// pinned xorshift64*.
 use crate::base::rng::XorShift64Star as XorShift;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Factoring over GF(p): square-free, distinct-degree, equal-degree
@@ -1754,7 +1743,7 @@ impl<'a> SmallModulus<'a> {
     }
 
     /// `a^exp mod f`.
-    fn pow(&self, a: &FpPoly, exp: &BigUint) -> FpPoly {
+    fn pow(&self, a: &FpPoly, exp: &Integer) -> FpPoly {
         let ring = *a.ring();
         let base = a.rem(&FpPoly::from_coeffs(ring, self.f.to_vec()));
         let base = base.coeffs();
@@ -1770,7 +1759,7 @@ impl<'a> SmallModulus<'a> {
 }
 
 /// `a^exp mod f`, by [`SmallModulus`] where it applies.
-fn fp_powmod(a: &FpPoly, exp: &BigUint, f: &FpPoly) -> FpPoly {
+fn fp_powmod(a: &FpPoly, exp: &Integer, f: &FpPoly) -> FpPoly {
     match SmallModulus::new(f) {
         Some(m) => m.pow(a, exp),
         None => a.powmod_big(exp, f),
@@ -1780,7 +1769,7 @@ fn fp_powmod(a: &FpPoly, exp: &BigUint, f: &FpPoly) -> FpPoly {
 /// Distinct-degree factorization: returns `[(g, d)]` where every irreducible
 /// factor of `g` has degree exactly `d`.
 fn fp_distinct_degree(a: &FpPoly) -> Vec<(FpPoly, usize)> {
-    let frobenius = BigUint::from(a.modulus());
+    let frobenius = Integer::from(a.modulus());
     let mut result = Vec::new();
     let mut f = a.clone();
     let x = FpPoly::x(*a.ring());
@@ -1812,7 +1801,7 @@ fn fp_equal_degree(g: &FpPoly, d: usize, rng: &mut XorShift, out: &mut Vec<FpPol
     // Explicit work stack instead of recursion.
     let mut stack: Vec<FpPoly> = vec![g.clone()];
     // (p^d − 1) / 2
-    let exp = (BigUint::from(p).pow(d as u32) - BigUint::one()) / BigUint::from(2u32);
+    let exp = (Integer::from(p).pow(d as u32) - Integer::one()) / Integer::from(2u32);
     let one = FpPoly::one(ring);
 
     while let Some(cur) = stack.pop() {
@@ -1870,15 +1859,11 @@ mod tests {
     use super::*;
 
     fn zp(c: &[i64]) -> ZPoly {
-        GenPoly::from_coeffs(c.iter().map(|&x| BigInt::from(x)).collect())
+        GenPoly::from_coeffs(c.iter().map(|&x| Integer::from(x)).collect())
     }
 
     fn qp(c: &[i64]) -> Poly {
-        Poly::from_coeffs(
-            c.iter()
-                .map(|&x| Ratio::from_integer(BigInt::from(x)))
-                .collect(),
-        )
+        Poly::from_coeffs(c.iter().map(|&x| Rational::from(x)).collect())
     }
 
     fn fp(p: u64, c: &[u64]) -> FpPoly {
@@ -1899,9 +1884,9 @@ mod tests {
 
     /// `x^n − 1`
     fn xn_minus_1(n: usize) -> ZPoly {
-        let mut v = vec![BigInt::zero(); n + 1];
-        v[0] = BigInt::from(-1);
-        v[n] = BigInt::one();
+        let mut v = vec![Integer::zero(); n + 1];
+        v[0] = Integer::from(-1);
+        v[n] = Integer::one();
         GenPoly::from_coeffs(v)
     }
 
@@ -1978,8 +1963,8 @@ mod tests {
         assert!(factor_mod_p(&f, 2).is_none());
         // Denominator divisible by p → None.
         let half = Poly::from_coeffs(vec![
-            Ratio::new(BigInt::from(1), BigInt::from(5)),
-            Ratio::one(),
+            Rational::from_parts(Integer::from(1), Integer::from(5)),
+            Rational::one(),
         ]);
         assert!(factor_mod_p(&half, 5).is_none());
         assert!(factor_mod_p(&half, 7).is_some());
@@ -2033,7 +2018,7 @@ mod tests {
         assert_eq!(factors.len(), 3);
         let k = 6;
         let lifted = hensel_lift(&f, p, &factors, k);
-        let pk = BigInt::from(p).pow(k);
+        let pk = Integer::from(p).pow(k);
         let n = f.degree().unwrap();
         let mut prod = ZPoly::constant(f.coeffs()[n].mod_floor(&pk));
         for g in &lifted {
@@ -2082,7 +2067,7 @@ mod tests {
 
     // ── Full factorization ──────────────────────────────────────────
 
-    /// `factor_squarefree_z` on a `GenPoly<BigInt>`, factors as polynomials.
+    /// `factor_squarefree_z` on a `GenPoly<Integer>`, factors as polynomials.
     fn factor_z(f: &ZPoly) -> Vec<ZPoly> {
         factor_squarefree_z(f.coeffs())
             .into_iter()
@@ -2174,7 +2159,7 @@ mod tests {
         assert_eq!(fs.len(), 8); // τ(105) = 8
         // Φ_105 has degree 48 and is famous for having a coefficient −2.
         let phi105 = fs.iter().find(|g| g.degree() == Some(48)).unwrap();
-        assert!(phi105.coeffs().iter().any(|c| *c == BigInt::from(-2)));
+        assert!(phi105.coeffs().iter().any(|c| *c == -2));
         eprintln!("x^105 - 1 factored in {elapsed:?}");
     }
 
@@ -2229,7 +2214,7 @@ mod tests {
         // 4x^3 − 4x = 4·x·(x−1)(x+1)
         let f = qp(&[0, -4, 0, 4]);
         let (content, fs) = factor_zassenhaus_with_content(&f);
-        assert_eq!(content, Ratio::from_integer(BigInt::from(4)));
+        assert_eq!(content, Rational::from(4));
         assert_eq!(fs.len(), 3);
         assert!(fs.iter().all(|(_, m)| *m == 1));
     }
@@ -2246,8 +2231,8 @@ mod tests {
     #[test]
     fn factor_rational_coefficients() {
         // (1/2)x^2 − 1/2 = (1/2)(x−1)(x+1)
-        let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-        let f = Poly::from_coeffs(vec![-half.clone(), Ratio::zero(), half.clone()]);
+        let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+        let f = Poly::from_coeffs(vec![-half.clone(), Rational::zero(), half.clone()]);
         let (content, fs) = factor_zassenhaus_with_content(&f);
         assert_eq!(content, half);
         assert_eq!(fs.len(), 2);
@@ -2266,9 +2251,9 @@ mod tests {
     #[test]
     fn factor_large_coefficients() {
         // (10^12 x + 1)(x − 10^12)
-        let big = BigInt::from(1_000_000_000_000i64);
-        let a = GenPoly::from_coeffs(vec![BigInt::one(), big.clone()]);
-        let b = GenPoly::from_coeffs(vec![-big.clone(), BigInt::one()]);
+        let big = Integer::from(1_000_000_000_000i64);
+        let a = GenPoly::from_coeffs(vec![Integer::one(), big.clone()]);
+        let b = GenPoly::from_coeffs(vec![-big.clone(), Integer::one()]);
         let f = z_mul(&a, &b);
         let fs = factor_z(&f);
         assert_eq!(fs.len(), 2);
@@ -2297,7 +2282,7 @@ mod tests {
         assert!(factor_squarefree_z(&[]).is_empty());
         assert_eq!(
             factor_zassenhaus_with_content(&Poly::zero()).0,
-            Ratio::zero()
+            Rational::zero()
         );
         assert!(factor_zassenhaus(&qp(&[3])).is_empty());
     }
@@ -2404,9 +2389,12 @@ mod tests {
         let f = v[0]
             .mul(&v[0])
             .sub(&v[1].mul(&v[1]))
-            .scale(&Ratio::new(BigInt::from(-3), BigInt::from(2)));
+            .scale(&Rational::from_parts(Integer::from(-3), Integer::from(2)));
         let (content, fs) = factor_multivariate(&f).unwrap();
-        assert_eq!(content, Ratio::new(BigInt::from(-3), BigInt::from(2)));
+        assert_eq!(
+            content,
+            Rational::from_parts(Integer::from(-3), Integer::from(2))
+        );
         assert_eq!(fs.len(), 2);
     }
 

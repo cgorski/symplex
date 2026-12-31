@@ -3,13 +3,13 @@
 //! the Walsh–Hadamard transform and the Möbius (subset/superset-sum)
 //! transform.  (0.9)
 //!
-//! Everything here is **exact**.  Sequences are `Ratio<BigInt>` (or
-//! `BigInt` residues for the NTT) and every result is an exact rational or
+//! Everything here is **exact**.  Sequences are `Rational` (or
+//! `Integer` residues for the NTT) and every result is an exact rational or
 //! residue.  There is deliberately no floating-point FFT
 //! (`sympy.discrete.transforms.fft`) and no symbolic DFT over `Ex` roots of
 //! unity: the exact tool for polynomial multiplication is [`convolution`]
 //! (or [`convolution_ntt`] modulo a prime), and a symbolic result is
-//! obtained by mapping the rationals through `Context::from_ratio` or by
+//! obtained by mapping the rationals through `Context::from_rational` or by
 //! using [`convolution_ex`] directly on `Ex` coefficients.
 //!
 //! Transforms that need a power-of-two length ([`ntt`], [`fwht`],
@@ -21,11 +21,10 @@
 //!
 //! ```
 //! use symplex::discrete::{convolution, fwht, ifwht, mobius_transform};
-//! use num_bigint::BigInt;
-//! use num_rational::Ratio;
+//! use symplex::num::{Integer, Rational};
 //!
-//! let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-//!     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+//! let q = |v: &[i64]| -> Vec<Rational> {
+//!     v.iter().map(|&t| Rational::from(t)).collect()
 //! };
 //! // (1 + 2x + 3x²)(4 + 5x + 6x²) = 4 + 13x + 28x² + 27x³ + 18x⁴
 //! assert_eq!(convolution(&q(&[1, 2, 3]), &q(&[4, 5, 6])), q(&[4, 13, 28, 27, 18]));
@@ -34,15 +33,11 @@
 //! assert_eq!(mobius_transform(&q(&[1, 2, 3, 4])), q(&[1, 3, 4, 10]));
 //! ```
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
 use crate::base::numeric::Q;
 use crate::domains::ntheory::{isprime, mod_inverse, primitive_root};
+use crate::num::{Integer, Rational};
 
 /// The power of two at or above `len`.  A `Vec` holds at most `isize::MAX`
 /// bytes, so `len ≤ isize::MAX` and the next power of two always fits in
@@ -54,18 +49,18 @@ fn pow2_at_least(len: usize) -> usize {
 
 /// Zero-pad `a` to at least `min_len` and then to a power of two (the
 /// empty sequence stays empty when `min_len` is 0).
-fn pad_pow2_to<T: Clone + Zero>(a: &[T], min_len: usize) -> Vec<T> {
+fn pad_pow2_to<T: Clone + Default>(a: &[T], min_len: usize) -> Vec<T> {
     let mut v = a.to_vec();
     let len = v.len().max(min_len);
     if len == 0 {
         return v;
     }
-    v.resize(pow2_at_least(len), T::zero());
+    v.resize(pow2_at_least(len), T::default());
     v
 }
 
 /// Zero-pad `a` to the next power of two (the empty sequence stays empty).
-fn pad_pow2<T: Clone + Zero>(a: &[T]) -> Vec<T> {
+fn pad_pow2<T: Clone + Default>(a: &[T]) -> Vec<T> {
     pad_pow2_to(a, 0)
 }
 
@@ -84,16 +79,15 @@ fn pad_pow2<T: Clone + Zero>(a: &[T]) -> Vec<T> {
 ///
 /// ```
 /// use symplex::discrete::convolution;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: convolution([1, 2, 3], [4, 5, 6]) == [4, 13, 28, 27, 18]
 /// assert_eq!(convolution(&q(&[1, 2, 3]), &q(&[4, 5, 6])), q(&[4, 13, 28, 27, 18]));
 /// // SymPy: convolution([1/2, 1/3], [3, 4]) == [3/2, 3, 4/3]
-/// let r = |p: i64, d: i64| Ratio::new(BigInt::from(p), BigInt::from(d));
+/// let r = |p: i64, d: i64| Rational::new(Integer::from(p), Integer::from(d)).unwrap();
 /// assert_eq!(convolution(&[r(1, 2), r(1, 3)], &q(&[3, 4])), vec![r(3, 2), r(3, 1), r(4, 3)]);
 /// assert!(convolution(&[], &q(&[1, 2])).is_empty());
 /// ```
@@ -101,7 +95,7 @@ pub fn convolution(a: &[Q], b: &[Q]) -> Vec<Q> {
     if a.is_empty() || b.is_empty() {
         return vec![];
     }
-    let mut out = vec![Ratio::zero(); a.len() + b.len() - 1];
+    let mut out = vec![Rational::zero(); a.len() + b.len() - 1];
     for (i, ai) in a.iter().enumerate() {
         if ai.is_zero() {
             continue;
@@ -133,11 +127,10 @@ pub fn convolution(a: &[Q], b: &[Q]) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::discrete::convolution_cyclic;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: convolution([1, 2, 3], [4, 5, 6], cycle=3) == [31, 31, 28]
 /// assert_eq!(convolution_cyclic(&q(&[1, 2, 3]), &q(&[4, 5, 6]), 3), q(&[31, 31, 28]));
@@ -161,11 +154,10 @@ pub fn convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::discrete::try_convolution_cyclic;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// let (a, b) = (q(&[1, 2, 3]), q(&[4, 5, 6]));
 /// assert_eq!(try_convolution_cyclic(&a, &b, 3).unwrap(), q(&[31, 31, 28]));
@@ -184,7 +176,7 @@ pub fn try_convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Result<Vec<Q>, Symp
             format!("a cyclic length of {n} entries is too long to lay out"),
         ));
     };
-    let mut out = vec![Ratio::zero(); n];
+    let mut out = vec![Rational::zero(); n];
     for (i, v) in convolution(a, b).into_iter().enumerate() {
         out[i % n] += v;
     }
@@ -202,11 +194,10 @@ pub fn try_convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Result<Vec<Q>, Symp
 ///
 /// ```
 /// use symplex::discrete::convolution_subset;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: convolution_subset([1, 2, 3, 4], [5, 6, 7, 8]) == [5, 16, 22, 60]
 /// assert_eq!(convolution_subset(&q(&[1, 2, 3, 4]), &q(&[5, 6, 7, 8])), q(&[5, 16, 22, 60]));
@@ -220,7 +211,7 @@ pub fn convolution_subset(a: &[Q], b: &[Q]) -> Vec<Q> {
     let n = pow2_at_least(a.len().max(b.len()));
     let a = pad_pow2_to(a, n);
     let b = pad_pow2_to(b, n);
-    let mut out = vec![Ratio::zero(); n];
+    let mut out = vec![Rational::zero(); n];
     for (mask, slot) in out.iter_mut().enumerate() {
         let mut acc = &a[0] * &b[mask];
         // Enumerate the non-empty sub-masks s of mask.
@@ -284,14 +275,14 @@ pub fn convolution_ex(a: &[Ex], b: &[Ex]) -> Vec<Ex> {
 /// three transforms on it instead of re-validating the prime and
 /// re-deriving the root each time.
 struct NttPlan {
-    prime: BigInt,
+    prime: Integer,
     n: usize,
-    root: BigInt,
+    root: Integer,
 }
 
 impl NttPlan {
     /// A plan for sequences of length `len` (padded to a power of two).
-    fn new(prime: BigInt, len: usize, operation: &'static str) -> Result<Self, SymplexError> {
+    fn new(prime: Integer, len: usize, operation: &'static str) -> Result<Self, SymplexError> {
         let invalid = |reason: String| SymplexError::invalid_argument(operation, reason);
         if !isprime(prime.clone()) {
             return Err(invalid(format!("modulus {prime} is not prime")));
@@ -302,10 +293,10 @@ impl NttPlan {
             return Ok(NttPlan {
                 prime,
                 n,
-                root: BigInt::one(),
+                root: Integer::one(),
             });
         }
-        let p_minus_1 = &prime - BigInt::one();
+        let p_minus_1 = &prime - Integer::one();
         if !(&p_minus_1 % n).is_zero() {
             return Err(invalid(format!(
                 "{prime} has no primitive {n}-th root of unity ({n} does not divide p − 1); \
@@ -324,7 +315,7 @@ impl NttPlan {
     }
 
     /// The root for the inverse transform, `ω⁻¹`.
-    fn inverse_root(&self, operation: &'static str) -> Result<BigInt, SymplexError> {
+    fn inverse_root(&self, operation: &'static str) -> Result<Integer, SymplexError> {
         mod_inverse(self.root.clone(), self.prime.clone()).ok_or_else(|| {
             SymplexError::computation_failed(operation, "root of unity not invertible")
         })
@@ -333,11 +324,11 @@ impl NttPlan {
 
 /// One-shot transform: validate, plan and run.
 fn ntt_core(
-    a: &[BigInt],
-    prime: BigInt,
+    a: &[Integer],
+    prime: Integer,
     inverse: bool,
     operation: &'static str,
-) -> Result<Vec<BigInt>, SymplexError> {
+) -> Result<Vec<Integer>, SymplexError> {
     let plan = NttPlan::new(prime, a.len(), operation)?;
     ntt_with_plan(a, &plan, inverse, operation)
 }
@@ -345,18 +336,18 @@ fn ntt_core(
 /// Forward/inverse NTT (iterative radix-2 Cooley–Tukey over `ℤ/pℤ`) on a
 /// prepared plan.  `a` is reduced modulo `p` and zero-padded to `plan.n`.
 fn ntt_with_plan(
-    a: &[BigInt],
+    a: &[Integer],
     plan: &NttPlan,
     inverse: bool,
     operation: &'static str,
-) -> Result<Vec<BigInt>, SymplexError> {
+) -> Result<Vec<Integer>, SymplexError> {
     let p = &plan.prime;
-    let mut v: Vec<BigInt> = a.iter().map(|x| x.mod_floor(p)).collect();
+    let mut v: Vec<Integer> = a.iter().map(|x| x.mod_floor(p)).collect();
     if plan.n <= 1 {
         return Ok(v);
     }
     let n = plan.n;
-    v.resize(n, BigInt::zero());
+    v.resize(n, Integer::zero());
     let root = if inverse {
         plan.inverse_root(operation)?
     } else {
@@ -372,7 +363,7 @@ fn ntt_with_plan(
     }
     // w[i] = root^i for 0 ≤ i < n/2.
     let mut w = Vec::with_capacity(n / 2);
-    w.push(BigInt::one());
+    w.push(Integer::one());
     for i in 1..n / 2 {
         let next = (&w[i - 1] * &root) % p;
         w.push(next);
@@ -392,7 +383,7 @@ fn ntt_with_plan(
         h *= 2;
     }
     if inverse {
-        let inv_n = mod_inverse(BigInt::from(n), p.clone()).ok_or_else(|| {
+        let inv_n = mod_inverse(Integer::from(n), p.clone()).ok_or_else(|| {
             SymplexError::computation_failed(operation, "transform length not invertible modulo p")
         })?;
         for x in &mut v {
@@ -420,9 +411,9 @@ fn ntt_with_plan(
 ///
 /// ```
 /// use symplex::discrete::{ntt, intt};
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+/// let b = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 /// // SymPy: ntt([1, 2, 3, 4], prime=998244353) == [10, 173167434, 998244351, 825076915]
 /// let t = ntt(&b(&[1, 2, 3, 4]), 998_244_353).unwrap();
 /// assert_eq!(t, b(&[10, 173_167_434, 998_244_351, 825_076_915]));
@@ -432,7 +423,7 @@ fn ntt_with_plan(
 /// // 7 − 1 = 6 is not divisible by 4
 /// assert!(ntt(&b(&[1, 2, 3, 4]), 7).is_err());
 /// ```
-pub fn ntt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError> {
+pub fn ntt(a: &[Integer], prime: impl Into<Integer>) -> Result<Vec<Integer>, SymplexError> {
     ntt_core(a, prime.into(), false, "ntt")
 }
 
@@ -449,16 +440,16 @@ pub fn ntt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, Symple
 ///
 /// ```
 /// use symplex::discrete::intt;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+/// let b = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 /// // SymPy: intt([1, 2, 3, 4], prime=998244353) == [499122179, 455830317, 499122176, 542414035]
 /// assert_eq!(
 ///     intt(&b(&[1, 2, 3, 4]), 998_244_353).unwrap(),
 ///     b(&[499_122_179, 455_830_317, 499_122_176, 542_414_035])
 /// );
 /// ```
-pub fn intt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError> {
+pub fn intt(a: &[Integer], prime: impl Into<Integer>) -> Result<Vec<Integer>, SymplexError> {
     ntt_core(a, prime.into(), true, "intt")
 }
 
@@ -475,9 +466,9 @@ pub fn intt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, Sympl
 ///
 /// ```
 /// use symplex::discrete::convolution_ntt;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+/// let b = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 /// // SymPy: convolution_ntt([1, 2, 3], [4, 5, 6], prime=998244353) == [4, 13, 28, 27, 18]
 /// assert_eq!(
 ///     convolution_ntt(&b(&[1, 2, 3]), &b(&[4, 5, 6]), 998_244_353).unwrap(),
@@ -485,12 +476,12 @@ pub fn intt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, Sympl
 /// );
 /// ```
 pub fn convolution_ntt(
-    a: &[BigInt],
-    b: &[BigInt],
-    prime: impl Into<BigInt>,
-) -> Result<Vec<BigInt>, SymplexError> {
+    a: &[Integer],
+    b: &[Integer],
+    prime: impl Into<Integer>,
+) -> Result<Vec<Integer>, SymplexError> {
     const OP: &str = "convolution_ntt";
-    let prime: BigInt = prime.into();
+    let prime: Integer = prime.into();
     if a.is_empty() || b.is_empty() {
         // Validate the modulus even for the trivial product, as `ntt` does.
         NttPlan::new(prime, 0, OP)?;
@@ -500,7 +491,7 @@ pub fn convolution_ntt(
     let plan = NttPlan::new(prime, len, OP)?;
     let ta = ntt_with_plan(a, &plan, false, OP)?;
     let tb = ntt_with_plan(b, &plan, false, OP)?;
-    let prod: Vec<BigInt> = ta
+    let prod: Vec<Integer> = ta
         .iter()
         .zip(&tb)
         .map(|(x, y)| (x * y) % &plan.prime)
@@ -539,11 +530,10 @@ fn fwht_in_place(v: &mut [Q]) {
 ///
 /// ```
 /// use symplex::discrete::fwht;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: fwht([1, 2, 3, 4]) == [10, -2, -4, 0]
 /// assert_eq!(fwht(&q(&[1, 2, 3, 4])), q(&[10, -2, -4, 0]));
@@ -563,13 +553,12 @@ pub fn fwht(a: &[Q]) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::discrete::ifwht;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
-/// let r = |p: i64, d: i64| Ratio::new(BigInt::from(p), BigInt::from(d));
+/// let r = |p: i64, d: i64| Rational::new(Integer::from(p), Integer::from(d)).unwrap();
 /// // SymPy: ifwht([10, -2, -4, 0]) == [1, 2, 3, 4]
 /// assert_eq!(ifwht(&q(&[10, -2, -4, 0])), q(&[1, 2, 3, 4]));
 /// // SymPy: ifwht([1, 2, 3, 4]) == [5/2, -1/2, -1, 0]
@@ -581,7 +570,7 @@ pub fn ifwht(a: &[Q]) -> Vec<Q> {
     if v.is_empty() {
         return v;
     }
-    let inv_n = Ratio::new(BigInt::one(), BigInt::from(v.len()));
+    let inv_n = Rational::from_parts(Integer::one(), Integer::from(v.len()));
     for x in &mut v {
         *x = &*x * &inv_n;
     }
@@ -625,11 +614,10 @@ fn mobius_in_place(v: &mut [Q], subset: bool, inverse: bool) {
 ///
 /// ```
 /// use symplex::discrete::mobius_transform;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: mobius_transform([1, 2, 3, 4]) == [1, 3, 4, 10]
 /// assert_eq!(mobius_transform(&q(&[1, 2, 3, 4])), q(&[1, 3, 4, 10]));
@@ -652,11 +640,10 @@ pub fn mobius_transform(a: &[Q]) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::discrete::inverse_mobius_transform;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: inverse_mobius_transform([1, 3, 4, 10]) == [1, 2, 3, 4]
 /// assert_eq!(inverse_mobius_transform(&q(&[1, 3, 4, 10])), q(&[1, 2, 3, 4]));
@@ -676,11 +663,10 @@ pub fn inverse_mobius_transform(a: &[Q]) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::discrete::mobius_transform_superset;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// // SymPy: mobius_transform([1, 2, 3, 4], subset=False) == [10, 6, 7, 4]
 /// assert_eq!(mobius_transform_superset(&q(&[1, 2, 3, 4])), q(&[10, 6, 7, 4]));
@@ -698,11 +684,10 @@ pub fn mobius_transform_superset(a: &[Q]) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::discrete::{inverse_mobius_transform_superset, mobius_transform_superset};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |v: &[i64]| -> Vec<Ratio<BigInt>> {
-///     v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect()
+/// let q = |v: &[i64]| -> Vec<Rational> {
+///     v.iter().map(|&t| Rational::from(t)).collect()
 /// };
 /// let a = q(&[1, 2, 3, 4]);
 /// assert_eq!(inverse_mobius_transform_superset(&mobius_transform_superset(&a)), a);

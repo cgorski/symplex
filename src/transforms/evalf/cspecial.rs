@@ -844,10 +844,10 @@ fn end_complement(
     match arena.node(args[0]) {
         ExprNode::Num(n) => {
             let q = arena.num(*n);
-            let one = Q::from_integer(1.into());
+            let one = Q::from(1);
             let (c, negate) = if inverse_erfc {
-                (Q::from_integer(2.into()) - q, true)
-            } else if *q.numer() < 0.into() {
+                (Q::from(2) - q, true)
+            } else if *q.numer() < 0 {
                 (one + q, true)
             } else {
                 (one - q, false)
@@ -871,11 +871,11 @@ fn end_complement(
             if tb.is_unknown() || !accuracy::exactly_real(tv, tb) {
                 return None;
             }
-            let (u, negate) = if inverse_erfc && k == Q::from_integer(2.into()) {
+            let (u, negate) = if inverse_erfc && k == 2 {
                 (tv.0.neg(), true)
-            } else if !inverse_erfc && k == Q::from_integer(1.into()) {
+            } else if !inverse_erfc && k == 1 {
                 (tv.0.neg(), false)
-            } else if !inverse_erfc && k == Q::from_integer((-1).into()) {
+            } else if !inverse_erfc && k == -1 {
                 (tv.0.clone(), true)
             } else {
                 return None;

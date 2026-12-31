@@ -15,9 +15,7 @@
 //! let sum = a.add(&[x2, x]); // x² + x
 //! ```
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
+use num_traits::ToPrimitive as _;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::fmt;
@@ -32,6 +30,7 @@ use crate::base::numeric::Q;
 use crate::base::sort_key::{SortKey, compute_sort_key, push_bounded_key};
 use crate::base::symbol::SymbolTable;
 use crate::base::truth::Truth;
+use crate::num::{Integer, Rational};
 
 /// The signs of the real and imaginary parts of a constant
 /// ([`Arena::part_signs`]); `None` for a part whose sign is not settled (or
@@ -304,7 +303,7 @@ pub struct Arena {
 
     /// Numeric literal deduplication map.
     ///
-    /// Maps a `u64` hash of a [`Ratio<BigInt>`] to the set of [`NumId`]s that
+    /// Maps a `u64` hash of a [`Rational`] to the set of [`NumId`]s that
     /// produced that hash. On lookup the candidates are compared by value to
     /// handle hash collisions.
     num_dedup: FxHashMap<u64, SmallVec<[NumId; 2]>>,
@@ -511,9 +510,9 @@ impl Arena {
         };
 
         // 1. Intern the three fundamental numeric values.
-        arena.zero_num = arena.intern_num(Ratio::zero());
-        arena.one_num = arena.intern_num(Ratio::one());
-        arena.neg_one_num = arena.intern_num(-Ratio::<BigInt>::one());
+        arena.zero_num = arena.intern_num(Rational::zero());
+        arena.one_num = arena.intern_num(Rational::one());
+        arena.neg_one_num = arena.intern_num(-Rational::one());
 
         // 2. Intern Num nodes for each.
         arena.zero = arena.intern(ExprNode::Num(arena.zero_num));
@@ -706,7 +705,7 @@ impl Arena {
         hasher.finish()
     }
 
-    /// Computes a `u64` hash for a [`Ratio<BigInt>`]: equal values hash
+    /// Computes a `u64` hash for a [`Rational`]: equal values hash
     /// alike whatever their representation (reduced or not), as `Ratio`'s
     /// own `Hash` guarantees, in time linear in the digits.
     ///
@@ -734,7 +733,6 @@ impl Arena {
         }
         // Same sequence of partial quotients as `Ratio`'s `Hash`, in a loop
         // (`Ratio`'s recursion takes one stack frame per partial quotient).
-        use num_integer::Integer;
         let mut hasher = rustc_hash::FxHasher::default();
         let (mut numer, mut denom) = (value.numer().clone(), value.denom().clone());
         loop {
@@ -753,9 +751,8 @@ impl Arena {
     /// `numer/denom mod p` for the prime `p < 2⁶²`: `Some(Some(r))`,
     /// `Some(None)` when `p` divides the reduced denominator, `None` for a
     /// zero denominator (not a rational).
-    fn residue_of_value(numer: &BigInt, denom: &BigInt, p: u64) -> Option<Option<u64>> {
-        use num_traits::{Signed, ToPrimitive};
-        let res = |x: &BigInt| -> u64 {
+    fn residue_of_value(numer: &Integer, denom: &Integer, p: u64) -> Option<Option<u64>> {
+        let res = |x: &Integer| -> u64 {
             let m = x.magnitude();
             let r = match m.to_u64() {
                 Some(v) => v % p,
@@ -768,14 +765,14 @@ impl Arena {
         if denom.is_zero() {
             return None;
         }
-        let mut owned: Option<(BigInt, BigInt)> = None;
+        let mut owned: Option<(Integer, Integer)> = None;
         while d == 0 {
             if n != 0 {
                 return Some(None);
             }
             // `p` divides both (an unreduced representation): strip it and
             // look again; each round divides the non-zero denominator by p.
-            let pb = BigInt::from(p);
+            let pb = Integer::from(p);
             let (a, b) = owned
                 .take()
                 .unwrap_or_else(|| (numer.clone(), denom.clone()));
@@ -1131,7 +1128,6 @@ impl Arena {
 /// `Num` node's sort key.  Machine-word values (most of them) skip the
 /// big-integer conversion and the temporary strings.
 fn write_decimal(q: &Q, out: &mut Vec<u8>) {
-    use num_traits::ToPrimitive;
     use std::io::Write as _;
     // Writing into a `Vec` cannot fail.
     let _ = match (q.numer().to_i64(), q.denom().to_i64()) {
@@ -1542,7 +1538,7 @@ impl Arena {
         match self.node(id).clone() {
             ExprNode::Num(nid) => (self.num(nid).clone(), self.one),
             ExprNode::Neg(inner) => {
-                let neg_one = -Ratio::<BigInt>::one();
+                let neg_one = -Rational::one();
                 (neg_one, inner)
             }
             ExprNode::Mul(args) if !args.is_empty() => {
@@ -1559,10 +1555,10 @@ impl Arena {
                     };
                     (coeff, term)
                 } else {
-                    (Ratio::one(), id)
+                    (Rational::one(), id)
                 }
             }
-            _ => (Ratio::one(), id),
+            _ => (Rational::one(), id),
         }
     }
 
@@ -1589,7 +1585,7 @@ impl Arena {
         if coeff.is_zero() {
             return self.zero;
         }
-        if coeff == Ratio::one() {
+        if coeff == Rational::one() {
             return term;
         }
         let coeff_id = {
@@ -1629,19 +1625,19 @@ impl Arena {
 impl Arena {
     /// Creates (or retrieves) an integer expression from an `i64`.
     pub fn int(&mut self, n: i64) -> ExprId {
-        let num_id = self.intern_num(Ratio::from_integer(BigInt::from(n)));
+        let num_id = self.intern_num(Rational::from(n));
         self.intern(ExprNode::Num(num_id))
     }
 
-    /// Creates (or retrieves) an integer expression from a [`BigInt`].
-    pub fn big_int(&mut self, n: BigInt) -> ExprId {
-        let num_id = self.intern_num(Ratio::from_integer(n));
+    /// Creates (or retrieves) an integer expression from an [`Integer`].
+    pub fn big_int(&mut self, n: Integer) -> ExprId {
+        let num_id = self.intern_num(Rational::from(n));
         self.intern(ExprNode::Num(num_id))
     }
 
     /// Creates (or retrieves) the numeric expression for an exact rational.
     /// (The one place the solvers, integrators and polynomial bridges turn
-    /// a `Ratio<BigInt>` back into a node.)
+    /// a `Rational` back into a node.)
     pub fn num_ratio(&mut self, r: Q) -> ExprId {
         let num_id = self.intern_num(r);
         self.intern(ExprNode::Num(num_id))
@@ -1649,7 +1645,7 @@ impl Arena {
 
     /// Creates (or retrieves) a rational expression `p/q`.
     ///
-    /// The ratio is automatically reduced to lowest terms by `num_rational`.
+    /// The ratio is in lowest terms, as every `Rational` is.
     /// A zero denominator does not panic: `p/0` with `p ≠ 0` is `zoo`
     /// (complex infinity) and `0/0` is `nan`, mirroring `1/0` built through
     /// division.
@@ -1661,7 +1657,7 @@ impl Arena {
                 self.complex_infinity
             };
         }
-        let num_id = self.intern_num(Ratio::new(BigInt::from(p), BigInt::from(q)));
+        let num_id = self.intern_num(Rational::from_parts(Integer::from(p), Integer::from(q)));
         self.intern(ExprNode::Num(num_id))
     }
 
@@ -2306,7 +2302,7 @@ impl Arena {
             ExprNode::Abs(_) => return expr, // abs(abs(x)) = abs(x)
             ExprNode::Num(nid) => {
                 let r = self.num(nid).clone();
-                if r < Ratio::zero() {
+                if r < Rational::zero() {
                     let pos = -r;
                     let nid = self.intern_num(pos);
                     return self.intern(ExprNode::Num(nid));
@@ -2317,10 +2313,14 @@ impl Arena {
         }
         // Factor out numeric coefficient: abs(c*x) = |c|*abs(x)
         let (coeff, term) = self.as_coeff_term(expr);
-        if coeff == Ratio::one() {
+        if coeff == Rational::one() {
             self.intern(ExprNode::Abs(expr))
         } else {
-            let abs_coeff = if coeff < Ratio::zero() { -coeff } else { coeff };
+            let abs_coeff = if coeff < Rational::zero() {
+                -coeff
+            } else {
+                coeff
+            };
             let abs_term = self.abs(term); // recursive: canonicalises inner
             self.make_coeff_term(abs_coeff, abs_term)
         }
@@ -2341,9 +2341,9 @@ impl Arena {
             ExprNode::NegInfinity => return self.neg_one,
             ExprNode::Num(nid) => {
                 let r = self.num(nid).clone();
-                if r > Ratio::zero() {
+                if r > Rational::zero() {
                     return self.one;
-                } else if r < Ratio::zero() {
+                } else if r < Rational::zero() {
                     return self.neg_one;
                 } else {
                     return self.zero;
@@ -2353,11 +2353,11 @@ impl Arena {
         }
         // Factor out numeric coefficient: sign(c*x) = sign(c)*sign(x)
         let (coeff, term) = self.as_coeff_term(expr);
-        if coeff < Ratio::zero() {
+        if coeff < Rational::zero() {
             // sign(-c * x) = -sign(x) for c > 0
             let sign_term = self.sign(term); // recursive: canonicalises inner
             self.neg(sign_term)
-        } else if coeff == Ratio::one() {
+        } else if coeff == Rational::one() {
             self.intern(ExprNode::Sign(expr))
         } else {
             // sign(c * x) = sign(x) for c > 0, c ≠ 1
@@ -3191,7 +3191,7 @@ mod tests {
         let five = a.int(5);
         match a.node(five) {
             ExprNode::Num(num_id) => {
-                assert_eq!(*a.num(*num_id), Ratio::from_integer(BigInt::from(5)));
+                assert_eq!(*a.num(*num_id), Rational::from(5));
             }
             other => panic!("expected Num, got {other:?}"),
         }
@@ -3229,11 +3229,11 @@ mod tests {
     #[test]
     fn big_int_works() {
         let mut a = Arena::new();
-        let big = a.big_int(BigInt::from(999_999_999_999i64));
+        let big = a.big_int(Integer::from(999_999_999_999i64));
         match a.node(big) {
             ExprNode::Num(num_id) => {
                 let val = a.num(*num_id);
-                assert_eq!(*val, Ratio::from_integer(BigInt::from(999_999_999_999i64)));
+                assert_eq!(*val, Rational::from(999_999_999_999i64));
             }
             other => panic!("expected Num, got {other:?}"),
         }
@@ -3343,7 +3343,7 @@ mod tests {
     /// unreduced representation.
     #[test]
     fn decimal_key_bytes_are_display_bytes() {
-        let big = |s: &str| s.parse::<BigInt>().unwrap();
+        let big = |s: &str| s.parse::<Integer>().unwrap();
         let mut values = Vec::new();
         for n in [
             "0",
@@ -3356,12 +3356,9 @@ mod tests {
             "123456789012345678901234567890",
         ] {
             for d in ["1", "2", "9223372036854775807", "9223372036854775808"] {
-                values.push(Ratio::new(big(n), big(d)));
+                values.push(Rational::from_parts(big(n), big(d)));
             }
         }
-        values.push(Ratio::new_raw(big("3"), big("-4")));
-        values.push(Ratio::new_raw(big("-6"), big("-1")));
-        values.push(Ratio::new_raw(big("5"), big("1")));
         for q in values {
             let mut out = vec![7u8];
             write_decimal(&q, &mut out);
@@ -3383,52 +3380,47 @@ mod tests {
     #[test]
     fn intern_num_deduplicates() {
         let mut a = Arena::new();
-        let n1 = a.intern_num(Ratio::from_integer(BigInt::from(42)));
-        let n2 = a.intern_num(Ratio::from_integer(BigInt::from(42)));
+        let n1 = a.intern_num(Rational::from(42));
+        let n2 = a.intern_num(Rational::from(42));
         assert_eq!(n1, n2);
     }
 
-    /// Equal values hash alike in any representation, also when a hashing
+    /// Equal values hash alike however they were built, also when a hashing
     /// prime divides the denominator, and huge fractions hash in linear
     /// time (the continued-fraction hash of 0.35 was quadratic).
     #[test]
     fn hash_num_is_representation_invariant() {
-        let p1 = BigInt::from((1u64 << 61) - 1);
-        let p2 = BigInt::from((1u64 << 62) - 57);
-        let big: BigInt = BigInt::from(3).pow(4000u32) + 1;
-        let raw = |n: BigInt, d: BigInt| Ratio::new_raw(n, d);
-        let cases: Vec<(BigInt, BigInt)> = vec![
-            (BigInt::from(0), BigInt::from(1)),
-            (BigInt::from(-7), BigInt::from(3)),
-            (BigInt::from(5), p1.clone()),
-            (BigInt::from(-5), &p1 * &p2),
-            (big.clone(), BigInt::from(7).pow(3000u32)),
-            (-big.clone(), &p1 * BigInt::from(11)),
+        let p1 = Integer::from((1u64 << 61) - 1);
+        let p2 = Integer::from((1u64 << 62) - 57);
+        let big: Integer = Integer::from(3).pow(4000u32) + 1;
+        let cases: Vec<(Integer, Integer)> = vec![
+            (Integer::from(0), Integer::from(1)),
+            (Integer::from(-7), Integer::from(3)),
+            (Integer::from(5), p1.clone()),
+            (Integer::from(-5), &p1 * &p2),
+            (big.clone(), Integer::from(7).pow(3000u32)),
+            (-big.clone(), &p1 * Integer::from(11)),
         ];
         for (n, d) in cases {
-            let reduced = Ratio::new(n.clone(), d.clone());
+            let reduced = Rational::from_parts(n.clone(), d.clone());
             let h = Arena::hash_num(&reduced);
-            for k in [BigInt::from(2), p1.clone(), &p1 * &p1, &p1 * &p2 * 3] {
-                let unreduced = raw(&n * &k, &d * &k);
+            for k in [Integer::from(2), p1.clone(), &p1 * &p1, &p1 * &p2 * 3] {
+                let unreduced = Rational::from_parts(&n * &k, &d * &k);
                 assert!(Arena::hash_num(&unreduced) == h, "× {k}");
-                // (`Ratio`'s `==` on an unreduced huge value recurses along
-                // the continued fraction: small values only.)
-                if n.bits() < 256 {
-                    let mut a = Arena::new();
-                    let i = a.intern_num(reduced.clone());
-                    assert_eq!(a.intern_num(unreduced), i);
-                }
+                let mut a = Arena::new();
+                let i = a.intern_num(reduced.clone());
+                assert_eq!(a.intern_num(unreduced), i);
             }
         }
         assert_ne!(
-            Arena::hash_num(&Ratio::new(BigInt::from(1), BigInt::from(3))),
-            Arena::hash_num(&Ratio::new(BigInt::from(2), BigInt::from(3)))
+            Arena::hash_num(&Rational::from_parts(Integer::from(1), Integer::from(3))),
+            Arena::hash_num(&Rational::from_parts(Integer::from(2), Integer::from(3)))
         );
         // Two coprime 6,000-digit terms: milliseconds.
         let timer = crate::base::perf_assert::CpuTimer::start();
-        let q = Ratio::new(
-            BigInt::from(7).pow(7000u32) + 2,
-            BigInt::from(5).pow(8500u32) + 3,
+        let q = Rational::from_parts(
+            Integer::from(7).pow(7000u32) + 2,
+            Integer::from(5).pow(8500u32) + 3,
         );
         let _ = Arena::hash_num(&q);
         timer.assert_within(

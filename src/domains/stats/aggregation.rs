@@ -27,8 +27,6 @@
 //! # Ok::<(), symplex::prelude::SymplexError>(())
 //! ```
 
-use num_traits::{One, Zero};
-
 use super::common::{invalid, qu};
 use crate::base::errors::SymplexError;
 use crate::domains::stats::data::Q;

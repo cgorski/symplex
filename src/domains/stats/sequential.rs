@@ -47,9 +47,6 @@
 //! `&Q`, as everywhere in `stats`; the error rates `α`, `β` are `f64`
 //! levels.
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
@@ -58,6 +55,7 @@ use crate::domains::optimize::{RootOpts, bisect_steps};
 
 use super::common::{check_alpha, check_unit_open, ex_usize, invalid, q_to_f64};
 use super::data::Q;
+use crate::num::Integer;
 
 /// `ln(num/den)` for positive rationals, to a few ulps whatever their
 /// size: near `1` it is `ln_1p` of the exact `(num − den)/den` (rounding
@@ -73,10 +71,10 @@ fn ln_ratio(num: &Q, den: &Q) -> f64 {
     if x.is_finite() && x >= f64::MIN_POSITIVE {
         return x.ln();
     }
-    let bits = |n: &BigInt| i64::try_from(n.bits()).unwrap_or(i64::MAX);
+    let bits = |n: &Integer| i64::try_from(n.bits()).unwrap_or(i64::MAX);
     let k = bits(ratio.numer()).saturating_sub(bits(ratio.denom()));
     let shift = usize::try_from(k.unsigned_abs()).unwrap_or(usize::MAX);
-    let pow = Q::from_integer(BigInt::one() << shift);
+    let pow = Q::from(Integer::one() << shift);
     let scaled = if k >= 0 { ratio / pow } else { ratio * pow };
     q_to_f64(&scaled).ln() + k as f64 * std::f64::consts::LN_2
 }
@@ -84,7 +82,7 @@ fn ln_ratio(num: &Q, den: &Q) -> f64 {
 /// The exact value of a finite `f64` (`0` for a non-finite one, which the
 /// callers have already refused).
 fn exact(v: f64) -> Q {
-    Q::from_float(v).unwrap_or_else(Q::zero)
+    Q::from_f64_exact(v).unwrap_or_else(Q::zero)
 }
 
 /// `0 < α, β` and `α + β < 1` — the sum in `f64`, so that the decimal
@@ -448,10 +446,10 @@ impl Sprt {
                 let s = ex_usize(ctx, self.successes);
                 let f = ex_usize(ctx, self.failures());
                 let one = Q::one();
-                s * ctx.from_ratio(p1 / p0).ln()
-                    + f * ctx.from_ratio((&one - p1) / (&one - p0)).ln()
+                s * ctx.from_rational(p1 / p0).ln()
+                    + f * ctx.from_rational((&one - p1) / (&one - p0)).ln()
             }
-            Model::NormalMean { .. } => ctx.from_ratio(self.normal_llr_exact()),
+            Model::NormalMean { .. } => ctx.from_rational(self.normal_llr_exact()),
         }
     }
 
@@ -475,8 +473,8 @@ impl Sprt {
         match &self.model {
             Model::NormalMean { mu0, mu1, sigma } => {
                 let var = sigma * sigma;
-                let n = Q::from_integer(self.observations.into());
-                let two = Q::from_integer(2.into());
+                let n = Q::from(self.observations);
+                let two = Q::from(2);
                 (mu1 - mu0) / &var * &self.sum - n * (mu1 * mu1 - mu0 * mu0) / (&two * &var)
             }
             Model::Bernoulli { .. } => Q::zero(),

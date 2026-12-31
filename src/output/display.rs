@@ -29,9 +29,6 @@
 
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Signed;
 use smallvec::SmallVec;
 
 use crate::base::arena::Arena;
@@ -42,6 +39,7 @@ use crate::base::numeric::Q;
 use super::common::{
     beyond_print, display_sort_key, is_neg_coeff_mul, is_neg_one_mul, oversize_note,
 };
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Precedence constants
@@ -269,7 +267,7 @@ fn expand_expr(
         ExprNode::Num(num_id) => {
             let r = arena.num(num_id);
             // Build the string eagerly for atoms.
-            let s = if r.denom() == &BigInt::from(1) {
+            let s = if r.denom() == &Integer::from(1) {
                 format!("{}", r.numer())
             } else {
                 format!("{}/{}", r.numer(), r.denom())
@@ -350,7 +348,7 @@ fn expand_expr(
                     // Negative numeric literal: render "x + -3" as "x - 3"
                     let r = arena.num(*nid);
                     let pos_r = -r.clone();
-                    let abs_str = if pos_r.denom() == &BigInt::from(1) {
+                    let abs_str = if pos_r.denom() == &Integer::from(1) {
                         format!("{}", pos_r.numer())
                     } else {
                         format!("{}/{}", pos_r.numer(), pos_r.denom())
@@ -380,13 +378,13 @@ fn expand_expr(
                 let first_node = arena.node(args[0]);
                 let is_neg_one = if let ExprNode::Num(nid) = first_node {
                     let r = arena.num(*nid);
-                    *r == Ratio::from(BigInt::from(-1))
+                    *r == -1
                 } else {
                     false
                 };
                 let is_pos_one = if let ExprNode::Num(nid) = first_node {
                     let r = arena.num(*nid);
-                    *r == Ratio::from(BigInt::from(1))
+                    *r == 1
                 } else {
                     false
                 };
@@ -411,7 +409,7 @@ fn expand_expr(
             // Detect Pow(x, 1/2) → display as sqrt(x)
             let is_half_exp = if let ExprNode::Num(nid) = arena.node(exp) {
                 let r = arena.num(*nid);
-                *r == Ratio::new(BigInt::from(1), BigInt::from(2))
+                *r == Rational::from_parts(Integer::from(1), Integer::from(2))
             } else {
                 false
             };
@@ -419,21 +417,21 @@ fn expand_expr(
             // Detect Pow(x, 1/3) → display as cbrt(x)
             let is_third_exp = if let ExprNode::Num(nid) = arena.node(exp) {
                 let r = arena.num(*nid);
-                *r == Ratio::new(BigInt::from(1), BigInt::from(3))
+                *r == Rational::from_parts(Integer::from(1), Integer::from(3))
             } else {
                 false
             };
 
             // Special case: x^(-1) → "1/x" for cleaner display.
             let is_neg_one_exp = if let ExprNode::Num(nid) = arena.node(exp) {
-                *arena.num(*nid) == Ratio::from(BigInt::from(-1))
+                *arena.num(*nid) == -1
             } else {
                 false
             };
             // x^(-1/2) → "1/sqrt(x)" (not for a negative number, see
             // `sqrt_shorthand`).
             let is_neg_half_exp = if let ExprNode::Num(nid) = arena.node(exp) {
-                *arena.num(*nid) == Ratio::new(BigInt::from(-1), BigInt::from(2))
+                *arena.num(*nid) == Rational::from_parts(Integer::from(-1), Integer::from(2))
                     && sqrt_shorthand(arena, base)
             } else {
                 false
@@ -934,8 +932,8 @@ fn push_mul_with_coeff(
         }
         match coeff {
             Some(c) if numer.is_empty() => stack.push(WorkItem::Owned(rational_literal(&c))),
-            Some(c) if c == Ratio::from(BigInt::from(-1)) => stack.push(WorkItem::Lit("-")),
-            Some(c) if c != Ratio::from(BigInt::from(1)) => {
+            Some(c) if c == -1 => stack.push(WorkItem::Lit("-")),
+            Some(c) if c != 1 => {
                 stack.push(WorkItem::Lit("*"));
                 stack.push(WorkItem::Owned(rational_literal(&c)));
             }
@@ -948,9 +946,9 @@ fn push_mul_with_coeff(
 
     let (p, q) = match coeff {
         Some(c) => (c.numer().clone(), c.denom().clone()),
-        None => (BigInt::from(1), BigInt::from(1)),
+        None => (Integer::from(1), Integer::from(1)),
     };
-    let q_is_one = q == BigInt::from(1);
+    let q_is_one = q == 1;
 
     // ── Denominator ────────────────────────────────────────────
     if q_is_one && denom_bases.len() == 1 {
@@ -982,8 +980,8 @@ fn push_mul_with_coeff(
     stack.push(WorkItem::Lit("/"));
 
     // ── Numerator ──────────────────────────────────────────────
-    let p_is_one = p == BigInt::from(1);
-    let p_is_neg_one = p == BigInt::from(-1);
+    let p_is_one = p == 1;
+    let p_is_neg_one = p == -1;
     if numer.is_empty() {
         stack.push(WorkItem::Owned(p.to_string()));
         return;
@@ -1008,7 +1006,7 @@ fn push_mul_with_coeff(
 
 /// `p` or `p/q` for a rational literal.
 fn rational_literal(r: &Q) -> String {
-    if r.denom() == &BigInt::from(1) {
+    if r.denom() == &Integer::from(1) {
         format!("{}", r.numer())
     } else {
         format!("{}/{}", r.numer(), r.denom())
@@ -1018,8 +1016,9 @@ fn rational_literal(r: &Q) -> String {
 /// Does the power `base^exp` print as a quotient (`1/b`, `1/sqrt(b)`)?
 fn exponent_prints_as_quotient(arena: &Arena, base: ExprId, exp: ExprId) -> bool {
     arena.as_num(exp).is_some_and(|e| {
-        *e == Ratio::from(BigInt::from(-1))
-            || (*e == Ratio::new(BigInt::from(-1), BigInt::from(2)) && sqrt_shorthand(arena, base))
+        *e == -1
+            || (*e == Rational::from_parts(Integer::from(-1), Integer::from(2))
+                && sqrt_shorthand(arena, base))
     })
 }
 
@@ -1048,9 +1047,11 @@ fn as_denominator(arena: &Arena, f: ExprId) -> Option<Denominator> {
         return None;
     };
     let e = arena.num(*nid);
-    if *e == Ratio::from(BigInt::from(-1)) {
+    if *e == -1 {
         Some(Denominator::Base(*base))
-    } else if *e == Ratio::new(BigInt::from(-1), BigInt::from(2)) && sqrt_shorthand(arena, *base) {
+    } else if *e == Rational::from_parts(Integer::from(-1), Integer::from(2))
+        && sqrt_shorthand(arena, *base)
+    {
         Some(Denominator::Sqrt(*base))
     } else {
         None

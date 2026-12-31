@@ -1,6 +1,7 @@
 //! Full separable: y' = f(x) * g(y) (part of [`ode`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Full separable: y' = f(x) * g(y)
@@ -33,7 +34,7 @@ pub(super) fn try_full_separable(
     };
 
     let mut has_dy = false;
-    let mut dy_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut dy_coeff = Rational::zero();
     let mut other_terms: Vec<ExprId> = Vec::new();
 
     for &child in &children {
@@ -46,7 +47,6 @@ pub(super) fn try_full_separable(
         }
     }
 
-    use num_traits::Zero;
     if !has_dy || dy_coeff.is_zero() {
         return None;
     }
@@ -54,7 +54,7 @@ pub(super) fn try_full_separable(
     // We need coefficient on y' to be 1 (or normalize)
     if !dy_coeff.is_one() {
         // Normalize: divide everything else by dy_coeff
-        let inv_coeff = num_rational::Ratio::<num_bigint::BigInt>::one() / &dy_coeff;
+        let inv_coeff = Rational::one() / &dy_coeff;
         let inv_id = {
             let nid = arena.intern_num(inv_coeff);
             arena.intern(ExprNode::Num(nid))
@@ -278,9 +278,10 @@ fn has_an_even_function_of(arena: &mut Arena, expr: ExprId, func: ExprId) -> boo
                 collect_mul_factors(arena, base).into_iter().any(|factor| {
                     match *arena.node(factor) {
                         ExprNode::Pow(u, p) => {
-                            arena.as_num(p).is_some_and(|p| {
-                                p.is_integer() && num_integer::Integer::is_even(p.numer())
-                            }) && crate::base::walk::contains(arena, u, func)
+                            arena
+                                .as_num(p)
+                                .is_some_and(|p| p.is_integer() && p.numer().is_even())
+                                && crate::base::walk::contains(arena, u, func)
                         }
                         _ => false,
                     }
@@ -584,7 +585,7 @@ fn radicals_as_powers(arena: &mut Arena, e: ExprId, func: ExprId) -> Option<Expr
             match *arena.node(factor) {
                 ExprNode::Pow(b, p) if b == func => {
                     let p = arena.as_num(p).filter(|p| p.is_integer())?;
-                    only_positive |= num_integer::Integer::is_odd(p.numer());
+                    only_positive |= p.numer().is_odd();
                     nested = true;
                 }
                 _ if expr_contains(arena, factor, func) => return None,
@@ -611,17 +612,17 @@ fn strip_log_abs(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
         ExprNode::Add(c) => c.to_vec(),
         _ => vec![out],
     };
-    let mut lcm = num_bigint::BigInt::one();
+    let mut lcm = Integer::one();
     for t in terms {
         let (c, term) = arena.as_coeff_term(t);
         if matches!(arena.node(term), ExprNode::Ln(_)) {
-            lcm = num_integer::Integer::lcm(&lcm, c.denom());
+            lcm = lcm.lcm(c.denom());
         }
     }
     if lcm.is_one() {
         return Some(out);
     }
-    let scale = arena.intern_num(Q::from_integer(lcm));
+    let scale = arena.intern_num(Q::from(lcm));
     let scale = arena.intern(ExprNode::Num(scale));
     let scaled = arena.mul(&[scale, out]);
     let scaled = crate::transforms::expand::expand(arena, scaled);
@@ -708,20 +709,20 @@ fn absorb_exp_constant(arena: &mut Arena, e: ExprId, c1: ExprId) -> ExprId {
         return e;
     }
     // k₀ = gcd(numerators)/lcm(denominators), with the sign of the first.
-    let mut num_gcd = num_bigint::BigInt::from(0);
-    let mut den_lcm = num_bigint::BigInt::one();
+    let mut num_gcd = Integer::from(0);
+    let mut den_lcm = Integer::one();
     let mut sign_neg = None;
     for &id in &post {
         if let Some((k, _)) = hits.get(&id) {
-            num_gcd = num_integer::Integer::gcd(&num_gcd, k.numer());
-            den_lcm = num_integer::Integer::lcm(&den_lcm, k.denom());
+            num_gcd = num_gcd.gcd(k.numer());
+            den_lcm = den_lcm.lcm(k.denom());
             sign_neg.get_or_insert(k.is_negative());
         }
     }
-    if num_gcd == num_bigint::BigInt::from(0) {
+    if num_gcd == 0 {
         return e;
     }
-    let mut k0 = Q::new(num_gcd, den_lcm);
+    let mut k0 = Q::from_parts(num_gcd, den_lcm);
     if Truth::from(sign_neg).is_true() {
         k0 = -k0;
     }

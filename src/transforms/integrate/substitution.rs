@@ -1,6 +1,7 @@
 //! Substitution strategies (v0.2 gap-fill) (part of [`integrate`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Substitution strategies (v0.2 gap-fill)
@@ -589,14 +590,13 @@ pub(super) fn try_exp_rational_substitution(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     let exps = collect_exp_multiples(arena, expr, var, var_sym)?;
     if exps.is_empty() {
         return None;
     }
     // a = gcd(k_i) for rationals: gcd(numerators)/lcm(denominators).
-    let mut num_gcd = num_bigint::BigInt::zero();
-    let mut den_lcm = num_bigint::BigInt::one();
+    let mut num_gcd = Integer::zero();
+    let mut den_lcm = Integer::one();
     for (_, k) in &exps {
         num_gcd = num_gcd.gcd(k.numer());
         den_lcm = den_lcm.lcm(k.denom());
@@ -604,7 +604,7 @@ pub(super) fn try_exp_rational_substitution(
     if num_gcd.is_zero() {
         return None;
     }
-    let a = num_rational::Ratio::new(num_gcd, den_lcm);
+    let a = Rational::from_parts(num_gcd, den_lcm);
 
     let u = arena.internal_symbol("__eu");
     let u_sym = match arena.node(u) {
@@ -660,7 +660,6 @@ pub(super) fn try_exp_linear_substitution(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     let mut exps: Vec<(ExprId, ExprId, ExprId)> = Vec::new();
     for id in crate::base::walk::post_order_ids(arena, expr) {
         if let ExprNode::Exp(arg) = *arena.node(id)
@@ -675,8 +674,8 @@ pub(super) fn try_exp_linear_substitution(
     for &(_, alpha, _) in &exps {
         ratios.push(rational_ratio(arena, alpha, alpha0)?);
     }
-    let mut num_gcd = num_bigint::BigInt::zero();
-    let mut den_lcm = num_bigint::BigInt::one();
+    let mut num_gcd = Integer::zero();
+    let mut den_lcm = Integer::one();
     for r in &ratios {
         num_gcd = num_gcd.gcd(r.numer());
         den_lcm = den_lcm.lcm(r.denom());
@@ -684,7 +683,7 @@ pub(super) fn try_exp_linear_substitution(
     if num_gcd.is_zero() {
         return None;
     }
-    let g = Q::new(num_gcd, den_lcm);
+    let g = Q::from_parts(num_gcd, den_lcm);
     let u = arena.internal_symbol("__elu");
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
         return None;
@@ -1263,12 +1262,8 @@ fn ln_sqrt_as_half_ln(arena: &mut Arena, expr: ExprId) -> ExprId {
         let ExprNode::Pow(base, e) = *arena.node(w) else {
             continue;
         };
-        let half = Q::new(1.into(), 2.into());
-        if arena.as_num(e) != Some(&half)
-            || !arena
-                .as_num(base)
-                .is_some_and(|q| q > &Q::from_integer(0.into()))
-        {
+        let half = Q::from_parts(1.into(), 2.into());
+        if arena.as_num(e) != Some(&half) || !arena.as_num(base).is_some_and(|q| q > &Q::from(0)) {
             continue;
         }
         let ln_base = arena.ln(base);
@@ -1465,7 +1460,6 @@ fn try_exp_general_substitution(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     let mut exps: Vec<(ExprId, Q, ExprId)> = Vec::new();
     for id in crate::base::walk::post_order_ids(arena, expr) {
         if let ExprNode::Exp(arg) = *arena.node(id)
@@ -1479,8 +1473,8 @@ fn try_exp_general_substitution(
     if exps.is_empty() {
         return None;
     }
-    let mut num_gcd = num_bigint::BigInt::zero();
-    let mut den_lcm = num_bigint::BigInt::one();
+    let mut num_gcd = Integer::zero();
+    let mut den_lcm = Integer::one();
     for (_, a, _) in &exps {
         num_gcd = num_gcd.gcd(a.numer());
         den_lcm = den_lcm.lcm(a.denom());
@@ -1490,9 +1484,9 @@ fn try_exp_general_substitution(
     }
     // `u = e^{−x}` when every rate is negative: `∫ exp(e^{−x}) dx = −Ei(e^{−x})`.
     let g = if exps.iter().all(|(_, a, _)| a.is_negative()) {
-        -Q::new(num_gcd, den_lcm)
+        -Q::from_parts(num_gcd, den_lcm)
     } else {
-        Q::new(num_gcd, den_lcm)
+        Q::from_parts(num_gcd, den_lcm)
     };
     let u = crate::transforms::subs::fresh_symbol(arena, "__egu", &[expr, var]);
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
@@ -1553,7 +1547,7 @@ fn try_even_power_radicals(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<ExprId> {
-    let two = num_bigint::BigInt::from(2);
+    let two = Integer::from(2);
     let mut out = expr;
     let mut constant: Vec<ExprId> = Vec::new();
     let mut odd = false;
@@ -1636,10 +1630,9 @@ pub(super) fn try_radical_substitution(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     let order = crate::base::walk::post_order_ids(arena, expr);
     let mut radicals: Vec<(ExprId, Q)> = Vec::new();
-    let mut q_lcm = num_bigint::BigInt::one();
+    let mut q_lcm = Integer::one();
     for id in order {
         if let ExprNode::Pow(base, e) = arena.node(id).clone()
             && base == var
@@ -1660,7 +1653,7 @@ pub(super) fn try_radical_substitution(
     let s = crate::transforms::subs::fresh_symbol(arena, "__rs", &[expr, var]);
     let mut sub = expr;
     for (node, r) in &radicals {
-        let k = r * num_rational::Ratio::from_integer(num_bigint::BigInt::from(q));
+        let k = r * Rational::from(q);
         let k_id = arena.num_ratio(k.clone());
         let s_pow = arena.pow(s, k_id);
         sub = arena.subs_structural(sub, *node, s_pow);

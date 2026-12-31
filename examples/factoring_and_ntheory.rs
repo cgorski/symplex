@@ -19,10 +19,9 @@
 //!
 //! Run with: `cargo run --example factoring_and_ntheory`
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::diophantine;
 use symplex::ntheory;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
 fn main() {
@@ -132,20 +131,20 @@ fn main() {
         ntheory::factorint(n40),
         t0.elapsed()
     );
-    let n60 = BigInt::from(1_073_741_827u64) * BigInt::from(1_073_741_831u64);
+    let n60 = Integer::from(1_073_741_827u64) * Integer::from(1_073_741_831u64);
     let t0 = std::time::Instant::now();
     println!(
         "factorint({n60}) = {:?}   [{:.1?}]",
         ntheory::factorint(n60.clone()),
         t0.elapsed()
     );
-    let fermat6 = BigInt::from(2u128.pow(64) + 1);
+    let fermat6 = Integer::from(2u128.pow(64) + 1);
     println!("factorint(2⁶⁴ + 1) = {:?}", ntheory::factorint(fermat6));
     println!(
         "isprime(561) [Carmichael number] = {}",
         ntheory::isprime(561)
     );
-    let m127 = BigInt::parse_bytes(b"170141183460469231731687303715884105727", 10).unwrap();
+    let m127 = Integer::from_str_radix("170141183460469231731687303715884105727", 10).unwrap();
     let t0 = std::time::Instant::now();
     println!(
         "isprime(2¹²⁷ − 1) = {}   [{:.1?}]",
@@ -189,10 +188,10 @@ fn main() {
 
     // ── 6. Continued fractions ──────────────────────────────────────────
     println!("\n--- Continued fractions ---");
-    let r = Ratio::new(BigInt::from(415), BigInt::from(93));
+    let r = Rational::new(415, 93).unwrap();
     println!("415/93 = {:?}", ntheory::continued_fraction(&r));
     let cf = ntheory::continued_fraction_periodic(23).unwrap();
-    let fmt = |v: &[BigInt]| {
+    let fmt = |v: &[Integer]| {
         v.iter()
             .map(|k| k.to_string())
             .collect::<Vec<_>>()
@@ -204,13 +203,13 @@ fn main() {
         fmt(&cf.period),
         cf.period.len()
     );
-    let pi_terms: Vec<BigInt> = [3, 7, 15, 1].iter().map(|&k| BigInt::from(k)).collect();
+    let pi_terms: Vec<Integer> = [3, 7, 15, 1].iter().map(|&k| Integer::from(k)).collect();
     let conv: Vec<String> = ntheory::continued_fraction_convergents(&pi_terms)
         .iter()
         .map(|c| format!("{}/{}", c.numer(), c.denom()))
         .collect();
     println!("convergents of [3; 7, 15, 1] = {}", conv.join(", "));
-    let r = Ratio::new(BigInt::from(4), BigInt::from(13));
+    let r = Rational::new(4, 13).unwrap();
     println!("4/13 as Egyptian fraction: 1/{}", {
         let d = ntheory::egyptian_fraction(&r).unwrap();
         d.iter()
@@ -227,12 +226,8 @@ fn main() {
         sol.x,
         sol.x_step,
         sol.y,
-        if sol.y_step < BigInt::from(0) {
-            "−"
-        } else {
-            "+"
-        },
-        sol.y_step.magnitude()
+        if sol.y_step < 0 { "−" } else { "+" },
+        sol.y_step.abs()
     );
     let (px, py) = diophantine::pell(61).unwrap();
     println!("Pell x² − 61y² = 1: fundamental solution ({px}, {py})");

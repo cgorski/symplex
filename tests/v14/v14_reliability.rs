@@ -7,7 +7,8 @@
 //! `scipy.stats` / `statsmodels` / `numpy` call, printed to 15 decimals.
 //! Data sets are named once here and reused across tests.
 
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::agreement::{
     RatingTable, cochrans_q, cohen_kappa_ci, cohen_kappa_maximum, kappa_ci_from_confusion,
@@ -29,7 +30,7 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-12
 }
 
-fn f(x: &Q) -> f64 {
+fn f(x: &Rational) -> f64 {
     to_f64(std::slice::from_ref(x))[0]
 }
 
@@ -84,14 +85,14 @@ fn b_rows() -> Vec<Vec<i64>> {
 
 /// A with a ninth, incomplete respondent appended.
 fn table_a_missing() -> RatingTable {
-    let mut rows: Vec<Vec<Option<Q>>> = table_a().rows().to_vec();
+    let mut rows: Vec<Vec<Option<Rational>>> = table_a().rows().to_vec();
     rows.push(vec![Some(qi(3)), None, Some(qi(4)), Some(qi(2))]);
     RatingTable::new(rows).unwrap()
 }
 
 /// D1 (v13): two raters, 20 items, categories 1..3; confusion
 /// [[5, 2, 0], [0, 5, 2], [1, 0, 5]].
-fn d1() -> (Vec<Q>, Vec<Q>) {
+fn d1() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 3, 1, 2, 3, 1, 1, 2, 3, 3, 2, 1, 2, 3, 1, 2, 2, 3, 1]),
         from_i64(&[1, 2, 3, 1, 3, 3, 1, 2, 2, 3, 1, 2, 1, 2, 3, 1, 2, 3, 3, 2]),
@@ -107,7 +108,7 @@ fn t3() -> Vec<Vec<usize>> {
 }
 
 /// Ordinal pair with ties: C = 44, D = 3, T_x = 8, T_y = 9, T_xy = 2.
-fn ordinal1() -> (Vec<Q>, Vec<Q>) {
+fn ordinal1() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 2, 3, 3, 3, 4, 4, 5, 1, 2, 4]),
         from_i64(&[1, 1, 2, 2, 3, 2, 4, 3, 5, 2, 3, 4]),
@@ -115,22 +116,22 @@ fn ordinal1() -> (Vec<Q>, Vec<Q>) {
 }
 
 /// Ordinal pair whose x and y ties balance: C = 25, D = 7, T_x = T_y = 15.
-fn ordinal2() -> (Vec<Q>, Vec<Q>) {
+fn ordinal2() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3]),
         from_i64(&[1, 1, 2, 3, 1, 2, 2, 3, 3, 2, 3, 3]),
     )
 }
 
-fn cont1() -> Vec<Vec<Q>> {
+fn cont1() -> Vec<Vec<Rational>> {
     counts(&[&[10, 20, 30], &[6, 9, 17]])
 }
 
-fn cont2() -> Vec<Vec<Q>> {
+fn cont2() -> Vec<Vec<Rational>> {
     counts(&[&[20, 15, 5], &[10, 25, 10], &[5, 10, 30]])
 }
 
-fn xy10() -> (Vec<Q>, Vec<Q>) {
+fn xy10() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
         from_i64(&[2, 1, 4, 3, 7, 8, 5, 6, 10, 9]),
@@ -211,7 +212,7 @@ fn split_half_odd_even_a() {
     // Fraction: cov = 41/7, variances 8 and 6 → r² = 1681/2352.
     let r = split_half_correlation(&ctx, &table_a(), &SplitHalf::OddEven).unwrap();
     assert!(close(r.eval_f64().unwrap(), 0.845_405_751_313_380));
-    assert_eq!((&r * &r).simplify(), ctx.from_ratio(q(1681, 2352)));
+    assert_eq!((&r * &r).simplify(), ctx.from_rational(q(1681, 2352)));
     let sb = split_half(&ctx, &table_a(), &SplitHalf::OddEven).unwrap();
     assert!(close(sb.eval_f64().unwrap(), 0.916_227_502_500_957));
     // First-last: r = 0.897926289553223, SB = 0.946218295721692.
@@ -233,10 +234,10 @@ fn split_half_first_last_and_custom_b() {
     // Custom {0, 3, 4} vs {1, 2}: r = 0.523809523809524 = 11/21 exactly, SB = 11/16.
     let split = SplitHalf::Custom(vec![true, false, false, true, true]);
     let r = split_half_correlation(&ctx, &table_b(), &split).unwrap();
-    assert_eq!(r.simplify(), ctx.from_ratio(q(11, 21)));
+    assert_eq!(r.simplify(), ctx.from_rational(q(11, 21)));
     assert_eq!(
         split_half(&ctx, &table_b(), &split).unwrap().simplify(),
-        ctx.from_ratio(q(11, 16))
+        ctx.from_rational(q(11, 16))
     );
 }
 
@@ -372,16 +373,16 @@ fn point_biserial_matches_scipy() {
         0.428_571_428_571_429,
     ];
     for (j, want) in expected.iter().enumerate() {
-        let item: Vec<Q> = rows.iter().map(|r| qi(r[j])).collect();
+        let item: Vec<Rational> = rows.iter().map(|r| qi(r[j])).collect();
         let r = point_biserial(&ctx, &item, &total).unwrap();
         assert!(close(r.eval_f64().unwrap(), *want), "item {j}");
     }
     // Items 2, 3, 4 have rational correlations: 2/7, 5/7, 3/7.
     for (j, want) in [(2, q(2, 7)), (3, q(5, 7)), (4, q(3, 7))] {
-        let item: Vec<Q> = rows.iter().map(|r| qi(r[j])).collect();
+        let item: Vec<Rational> = rows.iter().map(|r| qi(r[j])).collect();
         assert_eq!(
             point_biserial(&ctx, &item, &total).unwrap(),
-            ctx.from_ratio(want)
+            ctx.from_rational(want)
         );
     }
 }
@@ -427,18 +428,18 @@ fn corrected_item_total_correlation_a_and_b() {
     for (g, w) in got.iter().zip(want_a) {
         assert!(close(g.eval_f64().unwrap(), w));
     }
-    assert_eq!(got[1], ctx.from_ratio(q(5, 6)));
+    assert_eq!(got[1], ctx.from_rational(q(5, 6)));
     // Fraction: for item 0, r² = (73/2)² / ((31/2)(183/2)) = 5329/5673.
     assert_eq!(
         (&got[0] * &got[0]).simplify(),
-        ctx.from_ratio(q(5329, 5673))
+        ctx.from_rational(q(5329, 5673))
     );
     // B: 0.232402379702539, 19/24, −0.074329414624717, 5/11, 0.078811040623910.
     let got = corrected_item_total_correlation(&ctx, &table_b()).unwrap();
     assert!(close(got[0].eval_f64().unwrap(), 0.232_402_379_702_539));
-    assert_eq!(got[1], ctx.from_ratio(q(19, 24)));
+    assert_eq!(got[1], ctx.from_rational(q(19, 24)));
     assert!(close(got[2].eval_f64().unwrap(), -0.074_329_414_624_717));
-    assert_eq!(got[3], ctx.from_ratio(q(5, 11)));
+    assert_eq!(got[3], ctx.from_rational(q(5, 11)));
     assert!(close(got[4].eval_f64().unwrap(), 0.078_811_040_623_910));
 }
 
@@ -448,11 +449,11 @@ fn item_response_summary_bundles_the_per_item_statistics() {
     let t = table_b();
     let s = item_response_summary(&ctx, &t).unwrap();
     assert_eq!(s.len(), 5);
-    let difficulty: Vec<Q> = s.iter().map(|i| i.difficulty.clone()).collect();
+    let difficulty: Vec<Rational> = s.iter().map(|i| i.difficulty.clone()).collect();
     assert_eq!(difficulty, item_difficulty(&t).unwrap());
-    let disc: Vec<Q> = s.iter().map(|i| i.discrimination.clone()).collect();
+    let disc: Vec<Rational> = s.iter().map(|i| i.discrimination.clone()).collect();
     assert_eq!(disc, item_discrimination_index(&t).unwrap());
-    let deleted: Vec<Q> = s
+    let deleted: Vec<Rational> = s
         .iter()
         .map(|i| i.alpha_if_deleted.clone().unwrap())
         .collect();
@@ -509,7 +510,7 @@ fn kappa_ci_d1_matches_statsmodels() {
     ));
     assert_eq!(
         (&ci.se * &ci.se).simplify(),
-        ctx.from_ratio(ci.variance.clone())
+        ctx.from_rational(ci.variance.clone())
     );
 }
 
@@ -555,7 +556,7 @@ fn kappa_test_d1_matches_statsmodels() {
     let z2 = (&r.statistic * &r.statistic).simplify();
     assert_eq!(
         z2,
-        ctx.from_ratio(q(167, 267) * q(167, 267) / q(35_329, 1_425_780))
+        ctx.from_rational(q(167, 267) * q(167, 267) / q(35_329, 1_425_780))
     );
     let one = kappa_test(&ctx, &a, &b, Alternative::Greater).unwrap();
     assert!(close(one.p_value_f64().unwrap(), 0.000_035_422_179_259));
@@ -785,7 +786,7 @@ fn chi2_contributions_exact_and_sum_to_the_statistic() {
             vec![q(25, 736), q(625, 5336), q(225, 8648)],
         ]
     );
-    let total: Q = c.iter().flatten().fold(qi(0), |acc, x| acc + x);
+    let total: Rational = c.iter().flatten().fold(qi(0), |acc, x| acc + x);
     assert_eq!(
         total,
         chi_square_independence(&ctx, &cont1(), false)
@@ -827,7 +828,7 @@ fn standardized_residuals_match_resid_pearson() {
             // Squares are the χ² contributions, exactly.
             assert_eq!(
                 (&r[i][j] * &r[i][j]).simplify(),
-                ctx.from_ratio(contrib[i][j].clone())
+                ctx.from_rational(contrib[i][j].clone())
             );
         }
     }
@@ -898,7 +899,7 @@ fn contingency_diagnostics_reject_bad_tables() {
     assert!(expected_counts(&counts(&[&[1, 0], &[2, 0]])).is_err());
     assert!(chi2_contributions(&counts(&[&[1, 2], &[3]])).is_err());
     assert!(standardized_residuals(&ctx, &counts(&[&[1, -2], &[3, 4]])).is_err());
-    assert!(expected_counts(&Vec::<Vec<Q>>::new()).is_err());
+    assert!(expected_counts(&Vec::<Vec<Rational>>::new()).is_err());
     // A single row has expected counts (the row itself) but no adjustment factor.
     assert_eq!(
         expected_counts(&counts(&[&[3, 5]])).unwrap(),
@@ -961,7 +962,7 @@ fn pearson_test_two_sided_and_one_sided() {
     // scipy: pearsonr(x, y) → statistic 0.866666666666666 (= 13/15), pvalue 0.001173538180155;
     //   alternative='less' 0.999413230909922, 'greater' 0.000586769090078
     let r = pearson_test(&ctx, &x, &y, Alternative::TwoSided).unwrap();
-    assert_eq!(r.statistic, ctx.from_ratio(q(13, 15)));
+    assert_eq!(r.statistic, ctx.from_rational(q(13, 15)));
     assert_eq!(r.df, Some(ctx.int(8)));
     assert_eq!(r.alternative, Alternative::TwoSided);
     assert!(close(r.p_value_f64().unwrap(), 0.001_173_538_180_155));
@@ -978,7 +979,7 @@ fn pearson_test_rational_r_and_perfect_correlation() {
     let x = from_i64(&[1, 2, 3, 4, 5]);
     let y = from_i64(&[1, 3, 2, 5, 4]);
     let r = pearson_test(&ctx, &x, &y, Alternative::TwoSided).unwrap();
-    assert_eq!(r.statistic, ctx.from_ratio(q(4, 5)));
+    assert_eq!(r.statistic, ctx.from_rational(q(4, 5)));
     assert!(close(r.p_value_f64().unwrap(), 0.104_088_038_661_828));
     // |r| = 1: p = 0 in the direction of r, 1 against it.
     let y2 = from_i64(&[3, 5, 7, 9, 11]);

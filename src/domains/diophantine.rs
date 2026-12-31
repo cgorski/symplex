@@ -1,35 +1,32 @@
 //! Diophantine equations: linear `ax + by = c`, Pell `x² − Dy² = 1`,
 //! sums of two squares, and Pythagorean triples.
 //!
-//! All arithmetic is exact (`BigInt`).  Functions accept any integer type
-//! via `impl Into<BigInt>` like the rest of the number-theory API.
+//! All arithmetic is exact (`Integer`).  Functions accept any integer type
+//! via `impl Into<Integer>` like the rest of the number-theory API.
 //!
 //! # Examples
 //!
 //! ```
 //! use symplex::diophantine::{linear_diophantine, pell, sum_of_two_squares};
-//! use num_bigint::BigInt;
+//! use symplex::num::Integer;
 //!
 //! // 12x + 18y = 30 has solutions x = -5 + 3k, y = 5 - 2k  (up to the sign
 //! // convention of the particular solution)
 //! let sol = linear_diophantine(12, 18, 30).unwrap();
-//! assert_eq!(BigInt::from(12) * &sol.x + BigInt::from(18) * &sol.y, BigInt::from(30));
-//! assert_eq!(BigInt::from(12) * &sol.x_step + BigInt::from(18) * &sol.y_step, BigInt::from(0));
+//! assert_eq!(Integer::from(12) * &sol.x + Integer::from(18) * &sol.y, Integer::from(30));
+//! assert_eq!(Integer::from(12) * &sol.x_step + Integer::from(18) * &sol.y_step, Integer::from(0));
 //!
 //! // Fundamental solution of x² − 61y² = 1
 //! let (x, y) = pell(61).unwrap();
-//! assert_eq!(x, BigInt::from(1_766_319_049u64));
-//! assert_eq!(y, BigInt::from(226_153_980u64));
+//! assert_eq!(x, Integer::from(1_766_319_049u64));
+//! assert_eq!(y, Integer::from(226_153_980u64));
 //!
 //! // 25 = 3² + 4²
-//! assert_eq!(sum_of_two_squares(25), Some((BigInt::from(3), BigInt::from(4))));
+//! assert_eq!(sum_of_two_squares(25), Some((Integer::from(3), Integer::from(4))));
 //! ```
 
-use num_bigint::BigInt;
-use num_integer::{ExtendedGcd, Integer};
-use num_traits::{One, Signed, Zero};
-
 use crate::domains::ntheory;
+use crate::num::{ExtendedGcd, Integer};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Linear Diophantine equations
@@ -43,13 +40,13 @@ use crate::domains::ntheory;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LinearDiophantine {
     /// `x` of the particular solution.
-    pub x: BigInt,
+    pub x: Integer,
     /// `y` of the particular solution.
-    pub y: BigInt,
+    pub y: Integer,
     /// The change in `x` between consecutive solutions (`b / gcd(a, b)`).
-    pub x_step: BigInt,
+    pub x_step: Integer,
     /// The change in `y` between consecutive solutions (`−a / gcd(a, b)`).
-    pub y_step: BigInt,
+    pub y_step: Integer,
 }
 
 /// Solve `a·x + b·y = c` over the integers.
@@ -69,28 +66,28 @@ pub struct LinearDiophantine {
 ///
 /// ```
 /// use symplex::diophantine::linear_diophantine;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let sol = linear_diophantine(3, 5, 1).unwrap();
-/// assert_eq!((sol.x, sol.y), (BigInt::from(2), BigInt::from(-1)));       // 3·2 − 5 = 1
-/// assert_eq!((sol.x_step, sol.y_step), (BigInt::from(5), BigInt::from(-3)));
+/// assert_eq!((sol.x, sol.y), (Integer::from(2), Integer::from(-1)));       // 3·2 − 5 = 1
+/// assert_eq!((sol.x_step, sol.y_step), (Integer::from(5), Integer::from(-3)));
 /// assert!(linear_diophantine(4, 6, 7).is_none());                        // gcd 2 ∤ 7
 /// ```
 pub fn linear_diophantine(
-    a: impl Into<BigInt>,
-    b: impl Into<BigInt>,
-    c: impl Into<BigInt>,
+    a: impl Into<Integer>,
+    b: impl Into<Integer>,
+    c: impl Into<Integer>,
 ) -> Option<LinearDiophantine> {
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
-    let c: BigInt = c.into();
+    let a: Integer = a.into();
+    let b: Integer = b.into();
+    let c: Integer = c.into();
     if a.is_zero() && b.is_zero() {
         return if c.is_zero() {
             Some(LinearDiophantine {
-                x: BigInt::zero(),
-                y: BigInt::zero(),
-                x_step: BigInt::zero(),
-                y_step: BigInt::zero(),
+                x: Integer::zero(),
+                y: Integer::zero(),
+                x_step: Integer::zero(),
+                y_step: Integer::zero(),
             })
         } else {
             None
@@ -139,26 +136,26 @@ pub fn linear_diophantine(
 ///
 /// ```
 /// use symplex::diophantine::linear_diophantine_n;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let sol = linear_diophantine_n(&[6, 10, 15], 1).unwrap();
-/// let lhs: BigInt = [6, 10, 15].iter().zip(&sol).map(|(a, x)| BigInt::from(*a) * x).sum();
-/// assert_eq!(lhs, BigInt::from(1));
+/// let lhs: Integer = [6, 10, 15].iter().zip(&sol).map(|(a, x)| Integer::from(*a) * x).sum();
+/// assert_eq!(lhs, Integer::from(1));
 /// assert!(linear_diophantine_n(&[4, 6], 3).is_none());
 /// ```
 pub fn linear_diophantine_n(
-    coeffs: &[impl Into<BigInt> + Clone],
-    c: impl Into<BigInt>,
-) -> Option<Vec<BigInt>> {
-    let coeffs: Vec<BigInt> = coeffs.iter().map(|a| a.clone().into()).collect();
-    let c: BigInt = c.into();
+    coeffs: &[impl Into<Integer> + Clone],
+    c: impl Into<Integer>,
+) -> Option<Vec<Integer>> {
+    let coeffs: Vec<Integer> = coeffs.iter().map(|a| a.clone().into()).collect();
+    let c: Integer = c.into();
     if coeffs.is_empty() {
         return if c.is_zero() { Some(vec![]) } else { None };
     }
     if coeffs.len() == 1 {
         if coeffs[0].is_zero() {
             return if c.is_zero() {
-                Some(vec![BigInt::zero()])
+                Some(vec![Integer::zero()])
             } else {
                 None
             };
@@ -169,7 +166,7 @@ pub fn linear_diophantine_n(
     // Prefix gcds: g_i = gcd(a_0, …, a_i) with Bezout data so that
     // g_i = g_{i-1}·s_i + a_i·t_i.
     let mut g = coeffs[0].clone();
-    let mut bezout: Vec<(BigInt, BigInt)> = Vec::with_capacity(coeffs.len());
+    let mut bezout: Vec<(Integer, Integer)> = Vec::with_capacity(coeffs.len());
     for a in &coeffs[1..] {
         let ExtendedGcd {
             gcd: gi,
@@ -181,7 +178,7 @@ pub fn linear_diophantine_n(
     }
     if g.is_zero() {
         return if c.is_zero() {
-            Some(vec![BigInt::zero(); coeffs.len()])
+            Some(vec![Integer::zero(); coeffs.len()])
         } else {
             None
         };
@@ -192,7 +189,7 @@ pub fn linear_diophantine_n(
     }
     // Back-substitute: target for the last prefix is q·g = c.
     let n = coeffs.len();
-    let mut xs = vec![BigInt::zero(); n];
+    let mut xs = vec![Integer::zero(); n];
     let mut target = q; // multiplier of g_{n-1}
     for i in (1..n).rev() {
         let (s, t) = &bezout[i - 1];
@@ -202,7 +199,7 @@ pub fn linear_diophantine_n(
     }
     xs[0] = target;
     debug_assert_eq!(
-        coeffs.iter().zip(&xs).map(|(a, x)| a * x).sum::<BigInt>(),
+        coeffs.iter().zip(&xs).map(|(a, x)| a * x).sum::<Integer>(),
         c
     );
     Some(xs)
@@ -233,23 +230,23 @@ pub fn linear_diophantine_n(
 ///
 /// ```
 /// use symplex::diophantine::pell;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(pell(2), Some((BigInt::from(3), BigInt::from(2))));
-/// assert_eq!(pell(3), Some((BigInt::from(2), BigInt::from(1))));
-/// assert_eq!(pell(5), Some((BigInt::from(9), BigInt::from(4))));
-/// assert_eq!(pell(61).unwrap().0, BigInt::from(1_766_319_049u64));
+/// assert_eq!(pell(2), Some((Integer::from(3), Integer::from(2))));
+/// assert_eq!(pell(3), Some((Integer::from(2), Integer::from(1))));
+/// assert_eq!(pell(5), Some((Integer::from(9), Integer::from(4))));
+/// assert_eq!(pell(61).unwrap().0, Integer::from(1_766_319_049u64));
 /// assert_eq!(pell(4), None);
 /// ```
-pub fn pell(d: impl Into<BigInt>) -> Option<(BigInt, BigInt)> {
-    let d: BigInt = d.into();
+pub fn pell(d: impl Into<Integer>) -> Option<(Integer, Integer)> {
+    let d: Integer = d.into();
     if !d.is_positive() {
         return None;
     }
     let (h, k, odd) = pell_unit(&d)?;
     if odd {
         // (h + k√D)² solves the +1 equation.
-        Some((&h * &h + &d * &k * &k, BigInt::from(2) * &h * &k))
+        Some((&h * &h + &d * &k * &k, Integer::from(2) * &h * &k))
     } else {
         Some((h, k))
     }
@@ -259,7 +256,7 @@ pub fn pell(d: impl Into<BigInt>) -> Option<(BigInt, BigInt)> {
 /// `L` the period length of `√D` — the convergent of the continued
 /// fraction just before the end of the first period.  `None` for `D ≤ 0`,
 /// a square `D`, or a period beyond the expansion bound.
-fn pell_unit(d: &BigInt) -> Option<(BigInt, BigInt, bool)> {
+fn pell_unit(d: &Integer) -> Option<(Integer, Integer, bool)> {
     if !d.is_positive() {
         return None;
     }
@@ -275,8 +272,8 @@ fn pell_unit(d: &BigInt) -> Option<(BigInt, BigInt, bool)> {
 /// The last convergent `h/k` of `[t₀; t₁, …, tₙ]` (non-empty): the first
 /// column of `∏ [[tᵢ, 1], [1, 0]]`, multiplied as a balanced tree so that
 /// the cost is a few products at the size of the result.
-fn convergent_by_product_tree(terms: &[BigInt]) -> Option<(BigInt, BigInt)> {
-    type M = [BigInt; 4]; // [[a, b], [c, d]] row by row
+fn convergent_by_product_tree(terms: &[Integer]) -> Option<(Integer, Integer)> {
+    type M = [Integer; 4]; // [[a, b], [c, d]] row by row
     let mul = |x: &M, y: &M| -> M {
         [
             &x[0] * &y[0] + &x[1] * &y[2],
@@ -286,11 +283,16 @@ fn convergent_by_product_tree(terms: &[BigInt]) -> Option<(BigInt, BigInt)> {
         ]
     };
     // Leaves of 32 terms, multiplied out in turn (the numbers are still
-    // small there): a period of 2²¹ terms does not hold 2²³ `BigInt`s.
+    // small there): a period of 2²¹ terms does not hold 2²³ `Integer`s.
     let mut level: Vec<M> = terms
         .chunks(32)
         .map(|chunk| {
-            let mut acc: M = [BigInt::one(), BigInt::zero(), BigInt::zero(), BigInt::one()];
+            let mut acc: M = [
+                Integer::one(),
+                Integer::zero(),
+                Integer::zero(),
+                Integer::one(),
+            ];
             for t in chunk {
                 // acc·[[t, 1], [1, 0]] = [[a·t + b, a], [c·t + d, c]]
                 let [a, b, c, d] = acc;
@@ -324,7 +326,7 @@ fn convergent_by_product_tree(terms: &[BigInt]) -> Option<(BigInt, BigInt)> {
 ///
 /// ```
 /// use symplex::diophantine::pell_solutions;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let sols = pell_solutions(2, 4);
 /// let as_i64: Vec<(i64, i64)> = sols.iter()
@@ -332,8 +334,8 @@ fn convergent_by_product_tree(terms: &[BigInt]) -> Option<(BigInt, BigInt)> {
 ///     .collect();
 /// assert_eq!(as_i64, vec![(3, 2), (17, 12), (99, 70), (577, 408)]);
 /// ```
-pub fn pell_solutions(d: impl Into<BigInt>, count: usize) -> Vec<(BigInt, BigInt)> {
-    let d: BigInt = d.into();
+pub fn pell_solutions(d: impl Into<Integer>, count: usize) -> Vec<(Integer, Integer)> {
+    let d: Integer = d.into();
     let Some((x1, y1)) = pell(d.clone()) else {
         return vec![];
     };
@@ -358,14 +360,14 @@ pub fn pell_solutions(d: impl Into<BigInt>, count: usize) -> Vec<(BigInt, BigInt
 ///
 /// ```
 /// use symplex::diophantine::pell_negative;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(pell_negative(2), Some((BigInt::from(1), BigInt::from(1))));
-/// assert_eq!(pell_negative(5), Some((BigInt::from(2), BigInt::from(1))));
+/// assert_eq!(pell_negative(2), Some((Integer::from(1), Integer::from(1))));
+/// assert_eq!(pell_negative(5), Some((Integer::from(2), Integer::from(1))));
 /// assert_eq!(pell_negative(3), None);
 /// ```
-pub fn pell_negative(d: impl Into<BigInt>) -> Option<(BigInt, BigInt)> {
-    let d: BigInt = d.into();
+pub fn pell_negative(d: impl Into<Integer>) -> Option<(Integer, Integer)> {
+    let d: Integer = d.into();
     // The convergent just before the end of the first period.
     match pell_unit(&d)? {
         (h, k, true) => Some((h, k)),
@@ -391,30 +393,30 @@ pub fn pell_negative(d: impl Into<BigInt>) -> Option<(BigInt, BigInt)> {
 ///
 /// ```
 /// use symplex::diophantine::sum_of_two_squares;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: i64| BigInt::from(v);
+/// let b = |v: i64| Integer::from(v);
 /// assert_eq!(sum_of_two_squares(0), Some((b(0), b(0))));
 /// assert_eq!(sum_of_two_squares(2), Some((b(1), b(1))));
 /// assert_eq!(sum_of_two_squares(13), Some((b(2), b(3))));
 /// assert_eq!(sum_of_two_squares(45), Some((b(3), b(6))));
 /// assert_eq!(sum_of_two_squares(21), None);
 /// ```
-pub fn sum_of_two_squares(n: impl Into<BigInt>) -> Option<(BigInt, BigInt)> {
-    let n: BigInt = n.into();
+pub fn sum_of_two_squares(n: impl Into<Integer>) -> Option<(Integer, Integer)> {
+    let n: Integer = n.into();
     if n.is_negative() {
         return None;
     }
     if n.is_zero() {
-        return Some((BigInt::zero(), BigInt::zero()));
+        return Some((Integer::zero(), Integer::zero()));
     }
     // Gaussian-integer product (a + bi)(c + di).
-    let mut a = BigInt::one();
-    let mut b = BigInt::zero();
+    let mut a = Integer::one();
+    let mut b = Integer::zero();
     for (p, e) in ntheory::factorint(n) {
-        let (pa, pb) = if p == BigInt::from(2) {
-            (BigInt::one(), BigInt::one())
-        } else if p.mod_floor(&BigInt::from(4)) == BigInt::from(3) {
+        let (pa, pb) = if p == 2 {
+            (Integer::one(), Integer::one())
+        } else if p.mod_floor(&Integer::from(4)) == 3 {
             if e % 2 == 1 {
                 return None;
             }
@@ -439,19 +441,19 @@ pub fn sum_of_two_squares(n: impl Into<BigInt>) -> Option<(BigInt, BigInt)> {
 
 /// Cornacchia / Hermite–Serret: write a prime `p ≡ 1 (mod 4)` as
 /// `a² + b²`.
-fn cornacchia_prime(p: &BigInt) -> Option<(BigInt, BigInt)> {
+fn cornacchia_prime(p: &Integer) -> Option<(Integer, Integer)> {
     // x with x² ≡ −1 (mod p), taken in (p/2, p).
-    let x = ntheory::sqrt_mod(-BigInt::one(), p.clone())?;
+    let x = ntheory::sqrt_mod(-Integer::one(), p.clone())?;
     let mut x = if &x * 2 < *p { p - &x } else { x };
     // Euclid on (p, x) until the remainder drops below √p.
-    let root = p.sqrt();
+    let root = p.floor_sqrt();
     let mut a = p.clone();
     while a > root {
         let r = a.mod_floor(&x);
         a = std::mem::replace(&mut x, r);
     }
     let rem = p - &a * &a;
-    let b = rem.sqrt();
+    let b = rem.floor_sqrt();
     if &b * &b == rem { Some((a, b)) } else { None }
 }
 
@@ -468,26 +470,26 @@ fn cornacchia_prime(p: &BigInt) -> Option<(BigInt, BigInt)> {
 ///
 /// ```
 /// use symplex::diophantine::sum_of_four_squares;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let (a, b, c, d) = sum_of_four_squares(7).unwrap();
-/// assert_eq!(&a * &a + &b * &b + &c * &c + &d * &d, BigInt::from(7));
+/// assert_eq!(&a * &a + &b * &b + &c * &c + &d * &d, Integer::from(7));
 /// let (a, b, c, d) = sum_of_four_squares(123_456_789).unwrap();
-/// assert_eq!(&a * &a + &b * &b + &c * &c + &d * &d, BigInt::from(123_456_789));
+/// assert_eq!(&a * &a + &b * &b + &c * &c + &d * &d, Integer::from(123_456_789));
 /// ```
-pub fn sum_of_four_squares(n: impl Into<BigInt>) -> Option<(BigInt, BigInt, BigInt, BigInt)> {
-    let n: BigInt = n.into();
+pub fn sum_of_four_squares(n: impl Into<Integer>) -> Option<(Integer, Integer, Integer, Integer)> {
+    let n: Integer = n.into();
     if n.is_negative() {
         return None;
     }
     if n.is_zero() {
-        let z = BigInt::zero();
+        let z = Integer::zero();
         return Some((z.clone(), z.clone(), z.clone(), z));
     }
     // n = 4^k · m
     let mut m = n.clone();
-    let mut scale = BigInt::one();
-    let four = BigInt::from(4);
+    let mut scale = Integer::one();
+    let four = Integer::from(4);
     while (&m % &four).is_zero() {
         m /= &four;
         scale *= 2;
@@ -495,18 +497,18 @@ pub fn sum_of_four_squares(n: impl Into<BigInt>) -> Option<(BigInt, BigInt, BigI
     // Try d = ⌊√m⌋, ⌊√m⌋−1, … and write m − d² as a sum of three squares by
     // a further search on c with a two-square check.  Terminates quickly
     // in practice (density of sums of two squares is high).
-    let root = m.sqrt();
+    let root = m.floor_sqrt();
     let mut d = root.clone();
-    while d >= BigInt::zero() {
+    while d >= Integer::zero() {
         let rest = &m - &d * &d;
         // Sum of three squares needs rest ≢ 7 (mod 8) (after removing 4^j).
         let mut r3 = rest.clone();
         while !r3.is_zero() && (&r3 % &four).is_zero() {
             r3 /= &four;
         }
-        if (&r3 % BigInt::from(8)) != BigInt::from(7) {
-            let mut c = rest.sqrt();
-            while c >= BigInt::zero() {
+        if (&r3 % Integer::from(8)) != 7 {
+            let mut c = rest.floor_sqrt();
+            while c >= Integer::zero() {
                 let rest2 = &rest - &c * &c;
                 if let Some((a, b)) = sum_of_two_squares(rest2) {
                     let mut v = [a * &scale, b * &scale, &c * &scale, &d * &scale];
@@ -646,8 +648,8 @@ pub fn frobenius_number(values: &[u64]) -> Option<i128> {
 mod tests {
     use super::*;
 
-    fn bi(n: i64) -> BigInt {
-        BigInt::from(n)
+    fn bi(n: i64) -> Integer {
+        Integer::from(n)
     }
 
     #[test]
@@ -706,7 +708,7 @@ mod tests {
         ];
         for (coeffs, c) in cases {
             let sol = linear_diophantine_n(&coeffs, c).expect("solvable");
-            let lhs: BigInt = coeffs.iter().zip(&sol).map(|(a, x)| bi(*a) * x).sum();
+            let lhs: Integer = coeffs.iter().zip(&sol).map(|(a, x)| bi(*a) * x).sum();
             assert_eq!(lhs, bi(c), "{coeffs:?} = {c}");
         }
         assert!(linear_diophantine_n(&[4, 6], 3).is_none());
@@ -824,7 +826,7 @@ mod tests {
         let (a, b) = sum_of_two_squares(1_000_000_009).unwrap();
         assert_eq!(&a * &a + &b * &b, bi(1_000_000_009));
         // (2^61 − 1) is ≡ 3 mod 4 (Mersenne) → squared it is representable.
-        let m: BigInt = (BigInt::one() << 61usize) - 1;
+        let m: Integer = (Integer::one() << 61usize) - 1;
         let (a, b) = sum_of_two_squares(&m * &m).unwrap();
         assert_eq!(&a * &a + &b * &b, &m * &m);
     }
@@ -856,7 +858,7 @@ mod tests {
         for a in 1..100u64 {
             for b in a + 1..100 {
                 let c2 = a * a + b * b;
-                let c = num_integer::Roots::sqrt(&c2);
+                let c = c2.isqrt();
                 if c * c == c2 && c <= 100 && ntheory::gcd(a, b).is_one() {
                     brute += 1;
                 }

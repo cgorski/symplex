@@ -15,7 +15,7 @@
 //! - **Phase 5** ([`rde`]): Risch differential equation solver (`y' + fy = g`).
 //!
 //! All core algorithms operate at the [`Poly`] /
-//! `Ratio<BigInt>` level.  The [`try_risch_rational`] function bridges
+//! `Rational` level.  The [`try_risch_rational`] function bridges
 //! from the arena world to the polynomial world using the existing
 //! [`polybridge`](crate::poly::polybridge) infrastructure.
 
@@ -30,8 +30,6 @@ pub mod tower;
 pub mod tower_integrate;
 
 use std::cell::Cell;
-
-use num_traits::{One, Signed};
 
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
@@ -243,7 +241,7 @@ fn is_rational_function_over_q(arena: &Arena, e: ExprId, var: ExprId) -> bool {
             ExprNode::Num(_) | ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_) => true,
             ExprNode::Pow(_, exp) => arena.as_num(*exp).is_some_and(|r| {
                 r.is_integer()
-                    && i64::try_from(r.to_integer()).is_ok_and(|n| n.abs() <= MAX_RATIONAL_EXPONENT)
+                    && i64::try_from(r.trunc()).is_ok_and(|n| n.abs() <= MAX_RATIONAL_EXPONENT)
             }),
             _ => id == var,
         })
@@ -407,14 +405,8 @@ pub(crate) fn denominator_work_spent(arena: &Arena, expr: ExprId) -> bool {
             }
             _ => None,
         })
-        .filter(|q| {
-            num_traits::Signed::is_negative(*q)
-                && num_traits::ToPrimitive::to_u64(q.denom()).is_some_and(|d| d <= 2)
-        })
-        .map(|q| {
-            num_traits::ToPrimitive::to_u64(&num_traits::Signed::abs(&q.ceil().to_integer()))
-                .unwrap_or(u64::MAX)
-        })
+        .filter(|q| (*q).is_negative() && q.denom().to_u64().is_some_and(|d| d <= 2))
+        .map(|q| q.ceil().abs().to_u64().unwrap_or(u64::MAX))
         .fold(0u64, u64::saturating_add);
     dense_work_spent(arena, degree)
 }
@@ -467,12 +459,12 @@ pub(crate) fn reduced_fraction_terms(
 fn power_substitution_degree(a: &Poly, d: &Poly) -> Option<usize> {
     let mut g = 0usize;
     for (e, c) in d.coeffs().iter().enumerate() {
-        if !num_traits::Zero::is_zero(c) {
+        if !c.is_zero() {
             g = num_integer::gcd(g, e);
         }
     }
     for (e, c) in a.coeffs().iter().enumerate() {
-        if !num_traits::Zero::is_zero(c) {
+        if !c.is_zero() {
             g = num_integer::gcd(g, e + 1);
         }
     }
@@ -507,8 +499,8 @@ pub(super) fn integrate_rational_function(
     // quadratic factors over ℚ(√(2 ± √2)) (SymPy's answer comes out the
     // same way, through the degree-4 log argument).
     if let Some(k) = power_substitution_degree(numer_poly, denom_poly) {
-        let k_q = Q::from_integer(k.into());
-        let a_u = compress_exponents(numer_poly, k, k - 1).scale(&k_q.recip());
+        let k_q = Q::from(k);
+        let a_u = compress_exponents(numer_poly, k, k - 1).scale(&k_q.inverse());
         let d_u = compress_exponents(denom_poly, k, 0);
         let u = arena.symbol("__rr_u");
         let f_u = integrate_rational_function(arena, &a_u, &d_u, u, label)?;
@@ -958,7 +950,7 @@ fn root_sum_term(arena: &mut Arena, var: ExprId, q: &Poly, s: &GenPoly<RationalF
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Helper: Ratio<BigInt> → ExprId
+// Helper: Rational → ExprId
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -968,8 +960,7 @@ fn root_sum_term(arena: &mut Arena, var: ExprId, q: &Poly, s: &GenPoly<RationalF
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
+    use crate::num::{Integer, Rational};
 
     fn sym(arena: &mut Arena, name: &str) -> ExprId {
         arena.symbol(name)
@@ -982,14 +973,14 @@ mod tests {
     #[test]
     fn from_ratio_integer() {
         let mut arena = Arena::new();
-        let expr = arena.num_ratio(Ratio::from_integer(BigInt::from(42)));
+        let expr = arena.num_ratio(Rational::from(42));
         assert_eq!(display(&arena, expr), "42");
     }
 
     #[test]
     fn from_ratio_fraction() {
         let mut arena = Arena::new();
-        let expr = arena.num_ratio(Ratio::new(BigInt::from(3), BigInt::from(4)));
+        let expr = arena.num_ratio(Rational::from_parts(Integer::from(3), Integer::from(4)));
         assert_eq!(display(&arena, expr), "3/4");
     }
 
@@ -1098,7 +1089,7 @@ mod tests {
         use crate::poly::ratfn::RationalFn;
 
         fn r(n: i64, d: i64) -> Q {
-            Ratio::new(BigInt::from(n), BigInt::from(d))
+            Rational::from_parts(Integer::from(n), Integer::from(d))
         }
 
         // D(x) = x³ - 1

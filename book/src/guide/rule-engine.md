@@ -68,7 +68,7 @@ fn main() {
     // Evaluate small factorials, leave the rest alone.
     let fact = Rule::new_fn("small_factorial", &a.factorial(), |b| {
         let n = b.get("a_")?.as_i64()?;
-        (0..=20).contains(&n).then(|| b.get("a_").unwrap().context().from_i128((1..=n as i128).product()))
+        (0..=20).contains(&n).then(|| b.get("a_").unwrap().context().from_integer((1..=n as i128).product::<i128>()))
     });
     let e = &ctx.int(6).factorial() + &x.factorial() + &ctx.int(30).factorial();
     println!("{}", e.rewrite(&RuleSet::from_rules(vec![fact])));            // 30! + x! + 720

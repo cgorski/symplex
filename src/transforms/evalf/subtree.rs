@@ -1,6 +1,7 @@
 //! Sub-tree evaluation helpers (Sum, Product, Piecewise, RootOf, RootSum) (part of [`evalf`](super)).
 
 use super::*;
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Sub-tree evaluation helpers (Sum, Product, Piecewise, RootOf, RootSum)
@@ -18,7 +19,7 @@ pub(super) fn evaluate_at_integer(
     expr: ExprId,
     post_order: &[ExprId],
     var: ExprId,
-    k: &BigInt,
+    k: &Integer,
     w: &mut Wp<'_>,
 ) -> Result<CBall, SymplexError> {
     let prec = w.bits();
@@ -48,10 +49,10 @@ fn range_bound(
     cache: Cache<'_>,
     id: ExprId,
     what: &str,
-) -> Result<BigInt, SymplexError> {
+) -> Result<Integer, SymplexError> {
     if let Some(q) = arena.as_num(id) {
         if q.is_integer() {
-            return Ok(q.to_integer());
+            return Ok(q.trunc());
         }
         return Err(unevaluable(format!("{what} bounds are not integers")));
     }
@@ -72,12 +73,12 @@ fn range_bound(
     if r.abs() > 9.0e15 {
         return Err(unevaluable(format!("{what} bounds are too large")));
     }
-    Ok(BigInt::from(r as i64))
+    Ok(Integer::from(r as i64))
 }
 
 /// The number of terms of `lo..=hi` (0 when empty), refused beyond
 /// [`MAX_RANGE_TERMS`].
-fn range_terms(lo: &BigInt, hi: &BigInt, what: &str) -> Result<usize, SymplexError> {
+fn range_terms(lo: &Integer, hi: &Integer, what: &str) -> Result<usize, SymplexError> {
     if hi < lo {
         return Ok(0);
     }
@@ -191,7 +192,7 @@ pub(super) fn eval_sum(
         debug!("evalf: Sum — infinite hypergeometric series");
         let mut orders: FxHashMap<ExprId, Vec<ExprId>> = FxHashMap::default();
         orders.insert(body, post_order);
-        let mut part = |id: ExprId, k: &BigInt, p: usize| {
+        let mut part = |id: ExprId, k: &Integer, p: usize| {
             let order = orders
                 .entry(id)
                 .or_insert_with(|| walk::post_order_ids(arena, id));
@@ -207,7 +208,7 @@ pub(super) fn eval_sum(
     } else {
         (lo_i, hi_i, false)
     };
-    if &hi_i - &lo_i >= BigInt::from(windowsum::MIN_RANGE_TERMS)
+    if &hi_i - &lo_i >= windowsum::MIN_RANGE_TERMS
         && let windowsum::Windowed::Value(CBall { mid, err }) =
             windowsum::windowed_sum(arena, body, var, &lo_i, Some(&hi_i), 0, w)
     {
@@ -264,7 +265,7 @@ pub(super) fn eval_product(
             return result;
         }
         let mut orders: FxHashMap<ExprId, Vec<ExprId>> = FxHashMap::default();
-        let mut part = |id: ExprId, k: &BigInt, p: usize| {
+        let mut part = |id: ExprId, k: &Integer, p: usize| {
             let order = orders
                 .entry(id)
                 .or_insert_with(|| walk::post_order_ids(arena, id));
@@ -662,7 +663,7 @@ pub(super) fn eval_rootof(
     let idx: usize = match arena.as_num(idx_id) {
         Some(r) if r.is_integer() => {
             let n: i64 = r
-                .to_integer()
+                .trunc()
                 .try_into()
                 .map_err(|_| unevaluable("RootOf index out of range"))?;
             usize::try_from(n).map_err(|_| unevaluable("RootOf index must be non-negative"))?

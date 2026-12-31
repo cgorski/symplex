@@ -35,10 +35,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use num_traits::One;
-use num_traits::Signed;
-use num_traits::Zero;
-
 use crate::base::arena::Arena;
 use crate::base::budget::{BudgetKind, Work, WorkScope};
 use crate::base::node::{ExprId, ExprNode, SymbolId};
@@ -60,6 +56,7 @@ mod substitution;
 mod trig_rational;
 mod u_substitution;
 mod verify;
+use crate::num::{Integer, Rational};
 use algebraic::*;
 use biquadratic::*;
 use mobius::*;
@@ -995,7 +992,7 @@ fn is_var_squared(arena: &Arena, expr: ExprId, var: ExprId) -> bool {
         && *b == var
         && let Some(n) = arena.as_num(*e)
     {
-        return *n == num_rational::Ratio::from_integer(2.into());
+        return *n == 2;
     }
     false
 }
@@ -1007,7 +1004,7 @@ fn is_neg_var_squared(arena: &Arena, expr: ExprId, var: ExprId) -> bool {
     match arena.node(expr).clone() {
         ExprNode::Neg(inner) => is_var_squared(arena, inner, var),
         ExprNode::Mul(ref children) if children.len() == 2 => {
-            let neg_one_val = num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
+            let neg_one_val = Rational::from(-1);
             let has_neg_one = children
                 .iter()
                 .any(|&c| arena.as_num(c).is_some_and(|n| *n == neg_one_val));
@@ -1347,7 +1344,7 @@ fn integrate_node_uncached(
     if let ExprNode::Pow(trig_base, trig_exp) = arena.node(expr).clone()
         && let Some(n_val) = arena.as_num(trig_exp)
     {
-        let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+        let two_r = Rational::from(2);
         if *n_val == two_r {
             // tan²(g) → sec²(g) − 1 = cos(g)^{-2} − 1
             if let ExprNode::Tan(inner) = arena.node(trig_base).clone() {
@@ -1374,7 +1371,7 @@ fn integrate_node_uncached(
     if let ExprNode::Pow(base, exp) = *arena.node(expr)
         && let Some(n) = arena.as_num(exp).cloned()
         && n.is_integer()
-        && n < Q::from_integer((-1).into())
+        && n < -1
         && matches!(arena.node(base), ExprNode::Add(_))
         && crate::base::walk::free_symbols(arena, base).len() > 1
         && let Some((slope, _)) = symbolic_linear_coeff_of(arena, base, var, var_sym)
@@ -1934,10 +1931,10 @@ fn integrate_node_uncached(
                 && real_on_reals(arena, g, var_sym)
                 && let Some(n_val) = arena.as_num(exp).cloned()
                 && n_val.is_integer()
-                && n_val >= num_rational::Ratio::from_integer(2.into())
+                && n_val >= 2
             {
-                let n_int = n_val.to_integer();
-                let n_is_even = (&n_int % num_bigint::BigInt::from(2)).is_zero();
+                let n_int = n_val.trunc();
+                let n_is_even = (&n_int % Integer::from(2)).is_zero();
                 let rewritten = if n_is_even {
                     arena.pow(g, exp)
                 } else {
@@ -1959,13 +1956,13 @@ fn integrate_node_uncached(
                 // ∫ x^n dx
                 if let Some(n) = arena.as_num(exp) {
                     let n = n.clone();
-                    if n == num_rational::Ratio::from_integer((-1).into()) {
+                    if n == -1 {
                         // ∫ x^(-1) dx = ln(|x|)
                         let abs_x = arena.abs(var);
                         return arena.ln(abs_x);
                     }
                     // ∫ x^n dx = x^(n+1) / (n+1) for n ≠ -1
-                    let one = num_rational::Ratio::<num_bigint::BigInt>::one();
+                    let one = Rational::one();
                     let n_plus_1 = &n + &one;
                     let n_plus_1_id = {
                         let nid = arena.intern_num(n_plus_1.clone());
@@ -2009,11 +2006,9 @@ fn integrate_node_uncached(
             if let ExprNode::Tan(inner) = arena.node(base).clone()
                 && let Some(n_val) = arena.as_num(exp).cloned()
                 && n_val.is_integer()
-                && n_val >= num_rational::Ratio::from_integer(3.into())
-                && n_val <= num_rational::Ratio::from_integer(12.into())
+                && (3..=12).contains(&n_val)
             {
-                let n_minus_2 =
-                    arena.num_ratio(&n_val - &num_rational::Ratio::from_integer(2.into()));
+                let n_minus_2 = arena.num_ratio(&n_val - &Rational::from(2));
                 let tan_pow = arena.pow(base, n_minus_2);
                 let cos_inner = arena.cos(inner);
                 let neg_two = arena.int(-2);
@@ -2030,8 +2025,7 @@ fn integrate_node_uncached(
             if let ExprNode::Cosh(inner) = arena.node(base).clone()
                 && let Some(e_val) = arena.as_num(exp)
             {
-                let neg_two_r =
-                    num_rational::Ratio::<num_bigint::BigInt>::from_integer((-2).into());
+                let neg_two_r = Rational::from(-2);
                 if *e_val == neg_two_r {
                     if inner == var {
                         return arena.tanh(var);
@@ -2048,8 +2042,7 @@ fn integrate_node_uncached(
             if let ExprNode::Sinh(inner) = arena.node(base).clone()
                 && let Some(e_val) = arena.as_num(exp)
             {
-                let neg_two_r =
-                    num_rational::Ratio::<num_bigint::BigInt>::from_integer((-2).into());
+                let neg_two_r = Rational::from(-2);
                 if *e_val == neg_two_r {
                     if inner == var {
                         let cosh_v = arena.cosh(var);
@@ -2080,12 +2073,12 @@ fn integrate_node_uncached(
             {
                 let n_val = n_val.clone();
                 if n_val.is_integer() && n_val.is_positive() {
-                    let n_i64: i64 = n_val.to_integer().try_into().unwrap_or(0);
+                    let n_i64: i64 = n_val.trunc().try_into().unwrap_or(0);
                     if n_i64 >= 2 {
                         let x_ln_n = arena.mul(&[var, expr]);
                         let n_id = arena.num_ratio(n_val.clone());
                         let n_minus_1 = {
-                            let v = &n_val - &num_rational::Ratio::<num_bigint::BigInt>::one();
+                            let v = &n_val - &Rational::one();
                             arena.num_ratio(v.clone())
                         };
                         let ln_x = arena.ln(var);
@@ -2108,10 +2101,10 @@ fn integrate_node_uncached(
                 && let Some(n) = arena.as_num(exp)
             {
                 let n = n.clone();
-                let neg_one = num_rational::Ratio::from_integer((-1).into());
+                let neg_one = Rational::from(-1);
                 if n != neg_one {
                     // ∫ (ax+b)^n dx = (ax+b)^(n+1) / (a*(n+1))
-                    let one = num_rational::Ratio::<num_bigint::BigInt>::one();
+                    let one = Rational::one();
                     let n_plus_1 = &n + &one;
                     let n_plus_1_id = arena.num_ratio(n_plus_1.clone());
                     let base_pow = arena.pow(base, n_plus_1_id);
@@ -2158,8 +2151,7 @@ fn integrate_node_uncached(
                 && !exp_has_var
                 && let Some(exp_val) = arena.as_num(exp)
             {
-                let neg_one_r =
-                    num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
+                let neg_one_r = Rational::from(-1);
                 if *exp_val == neg_one_r
                     && let ExprNode::Add(ref ac) = arena.node(base).clone()
                     && ac.len() == 2
@@ -2214,7 +2206,7 @@ fn integrate_node_uncached(
                 && !exp_has_var
                 && arena
                     .as_num(exp)
-                    .is_some_and(|r| r.is_positive() && *r.denom() == num_bigint::BigInt::from(2))
+                    .is_some_and(|r| r.is_positive() && *r.denom() == 2)
                 && let Some(result) = try_poly_times_half_power(arena, &[expr], var, var_sym, depth)
             {
                 return result;
@@ -2256,7 +2248,7 @@ fn integrate_node_uncached(
                 && n.is_integer()
                 && n.is_positive()
             {
-                let n_i64: i64 = n.to_integer().try_into().unwrap_or(0);
+                let n_i64: i64 = n.trunc().try_into().unwrap_or(0);
                 if (2..=10).contains(&n_i64) {
                     let expanded = crate::transforms::expand::expand(arena, expr);
                     if expanded != expr {
@@ -2283,8 +2275,7 @@ fn integrate_node_uncached(
                 && inner == var
                 && let Some(n_val) = arena.as_num(exp)
             {
-                let neg_one_r =
-                    num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
+                let neg_one_r = Rational::from(-1);
                 if *n_val == neg_one_r {
                     return arena.li(var);
                 }
@@ -2296,8 +2287,7 @@ fn integrate_node_uncached(
 
             // ── 1/(ax+b) with symbolic coefficients → ln|ax+b|/a ────
             if let Some(n_val) = arena.as_num(exp) {
-                let neg_one_r =
-                    num_rational::Ratio::<num_bigint::BigInt>::from_integer((-1).into());
+                let neg_one_r = Rational::from(-1);
                 if *n_val == neg_one_r
                     && base_has_var
                     && let Some((a_expr, _b_expr)) =
@@ -2454,8 +2444,7 @@ fn integrate_node_uncached(
                     // erf_arg = (-2a·x - b) / (2·√(-a))
                     // Note: -2a is positive since a < 0
                     let neg_two_a = {
-                        let two_r =
-                            num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+                        let two_r = Rational::from(2);
                         let val = -two_r * a_coeff;
                         arena.num_ratio(val.clone())
                     };
@@ -2495,8 +2484,7 @@ fn integrate_node_uncached(
                     };
 
                     let two_a = {
-                        let two_r =
-                            num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+                        let two_r = Rational::from(2);
                         let val = two_r * a_coeff;
                         arena.num_ratio(val.clone())
                     };
@@ -2903,7 +2891,7 @@ fn is_polynomial_in(arena: &Arena, expr: ExprId, var: ExprId, var_sym: SymbolId)
                 Some(r)
                     if r.is_integer()
                         && !r.is_negative()
-                        && (*base == var || *r <= Q::from_integer(MAX_POLYNOMIAL_POWER.into())) =>
+                        && (*base == var || *r <= MAX_POLYNOMIAL_POWER) =>
                 {
                     stack.push(*base);
                 }
@@ -2926,7 +2914,7 @@ fn is_polynomial_in(arena: &Arena, expr: ExprId, var: ExprId, var_sym: SymbolId)
 const MAX_POLYNOMIAL_POWER: i64 = 16;
 
 /// Check if `expr` is a linear function of `var` with **numeric** coefficients.
-/// Returns `Some(a)` (the leading coefficient as `Ratio<BigInt>`) if linear, `None` otherwise.
+/// Returns `Some(a)` (the leading coefficient as `Rational`) if linear, `None` otherwise.
 #[allow(dead_code)]
 fn linear_coeff_of(arena: &Arena, expr: ExprId, _var: ExprId, _var_sym: SymbolId) -> Option<Q> {
     // Try to convert to polynomial in var.
@@ -3242,7 +3230,7 @@ fn symbolic_quadratic_coeffs_of_terms(
             && base == var
         {
             if let Some(e) = arena.as_num(exp)
-                && *e == num_rational::Ratio::from_integer(2.into())
+                && *e == 2
             {
                 x2_terms.push(arena.one);
                 continue;
@@ -3268,11 +3256,9 @@ fn symbolic_quadratic_coeffs_of_terms(
                     if base == var {
                         {
                             let e = arena.as_num(exp)?;
-                            if *e == num_rational::Ratio::from_integer(2.into()) {
+                            if *e == 2 {
                                 has_var_sq = true;
-                            } else if e.is_integer()
-                                && *e > num_rational::Ratio::from_integer(2.into())
-                            {
+                            } else if e.is_integer() && *e > 2 {
                                 return None; // var³ or higher
                             } else {
                                 // fractional power of var — not polynomial

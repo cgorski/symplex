@@ -1,6 +1,7 @@
 //! Special functions (0.2): Si, Ci, Ei, li, ζ, ψ, ψ⁽ⁿ⁾, δᵢⱼ (part of [`eval`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Special functions (0.2): Si, Ci, Ei, li, ζ, ψ, ψ⁽ⁿ⁾, δᵢⱼ
@@ -226,7 +227,7 @@ pub(crate) fn eval_zeta(arena: &mut Arena, s: ExprId) -> Option<ExprId> {
     if !r.is_integer() {
         return None;
     }
-    let n: i64 = r.to_integer().try_into().ok()?;
+    let n: i64 = r.trunc().try_into().ok()?;
     if n == 1 {
         return Some(arena.complex_infinity);
     }
@@ -242,19 +243,19 @@ pub(crate) fn eval_zeta(arena: &mut Arena, s: ExprId) -> Option<ExprId> {
         // Within the digit guard of `B_{m+1}` (`zeta(−10^5)` ran the
         // quadratic rational recurrence for minutes).
         let b = exact_bernoulli(arena, m as u64 + 1)?;
-        let val = -b / Ratio::from_integer(BigInt::from(m as i64 + 1));
+        let val = -b / Rational::from(m as i64 + 1);
         return guarded_num(arena, val);
     }
     if n % 2 == 0 && n <= MAX_EXACT_ZETA_EVEN {
         // ζ(2k) = |B_{2k}| · 2^{2k−1} · π^{2k} / (2k)!
         let two_k = n as usize;
         let b = crate::base::bernoulli::bernoulli(two_k).abs();
-        let mut fact = BigInt::from(1);
+        let mut fact = Integer::from(1);
         for i in 2..=two_k {
-            fact *= BigInt::from(i as u64);
+            fact *= Integer::from(i as u64);
         }
-        let pow2 = BigInt::from(1) << (two_k - 1);
-        let coeff = b * Ratio::from_integer(pow2) / Ratio::from_integer(fact);
+        let pow2 = Integer::from(1) << (two_k - 1);
+        let coeff = b * Rational::from(pow2) / Rational::from(fact);
         let nid = arena.intern_num(coeff);
         let coeff_id = arena.intern(ExprNode::Num(nid));
         let exp_id = arena.int(n);
@@ -275,7 +276,7 @@ const MAX_POLYGAMMA_CANCEL_BITS: f64 = 200.0;
 
 /// `n!` as a rational.
 pub(super) fn factorial_ratio(n: usize) -> Q {
-    Ratio::from_integer(crate::base::combinatorics::factorial(n as u64))
+    Rational::from(crate::base::combinatorics::factorial(n as u64))
 }
 
 /// Exact values of the digamma function:
@@ -283,9 +284,9 @@ pub(super) fn factorial_ratio(n: usize) -> Q {
 /// `ψ(m + 1/2) = ψ(1/2) + Σ_{k<m} 1/(k + 1/2)`, poles at non-positive integers.
 pub(crate) fn eval_digamma(arena: &mut Arena, x: ExprId) -> Option<ExprId> {
     let r = arena.as_num(x)?.clone();
-    let two = BigInt::from(2);
+    let two = Integer::from(2);
     if r.is_integer() {
-        let m: i64 = r.to_integer().try_into().ok()?;
+        let m: i64 = r.trunc().try_into().ok()?;
         if m <= 0 {
             return Some(arena.complex_infinity);
         }
@@ -293,9 +294,9 @@ pub(crate) fn eval_digamma(arena: &mut Arena, x: ExprId) -> Option<ExprId> {
             return None;
         }
         // ψ(m) = −γ + H_{m−1}
-        let mut h = Ratio::<BigInt>::zero();
+        let mut h = Rational::zero();
         for k in 1..m {
-            h += Ratio::new(BigInt::from(1), BigInt::from(k));
+            h += Rational::from_parts(Integer::from(1), Integer::from(k));
         }
         let neg_gamma = arena.neg(arena.euler_gamma);
         let nid = arena.intern_num(h);
@@ -304,7 +305,7 @@ pub(crate) fn eval_digamma(arena: &mut Arena, x: ExprId) -> Option<ExprId> {
     }
     if *r.denom() == two {
         // x = m + 1/2 with m = floor(x)
-        let m: i64 = r.floor().to_integer().try_into().ok()?;
+        let m: i64 = r.floor().try_into().ok()?;
         if !(0..=MAX_POLYGAMMA_SHIFT).contains(&m) {
             return None;
         }
@@ -315,9 +316,9 @@ pub(crate) fn eval_digamma(arena: &mut Arena, x: ExprId) -> Option<ExprId> {
         let neg_two = arena.int(-2);
         let neg_two_ln2 = arena.mul(&[neg_two, ln2]);
         // Σ_{k=0}^{m−1} 1/(k + 1/2) = Σ 2/(2k+1)
-        let mut h = Ratio::<BigInt>::zero();
+        let mut h = Rational::zero();
         for k in 0..m {
-            h += Ratio::new(BigInt::from(2), BigInt::from(2 * k + 1));
+            h += Rational::from_parts(Integer::from(2), Integer::from(2 * k + 1));
         }
         let nid = arena.intern_num(h);
         let h_id = arena.intern(ExprNode::Num(nid));
@@ -355,7 +356,7 @@ pub(crate) fn eval_polygamma(arena: &mut Arena, n: ExprId, x: ExprId) -> Option<
     {
         return Some(arena.zero);
     }
-    let n_usize: usize = nr.to_integer().try_into().ok()?;
+    let n_usize: usize = nr.trunc().try_into().ok()?;
     let xr = arena.as_num(x)?.clone();
     if xr.is_integer() && !xr.is_positive() {
         return Some(arena.complex_infinity);
@@ -363,9 +364,9 @@ pub(crate) fn eval_polygamma(arena: &mut Arena, n: ExprId, x: ExprId) -> Option<
     // The shift to the base point: m − 1 terms 1/k^{n+1} (integer x = m) or
     // m terms 2^{n+1}/(2k+1)^{n+1} (x = m + 1/2); anything else stays
     // symbolic (and n! is not computed for it).
-    let half = *xr.denom() == BigInt::from(2);
+    let half = *xr.denom() == 2;
     let m: i64 = if xr.is_integer() || half {
-        xr.floor().to_integer().try_into().ok()?
+        xr.floor().try_into().ok()?
     } else {
         return None;
     };
@@ -396,36 +397,35 @@ pub(crate) fn eval_polygamma(arena: &mut Arena, n: ExprId, x: ExprId) -> Option<
 
     if xr.is_integer() {
         // ψ⁽ⁿ⁾(m) = ψ⁽ⁿ⁾(1) + (−1)ⁿ n! Σ_{k=1}^{m−1} 1/k^{n+1}
-        let base_coeff = &n_fact * Ratio::from_integer(BigInt::from(sign));
+        let base_coeff = &n_fact * Rational::from(sign);
         let nid = arena.intern_num(base_coeff);
         let base_coeff_id = arena.intern(ExprNode::Num(nid));
         let base = arena.mul(&[base_coeff_id, zeta_np1]);
-        let mut shift = Ratio::<BigInt>::zero();
+        let mut shift = Rational::zero();
         for k in 1..m {
-            let kp = BigInt::from(k).pow((n_usize + 1) as u32);
-            shift += Ratio::new(BigInt::from(1), kp);
+            let kp = Integer::from(k).pow((n_usize + 1) as u32);
+            shift += Rational::from_parts(Integer::from(1), kp);
         }
-        let shift = shift * &n_fact * Ratio::from_integer(BigInt::from(-sign));
+        let shift = shift * &n_fact * Rational::from(-sign);
         let nid = arena.intern_num(shift);
         let shift_id = arena.intern(ExprNode::Num(nid));
         return Some(arena.add(&[base, shift_id]));
     }
     if half {
         // ψ⁽ⁿ⁾(1/2) = (−1)^{n+1} n! (2^{n+1} − 1) ζ(n+1)
-        let two_pow = (BigInt::from(1) << (n_usize + 1)) - BigInt::from(1);
-        let base_coeff =
-            &n_fact * Ratio::from_integer(two_pow) * Ratio::from_integer(BigInt::from(sign));
+        let two_pow = (Integer::from(1) << (n_usize + 1)) - Integer::from(1);
+        let base_coeff = &n_fact * Rational::from(two_pow) * Rational::from(sign);
         let nid = arena.intern_num(base_coeff);
         let base_coeff_id = arena.intern(ExprNode::Num(nid));
         let base = arena.mul(&[base_coeff_id, zeta_np1]);
         // shift: (−1)ⁿ n! Σ_{k=0}^{m−1} 1/(k+1/2)^{n+1} = (−1)ⁿ n! Σ 2^{n+1}/(2k+1)^{n+1}
-        let mut shift = Ratio::<BigInt>::zero();
+        let mut shift = Rational::zero();
         for k in 0..m {
-            let denom = BigInt::from(2 * k + 1).pow((n_usize + 1) as u32);
-            let numer = BigInt::from(1) << (n_usize + 1);
-            shift += Ratio::new(numer, denom);
+            let denom = Integer::from(2 * k + 1).pow((n_usize + 1) as u32);
+            let numer = Integer::from(1) << (n_usize + 1);
+            shift += Rational::from_parts(numer, denom);
         }
-        let shift = shift * &n_fact * Ratio::from_integer(BigInt::from(-sign));
+        let shift = shift * &n_fact * Rational::from(-sign);
         let nid = arena.intern_num(shift);
         let shift_id = arena.intern(ExprNode::Num(nid));
         return Some(arena.add(&[base, shift_id]));

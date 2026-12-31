@@ -4,6 +4,7 @@
 //! the per-module test files).
 
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::aggregation::{
     DawidSkeneOpts, LabelTable, dawid_skene, majority_votes, worker_accuracy,
@@ -12,7 +13,8 @@ use symplex::stats::agreement::{
     IccForm, Level, RatingTable, cohen_kappa, fleiss_kappa_ratings, icc, kendall_w,
     krippendorff_alpha, percent_agreement,
 };
-use symplex::stats::data::{self, Ddof, Q, QuantileMethod};
+use symplex::stats::data;
+use symplex::stats::data::{Ddof, QuantileMethod};
 use symplex::stats::estimation::{IntervalMethod, proportion_interval};
 use symplex::stats::hypothesis::{
     Alternative, RankMethod, benjamini_hochberg, binomial_test, chi_square_independence, cohens_d,
@@ -38,8 +40,8 @@ fn ratings() -> RatingTable {
 fn agreement_walkthrough() {
     let table = ratings();
     // Two raters (columns 0 and 1) on the items both rated.
-    let a: Vec<Q> = data::from_i64(&[0, 1, 2, 0, 1, 2, 0, 1]);
-    let b: Vec<Q> = data::from_i64(&[0, 1, 2, 1, 1, 1, 0, 2]);
+    let a: Vec<Rational> = data::from_i64(&[0, 1, 2, 0, 1, 2, 0, 1]);
+    let b: Vec<Rational> = data::from_i64(&[0, 1, 2, 1, 1, 1, 0, 2]);
     assert_eq!(percent_agreement(&a, &b).unwrap(), q(5, 8));
     let kappa = cohen_kappa(&a, &b).unwrap();
     // statsmodels cohens_kappa(confusion) — see v13_agreement.rs for the

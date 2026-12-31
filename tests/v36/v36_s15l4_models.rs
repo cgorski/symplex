@@ -3,6 +3,7 @@
 
 #![allow(unused_imports)]
 use symplex::linprog::q;
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::anova::tukey_hsd;
 use symplex::stats::cox::{CoxOpts, cox_ph};
@@ -18,19 +19,19 @@ fn close(actual: f64, expected: f64, rel: f64, label: &str) {
 }
 
 /// `2^e` as an exact rational.
-fn pow2(e: i32) -> Q {
-    let one = Q::from_integer(1.into());
-    let base = Q::from_integer(2.into());
+fn pow2(e: i32) -> Rational {
+    let one = Rational::from(1);
+    let base = Rational::from(2);
     (0..e.unsigned_abs()).fold(one, |acc, _| if e >= 0 { acc * &base } else { acc / &base })
 }
 
 /// The documented example fit, its response scaled by `s`.
-fn scaled_fit(s: &Q) -> Result<Ols, SymplexError> {
-    let x: Vec<Vec<Q>> = from_i64(&[1, 2, 3, 4, 5, 6, 7])
+fn scaled_fit(s: &Rational) -> Result<Ols, SymplexError> {
+    let x: Vec<Vec<Rational>> = from_i64(&[1, 2, 3, 4, 5, 6, 7])
         .into_iter()
         .map(|v| vec![v])
         .collect();
-    let y: Vec<Q> = from_i64(&[2, 3, 5, 4, 6, 8, 9])
+    let y: Vec<Rational> = from_i64(&[2, 3, 5, 4, 6, 8, 9])
         .into_iter()
         .map(|v| v * s)
         .collect();
@@ -102,7 +103,7 @@ fn ols_interval_beyond_the_f64_range_is_refused() -> Result<(), SymplexError> {
 #[test]
 fn tukey_intervals_keep_their_width_for_tiny_data() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let groups = |s: &Q| -> Vec<Vec<Q>> {
+    let groups = |s: &Rational| -> Vec<Vec<Rational>> {
         [
             &[6, 8, 4, 5, 3, 4][..],
             &[8, 12, 9, 11, 6, 8],
@@ -171,14 +172,14 @@ fn ols_is_exact_for_a_nearly_collinear_design_where_statsmodels_is_not() -> Resu
 {
     let s = [1, -1, -1, 1, 1, -1, 1, -1, -1, 1];
     let eps = pow2(-40);
-    let x: Vec<Vec<Q>> = (0..10)
+    let x: Vec<Vec<Rational>> = (0..10)
         .map(|i| {
             let x1 = q(i + 1, 2);
-            let x2 = &x1 + &eps * Q::from_integer(s[i as usize].into());
+            let x2 = &x1 + &eps * Rational::from(s[i as usize]);
             vec![x1, x2]
         })
         .collect();
-    let y: Vec<Q> = [2, 5, 4, 9, 8, 11, 14, 13, 16, 19]
+    let y: Vec<Rational> = [2, 5, 4, 9, 8, 11, 14, 13, 16, 19]
         .iter()
         .map(|&v| q(v, 2))
         .collect();

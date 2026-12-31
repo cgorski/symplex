@@ -12,9 +12,6 @@
 //! - counts are `usize`; data are `&[Q]`; a `ctx: &Context` is passed
 //!   exactly when an `Ex` is built from non-`Ex` inputs.
 
-use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive};
-
 use super::data::Q;
 use super::family::Distribution;
 use super::numdist;
@@ -28,28 +25,28 @@ use crate::output::codegen::numeric_rt::erfc;
 
 /// `n` as an exact rational.
 pub(crate) fn qi(n: i64) -> Q {
-    Q::from_integer(BigInt::from(n))
+    Q::from(n)
 }
 
-/// `n` as an exact rational (no overflow: `BigInt`).
+/// `n` as an exact rational (no overflow: `Integer`).
 pub(crate) fn qu(n: usize) -> Q {
-    Q::from_integer(BigInt::from(n))
+    Q::from(n)
 }
 
 /// A rational as an expression in `ctx`.
 pub(crate) fn ex(ctx: &Context, q: &Q) -> Ex {
-    ctx.from_ratio(q.clone())
+    ctx.from_rational(q.clone())
 }
 
 /// A count as an expression in `ctx` (no overflow).
 pub(crate) fn ex_usize(ctx: &Context, n: usize) -> Ex {
-    ctx.from_bigint(BigInt::from(n))
+    ctx.from_integer(Integer::from(n))
 }
 
 /// The nearest `f64` to a rational (`Ratio::to_f64`, which scales rather
 /// than dividing two possibly-overflowing conversions).
 pub(crate) fn q_to_f64(q: &Q) -> f64 {
-    q.to_f64().unwrap_or(f64::NAN)
+    q.to_f64()
 }
 
 // ── Argument checks (one wording each) ──────────────────────────────────
@@ -162,6 +159,7 @@ pub(crate) fn f_sf_rational(ctx: &Context, d1: &Q, d2: &Q, f: &Q) -> Ex {
 //
 // The `f64` kernel lives in `numdist`; these are the names the data
 // modules import: `Φ` and `1 − Φ` (`φ` is `numdist::norm::pdf`).
+use crate::num::Integer;
 pub(crate) use numdist::norm::{cdf as norm_cdf, sf as norm_sf};
 
 /// `P(|Z| ≥ |z|) = erfc(|z|/√2)`.

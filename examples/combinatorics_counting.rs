@@ -13,8 +13,8 @@
 //!
 //! Run with: `cargo run --example combinatorics_counting`
 
-use num_bigint::BigInt;
 use symplex::combinatorics::*;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 fn main() {
@@ -34,7 +34,7 @@ fn main() {
     // If the groups are LABELED (e.g., Team A, B, C), multiply by 3! = 6
     println!(
         "  Into 3 LABELED teams:     S(8,3)·3! = {}",
-        &ways * BigInt::from(6)
+        &ways * Integer::from(6)
     );
 
     // More examples
@@ -47,7 +47,7 @@ fn main() {
     let n = 20;
     let s = stirling2(n, 2).unwrap();
     println!("\n  S({n}, 2) = 2^{} - 1 = {s}", n - 1);
-    assert_eq!(s, BigInt::from(2u64.pow(19) - 1));
+    assert_eq!(s, Integer::from(2u64.pow(19) - 1));
 
     // ── 2. Permutations by cycle structure ──────────────────────────
     //
@@ -60,19 +60,19 @@ fn main() {
 
     for k in 1..=6u64 {
         let s = stirling1(6, k).unwrap();
-        let abs_s = if s < BigInt::from(0) { -&s } else { s.clone() };
+        let abs_s = if s < 0 { -&s } else { s.clone() };
         println!("  Perms of 6 elements with {k} cycle(s): |s(6,{k})| = {abs_s:>5}  (signed: {s})");
     }
 
     // The unsigned values should sum to 6! = 720
-    let total: BigInt = (1..=6u64)
+    let total: Integer = (1..=6u64)
         .map(|k| {
             let s = stirling1(6, k).unwrap();
-            if s < BigInt::from(0) { -s } else { s }
+            if s < 0 { -s } else { s }
         })
         .sum();
     println!("  Sum = {total} (should be 6! = 720)");
-    assert_eq!(total, BigInt::from(720));
+    assert_eq!(total, Integer::from(720));
 
     // ── 3. Counting anagrams (multinomial coefficients) ─────────────
     //
@@ -87,24 +87,24 @@ fn main() {
     println!("  MISSISSIPPI: 11!/(1!·4!·4!·2!) = {mississippi}");
     // Verify: 11! = 39916800, 1!·4!·4!·2! = 1·24·24·2 = 1152
     // 39916800 / 1152 = 34650
-    assert_eq!(mississippi, BigInt::from(34650));
+    assert_eq!(mississippi, Integer::from(34650));
 
     // ABRACADABRA: A×5, B×2, R×2, C×1, D×1
     let abracadabra = multinomial(11, &[5, 2, 2, 1, 1]).unwrap();
     println!("  ABRACADABRA: 11!/(5!·2!·2!·1!·1!) = {abracadabra}");
-    assert_eq!(abracadabra, BigInt::from(83160));
+    assert_eq!(abracadabra, Integer::from(83160));
 
     // Simpler: BANANA has B×1, A×3, N×2 → 6!/(1!·3!·2!) = 60
     let banana = multinomial(6, &[1, 3, 2]).unwrap();
     println!("  BANANA:      6!/(1!·3!·2!) = {banana}");
-    assert_eq!(banana, BigInt::from(60));
+    assert_eq!(banana, Integer::from(60));
 
     // Dice: ways to roll 12 dice and get each face at least once,
     // then 6 specific additional faces: multinomial(12, [2,2,2,2,2,2])
     let dice = multinomial(12, &[2, 2, 2, 2, 2, 2]).unwrap();
     println!("  12 dice, each face exactly 2×: 12!/(2!)⁶ = {dice}");
     // 479001600 / 64 = 7484400
-    assert_eq!(dice, BigInt::from(7484400));
+    assert_eq!(dice, Integer::from(7484400));
 
     // ── 4. Integer partitions ───────────────────────────────────────
     //
@@ -122,7 +122,7 @@ fn main() {
     // Fun fact: p(100) = 190,569,292 — almost 200 million ways
     // to write 100 as a sum of positive integers!
     let p100 = partition_count(100).unwrap();
-    assert_eq!(p100, BigInt::from(190569292));
+    assert_eq!(p100, Integer::from(190569292));
 
     // p(200) is much larger
     let p200 = partition_count(200).unwrap();
@@ -138,15 +138,15 @@ fn main() {
 
     let bell_numbers = [1, 1, 2, 5, 15, 52, 203, 877, 4140, 21147, 115975];
     for (n, &expected_bell) in bell_numbers.iter().enumerate() {
-        let computed: BigInt = (0..=n)
+        let computed: Integer = (0..=n)
             .map(|k| stirling2(n as u64, k as u64).unwrap())
             .sum();
-        let ok = computed == BigInt::from(expected_bell);
+        let ok = computed == expected_bell;
         println!(
             "  B({n:>2}) = Σ S({n},k) = {computed:>8} (expected {expected_bell:>8}) {}",
             if ok { "✓" } else { "✗" }
         );
-        assert_eq!(computed, BigInt::from(expected_bell));
+        assert_eq!(computed, Integer::from(expected_bell));
     }
 
     // ── 6. Stirling orthogonality ───────────────────────────────────
@@ -160,11 +160,11 @@ fn main() {
     let mut all_ok = true;
     for n in 0..size {
         for k in 0..size {
-            let sum: BigInt = (0..size)
+            let sum: Integer = (0..size)
                 .map(|j| stirling1(n, j).unwrap() * stirling2(j, k).unwrap())
                 .sum();
             let expected = if n == k { 1 } else { 0 };
-            if sum != BigInt::from(expected) {
+            if sum != expected {
                 println!("  FAIL: n={n}, k={k}: got {sum}, expected {expected}");
                 all_ok = false;
             }

@@ -20,6 +20,7 @@ use crate::base::errors::SymplexError;
 use crate::base::node::ExprId;
 use crate::base::truth::Truth;
 use crate::domains::matrix::Matrix;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Zero-form conversion
@@ -680,7 +681,7 @@ impl Evaluator {
 
 /// Exact rational literal for an `f64` (dyadic), in the context of `like`.
 fn float_to_ex(like: &Ex, x: f64) -> Result<Ex, SymplexError> {
-    let r = num_rational::Ratio::<num_bigint::BigInt>::from_float(x).ok_or_else(|| {
+    let r = Rational::from_f64_exact(x).ok_or_else(|| {
         SymplexError::computation_failed(
             "solve_numeric_system",
             format!("non-finite value {x} encountered"),
@@ -1410,11 +1411,7 @@ fn translated_family(
     // `φᵢ(1)` and its derivatives (`ln 1 = 0`) instead of `cos(ln(1/3))`, …
     // (the fourth-order `x⁴y⁗ + 2x³y‴ − 2xy′ + 4y = 0` with conditions at
     // `1/3` took 7 s).
-    if x0
-        .as_rational()
-        .is_some_and(|q| num_traits::Signed::is_positive(&q))
-        && is_cauchy_euler(ode, func, var)
-    {
+    if x0.as_rational().is_some_and(|q| q.is_positive()) && is_cauchy_euler(ode, func, var) {
         let scale = var / x0;
         let mut scaled = particular;
         for (c, phi) in present.iter().zip(&modes) {

@@ -15,18 +15,17 @@
 use std::time::Duration;
 
 use symplex::control::{is_routh_stable, routh_array};
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
 use symplex::prelude::*;
 use symplex::quaternion::{EulerConvention, Quaternion};
 use symplex::rsolve::{rsolve_first_order, rsolve_linear};
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 fn q(p: i64, d: i64) -> Q {
-    Q::new(BigInt::from(p), BigInt::from(d))
+    Q::new(Integer::from(p), Integer::from(d)).unwrap()
 }
 
 /// `|v − expected| ≤ tol·max(1, |expected|)` for the value of `e`.
@@ -232,7 +231,7 @@ fn partial_initial_values_over_a_cubic_and_a_gaussian_factor() {
         q(3, 1),
         q(1, 1),
     ];
-    let coeffs: Vec<Ex> = c.iter().map(|v| ctx.from_ratio(v.clone())).collect();
+    let coeffs: Vec<Ex> = c.iter().map(|v| ctx.from_rational(v.clone())).collect();
     let ics = [0i64, -1, 1, 1, -2, 2];
     let init: Vec<Ex> = ics.iter().map(|&v| ctx.int(v)).collect();
     let sol = assert_fast!(

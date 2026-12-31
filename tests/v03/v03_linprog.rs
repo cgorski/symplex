@@ -9,18 +9,16 @@
 
 use std::time::{Duration, Instant};
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
 use proptest::prelude::*;
 use symplex::linprog::{
-    Budget, Feasibility, LpProblem, LpSolution, LpStatus, Objective, Q, feasible_nonneg,
+    Budget, Feasibility, LpProblem, LpSolution, LpStatus, Objective, feasible_nonneg,
     feasible_nonneg_certified, linprog, linprog_matrix, nonneg_combination, q, qi,
 };
 use symplex::matrix::Matrix;
 use symplex::prelude::*;
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Test-side problem description + exact certificate checking
@@ -36,49 +34,49 @@ enum Rel {
 #[derive(Clone, Debug)]
 struct Spec {
     maximize: bool,
-    c: Vec<Q>,
-    rows: Vec<(Vec<Q>, Rel, Q)>,
-    bounds: Vec<(Option<Q>, Option<Q>)>,
+    c: Vec<Rational>,
+    rows: Vec<(Vec<Rational>, Rel, Rational)>,
+    bounds: Vec<(Option<Rational>, Option<Rational>)>,
 }
 
-fn dot(a: &[Q], b: &[Q]) -> Q {
+fn dot(a: &[Rational], b: &[Rational]) -> Rational {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 impl Spec {
-    fn min(c: Vec<Q>) -> Self {
+    fn min(c: Vec<Rational>) -> Self {
         let n = c.len();
         Spec {
             maximize: false,
             c,
             rows: Vec::new(),
-            bounds: vec![(Some(Q::zero()), None); n],
+            bounds: vec![(Some(Rational::zero()), None); n],
         }
     }
 
-    fn max(c: Vec<Q>) -> Self {
+    fn max(c: Vec<Rational>) -> Self {
         Spec {
             maximize: true,
             ..Spec::min(c)
         }
     }
 
-    fn le(mut self, row: Vec<Q>, rhs: Q) -> Self {
+    fn le(mut self, row: Vec<Rational>, rhs: Rational) -> Self {
         self.rows.push((row, Rel::Le, rhs));
         self
     }
 
-    fn ge(mut self, row: Vec<Q>, rhs: Q) -> Self {
+    fn ge(mut self, row: Vec<Rational>, rhs: Rational) -> Self {
         self.rows.push((row, Rel::Ge, rhs));
         self
     }
 
-    fn eq(mut self, row: Vec<Q>, rhs: Q) -> Self {
+    fn eq(mut self, row: Vec<Rational>, rhs: Rational) -> Self {
         self.rows.push((row, Rel::Eq, rhs));
         self
     }
 
-    fn bounds(mut self, j: usize, lo: Option<Q>, hi: Option<Q>) -> Self {
+    fn bounds(mut self, j: usize, lo: Option<Rational>, hi: Option<Rational>) -> Self {
         self.bounds[j] = (lo, hi);
         self
     }
@@ -128,7 +126,7 @@ impl Spec {
         sol
     }
 
-    fn is_feasible(&self, x: &[Q]) -> bool {
+    fn is_feasible(&self, x: &[Rational]) -> bool {
         if x.len() != self.c.len() {
             return false;
         }
@@ -168,10 +166,10 @@ impl Spec {
 
         // Work in minimisation form: c' = dir·c, y' = dir·y.
         let dir = if self.maximize { qi(-1) } else { qi(1) };
-        let cp: Vec<Q> = self.c.iter().map(|v| v * &dir).collect();
-        let yp: Vec<Q> = y.iter().map(|v| v * &dir).collect();
+        let cp: Vec<Rational> = self.c.iter().map(|v| v * &dir).collect();
+        let yp: Vec<Rational> = y.iter().map(|v| v * &dir).collect();
 
-        let mut rhs_total = Q::zero();
+        let mut rhs_total = Rational::zero();
         for (i, (row, rel, rhs)) in self.rows.iter().enumerate() {
             match rel {
                 Rel::Le => assert!(
@@ -197,9 +195,9 @@ impl Spec {
 
         // Reduced costs r' = c' − Aᵀy'.
         let n = self.c.len();
-        let mut bound_total = Q::zero();
+        let mut bound_total = Rational::zero();
         for j in 0..n {
-            let aty: Q = self
+            let aty: Rational = self
                 .rows
                 .iter()
                 .zip(&yp)
@@ -239,9 +237,9 @@ impl Spec {
     }
 
     /// Verify the documented Farkas inequality.
-    fn check_farkas(&self, y: &[Q]) {
+    fn check_farkas(&self, y: &[Rational]) {
         assert_eq!(y.len(), self.rows.len(), "farkas length");
-        let mut ytb = Q::zero();
+        let mut ytb = Rational::zero();
         for (i, (_, rel, rhs)) in self.rows.iter().enumerate() {
             match rel {
                 Rel::Le => assert!(
@@ -259,9 +257,9 @@ impl Spec {
             ytb += &y[i] * rhs;
         }
         let n = self.c.len();
-        let mut inf_total = Q::zero();
+        let mut inf_total = Rational::zero();
         for j in 0..n {
-            let g: Q = self
+            let g: Rational = self
                 .rows
                 .iter()
                 .zip(y)
@@ -291,7 +289,7 @@ impl Spec {
     fn check_unbounded(&self) {
         let feas = Spec {
             maximize: false,
-            c: vec![Q::zero(); self.c.len()],
+            c: vec![Rational::zero(); self.c.len()],
             rows: self.rows.clone(),
             bounds: self.bounds.clone(),
         }
@@ -307,7 +305,7 @@ impl Spec {
         let reach: i64 = feas
             .x
             .iter()
-            .map(|v| (v.abs().ceil().to_integer()).try_into().unwrap_or(i64::MAX))
+            .map(|v| (v.abs().ceil()).try_into().unwrap_or(i64::MAX))
             .max()
             .unwrap_or(0);
         let base = reach.max(50);
@@ -809,7 +807,7 @@ fn duality_primal_equals_dual_objective_on_five_problems() {
         let sol = s.solve_checked();
         assert_eq!(sol.status, LpStatus::Optimal, "problem {k}");
         // Default bounds x ≥ 0 and rⱼxⱼ = 0 ⇒ cᵀx = yᵀb exactly.
-        let ytb: Q = s
+        let ytb: Rational = s
             .rows
             .iter()
             .zip(&sol.duals)
@@ -848,7 +846,7 @@ fn maximize_equals_negated_minimize_of_negated_objective() {
         assert_eq!(a.x, b.x);
         assert_eq!(a.objective.as_ref().map(|v| -v), b.objective);
         // Shadow prices flip sign with the objective.
-        let neg: Vec<Q> = b.duals.iter().map(|v| -v).collect();
+        let neg: Vec<Rational> = b.duals.iter().map(|v| -v).collect();
         assert_eq!(a.duals, neg);
     }
 }
@@ -1110,11 +1108,11 @@ fn nonnegative_combination_impossible_gives_separating_hyperplane() {
     // Separating hyperplane: yᵀvᵢ ≥ 0 for every generator, yᵀ·target < 0.
     let rows = a.to_rational_rows().unwrap();
     for j in 0..3 {
-        let g: Q = rows.iter().zip(&y).map(|(row, yi)| &row[j] * yi).sum();
+        let g: Rational = rows.iter().zip(&y).map(|(row, yi)| &row[j] * yi).sum();
         assert!(!g.is_negative(), "generator {j}");
     }
     let t = target.to_rational_rows().unwrap();
-    let ytb: Q = t.iter().zip(&y).map(|(row, yi)| &row[0] * yi).sum();
+    let ytb: Rational = t.iter().zip(&y).map(|(row, yi)| &row[0] * yi).sum();
     assert!(ytb.is_negative());
 }
 
@@ -1124,8 +1122,8 @@ fn nonnegative_combination_impossible_gives_separating_hyperplane() {
 
 #[test]
 fn q_and_qi_constructors() {
-    assert_eq!(q(6, 4), Ratio::new(BigInt::from(3), BigInt::from(2)));
-    assert_eq!(qi(-7), Ratio::from_integer(BigInt::from(-7)));
+    assert_eq!(q(6, 4), Rational::new(3, 2).unwrap());
+    assert_eq!(qi(-7), Rational::from(-7));
     assert_eq!(q(-1, -2), q(1, 2));
 }
 
@@ -1430,11 +1428,11 @@ fn feasible_nonneg_certified_agrees_with_feasible_nonneg_and_certifies() {
     };
     assert_eq!(y.len(), 2);
     for j in 0..2 {
-        let g: Q = a.iter().zip(&y).map(|(row, yi)| &row[j] * yi).sum();
-        assert!(g >= Q::zero(), "(Aᵀy)_{j} = {g}");
+        let g: Rational = a.iter().zip(&y).map(|(row, yi)| &row[j] * yi).sum();
+        assert!(g >= Rational::zero(), "(Aᵀy)_{j} = {g}");
     }
-    let yb: Q = y.iter().zip(&b).map(|(u, v)| u * v).sum();
-    assert!(yb < Q::zero(), "yᵀb = {yb}");
+    let yb: Rational = y.iter().zip(&b).map(|(u, v)| u * v).sum();
+    assert!(yb < Rational::zero(), "yᵀb = {yb}");
 }
 
 #[test]
@@ -1450,9 +1448,9 @@ fn nonneg_combination_is_cone_membership_by_columns() {
     match nonneg_combination(&cone, &[qi(-1), qi(1)]).unwrap() {
         Feasibility::Infeasible { farkas: Some(y) } => {
             for v in &cone {
-                assert!(dot(&y, v) >= Q::zero());
+                assert!(dot(&y, v) >= Rational::zero());
             }
-            assert!(dot(&y, &[qi(-1), qi(1)]) < Q::zero());
+            assert!(dot(&y, &[qi(-1), qi(1)]) < Rational::zero());
         }
         other => panic!("expected a certificate, got {other:?}"),
     }
@@ -1473,9 +1471,9 @@ fn nonneg_combination_is_cone_membership_by_columns() {
     match nonneg_combination(&gens, &[qi(1), qi(2), qi(3)]).unwrap() {
         Feasibility::Infeasible { farkas: Some(y) } => {
             for v in &gens {
-                assert!(dot(&y, v) >= Q::zero());
+                assert!(dot(&y, v) >= Rational::zero());
             }
-            assert!(dot(&y, &[qi(1), qi(2), qi(3)]) < Q::zero());
+            assert!(dot(&y, &[qi(1), qi(2), qi(3)]) < Rational::zero());
         }
         other => panic!("expected a certificate, got {other:?}"),
     }
@@ -1493,7 +1491,7 @@ fn nonneg_combination_is_cone_membership_by_columns() {
 /// check and the wide-coefficient runs stay fast.
 #[test]
 fn scaled_data_lands_in_every_cell_type_and_agrees() {
-    let base = |scale: &Q| {
+    let base = |scale: &Rational| {
         let s = |k: i64| qi(k) * scale;
         Spec::min(vec![s(3), s(1), s(4), s(2)])
             .ge(vec![s(3), s(1), s(2), s(1)], s(7))
@@ -1506,7 +1504,7 @@ fn scaled_data_lands_in_every_cell_type_and_agrees() {
     // Roughly: 2^0 stays in i64, 2^20 needs i128, 2^50 the 256-bit cells,
     // 2^100 BigInt.
     for bits in [0u32, 20, 50, 100] {
-        let scale = Ratio::from_integer(BigInt::from(1) << bits);
+        let scale = Rational::from(Integer::from(1) << bits);
         let sol = assert_fast!(
             Duration::from_secs(2),
             base(&scale).solve_checked(),
@@ -1526,7 +1524,7 @@ fn scaled_data_lands_in_every_cell_type_and_agrees() {
     }
     // With fractions too (row scaling by denominators is part of the
     // conversion), at a scale only BigInt can hold.
-    let scale = Ratio::new(BigInt::from(1) << 300u32, BigInt::from(7));
+    let scale = Rational::new(Integer::from(1) << 300u32, 7).unwrap();
     let sol = base(&scale).solve_checked();
     assert_eq!(sol.x, reference.x);
     assert_eq!(
@@ -1548,7 +1546,7 @@ fn larger_transportation_problem_is_fast_and_integral() {
         [7, 6, 3, 5, 2],
     ];
     let n = 20;
-    let c: Vec<Q> = cost.iter().flatten().map(|&v| qi(v)).collect();
+    let c: Vec<Rational> = cost.iter().flatten().map(|&v| qi(v)).collect();
     let mut s = Spec::min(c);
     for (i, &sup) in supply.iter().enumerate() {
         let mut row = vec![qi(0); n];
@@ -1601,10 +1599,10 @@ fn random_spec(
         idx += 1;
         qi(v)
     };
-    let c: Vec<Q> = (0..nvars).map(|_| next()).collect();
+    let c: Vec<Rational> = (0..nvars).map(|_| next()).collect();
     let mut s = if maximize { Spec::max(c) } else { Spec::min(c) };
     for r in 0..nrows {
-        let row: Vec<Q> = (0..nvars).map(|_| next()).collect();
+        let row: Vec<Rational> = (0..nvars).map(|_| next()).collect();
         let rhs = next();
         s = match rels[r % rels.len()] % 3 {
             0 => s.le(row, rhs),
@@ -1696,7 +1694,7 @@ proptest! {
         }
         let best = sol.objective.clone().unwrap();
         for p in &samples {
-            let x: Vec<Q> = p.iter().take(nvars).map(|&v| qi(v)).collect();
+            let x: Vec<Rational> = p.iter().take(nvars).map(|&v| qi(v)).collect();
             if s.is_feasible(&x) {
                 prop_assert!(dot(&s.c, &x) >= best, "point {x:?} beats the optimum {best}");
             }
@@ -1718,7 +1716,7 @@ proptest! {
         prop_assert_eq!(&a.status, &b.status);
         prop_assert_eq!(&a.x, &b.x);
         prop_assert_eq!(a.objective.as_ref().map(|v| -v), b.objective);
-        let neg: Vec<Q> = b.duals.iter().map(|v| -v).collect();
+        let neg: Vec<Rational> = b.duals.iter().map(|v| -v).collect();
         prop_assert_eq!(a.duals, neg);
     }
 }

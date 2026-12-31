@@ -70,8 +70,6 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use serde::{Deserialize, Serialize};
 
 use crate::base::arena::Arena;
@@ -80,6 +78,7 @@ use crate::base::dimension::DimValue;
 use crate::base::interval::IntervalKind;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::symbol::{BASE_QUANTITIES, Declaration, Measure};
+use crate::num::{Integer, Rational};
 
 /// A serializable expression tree.
 ///
@@ -2111,10 +2110,10 @@ fn check_trees(value: &serde_json::Value) -> Result<(), serde_json::Error> {
                     let part = |key: &str| {
                         map.get(key)
                             .and_then(serde_json::Value::as_str)
-                            .and_then(|s| s.parse::<BigInt>().ok())
+                            .and_then(|s| s.parse::<Integer>().ok())
                     };
                     match (part("numer"), part("denom")) {
-                        (Some(_), Some(d)) if d != BigInt::from(0) => {}
+                        (Some(_), Some(d)) if d != 0 => {}
                         _ => {
                             return Err(serde_json::Error::custom(format!(
                                 "malformed number (decimal numerator and nonzero denominator \
@@ -2221,14 +2220,14 @@ fn child_expr(arena: &mut Arena, done: &Converted, child: &ExprTree) -> ExprId {
 fn node_to_expr(arena: &mut Arena, done: &Converted, tree: &ExprTree) -> ExprId {
     match tree {
         ExprTree::Num { numer, denom } => {
-            let n: BigInt = numer.parse().unwrap_or_default();
-            let d: BigInt = denom.parse().unwrap_or_else(|_| BigInt::from(1));
-            if d == BigInt::from(0) {
-                let n = arena.num_ratio(Ratio::from_integer(n));
+            let n: Integer = numer.parse().unwrap_or_default();
+            let d: Integer = denom.parse().unwrap_or_else(|_| Integer::from(1));
+            if d == 0 {
+                let n = arena.num_ratio(Rational::from(n));
                 let inv = arena.pow(arena.zero, arena.neg_one);
                 return arena.mul(&[n, inv]);
             }
-            let r = Ratio::new(n, d);
+            let r = Rational::from_parts(n, d);
             let nid = arena.intern_num(r);
             arena.make(ExprNode::Num(nid))
         }

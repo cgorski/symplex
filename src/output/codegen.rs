@@ -7,7 +7,6 @@ use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 use crate::base::func::{Backend, Func, Kernel};
 use crate::base::node::{ExprId, ExprNode};
-use num_traits::ToPrimitive;
 use rustc_hash::FxHashMap;
 
 /// C99 code generation.
@@ -25,6 +24,7 @@ pub(crate) mod units;
 
 pub use self::units::UnitLabel;
 use self::units::{Borders, Crossing, Sides};
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Constants the emitted formula cannot compute
@@ -405,8 +405,7 @@ fn f64_close(a: f64, v: f64) -> bool {
 /// lowers it), ±∞ beyond the range: `numer as f64 / denom as f64` was
 /// ∞/∞ = NaN for 10⁴⁰⁰/(10⁴⁰⁰ + 1) and rounded twice for parts
 /// beyond 2⁵³.
-pub(crate) fn rational_to_f64(r: &num_rational::Ratio<num_bigint::BigInt>) -> f64 {
-    use num_traits::Signed;
+pub(crate) fn rational_to_f64(r: &Rational) -> f64 {
     crate::base::numeric::ratio_to_f64(r).unwrap_or(if r.is_negative() {
         f64::NEG_INFINITY
     } else {
@@ -1503,7 +1502,7 @@ fn expr_to_rust_cse(
                     ));
                 }
                 // sqrt: exponent == 1/2
-                if *r.numer() == 1.into() && *r.denom() == 2.into() {
+                if *r.numer() == 1 && *r.denom() == 2 {
                     return emit_unary_call(&b, "sqrt", options);
                 }
                 // cbrt: exponent == 1/3, the principal root, as `compile()`:
@@ -1511,7 +1510,7 @@ fn expr_to_rust_cse(
                 // not real).  Any other rational exponent is `powf`, NaN for
                 // a negative base; before 0.30 an odd denominator was the
                 // real root (`real_root` builds that: `sign(x)·|x|^(1/q)`).
-                if *r.numer() == 1.into() && *r.denom() == 3.into() {
+                if *r.numer() == 1 && *r.denom() == 3 {
                     let s = options.precision.suffix();
                     let nan = options.precision.nan();
                     let root = emit_unary_call("__b", "cbrt", options)?;
@@ -1940,7 +1939,7 @@ fn numopt_resolves_to(
     if let Some(r) = arena.as_num(id) {
         return rational_to_f64(r) == expected
             && r.is_integer()
-            && r.numer().to_f64() == Some(expected);
+            && r.numer().to_f64() == (expected);
     }
     if let Some(val) = try_resolve_constant(arena, id, cse_constants) {
         return val == expected;
@@ -2119,8 +2118,7 @@ fn consts_mod(options: &CodegenOptions) -> &'static str {
 /// `e` as an `f64` when `r` is an odd integer of magnitude beyond 2⁵³: its
 /// nearest `f64` is even, so `b^e` would lose the sign of a negative base
 /// (`(−1)^(2⁵³ + 1)` evaluated to 1).
-pub(crate) fn odd_integer_beyond_f64(r: &num_rational::Ratio<num_bigint::BigInt>) -> Option<f64> {
-    use num_integer::Integer;
+pub(crate) fn odd_integer_beyond_f64(r: &Rational) -> Option<f64> {
     if !r.is_integer() || r.numer().is_even() || r.numer().magnitude().bits() <= 53 {
         return None;
     }
@@ -2830,7 +2828,7 @@ pub(crate) fn lambert_rt_helper(
         [_, k] => arena
             .as_num(*k)
             .filter(|q| q.is_integer())
-            .and_then(|q| q.to_integer().to_i64()),
+            .and_then(|q| q.trunc().to_i64()),
         _ => None,
     };
     match k {

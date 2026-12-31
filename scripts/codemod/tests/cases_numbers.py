@@ -28,7 +28,7 @@ CASES = [
     case("numbers.rational",  # Q, where the file takes it from symplex
          "use symplex::linprog::{q, qi, Q};\nfn t(v: &[Q]) -> Q {\n    let z = Q::from_integer(3.into());\n    q(1, 2) + qi(3) + Q::zero()\n}\n",
          "use symplex::linprog::{q, qi};\nuse symplex::num::Rational;\nfn t(v: &[Rational]) -> Rational {\n"
-         "    let z = Rational::from(3.into());\n    q(1, 2) + qi(3) + Rational::zero()\n}\n"),
+         "    let z = Rational::from(3);\n    q(1, 2) + qi(3) + Rational::zero()\n}\n"),
     case("numbers.rational",  # Q of the file's own: a generic parameter, a matrix named Q
          P + "fn orth<Q: Clone>(m: Q) -> Q { m }\n", silent=True),
     case("numbers.rational",
@@ -54,15 +54,16 @@ CASES = [
     # ---- listed for a person
     case("numbers.ratio-new",
          P + "use num_rational::Ratio;\nuse num_bigint::BigInt;\nfn t() { let h = Ratio::new(BigInt::from(1), BigInt::from(2)); }\n",
-         P + "use symplex::num::{Integer, Rational};\nfn t() { let h = Rational::new(Integer::from(1), Integer::from(2)); }\n",
-         manual="returns `Result` at 1.0"),
+         P + "use symplex::num::{Integer, Rational};\nfn t() { let h = Rational::new(1, 2).unwrap(); }\n"),
     case("numbers.ratio-new",  # once a person has added the reading it is no longer listed
          P + "use symplex::num::Rational;\nfn t() { let h = Rational::new(a, b).unwrap(); let g = Rational::new(c, d)?; }\n",
          silent=True),
-    case("numbers.by-hand",
+    case("numbers.methods",
          P + "use num_bigint::BigInt;\nfn t() { let n = BigInt::parse_bytes(b\"12\", 10).unwrap(); }\n",
-         P + "use symplex::num::Integer;\nfn t() { let n = Integer::parse_bytes(b\"12\", 10).unwrap(); }\n",
-         manual="parse_bytes"),
+         P + "use symplex::num::Integer;\nfn t() { let n = Integer::from_str_radix(\"12\", 10).unwrap(); }\n"),
+    case("numbers.methods",
+         P + "use symplex::num::Rational;\nfn t(q: &Rational) -> (i128, String) { (q.floor().numer().to_string().parse().unwrap(), q.numer().to_string()) }\n",
+         P + "use symplex::num::Rational;\nfn t(q: &Rational) -> (i128, String) { (q.floor().to_string().parse().unwrap(), q.numer().to_string()) }\n"),
     case("numbers.by-hand",
          P + "use num_bigint::{BigInt, BigUint, Sign};\nfn t(n: BigInt) {}\n",
          P + "use num_bigint::{BigUint, Sign};\nuse symplex::num::Integer;\nfn t(n: Integer) {}\n",
@@ -72,7 +73,12 @@ CASES = [
          P + "fn t() {\n    let a = ctx.from_bigint(n);\n    let b = ctx.from_ratio(r);\n    let c = e.as_bigint();\n    let d = ctx.from_u64(7);\n}\n",
          P + "fn t() {\n    let a = ctx.from_integer(n);\n    let b = ctx.from_rational(r);\n    let c = e.as_integer();\n    let d = ctx.from_integer(7);\n}\n"),
     case("numbers.renames",
-         P + "fn t() { let m = Matrix::from_bigint(&ctx, rows); }\n", manual="QMatrix"),
+         P + "fn t() { let m = Matrix::from_bigint(&ctx, rows); let r = Matrix::from_ratio(&ctx, m.to_bigint_rows()); }\n",
+         P + "fn t() { let m = Matrix::from_integer_rows(&ctx, rows); let r = Matrix::from_rational_rows(&ctx, m.to_integer_rows()); }\n"),
+    case("numbers.renames",  # another type's constructor of the same name
+         P + "fn t() { let x = BigFloat::from_u64(2, 64); }\n"),
+    case("numbers.by-hand",
+         P + "fn t() { let (p, q) = e.as_ratio_parts().unwrap(); }\n", manual="gone: `as_rational"),
 ]
 
 CASES += [
@@ -82,6 +88,27 @@ CASES += [
          "use symplex::num::{Integer, Rational};\ntype Q = Rational;\nfn one() -> Q { Q::from(Integer::from(1)) }\n"),
     case("numbers.ratio-new",
          "use num_bigint::BigInt;\nuse num_rational::Ratio;\ntype Q = Ratio<BigInt>;\nfn h() -> Q { Q::new(BigInt::from(1), BigInt::from(2)) }\n",
-         "use symplex::num::{Integer, Rational};\ntype Q = Rational;\nfn h() -> Q { Q::new(Integer::from(1), Integer::from(2)) }\n",
-         manual="returns `Result` at 1.0"),
+         "use symplex::num::{Integer, Rational};\ntype Q = Rational;\nfn h() -> Q { Q::new(Integer::from(1), Integer::from(2)).unwrap() }\n"),
+    # only a whole argument that is a literal loses its `Integer::from`: `1 << 300` would be an `i32`
+    case("numbers.ratio-new",
+         P + "use num_bigint::BigInt;\nuse num_rational::Ratio;\nfn t() { let h = Ratio::new(BigInt::from(1) << 300u32, BigInt::from(7)); }\n",
+         P + "use symplex::num::{Integer, Rational};\nfn t() { let h = Rational::new(Integer::from(1) << 300u32, 7).unwrap(); }\n"),
+    case("numbers.methods",  # `floor` gives the `Integer`; `to_integer` truncated
+         P + "use num_rational::Ratio;\nuse num_bigint::BigInt;\nfn t(r: Ratio<BigInt>) { let a = r.floor().to_integer(); let b = r.to_integer(); }\n",
+         P + "use symplex::num::{Integer, Rational};\nfn t(r: Rational) { let a = r.floor(); let b = r.trunc(); }\n"),
+    case("numbers.trait-paths",
+         P + "use num_bigint::BigInt;\nuse num_traits::Zero;\nfn t(v: &[BigInt]) -> bool { let z = <BigInt as Zero>::zero(); Zero::is_zero(&v[0]) }\n",
+         P + "use symplex::num::Integer;\nfn t(v: &[Integer]) -> bool { let z = Integer::zero(); v[0].is_zero() }\n"),
+    case("numbers.prose",
+         "/// The sum as a `Ratio<BigInt>`; a `BigInt` when whole.\npub fn f() {}\n",
+         "/// The sum as a `Rational`; an `Integer` when whole.\npub fn f() {}\n", corpus="src", src_code=True),
+    case("numbers.rational",  # the marker of a kind of quantity that the text defines
+         "use symplex::prelude::*;\nquantity!(pub LineLoad(Q) = Force / Length);\n", silent=True),
+    case("numbers.rational",  # the kind of quantity `Ratio` beside `BigRational`
+         "use symplex::num_rational::BigRational;\nuse symplex::quantities::*;\n"
+         "fn t(q: BigRational) { let e = Ratio::from_si(q); let d = Ratio::dimension(); }\n",
+         "use symplex::quantities::*;\nuse symplex::num::Rational;\n"
+         "fn t(q: Rational) { let e = Ratio::from_si(q); let d = Ratio::dimension(); }\n"),
+    case("numbers.rational",  # a variant named Q
+         "use symplex::prelude::*;\nenum Bd {\n    Q(i64, i64),\n    PosInf,\n}\nfn t() -> Bd { Bd::Q(1, 2) }\n", silent=True),
 ]

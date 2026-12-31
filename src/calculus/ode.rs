@@ -139,8 +139,6 @@ use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::domains::matrix::Matrix;
-use num_traits::One;
-use num_traits::Signed;
 
 mod bernoulli_euler;
 mod clairaut_riccati;
@@ -153,6 +151,7 @@ mod systems;
 mod unknown;
 mod variation;
 mod verify;
+use crate::num::Rational;
 use bernoulli_euler::*;
 pub use clairaut_riccati::*;
 pub use classify::*;
@@ -867,7 +866,6 @@ fn affine_forms(
     func_sym: SymbolId,
     var_sym: SymbolId,
 ) -> Vec<(Q, Q, ExprId)> {
-    use num_traits::Zero;
     let mut out: Vec<(Q, Q, ExprId)> = Vec::new();
     let post = crate::base::walk::post_order_ids(arena, e);
     for id in post {
@@ -924,7 +922,6 @@ fn try_linear_argument(
     func_sym: SymbolId,
     var_sym: SymbolId,
 ) -> Option<OdeResult> {
-    use num_traits::Zero;
     let rhs = first_order_rhs(arena, expr, func, var)?;
     if !contains_sym(arena, rhs, func_sym) || !contains_sym(arena, rhs, var_sym) {
         return None;
@@ -1004,7 +1001,6 @@ fn try_linear_coefficients(
     func_sym: SymbolId,
     var_sym: SymbolId,
 ) -> Option<OdeResult> {
-    use num_traits::Zero;
     let rhs = first_order_rhs(arena, expr, func, var)?;
     if !contains_sym(arena, rhs, func_sym) || !contains_sym(arena, rhs, var_sym) {
         return None;
@@ -1187,9 +1183,9 @@ fn try_second_order_const_coeff(
         _ => return None,
     };
 
-    let mut a_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut b_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut c_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut a_coeff = Rational::zero();
+    let mut b_coeff = Rational::zero();
+    let mut c_coeff = Rational::zero();
 
     for &child in &children {
         let (coeff, term) = arena.as_coeff_term(child);
@@ -1204,7 +1200,6 @@ fn try_second_order_const_coeff(
         }
     }
 
-    use num_traits::Zero;
     if a_coeff.is_zero() {
         return None; // Not second order
     }
@@ -1215,7 +1210,7 @@ fn try_second_order_const_coeff(
 
     // Check for complex roots: if disc = b² − 4c < 0, use Euler/trig form
     {
-        let four_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(4.into());
+        let four_r = Rational::from(4);
         let disc = &b * &b - &four_r * &c;
         if disc.is_negative() {
             return build_trig_homogeneous_solution(arena, &b, &disc, var);
@@ -1300,7 +1295,7 @@ fn try_second_order_const_coeff(
 fn solve_characteristic_equation(arena: &mut Arena, b: Q, c: Q, var: ExprId) -> Option<OdeResult> {
     // Check for complex roots: if disc = b² − 4c < 0, use Euler/trig form
     {
-        let four_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(4.into());
+        let four_r = Rational::from(4);
         let disc = &b * &b - &four_r * &c;
         if disc.is_negative() {
             return build_trig_homogeneous_solution(arena, &b, &disc, var);
@@ -1394,8 +1389,6 @@ fn try_second_order_cc_nonhomogeneous(
     func_sym: SymbolId,
     _var_sym: SymbolId,
 ) -> Option<OdeResult> {
-    use num_traits::Zero;
-
     let dy_dx = arena.intern(ExprNode::Derivative(func, var));
     let d2y_dx2 = arena.intern(ExprNode::Derivative(dy_dx, var));
 
@@ -1404,9 +1397,9 @@ fn try_second_order_cc_nonhomogeneous(
         _ => return None,
     };
 
-    let mut a_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut b_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut c_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut a_coeff = Rational::zero();
+    let mut b_coeff = Rational::zero();
+    let mut c_coeff = Rational::zero();
     let mut f_of_x_terms: Vec<ExprId> = Vec::new();
 
     for &child in &children {
@@ -1504,10 +1497,6 @@ fn try_second_order_cc_nonhomogeneous(
 ///
 /// Returns ascending-order coefficients of y_p, or `None` on failure.
 fn find_particular_polynomial(b: &Q, c: &Q, rhs_coeffs: &[Q]) -> Option<Vec<Q>> {
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
-    use num_traits::Zero;
-
     let n = rhs_coeffs.len() - 1;
 
     if !c.is_zero() {
@@ -1518,20 +1507,20 @@ fn find_particular_polynomial(b: &Q, c: &Q, rhs_coeffs: &[Q]) -> Option<Vec<Q>> 
         //   (j+2)(j+1)·A_{j+2} + b·(j+1)·A_{j+1} + c·A_j = r_j
         //
         // Triangular system, solved top-down.
-        let mut a = vec![Ratio::<BigInt>::zero(); n + 1];
+        let mut a = vec![Rational::zero(); n + 1];
         for j in (0..=n).rev() {
             let a_j2 = if j + 2 <= n {
                 a[j + 2].clone()
             } else {
-                Ratio::zero()
+                Rational::zero()
             };
             let a_j1 = if j < n {
                 a[j + 1].clone()
             } else {
-                Ratio::zero()
+                Rational::zero()
             };
-            let factor2 = Ratio::from_integer(BigInt::from(((j + 2) * (j + 1)) as i64)) * a_j2;
-            let factor1 = Ratio::from_integer(BigInt::from((j + 1) as i64)) * b.clone() * a_j1;
+            let factor2 = Rational::from(((j + 2) * (j + 1)) as i64) * a_j2;
+            let factor1 = Rational::from((j + 1) as i64) * b.clone() * a_j1;
             a[j] = (rhs_coeffs[j].clone() - factor2 - factor1) / c.clone();
         }
         Some(a)
@@ -1541,30 +1530,30 @@ fn find_particular_polynomial(b: &Q, c: &Q, rhs_coeffs: &[Q]) -> Option<Vec<Q>> 
         //
         // Matching x^j (j = n … 0):
         //   [(j+2)(j+1)·B_{j+1} if j < n] + b·(j+1)·B_j = r_j
-        let mut bb = vec![Ratio::<BigInt>::zero(); n + 1];
+        let mut bb = vec![Rational::zero(); n + 1];
         for j in (0..=n).rev() {
             let deriv_term = if j < n {
-                Ratio::from_integer(BigInt::from(((j + 2) * (j + 1)) as i64)) * bb[j + 1].clone()
+                Rational::from(((j + 2) * (j + 1)) as i64) * bb[j + 1].clone()
             } else {
-                Ratio::zero()
+                Rational::zero()
             };
-            let denom = Ratio::from_integer(BigInt::from((j + 1) as i64)) * b.clone();
+            let denom = Rational::from((j + 1) as i64) * b.clone();
             if denom.is_zero() {
                 return None;
             }
             bb[j] = (rhs_coeffs[j].clone() - deriv_term) / denom;
         }
         // Shift: x·(B_0 + B_1·x + …) → coefficients [0, B_0, B_1, …]
-        let mut result = vec![Ratio::zero()];
+        let mut result = vec![Rational::zero()];
         result.extend(bb);
         Some(result)
     } else {
         // ── Case 3: c = 0, b = 0 ───────────────────────────────────────
         // y'' = rhs  ⟹  y_p = ∫∫ rhs dx dx
         // Coefficient of x^{j+2} = r_j / ((j+1)(j+2))
-        let mut result = vec![Ratio::<BigInt>::zero(); 2];
+        let mut result = vec![Rational::zero(); 2];
         for (j, r_j) in rhs_coeffs.iter().enumerate() {
-            let denom = Ratio::from_integer(BigInt::from(((j + 1) * (j + 2)) as i64));
+            let denom = Rational::from(((j + 1) * (j + 2)) as i64);
             result.push(r_j.clone() / denom);
         }
         Some(result)
@@ -1574,7 +1563,6 @@ fn find_particular_polynomial(b: &Q, c: &Q, rhs_coeffs: &[Q]) -> Option<Vec<Q>> 
 /// Build an arena polynomial expression from ascending-order rational
 /// coefficients: `coeffs[j]` is the coefficient of `var^j`.
 fn build_polynomial_expr(arena: &mut Arena, coeffs: &[Q], var: ExprId) -> ExprId {
-    use num_traits::Zero;
     let mut terms = Vec::new();
     for (j, coeff) in coeffs.iter().enumerate() {
         if coeff.is_zero() {
@@ -1617,7 +1605,7 @@ fn try_first_order_linear(
     };
 
     let mut has_dy = false;
-    let mut a_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut a_coeff = Rational::zero();
     let mut f_of_x = Vec::new();
 
     for &child in &children {
@@ -1637,7 +1625,6 @@ fn try_first_order_linear(
         }
     }
 
-    use num_traits::Zero;
     if !has_dy {
         return None;
     }
@@ -1708,7 +1695,7 @@ fn try_first_order_linear(
 // Helpers for complex roots and undetermined coefficients
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Convert a `Ratio<BigInt>` to an arena `ExprId`.
+/// Convert a `Rational` to an arena `ExprId`.
 fn ode_ratio_to_expr(arena: &mut Arena, r: &Q) -> ExprId {
     let nid = arena.intern_num(r.clone());
     arena.intern(ExprNode::Num(nid))
@@ -1726,13 +1713,11 @@ fn build_trig_homogeneous_solution(
     disc: &Q,
     var: ExprId,
 ) -> Option<OdeResult> {
-    use num_traits::Zero;
-
     let c1 = arena.symbol("C1");
     let c2 = arena.symbol("C2");
 
     // α = −b/2
-    let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+    let two_r = Rational::from(2);
     let alpha = -(b.clone()) / &two_r;
 
     // β = √(−disc) / 2
@@ -1782,8 +1767,6 @@ fn try_undetermined_trig_exp(
     c: &Q,
     var: ExprId,
 ) -> Option<ExprId> {
-    use num_traits::Zero;
-
     let (coeff_r, term) = arena.as_coeff_term(rhs);
     let node = arena.node(term).clone();
 
@@ -1793,7 +1776,7 @@ fn try_undetermined_trig_exp(
             if !constant.is_zero() {
                 return None;
             }
-            let zero_r = num_rational::Ratio::<num_bigint::BigInt>::zero();
+            let zero_r = Rational::zero();
             try_trig_particular(arena, &coeff_r, &zero_r, &omega, b, c, var)
         }
         ExprNode::Cos(inner) => {
@@ -1801,7 +1784,7 @@ fn try_undetermined_trig_exp(
             if !constant.is_zero() {
                 return None;
             }
-            let zero_r = num_rational::Ratio::<num_bigint::BigInt>::zero();
+            let zero_r = Rational::zero();
             try_trig_particular(arena, &zero_r, &coeff_r, &omega, b, c, var)
         }
         ExprNode::Exp(inner) => {
@@ -1836,8 +1819,6 @@ fn try_trig_particular(
     c: &Q,
     var: ExprId,
 ) -> Option<ExprId> {
-    use num_traits::Zero;
-
     let omega_sq = omega * omega;
     let d = c - &omega_sq; // c − ω²
     let bw = b * omega; // b·ω
@@ -1874,7 +1855,7 @@ fn try_trig_particular(
         if omega.is_zero() {
             return None;
         }
-        let two_omega = num_rational::Ratio::from_integer(num_bigint::BigInt::from(2)) * omega;
+        let two_omega = Rational::from(2) * omega;
         let alpha = q / &two_omega;
         let beta = -(p / &two_omega);
 
@@ -1916,8 +1897,6 @@ fn try_exp_particular(
     c: &Q,
     var: ExprId,
 ) -> Option<ExprId> {
-    use num_traits::Zero;
-
     // Characteristic value at r: r² + b·r + c
     let char_val = r * r + b * r + c;
 
@@ -1932,7 +1911,7 @@ fn try_exp_particular(
         Some(arena.mul(&[a_id, exp_rx]))
     } else {
         // r is a root of the characteristic equation.
-        let deriv_val = num_rational::Ratio::from_integer(num_bigint::BigInt::from(2)) * r + b;
+        let deriv_val = Rational::from(2) * r + b;
         if !deriv_val.is_zero() {
             // Single root: y_p = A·x·exp(rx) where A = R / (2r + b)
             let a_val = coeff_r / &deriv_val;
@@ -1941,7 +1920,7 @@ fn try_exp_particular(
             Some(arena.mul(&[a_id, x_exp]))
         } else {
             // Double root: y_p = A·x²·exp(rx) where A = R / 2
-            let two_r_val = num_rational::Ratio::from_integer(num_bigint::BigInt::from(2));
+            let two_r_val = Rational::from(2);
             let a_val = coeff_r / &two_r_val;
             let a_id = ode_ratio_to_expr(arena, &a_val);
             let two_id = arena.int(2);

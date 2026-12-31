@@ -13,8 +13,10 @@ use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssi
 /// or infinite.  `==` compares the parts, so a value with a `NaN` part is not
 /// equal to itself.
 ///
-/// There are no transcendental functions: for the exponential of a complex
-/// double, hand `(z.re, z.im)` to a library for complex doubles.
+/// The elementary functions ([`exp`](Self::exp), [`ln`](Self::ln),
+/// [`sqrt`](Self::sqrt), [`powc`](Self::powc), the circular and hyperbolic
+/// functions and their inverses) give principal values, in the same machine
+/// arithmetic.
 ///
 /// `Display` prints `3+4i`; a precision (`{:.2}`) applies to both parts and a
 /// width to the whole.  The serde form is `{"re": 3.0, "im": 4.0}` (JSON has

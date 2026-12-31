@@ -5,7 +5,7 @@
 
 use symplex::errors::Degeneracy;
 use symplex::linprog::{q, qi};
-use symplex::num_traits::{One, Zero};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::data::{self, Ddof, from_i64};
 use symplex::stats::hypothesis::Alternative;
@@ -25,20 +25,20 @@ fn ev(e: &Ex) -> f64 {
     e.eval_f64().unwrap()
 }
 
-fn col(x: &[i64]) -> Vec<Vec<Q>> {
+fn col(x: &[i64]) -> Vec<Vec<Rational>> {
     x.iter().map(|&v| vec![qi(v)]).collect()
 }
 
-fn rows(r: &[&[i64]]) -> Vec<Vec<Q>> {
+fn rows(r: &[&[i64]]) -> Vec<Vec<Rational>> {
     r.iter().map(|row| from_i64(row)).collect()
 }
 
-fn qs(entries: &[(i64, i64)]) -> Vec<Q> {
+fn qs(entries: &[(i64, i64)]) -> Vec<Rational> {
     entries.iter().map(|&(n, d)| q(n, d)).collect()
 }
 
 // D1: x = 1..7, y = [2, 3, 5, 4, 6, 8, 9]  (statsmodels OLS(y, add_constant(x)))
-fn d1() -> (Vec<Q>, Vec<Q>) {
+fn d1() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 3, 4, 5, 6, 7]),
         from_i64(&[2, 3, 5, 4, 6, 8, 9]),
@@ -46,7 +46,7 @@ fn d1() -> (Vec<Q>, Vec<Q>) {
 }
 
 // D2: two regressors, n = 8
-fn d2() -> (Vec<Vec<Q>>, Vec<Q>) {
+fn d2() -> (Vec<Vec<Rational>>, Vec<Rational>) {
     (
         rows(&[
             &[1, 5],
@@ -63,12 +63,12 @@ fn d2() -> (Vec<Vec<Q>>, Vec<Q>) {
 }
 
 // D3: no intercept, x = 1..5, y = [2, 3, 7, 8, 11]
-fn d3() -> (Vec<Vec<Q>>, Vec<Q>) {
+fn d3() -> (Vec<Vec<Rational>>, Vec<Rational>) {
     (col(&[1, 2, 3, 4, 5]), from_i64(&[2, 3, 7, 8, 11]))
 }
 
 // D4: WLS on D1 with weights [1, 2, 3, 1, 2, 3, 1]
-fn d4_weights() -> Vec<Q> {
+fn d4_weights() -> Vec<Rational> {
     from_i64(&[1, 2, 3, 1, 2, 3, 1])
 }
 
@@ -285,7 +285,7 @@ fn ols_simple_leverage_cooks_distance_durbin_watson_exact() {
         lev,
         qs(&[(13, 28), (2, 7), (5, 28), (1, 7), (5, 28), (2, 7), (13, 28)])
     );
-    assert_eq!(lev.iter().fold(Q::zero(), |a, b| a + b), qi(2)); // tr H = p
+    assert_eq!(lev.iter().fold(Rational::zero(), |a, b| a + b), qi(2)); // tr H = p
     assert_eq!(
         fit.cooks_distance().unwrap(),
         qs(&[
@@ -452,7 +452,7 @@ fn ols_two_regressors_coefficients_and_residuals_exact() {
         let s = c
             .iter()
             .zip(&fit.residuals)
-            .fold(Q::zero(), |a, (u, e)| a + u * e);
+            .fold(Rational::zero(), |a, (u, e)| a + u * e);
         assert!(s.is_zero());
     }
 }
@@ -665,8 +665,8 @@ fn ols_two_regressors_aic_bic() {
 #[test]
 fn design_builder_matches_ols_rows() {
     let (x, y) = d2();
-    let x1: Vec<Q> = x.iter().map(|r| r[0].clone()).collect();
-    let x2: Vec<Q> = x.iter().map(|r| r[1].clone()).collect();
+    let x1: Vec<Rational> = x.iter().map(|r| r[0].clone()).collect();
+    let x2: Vec<Rational> = x.iter().map(|r| r[1].clone()).collect();
     let design = Design::new().intercept().column(&x1).column(&x2);
     assert!(design.has_intercept());
     assert_eq!(design.n_columns(), 2);
@@ -677,7 +677,7 @@ fn design_builder_matches_ols_rows() {
     // Intercept-only design.
     let only = Design::new().intercept().fit(&y).unwrap();
     assert_eq!(only.coefficients, vec![qi(17) / qi(2)]);
-    assert_eq!(only.r_squared, Q::zero());
+    assert_eq!(only.r_squared, Rational::zero());
     assert_eq!(only.df_model, 0);
     assert!(matches!(
         only.f_statistic(),
@@ -813,7 +813,7 @@ fn ols_no_intercept_prediction_and_influence() {
 fn ols_detects_user_supplied_constant_column() {
     // statsmodels: OLS(y, column_stack([ones, x])).fit(): k_constant 1, df_model 1, rsquared 0.927536231884058
     let (x, y) = d1();
-    let with_ones: Vec<Vec<Q>> = x.iter().map(|v| vec![qi(1), v.clone()]).collect();
+    let with_ones: Vec<Vec<Rational>> = x.iter().map(|v| vec![qi(1), v.clone()]).collect();
     let fit = ols(&y, &with_ones, false).unwrap();
     assert!(fit.has_constant());
     assert_eq!(fit.coefficients, vec![q(5, 7), q(8, 7)]);
@@ -987,7 +987,7 @@ fn wls_leverage_cooks_prediction_and_durbin_watson() {
             (77, 279)
         ])
     );
-    assert_eq!(lev.iter().fold(Q::zero(), |a, b| a + b), qi(2));
+    assert_eq!(lev.iter().fold(Rational::zero(), |a, b| a + b), qi(2));
     close(data::to_f64(&lev)[5], 0.489_247_311_827_956_94, 1e-15);
     assert_eq!(
         fit.cooks_distance().unwrap(),
@@ -1028,7 +1028,7 @@ fn wls_leverage_cooks_prediction_and_durbin_watson() {
 #[test]
 fn wls_with_unit_weights_equals_ols_and_rejects_bad_weights() {
     let (x, y) = d2();
-    let ones = vec![Q::one(); 8];
+    let ones = vec![Rational::one(); 8];
     let w = wls(&y, &x, &ones, true).unwrap();
     let o = ols(&y, &x, true).unwrap();
     assert_eq!(w.coefficients, o.coefficients);
@@ -1039,7 +1039,7 @@ fn wls_with_unit_weights_equals_ols_and_rejects_bad_weights() {
         Err(SymplexError::InvalidArgument { .. })
     ));
     let mut zero = ones.clone();
-    zero[3] = Q::zero();
+    zero[3] = Rational::zero();
     assert!(matches!(
         wls(&y, &x, &zero, true),
         Err(SymplexError::InvalidArgument { .. })
@@ -1048,8 +1048,8 @@ fn wls_with_unit_weights_equals_ols_and_rejects_bad_weights() {
     neg[0] = qi(-1);
     assert!(wls(&y, &x, &neg, true).is_err());
     // The builder's weighted fit agrees.
-    let x1: Vec<Q> = x.iter().map(|r| r[0].clone()).collect();
-    let x2: Vec<Q> = x.iter().map(|r| r[1].clone()).collect();
+    let x1: Vec<Rational> = x.iter().map(|r| r[0].clone()).collect();
+    let x2: Vec<Rational> = x.iter().map(|r| r[1].clone()).collect();
     let wts = from_i64(&[1, 2, 1, 2, 1, 2, 1, 2]);
     assert_eq!(
         Design::new()
@@ -1091,7 +1091,10 @@ fn polyfit_interpolates_with_degree_plus_one_points_and_validates() {
     // numpy: polyfit([0, 1, 2], [1, 3, 9], 2) = [2.0, ~1e-15, 1.0]
     let x = from_i64(&[0, 1, 2]);
     let y = from_i64(&[1, 3, 9]);
-    assert_eq!(polyfit(&x, &y, 2).unwrap(), vec![qi(1), Q::zero(), qi(2)]);
+    assert_eq!(
+        polyfit(&x, &y, 2).unwrap(),
+        vec![qi(1), Rational::zero(), qi(2)]
+    );
     // Too few points for the degree.
     assert!(matches!(
         polyfit(&x, &y, 3),
@@ -1133,7 +1136,7 @@ fn vif_three_regressors_exact() {
     close(f[1], 6.324_526_345_713_282_5, 1e-13);
     close(f[2], 13.723_516_329_158_37, 1e-13);
     // A single regressor has VIF 1; an exact duplicate column is rejected.
-    assert_eq!(vif(&col(&[1, 2, 3, 5])).unwrap(), vec![Q::one()]);
+    assert_eq!(vif(&col(&[1, 2, 3, 5])).unwrap(), vec![Rational::one()]);
     let dup = rows(&[&[1, 2], &[2, 4], &[3, 6], &[5, 10]]);
     assert!(matches!(
         vif(&dup),
@@ -1169,7 +1172,7 @@ fn ols_rejects_bad_shapes() {
         Err(SymplexError::InvalidArgument { .. })
     ));
     // No columns at all.
-    let empty_rows: Vec<Vec<Q>> = vec![vec![]; 8];
+    let empty_rows: Vec<Vec<Rational>> = vec![vec![]; 8];
     assert!(matches!(
         ols(&y, &empty_rows, false),
         Err(SymplexError::InvalidArgument { .. })
@@ -1190,7 +1193,7 @@ fn ols_rejects_n_le_p_and_rank_deficiency() {
         Err(SymplexError::InvalidArgument { .. })
     ));
     // Duplicate column → singular XᵀX.
-    let dup: Vec<Vec<Q>> = x
+    let dup: Vec<Vec<Rational>> = x
         .iter()
         .map(|r| vec![r[0].clone(), r[0].clone() * qi(2)])
         .collect();
@@ -1205,7 +1208,7 @@ fn ols_rejects_n_le_p_and_rank_deficiency() {
         other => panic!("expected DegenerateData, got {other:?}"),
     }
     // Constant regressor plus intercept is also collinear.
-    let konst: Vec<Vec<Q>> = (0..8).map(|_| vec![qi(3)]).collect();
+    let konst: Vec<Vec<Rational>> = (0..8).map(|_| vec![qi(3)]).collect();
     assert!(ols(&y, &konst, true).is_err());
     // Constant response.
     let flat = vec![qi(4); 8];
@@ -1227,8 +1230,8 @@ fn ols_perfect_fit_has_zero_residual_variance() {
     let fit = ols(&y, &x, true).unwrap();
     assert_eq!(fit.coefficients, vec![qi(1), qi(2)]);
     assert!(fit.ssr.is_zero());
-    assert_eq!(fit.r_squared, Q::one());
-    assert_eq!(fit.adjusted_r_squared, Q::one());
+    assert_eq!(fit.r_squared, Rational::one());
+    assert_eq!(fit.adjusted_r_squared, Rational::one());
     assert!(fit.mse_resid.is_zero());
     assert!(fit.cov_params.is_zero());
     assert_eq!(fit.standard_errors(&ctx), vec![ctx.zero(), ctx.zero()]);
@@ -1246,7 +1249,10 @@ fn ols_perfect_fit_has_zero_residual_variance() {
     assert!(fit.log_likelihood(&ctx).is_err());
     assert!(fit.aic(&ctx).is_err());
     // Leverage and prediction remain exact.
-    assert_eq!(fit.leverage().iter().fold(Q::zero(), |a, b| a + b), qi(2));
+    assert_eq!(
+        fit.leverage().iter().fold(Rational::zero(), |a, b| a + b),
+        qi(2)
+    );
     assert_eq!(fit.predict(&[qi(10)]).unwrap(), qi(21));
 }
 

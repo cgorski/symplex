@@ -112,9 +112,6 @@
 
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
-
 use crate::api::context::Context;
 use crate::api::eq::Equation;
 use crate::api::expr::Ex;
@@ -146,7 +143,8 @@ pub use sos::{
 /// What the serialisable forms of the certificates share: exact rationals as
 /// `"p/q"` strings, and the JSON document with the declarations of the symbols.
 pub(crate) mod serial {
-    use super::{BigInt, Context, Ex, Q, SymplexError, Truth};
+    use super::{Context, Ex, Q, SymplexError, Truth};
+    use crate::num::Integer;
     use crate::output::tree::{Declarations, SavedDocument, read_data};
 
     /// The JSON document of a certificate: its data, and what is declared
@@ -210,12 +208,12 @@ pub(crate) mod serial {
             )
         };
         let (n, d) = s.split_once('/').unwrap_or((s, "1"));
-        let n: BigInt = n.trim().parse().map_err(|_| bad())?;
-        let d: BigInt = d.trim().parse().map_err(|_| bad())?;
-        if d == BigInt::from(0) {
+        let n: Integer = n.trim().parse().map_err(|_| bad())?;
+        let d: Integer = d.trim().parse().map_err(|_| bad())?;
+        if d == 0 {
             return Err(bad());
         }
-        Ok(Q::new(n, d))
+        Ok(Q::from_parts(n, d))
     }
 }
 
@@ -278,6 +276,7 @@ pub struct HalfLineCertificateData {
 }
 
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 
 fn invalid(reason: impl Into<String>) -> SymplexError {
     SymplexError::invalid_argument("prove_nonnegative_on_box", reason)
@@ -402,7 +401,7 @@ impl BoxCertificate {
             if t.weight <= Q::zero() {
                 return false;
             }
-            let w = ctx.from_ratio(t.weight.clone());
+            let w = ctx.from_rational(t.weight.clone());
             let Ok(scaled) = self.product(t).scale(&w) else {
                 return false;
             };
@@ -447,7 +446,7 @@ impl BoxCertificate {
         let ctx = self.goal.context();
         let mut rhs = ctx.zero();
         for t in &self.terms {
-            rhs += ctx.from_ratio(t.weight.clone()) * self.product_expr(t);
+            rhs += ctx.from_rational(t.weight.clone()) * self.product_expr(t);
         }
         if let Some(g) = &self.square {
             rhs = g.to_ex().powi(2) * rhs;
@@ -806,7 +805,7 @@ fn products_up_to(n: usize, degree: u32) -> Vec<(Vec<u32>, Vec<u32>)> {
 /// Exact rational value of `goal` at a point.
 fn value_at(goal: &Poly, point: &[Q]) -> Option<Q> {
     let ctx = goal.context();
-    let vals: Vec<Ex> = point.iter().map(|q| ctx.from_ratio(q.clone())).collect();
+    let vals: Vec<Ex> = point.iter().map(|q| ctx.from_rational(q.clone())).collect();
     let refs: Vec<&Ex> = vals.iter().collect();
     goal.eval(&refs).ok()?.as_rational()
 }
@@ -825,7 +824,9 @@ fn find_counterexample(goal: &Poly, bounds: &[Interval<Q>], steps: u32) -> Optio
             .iter()
             .zip(bounds)
             .map(|(&k, iv)| {
-                &iv.lower + (&iv.upper - &iv.lower) * Q::new(BigInt::from(k), BigInt::from(steps))
+                &iv.lower
+                    + (&iv.upper - &iv.lower)
+                        * Q::from_parts(Integer::from(k), Integer::from(steps))
             })
             .collect();
         if let Some(v) = value_at(goal, &point)
@@ -863,7 +864,7 @@ fn sparse_nonneg_combination(
         .iter()
         .map(|(a, b)| {
             let deg: u32 = a.iter().sum::<u32>() + b.iter().sum::<u32>();
-            Q::from_integer(BigInt::from(1 + u64::from(deg)))
+            Q::from(1 + u64::from(deg))
         })
         .collect();
     let mut lp = LpProblem::minimize(cost);
@@ -901,6 +902,7 @@ fn sparse_nonneg_combination(
 /// ```
 /// use symplex::prelude::*;
 /// use symplex::certificates::{prove_nonnegative_on_box, BoxBound, BoxOutcome};
+/// use symplex::num::Rational;
 ///
 /// let ctx = Context::new();
 /// let x = ctx.symbol("x");
@@ -910,7 +912,7 @@ fn sparse_nonneg_combination(
 /// assert!(out.is_proved());
 /// // x − 1/2 is negative near 0: refuted with an exact witness.
 /// match prove_nonnegative_on_box(&(&x - ctx.rational(1, 2)), &bounds, 2).unwrap() {
-///     BoxOutcome::Refuted { value, .. } => assert!(value < num_rational::Ratio::from_integer(0.into())),
+///     BoxOutcome::Refuted { value, .. } => assert!(value < Rational::zero()),
 ///     other => panic!("{other:?}"),
 /// }
 /// ```
@@ -1447,7 +1449,7 @@ impl HalfLineCertificate {
         let k = self.shift_expr();
         let mut rhs = ctx.zero();
         for (i, c) in self.coefficients.iter().enumerate() {
-            rhs += ctx.from_ratio(c.clone()) * k.powi(i as i64);
+            rhs += ctx.from_rational(c.clone()) * k.powi(i as i64);
         }
         if let Some(g) = &self.square {
             rhs = g.to_ex().powi(2) * rhs;
@@ -1467,7 +1469,7 @@ impl HalfLineCertificate {
         let k = self.shift_expr();
         let mut rhs = ctx.zero();
         for (i, c) in self.coefficients.iter().enumerate() {
-            rhs += ctx.from_ratio(c.clone()) * k.powi(i as i64);
+            rhs += ctx.from_rational(c.clone()) * k.powi(i as i64);
         }
         if let Some(g) = &self.square {
             rhs = g.to_ex().powi(2) * rhs;
@@ -1657,7 +1659,7 @@ fn shifted_coefficients(p: &Poly, var: &Ex, a: &Ex, ray: &Ray) -> Option<Vec<Q>>
         .rev()
         .map(|c| c.as_rational())
         .collect::<Option<_>>()?;
-    while asc.len() > 1 && asc.last().is_some_and(Zero::is_zero) {
+    while asc.len() > 1 && asc.last().is_some_and(Rational::is_zero) {
         asc.pop();
     }
     Some(asc)
@@ -1678,8 +1680,11 @@ fn times_one_plus_k(c: &[Q]) -> Vec<Q> {
 fn halfline_counterexample(p: &Poly, var: &Ex, a: &Q, ray: &Ray) -> Option<(Q, Q)> {
     let ctx = p.context();
     let e = p.to_ex();
-    let eval =
-        |x: &Q| -> Option<Q> { e.subs(var, &ctx.from_ratio(x.clone())).eval().as_rational() };
+    let eval = |x: &Q| -> Option<Q> {
+        e.subs(var, &ctx.from_rational(x.clone()))
+            .eval()
+            .as_rational()
+    };
     let one = Q::one();
     let inside = |x: &Q| match ray {
         Ray::AtLeast => x >= a,
@@ -1691,15 +1696,15 @@ fn halfline_counterexample(p: &Poly, var: &Ex, a: &Q, ray: &Ray) -> Option<(Q, Q
     let iv = e.real_roots_isolate(var);
     for interval in &iv {
         if let (Some(l), Some(h)) = (interval.lower.as_rational(), interval.upper.as_rational()) {
-            candidates.push((&l + &h) / Q::from_integer(BigInt::from(2)));
+            candidates.push((&l + &h) / Q::from(2));
             candidates.push(&l - &one);
             candidates.push(&h + &one);
-            candidates.push((&l + a) / Q::from_integer(BigInt::from(2)));
+            candidates.push((&l + a) / Q::from(2));
         }
     }
     let far = match ray {
-        Ray::AtLeast => a + Q::from_integer(BigInt::from(1000)),
-        Ray::AtMost => a - Q::from_integer(BigInt::from(1000)),
+        Ray::AtLeast => a + Q::from(1000),
+        Ray::AtMost => a - Q::from(1000),
     };
     candidates.push(far);
     for x in candidates {

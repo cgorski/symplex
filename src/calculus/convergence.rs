@@ -30,9 +30,6 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use tracing::trace;
 
 use crate::base::arena::Arena;
@@ -42,6 +39,7 @@ use crate::base::truth::SignSet;
 use crate::base::truth::Truth;
 use crate::base::walk;
 use crate::calculus::summation::{self, TermRange, TermShape};
+use crate::num::{Integer, Rational};
 use crate::poly::polybridge;
 use crate::transforms::eval;
 
@@ -383,7 +381,7 @@ fn certified_b_sign(arena: &mut Arena, g: &Growth) -> SignSet {
     if g.b_symbolic {
         return SignSet::UNKNOWN;
     }
-    if g.b_numeric.is_empty() && g.b_logs.values().all(Zero::is_zero) {
+    if g.b_numeric.is_empty() && g.b_logs.values().all(Rational::is_zero) {
         return if g.b_rat.is_zero() {
             SignSet::ZERO
         } else if g.b_rat.is_positive() {
@@ -482,7 +480,7 @@ fn add_log_rational(logs: &mut BTreeMap<u64, Q>, r: &Q, q: &Q) -> Option<()> {
     for (n, sign) in [(numer, 1i64), (denom, -1i64)] {
         for (p, e) in factor_small(n) {
             let entry = logs.entry(p).or_insert_with(Q::zero);
-            *entry += q * Ratio::from_integer(BigInt::from(sign * e as i64));
+            *entry += q * Rational::from(sign * e as i64);
         }
     }
     Some(())
@@ -601,12 +599,12 @@ pub(crate) fn growth_exponents(arena: &mut Arena, body: ExprId, var: ExprId) -> 
         }
     }
     // Factorials: ((αk+β)!)^e → a += eα, b += e(α ln α − α), c += e(β + 1/2).
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     for (alpha, beta, e) in &shape.facts {
         if !alpha.is_positive() {
             return None;
         }
-        let er = Ratio::from_integer(BigInt::from(*e));
+        let er = Rational::from(*e);
         g.a += &er * alpha;
         g.b_rat -= &er * alpha;
         add_log_rational(&mut g.b_logs, alpha, &(&er * alpha))?;

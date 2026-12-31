@@ -1,6 +1,7 @@
 //! Combinatorial helper functions (part of [`eval`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Combinatorial helper functions
@@ -29,12 +30,12 @@ fn nonneg_int_arg(arena: &Arena, id: ExprId) -> Option<u64> {
     if !r.is_integer() || r.is_negative() {
         return None;
     }
-    r.to_integer().try_into().ok()
+    r.trunc().try_into().ok()
 }
 
 /// An integer as a guarded node (see [`guarded_num`]).
-fn guarded_int(arena: &mut Arena, n: BigInt) -> Option<ExprId> {
-    guarded_num(arena, Ratio::from_integer(n))
+fn guarded_int(arena: &mut Arena, n: Integer) -> Option<ExprId> {
+    guarded_num(arena, Rational::from(n))
 }
 
 /// Double factorial: n!! = n * (n-2) * (n-4) * ... * 1 (or 2).
@@ -45,7 +46,7 @@ pub(super) fn eval_factorial2(arena: &mut Arena, inner: ExprId) -> Option<ExprId
     if !r.is_integer() {
         return None;
     }
-    let n: i64 = r.to_integer().try_into().ok()?;
+    let n: i64 = r.trunc().try_into().ok()?;
     // A negative odd `n = −(2m + 1)`: `n!! = (n + 2)!!/(n + 2)`, so
     // `(−1)^m/(2m − 1)!!` (SymPy: `factorial2(−3) = −1`, `factorial2(−17) =
     // 1/2027025`).  A negative even `n` is a pole of the extension: left
@@ -58,18 +59,18 @@ pub(super) fn eval_factorial2(arena: &mut Arena, inner: ExprId) -> Option<ExprId
         ) {
             return None;
         }
-        let mut odd = BigInt::one();
+        let mut odd = Integer::one();
         let mut k = 2 * m - 1;
         while k > 1 {
-            odd *= BigInt::from(k);
+            odd *= Integer::from(k);
             k -= 2;
         }
         let sign = if m % 2 == 0 {
-            BigInt::one()
+            Integer::one()
         } else {
-            -BigInt::one()
+            -Integer::one()
         };
-        return guarded_num(arena, Ratio::new(sign, odd));
+        return guarded_num(arena, Rational::from_parts(sign, odd));
     }
     if n < -1 {
         return None;
@@ -81,10 +82,10 @@ pub(super) fn eval_factorial2(arena: &mut Arena, inner: ExprId) -> Option<ExprId
     ) {
         return None;
     }
-    let mut result = BigInt::from(1);
+    let mut result = Integer::from(1);
     let mut k = n;
     while k > 1 {
-        result *= BigInt::from(k);
+        result *= Integer::from(k);
         k -= 2;
     }
     guarded_int(arena, result)
@@ -99,12 +100,12 @@ pub(super) fn eval_subfactorial(arena: &mut Arena, inner: ExprId) -> Option<Expr
         return None;
     }
     let result = if n == 0 {
-        BigInt::from(1)
+        Integer::from(1)
     } else {
-        let mut prev = BigInt::from(1); // !0
-        let mut curr = BigInt::from(0); // !1
+        let mut prev = Integer::from(1); // !0
+        let mut curr = Integer::from(0); // !1
         for i in 2..=n {
-            let next = BigInt::from(i - 1) * (&curr + &prev);
+            let next = Integer::from(i - 1) * (&curr + &prev);
             prev = curr;
             curr = next;
         }
@@ -129,11 +130,11 @@ pub(super) fn eval_rising_factorial(
     // A negative order: `(x)₋ₘ = 1/((x − 1)(x − 2)⋯(x − m))`, `zoo` at a zero
     // factor (SymPy's `rf(3, −1) = 1/2`, `rf(3, −3) = zoo`).
     if nr.is_negative() {
-        let m: u64 = (-nr.to_integer()).try_into().ok()?;
-        let below = xr - Ratio::one();
+        let m: u64 = (-nr.trunc()).try_into().ok()?;
+        let below = xr - Rational::one();
         return reciprocal_factorial_power(arena, &below, m, -1);
     }
-    let n: u64 = nr.to_integer().try_into().ok()?;
+    let n: u64 = nr.trunc().try_into().ok()?;
     exact_factorial_power(arena, &xr, n, 1)
 }
 
@@ -145,7 +146,7 @@ fn reciprocal_factorial_power(arena: &mut Arena, x: &Q, m: u64, step: i32) -> Op
     if v.is_zero() {
         return Some(arena.complex_infinity);
     }
-    guarded_num(arena, v.recip())
+    guarded_num(arena, v.inverse())
 }
 
 /// Falling factorial: x^(n) = x * (x-1) * ... * (x-n+1).
@@ -164,11 +165,11 @@ pub(super) fn eval_falling_factorial(
     // A negative order: `x^(−m) = 1/((x + 1)(x + 2)⋯(x + m))`, `zoo` at a zero
     // factor (SymPy's `ff(3, −1) = 1/4`, `ff(−1, −1) = zoo`).
     if nr.is_negative() {
-        let m: u64 = (-nr.to_integer()).try_into().ok()?;
-        let above = xr + Ratio::one();
+        let m: u64 = (-nr.trunc()).try_into().ok()?;
+        let above = xr + Rational::one();
         return reciprocal_factorial_power(arena, &above, m, 1);
     }
-    let n: u64 = nr.to_integer().try_into().ok()?;
+    let n: u64 = nr.trunc().try_into().ok()?;
     exact_factorial_power(arena, &xr, n, -1)
 }
 
@@ -178,7 +179,7 @@ fn int_arg(arena: &Arena, id: ExprId) -> Option<i64> {
     if !r.is_integer() {
         return None;
     }
-    r.to_integer().try_into().ok()
+    r.trunc().try_into().ok()
 }
 
 /// Fibonacci number `F(n)` for any integer `n` (`F(−n) = (−1)^{n+1}·F(n)`,
@@ -220,9 +221,9 @@ pub(super) fn eval_lucas(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
 /// copy of the recurrence).
 pub(crate) fn exact_bernoulli(arena: &Arena, n: u64) -> Option<Q> {
     match n {
-        0 => return Some(Ratio::one()),
-        1 => return Some(Ratio::new(BigInt::from(1), BigInt::from(2))),
-        _ if n % 2 == 1 => return Some(Ratio::zero()),
+        0 => return Some(Rational::one()),
+        1 => return Some(Rational::from_parts(Integer::from(1), Integer::from(2))),
+        _ if n % 2 == 1 => return Some(Rational::zero()),
         _ => {}
     }
     let nf = n as f64;
@@ -277,17 +278,17 @@ pub(super) fn eval_harmonic(arena: &mut Arena, inner: ExprId) -> Option<ExprId> 
     if beyond_digit_guard(arena, harmonic_digits_lower(n)) {
         return None;
     }
-    let mut lcm = BigInt::one();
+    let mut lcm = Integer::one();
     for k in 1..=n {
-        let kb = BigInt::from(k);
-        let g = num_integer::Integer::gcd(&(&lcm % &kb), &kb);
+        let kb = Integer::from(k);
+        let g = (&lcm % &kb).gcd(&kb);
         lcm *= kb / g;
     }
-    let mut numer = BigInt::zero();
+    let mut numer = Integer::zero();
     for k in 1..=n {
-        numer += &lcm / BigInt::from(k);
+        numer += &lcm / Integer::from(k);
     }
-    guarded_num(arena, Ratio::new(numer, lcm))
+    guarded_num(arena, Rational::from_parts(numer, lcm))
 }
 
 /// Catalan number C(n) = (2n)! / ((n+1)! * n!).  Within the digit guard:
@@ -303,13 +304,13 @@ pub(super) fn eval_catalan(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         && r.is_negative()
     {
         if r.is_integer() {
-            return Some(if r.to_integer() == BigInt::from(-1) {
+            return Some(if r.trunc() == -1 {
                 arena.rational(-1, 2)
             } else {
                 arena.zero
             });
         }
-        if *r.denom() == BigInt::from(2) {
+        if *r.denom() == 2 {
             return Some(arena.complex_infinity);
         }
         return None;
@@ -323,12 +324,12 @@ pub(super) fn eval_catalan(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         return None;
     }
     // C(n) = C(2n, n) / (n+1) — compute using incremental binomial
-    let mut binom = BigInt::from(1); // C(2n, n) built incrementally
+    let mut binom = Integer::from(1); // C(2n, n) built incrementally
     for i in 0..n {
-        binom *= BigInt::from(2 * n - i);
-        binom /= BigInt::from(i + 1);
+        binom *= Integer::from(2 * n - i);
+        binom /= Integer::from(i + 1);
     }
-    guarded_num(arena, Ratio::new(binom, BigInt::from(n + 1)))
+    guarded_num(arena, Rational::from_parts(binom, Integer::from(n + 1)))
 }
 
 /// Largest `n·k·limbs` of the Stirling triangle (`O(n·k)` big-integer
@@ -438,11 +439,11 @@ pub(super) fn eval_bell(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         }
     }
     if n == 0 {
-        let nid = arena.intern_num(Ratio::from_integer(BigInt::from(1)));
+        let nid = arena.intern_num(Rational::from(1));
         return Some(arena.intern(ExprNode::Num(nid)));
     }
     // Bell triangle: row[0] = B(n-1), then row[j] = row[j-1] + prev_row[j-1]
-    let mut row = vec![BigInt::from(1)]; // B(0) = 1, start of row 1
+    let mut row = vec![Integer::from(1)]; // B(0) = 1, start of row 1
     for _ in 1..n {
         let mut new_row = Vec::with_capacity(row.len() + 1);
         new_row.push(row.last()?.clone()); // first element = last of prev row
@@ -471,7 +472,7 @@ pub(super) fn eval_bell(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
 pub(super) fn eval_euler_number(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     if arena
         .as_num(inner)
-        .is_some_and(|r| r.is_integer() && r.to_integer() == BigInt::from(-1))
+        .is_some_and(|r| r.is_integer() && r.trunc() == -1)
     {
         let half = arena.rational(1, 2);
         let pi = arena.pi;
@@ -480,7 +481,7 @@ pub(super) fn eval_euler_number(arena: &mut Arena, inner: ExprId) -> Option<Expr
     let n = nonneg_int_arg(arena, inner)?;
     // Odd Euler numbers are 0
     if n % 2 == 1 {
-        let nid = arena.intern_num(Ratio::from_integer(BigInt::from(0)));
+        let nid = arena.intern_num(Rational::from(0));
         return Some(arena.intern(ExprNode::Num(nid)));
     }
     let nf = n as f64;
@@ -511,7 +512,7 @@ pub(super) fn is_e(arena: &Arena, id: ExprId) -> bool {
 pub(super) fn as_pi_multiple(arena: &Arena, id: ExprId) -> Option<Q> {
     // Exact π.
     if is_pi(arena, id) {
-        return Some(Ratio::one());
+        return Some(Rational::one());
     }
 
     // c * π where c is numeric.
@@ -529,7 +530,7 @@ pub(super) fn as_pi_multiple(arena: &Arena, id: ExprId) -> Option<Q> {
     if let Some(r) = arena.as_num(id)
         && r.is_zero()
     {
-        return Some(Ratio::zero());
+        return Some(Rational::zero());
     }
 
     None
@@ -551,11 +552,11 @@ enum TrigKind {
 /// Up to 0.46 they stayed, and `sin(104π/105) − sin(π/105)` was not 0.
 fn first_quadrant(arena: &mut Arena, q: &Q, kind: TrigKind) -> Option<ExprId> {
     let one = Q::one();
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
     let period = if kind == TrigKind::Tan {
         one.clone()
     } else {
-        Q::from_integer(BigInt::from(2))
+        Q::from(2)
     };
     let mut x = mod_positive(q, &period);
     let mut negative = false;
@@ -626,7 +627,7 @@ pub(super) fn eval_sin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     }
 
     // Reduce modulo 2 (sin has period 2π).
-    let two: Q = Ratio::from_integer(2.into());
+    let two: Q = Rational::from(2);
     let coeff = mod_positive(&coeff, &two);
 
     // Known values of sin(k*π).
@@ -635,39 +636,39 @@ pub(super) fn eval_sin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         return Some(arena.zero);
     }
     // sin(π/2) = 1
-    if coeff == Ratio::new(1.into(), 2.into()) {
+    if coeff == Rational::from_parts(1.into(), 2.into()) {
         return Some(arena.one);
     }
     // sin(π) = 0
-    if coeff == Ratio::one() {
+    if coeff == Rational::one() {
         return Some(arena.zero);
     }
     // sin(3π/2) = -1
-    if coeff == Ratio::new(3.into(), 2.into()) {
+    if coeff == Rational::from_parts(3.into(), 2.into()) {
         return Some(arena.neg_one);
     }
     // sin(π/6) = 1/2
-    if coeff == Ratio::new(1.into(), 6.into()) {
+    if coeff == Rational::from_parts(1.into(), 6.into()) {
         let half = arena.rational(1, 2);
         return Some(half);
     }
     // sin(5π/6) = 1/2
-    if coeff == Ratio::new(5.into(), 6.into()) {
+    if coeff == Rational::from_parts(5.into(), 6.into()) {
         let half = arena.rational(1, 2);
         return Some(half);
     }
     // sin(7π/6) = -1/2
-    if coeff == Ratio::new(7.into(), 6.into()) {
+    if coeff == Rational::from_parts(7.into(), 6.into()) {
         let neg_half = arena.rational(-1, 2);
         return Some(neg_half);
     }
     // sin(11π/6) = -1/2
-    if coeff == Ratio::new(11.into(), 6.into()) {
+    if coeff == Rational::from_parts(11.into(), 6.into()) {
         let neg_half = arena.rational(-1, 2);
         return Some(neg_half);
     }
     // sin(π/4) = √2/2
-    if coeff == Ratio::new(1.into(), 4.into()) {
+    if coeff == Rational::from_parts(1.into(), 4.into()) {
         let two = arena.int(2);
         let half_exp = arena.rational(1, 2);
         let sqrt2 = arena.pow(two, half_exp);
@@ -675,7 +676,7 @@ pub(super) fn eval_sin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         return Some(arena.mul(&[half, sqrt2]));
     }
     // sin(π/3) = √3/2
-    if coeff == Ratio::new(1.into(), 3.into()) {
+    if coeff == Rational::from_parts(1.into(), 3.into()) {
         let three = arena.int(3);
         let half_exp = arena.rational(1, 2);
         let sqrt3 = arena.pow(three, half_exp);
@@ -685,18 +686,18 @@ pub(super) fn eval_sin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
 
     // ── Quadrant reductions (covers all remaining standard angles) ──
     // Q2: sin(π - x) = sin(x), for coeff in (1/2, 1)
-    let half = Ratio::new(1.into(), 2.into());
-    if coeff > half && coeff < Ratio::one() {
-        let reflected = Ratio::one() - &coeff;
+    let half = Rational::from_parts(1.into(), 2.into());
+    if coeff > half && coeff < Rational::one() {
+        let reflected = Rational::one() - &coeff;
         let nid = arena.intern_num(reflected);
         let coeff_id = arena.intern(ExprNode::Num(nid));
         let reflected_id = arena.mul(&[coeff_id, arena.pi]);
         return eval_sin(arena, reflected_id);
     }
     // Q3: sin(π + x) = -sin(x), for coeff in (1, 3/2)
-    let three_half = Ratio::new(3.into(), 2.into());
-    if coeff > Ratio::one() && coeff < three_half {
-        let reduced = &coeff - Ratio::one();
+    let three_half = Rational::from_parts(3.into(), 2.into());
+    if coeff > Rational::one() && coeff < three_half {
+        let reduced = &coeff - Rational::one();
         let nid = arena.intern_num(reduced);
         let coeff_id = arena.intern(ExprNode::Num(nid));
         let reduced_id = arena.mul(&[coeff_id, arena.pi]);
@@ -705,7 +706,7 @@ pub(super) fn eval_sin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         }
     }
     // Q4: sin(2π - x) = -sin(x), for coeff in (3/2, 2)
-    let two: Q = Ratio::from_integer(2.into());
+    let two: Q = Rational::from(2);
     if coeff > three_half && coeff < two {
         let reduced = two - &coeff;
         let nid = arena.intern_num(reduced);
@@ -737,7 +738,7 @@ pub(super) fn eval_cos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
             .or_else(|| first_quadrant(arena, &coeff, TrigKind::Cos));
     }
 
-    let two: Q = Ratio::from_integer(2.into());
+    let two: Q = Rational::from(2);
     let coeff = mod_positive(&coeff, &two);
 
     // cos(0) = 1
@@ -745,39 +746,39 @@ pub(super) fn eval_cos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         return Some(arena.one);
     }
     // cos(π/2) = 0
-    if coeff == Ratio::new(1.into(), 2.into()) {
+    if coeff == Rational::from_parts(1.into(), 2.into()) {
         return Some(arena.zero);
     }
     // cos(π) = -1
-    if coeff == Ratio::one() {
+    if coeff == Rational::one() {
         return Some(arena.neg_one);
     }
     // cos(3π/2) = 0
-    if coeff == Ratio::new(3.into(), 2.into()) {
+    if coeff == Rational::from_parts(3.into(), 2.into()) {
         return Some(arena.zero);
     }
     // cos(π/3) = 1/2
-    if coeff == Ratio::new(1.into(), 3.into()) {
+    if coeff == Rational::from_parts(1.into(), 3.into()) {
         let half = arena.rational(1, 2);
         return Some(half);
     }
     // cos(2π/3) = -1/2
-    if coeff == Ratio::new(2.into(), 3.into()) {
+    if coeff == Rational::from_parts(2.into(), 3.into()) {
         let neg_half = arena.rational(-1, 2);
         return Some(neg_half);
     }
     // cos(4π/3) = -1/2
-    if coeff == Ratio::new(4.into(), 3.into()) {
+    if coeff == Rational::from_parts(4.into(), 3.into()) {
         let neg_half = arena.rational(-1, 2);
         return Some(neg_half);
     }
     // cos(5π/3) = 1/2
-    if coeff == Ratio::new(5.into(), 3.into()) {
+    if coeff == Rational::from_parts(5.into(), 3.into()) {
         let half = arena.rational(1, 2);
         return Some(half);
     }
     // cos(π/4) = √2/2
-    if coeff == Ratio::new(1.into(), 4.into()) {
+    if coeff == Rational::from_parts(1.into(), 4.into()) {
         let two = arena.int(2);
         let half_exp = arena.rational(1, 2);
         let sqrt2 = arena.pow(two, half_exp);
@@ -785,7 +786,7 @@ pub(super) fn eval_cos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         return Some(arena.mul(&[half, sqrt2]));
     }
     // cos(π/6) = √3/2
-    if coeff == Ratio::new(1.into(), 6.into()) {
+    if coeff == Rational::from_parts(1.into(), 6.into()) {
         let three = arena.int(3);
         let half_exp = arena.rational(1, 2);
         let sqrt3 = arena.pow(three, half_exp);
@@ -795,9 +796,9 @@ pub(super) fn eval_cos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
 
     // ── Quadrant reductions (covers all remaining standard angles) ──
     // Q2: cos(π - x) = -cos(x), for coeff in (1/2, 1)
-    let half = Ratio::new(1.into(), 2.into());
-    if coeff > half && coeff < Ratio::one() {
-        let reflected = Ratio::one() - &coeff;
+    let half = Rational::from_parts(1.into(), 2.into());
+    if coeff > half && coeff < Rational::one() {
+        let reflected = Rational::one() - &coeff;
         let nid = arena.intern_num(reflected);
         let coeff_id = arena.intern(ExprNode::Num(nid));
         let reflected_id = arena.mul(&[coeff_id, arena.pi]);
@@ -806,9 +807,9 @@ pub(super) fn eval_cos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         }
     }
     // Q3: cos(π + x) = -cos(x), for coeff in (1, 3/2)
-    let three_half = Ratio::new(3.into(), 2.into());
-    if coeff > Ratio::one() && coeff < three_half {
-        let reduced = &coeff - Ratio::one();
+    let three_half = Rational::from_parts(3.into(), 2.into());
+    if coeff > Rational::one() && coeff < three_half {
+        let reduced = &coeff - Rational::one();
         let nid = arena.intern_num(reduced);
         let coeff_id = arena.intern(ExprNode::Num(nid));
         let reduced_id = arena.mul(&[coeff_id, arena.pi]);
@@ -817,7 +818,7 @@ pub(super) fn eval_cos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         }
     }
     // Q4: cos(2π - x) = cos(x), for coeff in (3/2, 2)
-    let two: Q = Ratio::from_integer(2.into());
+    let two: Q = Rational::from(2);
     if coeff > three_half && coeff < two {
         let reduced = two - &coeff;
         let nid = arena.intern_num(reduced);
@@ -849,7 +850,7 @@ pub(super) fn eval_tan(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
             .or_else(|| first_quadrant(arena, &coeff, TrigKind::Tan));
     }
 
-    let one_ratio: Q = Ratio::one();
+    let one_ratio: Q = Rational::one();
     let coeff = mod_positive(&coeff, &one_ratio);
 
     // tan(0) = 0
@@ -858,19 +859,19 @@ pub(super) fn eval_tan(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     }
     // tan(π/2) is a pole → ComplexInfinity.
     // The mod_positive reduction ensures 3π/2, 5π/2, etc. all map to coeff = 1/2.
-    if coeff == Ratio::new(1.into(), 2.into()) {
+    if coeff == Rational::from_parts(1.into(), 2.into()) {
         return Some(arena.complex_infinity);
     }
     // tan(π/4) = 1
-    if coeff == Ratio::new(1.into(), 4.into()) {
+    if coeff == Rational::from_parts(1.into(), 4.into()) {
         return Some(arena.one);
     }
     // tan(3π/4) = -1
-    if coeff == Ratio::new(3.into(), 4.into()) {
+    if coeff == Rational::from_parts(3.into(), 4.into()) {
         return Some(arena.neg_one);
     }
     // tan(π/6) = 1/√3 = √3/3
-    if coeff == Ratio::new(1.into(), 6.into()) {
+    if coeff == Rational::from_parts(1.into(), 6.into()) {
         let three = arena.int(3);
         let half_exp = arena.rational(1, 2);
         let sqrt3 = arena.pow(three, half_exp);
@@ -878,16 +879,16 @@ pub(super) fn eval_tan(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         return Some(arena.mul(&[third, sqrt3]));
     }
     // tan(π/3) = √3
-    if coeff == Ratio::new(1.into(), 3.into()) {
+    if coeff == Rational::from_parts(1.into(), 3.into()) {
         let three = arena.int(3);
         let half_exp = arena.rational(1, 2);
         return Some(arena.pow(three, half_exp));
     }
 
     // Q2 reduction: tan(π - x) = -tan(x) for coeff in (1/2, 1)
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-    if coeff > half && coeff < Ratio::one() {
-        let reflected = Ratio::one() - &coeff;
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+    if coeff > half && coeff < Rational::one() {
+        let reflected = Rational::one() - &coeff;
         let nid = arena.intern_num(reflected);
         let coeff_id = arena.intern(ExprNode::Num(nid));
         let reflected_angle = arena.mul(&[coeff_id, arena.pi()]);

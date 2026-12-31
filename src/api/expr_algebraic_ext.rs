@@ -10,10 +10,6 @@
 //! that validate caller-supplied structure (variable lists, moduli) return
 //! `Result` (Pattern 5).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
-
 use crate::api::expr::{Ex, Expr, ExprType, Numeric};
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
@@ -25,6 +21,7 @@ use crate::poly::multipoly::{GrevLex, Lex, MultiPoly};
 use crate::poly::polybridge::{expr_to_multipoly, expr_to_poly, multipoly_to_expr, poly_to_expr};
 use crate::poly::sturm::SturmChain;
 
+use crate::num::{Integer, Rational};
 pub use crate::poly::multipoly::MonomialOrder;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1075,7 +1072,7 @@ impl Expr<Numeric> {
                 )
             })?
         };
-        let pb = BigInt::from(p);
+        let pb = Integer::from(p);
         if f.coeffs().iter().any(|c| (c.denom() % &pb).is_zero()) {
             return Err(invalid(
                 OP,
@@ -1098,12 +1095,7 @@ impl Expr<Numeric> {
             let factor_ids: Vec<(ExprId, u32)> = factors
                 .iter()
                 .map(|(coeffs, m)| {
-                    let g = Poly::from_coeffs(
-                        coeffs
-                            .iter()
-                            .map(|&c| Ratio::from_integer(BigInt::from(c)))
-                            .collect(),
-                    );
+                    let g = Poly::from_coeffs(coeffs.iter().map(|&c| Rational::from(c)).collect());
                     (poly_to_expr(arena, &g, var_id), *m)
                 })
                 .collect();

@@ -6,7 +6,7 @@
 //! numeric linear algebra, where the entries are plain integers or
 //! fractions and the work is dominated by big-number arithmetic.
 //! `ExactMatrix<T>` is a plain row-major `Vec<T>`; `ZMatrix` and `QMatrix`
-//! are its instances for [`BigInt`] and [`Ratio<BigInt>`](Ratio).
+//! are its instances for [`Integer`] and [`Rational`].
 //!
 //! Everything computed here is exact.  All rational eliminations are
 //! **fraction-free**: a `QMatrix` is scaled row-wise to integers and
@@ -14,7 +14,7 @@
 //! intermediate entries are minors of the input (so every division is
 //! exact and no gcd normalisation happens inside the inner loop).  On a
 //! 60×72 integer matrix this is about 40× faster than Gauss–Jordan over
-//! `Ratio<BigInt>` and two orders of magnitude faster than the same
+//! `Rational` and two orders of magnitude faster than the same
 //! elimination over expressions.
 //!
 //! `Matrix` methods (`rref`, `rank`, `nullspace`, `det`, `inv`, `solve`,
@@ -46,11 +46,6 @@
 use std::fmt;
 use std::hash::Hash;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::{Ratio, Rational64};
-use num_traits::{One, Signed, Zero};
-
 use crate::api::context::Context;
 use crate::base::errors::SymplexError;
 use crate::base::numeric::Q;
@@ -62,9 +57,7 @@ use crate::domains::exact_kernel::{
 };
 use crate::domains::matrix::Matrix;
 use crate::domains::ntheory::{gcdex, mod_inverse};
-// Named through the module on purpose: importing `Ring` itself would make
-// every `BigInt::zero()` / `x.is_zero()` on the concrete scalars below
-// ambiguous with `num_traits::{Zero, One}`.
+use crate::num::{Integer, Rational};
 use crate::poly::traits as coeff;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -72,21 +65,20 @@ use crate::poly::traits as coeff;
 // ═══════════════════════════════════════════════════════════════════════════
 
 mod sealed {
+    use crate::num::Integer;
     pub trait Sealed {}
-    impl Sealed for num_bigint::BigInt {}
+    impl Sealed for Integer {}
     impl Sealed for crate::base::numeric::Q {}
 }
 
-/// Entry type of an [`ExactMatrix`]: [`BigInt`] or [`Q`].
+/// Entry type of an [`ExactMatrix`]: [`Integer`] or [`Q`].
 ///
 /// Sealed — the two implementations are [`ZMatrix`] and [`QMatrix`].  The
 /// arithmetic is the polynomial coefficient hierarchy's:
 /// [`Ring`](crate::factor_zassenhaus::traits::Ring) supplies
 /// `add`/`sub`/`mul`/`neg` by reference and `zero`/`one`,
 /// [`IntegralCoeff`](crate::factor_zassenhaus::traits::IntegralCoeff)
-/// supplies `from_i64`; `Signed` adds `abs`/`is_negative`.  (`Zero`/`One`
-/// arrive through `Signed`, so generic code names `zero`/`is_zero` through
-/// one trait explicitly.)
+/// supplies `from_i64`.
 pub trait ExactScalar:
     sealed::Sealed
     + crate::poly::traits::Ring
@@ -94,7 +86,6 @@ pub trait ExactScalar:
     + Ord
     + Hash
     + fmt::Display
-    + Signed
 {
     /// Name used by `Debug` output (`ZMatrix` / `QMatrix`).
     fn matrix_name() -> &'static str;
@@ -111,17 +102,17 @@ pub trait ExactScalar:
 /// `a · b` by the schoolbook loop, skipping zero entries.
 fn schoolbook_matmul<T: ExactScalar>(a: &ExactMatrix<T>, b: &ExactMatrix<T>) -> ExactMatrix<T> {
     let (n, k, m) = (a.nrows, a.ncols, b.ncols);
-    let mut data = vec![<T as Zero>::zero(); n * m];
+    let mut data = vec![T::zero(); n * m];
     for i in 0..n {
         for p in 0..k {
             let x = &a.data[i * k + p];
-            if Zero::is_zero(x) {
+            if x.is_zero() {
                 continue;
             }
             let brow = &b.data[p * m..(p + 1) * m];
             let crow = &mut data[i * m..(i + 1) * m];
             for (c, y) in crow.iter_mut().zip(brow) {
-                if !Zero::is_zero(y) {
+                if !y.is_zero() {
                     *c = coeff::Ring::add(c, &coeff::Ring::mul(x, y));
                 }
             }
@@ -134,7 +125,7 @@ fn schoolbook_matmul<T: ExactScalar>(a: &ExactMatrix<T>, b: &ExactMatrix<T>) -> 
     }
 }
 
-impl ExactScalar for BigInt {
+impl ExactScalar for Integer {
     fn matrix_name() -> &'static str {
         "ZMatrix"
     }
@@ -169,9 +160,9 @@ impl ExactScalar for Q {
             .map(|(idx, z)| {
                 let d = &sa[idx / m] * &sb[idx % m];
                 if d.is_one() {
-                    Ratio::from_integer(z)
+                    Rational::from(z)
                 } else {
-                    Ratio::new(z, d)
+                    Rational::from_parts(z, d)
                 }
             })
             .collect();
@@ -189,8 +180,8 @@ impl ExactScalar for Q {
 
 /// Dense row-major matrix with exact numeric entries.
 ///
-/// Use the aliases [`ZMatrix`] (`BigInt` entries) and [`QMatrix`]
-/// (`Ratio<BigInt>` entries).  Shapes are always non-empty
+/// Use the aliases [`ZMatrix`] (`Integer` entries) and [`QMatrix`]
+/// (`Rational` entries).  Shapes are always non-empty
 /// (`nrows, ncols ≥ 1`), like [`Matrix`].
 ///
 /// Element access follows `Matrix`: [`get`](Self::get) / indexing panic on
@@ -205,7 +196,7 @@ pub struct ExactMatrix<T: ExactScalar> {
     ncols: usize,
 }
 
-/// Dense matrix over ℤ with [`BigInt`] entries.
+/// Dense matrix over ℤ with [`Integer`] entries.
 ///
 /// Integer-specific operations: Bareiss [`det`](ExactMatrix::det),
 /// [`hermite_normal_form`](ExactMatrix::hermite_normal_form),
@@ -213,9 +204,9 @@ pub struct ExactMatrix<T: ExactScalar> {
 /// [`integer_nullspace`](ExactMatrix::integer_nullspace),
 /// [`is_unimodular`](ExactMatrix::is_unimodular),
 /// [`lattice_determinant`](ExactMatrix::lattice_determinant).
-pub type ZMatrix = ExactMatrix<BigInt>;
+pub type ZMatrix = ExactMatrix<Integer>;
 
-/// Dense matrix over ℚ with [`Ratio<BigInt>`](Ratio) entries.
+/// Dense matrix over ℚ with [`Rational`] entries.
 ///
 /// Rational-specific operations (all fraction-free internally):
 /// [`rref`](ExactMatrix::rref), [`rank`](ExactMatrix::rank),
@@ -258,11 +249,11 @@ impl<T: ExactScalar> ExactMatrix<T> {
     ///
     /// ```
     /// use symplex::matrix::ZMatrix;
-    /// use symplex::num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
-    /// let m = ZMatrix::new(vec![vec![BigInt::from(1), BigInt::from(2)]]).unwrap();
+    /// let m = ZMatrix::new(vec![vec![Integer::from(1), Integer::from(2)]]).unwrap();
     /// assert_eq!(m.shape(), (1, 2));
-    /// assert!(ZMatrix::new(vec![vec![BigInt::from(1)], vec![]]).is_err());
+    /// assert!(ZMatrix::new(vec![vec![Integer::from(1)], vec![]]).is_err());
     /// ```
     pub fn new(rows: Vec<Vec<T>>) -> Result<Self, SymplexError> {
         let nrows = rows.len();
@@ -388,7 +379,7 @@ impl<T: ExactScalar> ExactMatrix<T> {
     pub(crate) fn zeros_unchecked(nrows: usize, ncols: usize) -> Self {
         debug_assert!(nrows > 0 && ncols > 0);
         Self {
-            data: vec![<T as Zero>::zero(); nrows * ncols],
+            data: vec![T::zero(); nrows * ncols],
             nrows,
             ncols,
         }
@@ -417,7 +408,7 @@ impl<T: ExactScalar> ExactMatrix<T> {
     pub(crate) fn identity_unchecked(n: usize) -> Self {
         let mut m = Self::zeros_unchecked(n, n);
         for i in 0..n {
-            m.data[i * n + i] = <T as One>::one();
+            m.data[i * n + i] = T::one();
         }
         m
     }
@@ -675,7 +666,7 @@ impl<T: ExactScalar> ExactMatrix<T> {
 
     /// `true` if every entry is zero.
     pub fn is_zero(&self) -> bool {
-        self.data.iter().all(Zero::is_zero)
+        self.data.iter().all(T::is_zero)
     }
 
     /// `true` if this is a square identity matrix.
@@ -683,9 +674,9 @@ impl<T: ExactScalar> ExactMatrix<T> {
         self.is_square()
             && self.data.iter().enumerate().all(|(k, v)| {
                 if k / self.ncols == k % self.ncols {
-                    One::is_one(v)
+                    v.is_one()
                 } else {
-                    Zero::is_zero(v)
+                    v.is_zero()
                 }
             })
     }
@@ -862,7 +853,7 @@ impl<T: ExactScalar> ExactMatrix<T> {
 
     /// Entry-wise negation.
     pub fn neg(&self) -> Self {
-        self.map(|v| -v.clone())
+        self.map(T::neg)
     }
 
     /// Multiply every entry by `k`.
@@ -899,7 +890,7 @@ impl<T: ExactScalar> ExactMatrix<T> {
         Ok(self
             .diagonal()
             .iter()
-            .fold(<T as Zero>::zero(), |acc, v| coeff::Ring::add(&acc, v)))
+            .fold(T::zero(), |acc, v| coeff::Ring::add(&acc, v)))
     }
 
     /// Swap rows `a` and `b`.
@@ -955,12 +946,12 @@ impl<T: ExactScalar> ExactMatrix<T> {
     ///
     /// ```
     /// use symplex::matrix::ZMatrix;
-    /// use symplex::num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let m = ZMatrix::from_i64(&[&[1, 2], &[3, 4]]).unwrap();
-    /// assert_eq!(m.permanent().unwrap(), BigInt::from(10)); // 1·4 + 2·3
+    /// assert_eq!(m.permanent().unwrap(), Integer::from(10)); // 1·4 + 2·3
     /// let m3 = ZMatrix::from_i64(&[&[1, 2, 3], &[4, 5, 6], &[7, 8, 9]]).unwrap();
-    /// assert_eq!(m3.permanent().unwrap(), BigInt::from(450));
+    /// assert_eq!(m3.permanent().unwrap(), Integer::from(450));
     /// ```
     pub fn permanent(&self) -> Result<T, SymplexError> {
         self.require_square("permanent")?;
@@ -983,8 +974,8 @@ impl<T: ExactScalar> ExactMatrix<T> {
 /// updates the `n` row sums by a single addition or subtraction.
 /// `data` is a row-major `n × n` buffer with `1 ≤ n ≤ 63`.
 fn ryser_permanent<T: ExactScalar>(data: &[T], n: usize) -> T {
-    let mut row_sums = vec![<T as Zero>::zero(); n];
-    let mut total = <T as Zero>::zero();
+    let mut row_sums = vec![T::zero(); n];
+    let mut total = T::zero();
     let mut size = 0usize; // |S|
     for k in 1u64..(1u64 << n) {
         // gray(k) and gray(k − 1) differ exactly in bit `trailing_zeros(k)`.
@@ -992,7 +983,7 @@ fn ryser_permanent<T: ExactScalar>(data: &[T], n: usize) -> T {
         let added = ((k ^ (k >> 1)) >> bit) & 1 == 1;
         for (i, sum) in row_sums.iter_mut().enumerate() {
             let a = &data[i * n + bit];
-            if Zero::is_zero(a) {
+            if a.is_zero() {
                 continue;
             }
             *sum = if added {
@@ -1006,19 +997,19 @@ fn ryser_permanent<T: ExactScalar>(data: &[T], n: usize) -> T {
         } else {
             size -= 1;
         }
-        if row_sums.iter().any(Zero::is_zero) {
+        if row_sums.iter().any(T::is_zero) {
             continue;
         }
         let prod = row_sums
             .iter()
-            .fold(<T as One>::one(), |acc, r| coeff::Ring::mul(&acc, r));
+            .fold(T::one(), |acc, r| coeff::Ring::mul(&acc, r));
         total = if size % 2 == 1 {
             coeff::Ring::sub(&total, &prod)
         } else {
             coeff::Ring::add(&total, &prod)
         };
     }
-    if n % 2 == 1 { -total } else { total }
+    if n % 2 == 1 { total.neg() } else { total }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1029,7 +1020,7 @@ fn ryser_permanent<T: ExactScalar>(data: &[T], n: usize) -> T {
 // kernel in `exact_kernel`: Bareiss's fraction-free Gauss–Jordan
 // (`scaled_rref` / `try_scaled_rref`) and the Bareiss determinant
 // (`try_det`), both starting on `i64` cells and widening to `i128`,
-// 256-bit and finally `BigInt` cells as the minors grow, with every exact
+// 256-bit and finally `Integer` cells as the minors grow, with every exact
 // division verified in release builds.  The fallible operations map a
 // verification failure to `ComputationFailed`; the infallible ones
 // (`rank`, `rref`) fall back to plain Gauss–Jordan over ℚ inside the kernel.
@@ -1055,14 +1046,14 @@ fn kernel_failed(operation: &'static str, err: KernelError) -> SymplexError {
 impl ZMatrix {
     /// Convert to a [`QMatrix`] (every entry becomes `n/1`).
     pub fn to_qmatrix(&self) -> QMatrix {
-        self.map(|v| Ratio::from_integer(v.clone()))
+        self.map(|v| Rational::from(v.clone()))
     }
 
     /// Convert to a symbolic [`Matrix`] of integer literals in `ctx`.
     pub fn to_matrix(&self, ctx: &Context) -> Matrix {
         Matrix::from_rows_unchecked(
             self.rows()
-                .map(|r| r.iter().map(|v| ctx.from_bigint(v.clone())).collect())
+                .map(|r| r.iter().map(|v| ctx.from_integer(v.clone())).collect())
                 .collect(),
         )
     }
@@ -1078,13 +1069,13 @@ impl ZMatrix {
     ///
     /// ```
     /// use symplex::matrix::ZMatrix;
-    /// use symplex::num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let m = ZMatrix::from_i64(&[&[2, 1, 0], &[1, 3, 1], &[0, 1, 4]]).unwrap();
-    /// assert_eq!(m.det().unwrap(), BigInt::from(18));
+    /// assert_eq!(m.det().unwrap(), Integer::from(18));
     /// assert!(ZMatrix::from_i64(&[&[1, 2, 3]]).unwrap().det().is_err());
     /// ```
-    pub fn det(&self) -> Result<BigInt, SymplexError> {
+    pub fn det(&self) -> Result<Integer, SymplexError> {
         self.require_square("det")?;
         try_det(self.data.clone(), self.nrows).map_err(|e| kernel_failed("det", e))
     }
@@ -1106,14 +1097,14 @@ impl ZMatrix {
     }
 
     /// Greatest common divisor of all entries (`0` for the zero matrix).
-    pub fn content(&self) -> BigInt {
-        self.data.iter().fold(BigInt::zero(), |g, v| g.gcd(v))
+    pub fn content(&self) -> Integer {
+        self.data.iter().fold(Integer::zero(), |g, v| g.gcd(v))
     }
 
     // ── Row / column operation helpers for the normal forms ────────────
 
     /// `row_i -= q · row_r`.
-    fn sub_scaled_row(&mut self, i: usize, r: usize, q: &BigInt) {
+    fn sub_scaled_row(&mut self, i: usize, r: usize, q: &Integer) {
         if r == i {
             return;
         }
@@ -1127,7 +1118,15 @@ impl ZMatrix {
 
     /// Replace rows `r` and `i` by `(x·row_r + y·row_i, p·row_r + q·row_i)`;
     /// the caller guarantees `x·q − y·p = ±1`.
-    fn combine_rows(&mut self, r: usize, i: usize, x: &BigInt, y: &BigInt, p: &BigInt, q: &BigInt) {
+    fn combine_rows(
+        &mut self,
+        r: usize,
+        i: usize,
+        x: &Integer,
+        y: &Integer,
+        p: &Integer,
+        q: &Integer,
+    ) {
         if r == i {
             return;
         }
@@ -1158,7 +1157,7 @@ impl ZMatrix {
     }
 
     /// `col_j -= q · col_c`.
-    fn sub_scaled_col(&mut self, j: usize, c: usize, q: &BigInt) {
+    fn sub_scaled_col(&mut self, j: usize, c: usize, q: &Integer) {
         let n = self.ncols;
         for i in 0..self.nrows {
             if !self.data[i * n + c].is_zero() {
@@ -1169,7 +1168,15 @@ impl ZMatrix {
     }
 
     /// Column analogue of [`combine_rows`](Self::combine_rows).
-    fn combine_cols(&mut self, c: usize, j: usize, x: &BigInt, y: &BigInt, p: &BigInt, q: &BigInt) {
+    fn combine_cols(
+        &mut self,
+        c: usize,
+        j: usize,
+        x: &Integer,
+        y: &Integer,
+        p: &Integer,
+        q: &Integer,
+    ) {
         let n = self.ncols;
         for i in 0..self.nrows {
             let ac = std::mem::take(&mut self.data[i * n + c]);
@@ -1199,7 +1206,7 @@ impl ZMatrix {
             u.sub_scaled_row(i, r, &quot);
             return;
         }
-        let num_integer::ExtendedGcd { gcd: g, x, y } = gcdex(pivot.clone(), other.clone());
+        let crate::num::ExtendedGcd { gcd: g, x, y } = gcdex(pivot.clone(), other.clone());
         let p = -(&other / &g);
         let q = &pivot / &g;
         self.combine_rows(r, i, &x, &y, &p, &q);
@@ -1226,7 +1233,7 @@ impl ZMatrix {
             v.sub_scaled_col(j, t, &quot);
             return;
         }
-        let num_integer::ExtendedGcd { gcd: g, x, y } = gcdex(pivot.clone(), other.clone());
+        let crate::num::ExtendedGcd { gcd: g, x, y } = gcdex(pivot.clone(), other.clone());
         let p = -(&other / &g);
         let q = &pivot / &g;
         self.combine_cols(t, j, &x, &y, &p, &q);
@@ -1301,7 +1308,7 @@ impl ZMatrix {
         // Columns P of A as an m × r matrix of rank r, reversed and
         // transposed into the column convention of Algorithm 2.4.8:
         // a[i][j] = A[j][P[r − 1 − i]] (r × m, rank r).
-        let a: Vec<Vec<BigInt>> = (0..r)
+        let a: Vec<Vec<Integer>> = (0..r)
             .map(|i| {
                 (0..m)
                     .map(|j| self.data[j * n + pivots[r - 1 - i]].clone())
@@ -1319,18 +1326,18 @@ impl ZMatrix {
         if r < n {
             let others: Vec<usize> = (0..n).filter(|c| !pivots.contains(c)).collect();
             let a_sp = QMatrix::from_fn_unchecked(r, r, |i, j| {
-                Ratio::from_integer(self.data[rows[i] * n + pivots[j]].clone())
+                Rational::from(self.data[rows[i] * n + pivots[j]].clone())
             });
             let a_so = QMatrix::from_fn_unchecked(r, others.len(), |i, j| {
-                Ratio::from_integer(self.data[rows[i] * n + others[j]].clone())
+                Rational::from(self.data[rows[i] * n + others[j]].clone())
             });
             let Ok(y) = a_sp.solve(&a_so) else {
                 return self.row_hnf_fallback();
             };
             // y = y_num / den over one common denominator, so T·y is an
             // integer product and one exact division per entry.
-            let den = y.data.iter().fold(BigInt::one(), |l, v| l.lcm(v.denom()));
-            let y_num: Vec<BigInt> = y
+            let den = y.data.iter().fold(Integer::one(), |l, v| l.lcm(v.denom()));
+            let y_num: Vec<Integer> = y
                 .data
                 .iter()
                 .map(|v| v.numer() * (&den / v.denom()))
@@ -1338,8 +1345,9 @@ impl ZMatrix {
             let no = others.len();
             for i in 0..r {
                 for (jj, &c) in others.iter().enumerate() {
-                    let s =
-                        (0..r).fold(BigInt::zero(), |acc, k| acc + t(i, k) * &y_num[k * no + jj]);
+                    let s = (0..r).fold(Integer::zero(), |acc, k| {
+                        acc + t(i, k) * &y_num[k * no + jj]
+                    });
                     let (v, rem) = s.div_rem(&den);
                     if !rem.is_zero() {
                         return self.row_hnf_fallback();
@@ -1362,11 +1370,11 @@ impl ZMatrix {
     /// rank profile `P`, original indices `S` of rows whose restriction to
     /// `P` is nonsingular, and `|det A[S, P]|` (`1` for rank zero).  Every
     /// intermediate entry is a minor of `A`.
-    fn rank_profile(&self) -> (Vec<usize>, Vec<usize>, BigInt) {
+    fn rank_profile(&self) -> (Vec<usize>, Vec<usize>, Integer) {
         let (m, n) = (self.nrows, self.ncols);
-        let mut a: Vec<Vec<BigInt>> = self.to_rows();
+        let mut a: Vec<Vec<Integer>> = self.to_rows();
         let mut orig: Vec<usize> = (0..m).collect();
-        let mut prev = BigInt::one();
+        let mut prev = Integer::one();
         let (mut pivots, mut rows) = (Vec::new(), Vec::new());
         let mut r = 0usize;
         for c in 0..n {
@@ -1385,7 +1393,7 @@ impl ZMatrix {
                     let v = (&row[j] * &pivot_row[c] - &row[c] * &pivot_row[j]) / &prev;
                     row[j] = v;
                 }
-                row[c] = BigInt::zero();
+                row[c] = Integer::zero();
             }
             prev = pivot_row[c].clone();
             pivots.push(c);
@@ -1502,8 +1510,8 @@ impl ZMatrix {
                     .find(|&i| ((t + 1)..n).any(|j| !(&s.data[i * n + j] % &d).is_zero()));
                 match offender {
                     Some(i) => {
-                        let one = BigInt::one();
-                        let zero = BigInt::zero();
+                        let one = Integer::one();
+                        let zero = Integer::zero();
                         s.combine_rows(t, i, &one, &one, &zero, &one);
                         u.combine_rows(t, i, &one, &one, &zero, &one);
                     }
@@ -1593,7 +1601,7 @@ impl ZMatrix {
     ///
     /// [`SymplexError::InvalidArgument`] if `A` does not have full row rank
     /// (the index would be infinite).
-    pub fn lattice_determinant(&self) -> Result<BigInt, SymplexError> {
+    pub fn lattice_determinant(&self) -> Result<Integer, SymplexError> {
         let (h, pivots) = self.transpose().row_hnf_modular();
         if pivots.len() != self.nrows {
             return Err(invalid(
@@ -1616,22 +1624,22 @@ impl ZMatrix {
 
 /// `x·a + y·b = g = gcd(a, b) ≥ 0` with `y = 0` (and `x = ±1`) when `a | b`
 /// — SymPy's `_gcdex`, which Algorithm 2.4.8 relies on.
-fn hnf_gcdex(a: &BigInt, b: &BigInt) -> num_integer::ExtendedGcd<BigInt> {
+fn hnf_gcdex(a: &Integer, b: &Integer) -> crate::num::ExtendedGcd<Integer> {
     if !a.is_zero() && (b % a).is_zero() {
         let x = if a.is_negative() {
-            -BigInt::one()
+            -Integer::one()
         } else {
-            BigInt::one()
+            Integer::one()
         };
-        return num_integer::ExtendedGcd {
+        return crate::num::ExtendedGcd {
             gcd: a.abs(),
             x,
-            y: BigInt::zero(),
+            y: Integer::zero(),
         };
     }
     let e = gcdex(a.clone(), b.clone());
     if e.gcd.is_negative() {
-        num_integer::ExtendedGcd {
+        crate::num::ExtendedGcd {
             gcd: -e.gcd,
             x: -e.x,
             y: -e.y,
@@ -1642,10 +1650,11 @@ fn hnf_gcdex(a: &BigInt, b: &BigInt) -> num_integer::ExtendedGcd<BigInt> {
 }
 
 /// The residue of `v` modulo `r > 0` in `(−r/2, r/2]` (SymPy's
-/// `symmetric_residue`).
-fn symmetric_residue(v: &BigInt, r: &BigInt) -> BigInt {
+/// `symmetric_residue`); `half` is `⌊r/2⌋`, which the caller has once for
+/// all entries.
+fn symmetric_residue(v: &Integer, r: &Integer, half: &Integer) -> Integer {
     let v = v.mod_floor(r);
-    if v <= r / 2 { v } else { v - r }
+    if v <= *half { v } else { v - r }
 }
 
 /// Column-style HNF modulo `d` of an `m × n` integer matrix of rank `m`,
@@ -1655,31 +1664,33 @@ fn symmetric_residue(v: &BigInt, r: &BigInt) -> BigInt {
 /// Algebraic Number Theory*, Algorithm 2.4.8, following SymPy's
 /// `_hermite_normal_form_modulo_D` (`sympy/polys/matrices/normalforms.py`,
 /// BSD-3-Clause).  Entries stay in `(−d/2, d/2]`.
-fn hnf_columns_modulo(mut a: Vec<Vec<BigInt>>, d: &BigInt) -> Vec<Vec<BigInt>> {
+fn hnf_columns_modulo(mut a: Vec<Vec<Integer>>, d: &Integer) -> Vec<Vec<Integer>> {
     let m = a.len();
     let n = a.first().map_or(0, Vec::len);
-    let mut w = vec![vec![BigInt::zero(); m]; m];
+    let mut w = vec![vec![Integer::zero(); m]; m];
     let mut modulus = d.clone();
     let mut k = n;
     for i in (0..m).rev() {
         k -= 1;
+        let half = &modulus / 2;
         for j in (0..k).rev() {
             if a[i][j].is_zero() {
                 continue;
             }
-            let num_integer::ExtendedGcd { gcd: g, x: u, y: v } = hnf_gcdex(&a[i][k], &a[i][j]);
+            let crate::num::ExtendedGcd { gcd: g, x: u, y: v } = hnf_gcdex(&a[i][k], &a[i][j]);
             let (r, s) = (&a[i][k] / &g, &a[i][j] / &g);
             // (col k, col j) ← (u·col k + v·col j, −s·col k + r·col j) mod R
             for row in a.iter_mut() {
-                let (ek, ej) = (row[k].clone(), row[j].clone());
-                row[k] = symmetric_residue(&(&u * &ek + &v * &ej), &modulus);
-                row[j] = symmetric_residue(&(&r * &ej - &s * &ek), &modulus);
+                let (ek, ej) = (&row[k], &row[j]);
+                let new_k = symmetric_residue(&(&u * ek + &v * ej), &modulus, &half);
+                let new_j = symmetric_residue(&(&r * ej - &s * ek), &modulus, &half);
+                (row[k], row[j]) = (new_k, new_j);
             }
         }
         if a[i][k].is_zero() {
             a[i][k] = modulus.clone();
         }
-        let num_integer::ExtendedGcd { gcd: g, x: u, .. } = hnf_gcdex(&a[i][k], &modulus);
+        let crate::num::ExtendedGcd { gcd: g, x: u, .. } = hnf_gcdex(&a[i][k], &modulus);
         for (ii, wrow) in w.iter_mut().enumerate() {
             wrow[i] = (&u * &a[ii][k]).mod_floor(&modulus);
         }
@@ -1705,7 +1716,9 @@ fn hnf_columns_modulo(mut a: Vec<Vec<BigInt>>, d: &BigInt) -> Vec<Vec<BigInt>> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Lovász parameter of [`ZMatrix::lll_default`]: `δ = 3/4`.
-pub const LLL_DEFAULT_DELTA: Rational64 = Ratio::new_raw(3, 4);
+pub(crate) fn lll_default_delta() -> Rational {
+    Rational::new_raw_reduced(Integer::from(3), Integer::from(4))
+}
 
 impl ZMatrix {
     /// Inverse modulo `m`: the integer matrix `B` with entries in `[0, m)`
@@ -1721,17 +1734,17 @@ impl ZMatrix {
     ///
     /// ```
     /// use symplex::matrix::ZMatrix;
-    /// use symplex::num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let a = ZMatrix::from_i64(&[&[1, 2], &[3, 4]]).unwrap();
-    /// let b = a.inv_mod(&BigInt::from(5)).unwrap();
+    /// let b = a.inv_mod(&Integer::from(5)).unwrap();
     /// assert_eq!(b, ZMatrix::from_i64(&[&[3, 1], &[4, 2]]).unwrap());
     /// // det = −2 shares the factor 2 with the modulus 4.
-    /// assert!(a.inv_mod(&BigInt::from(4)).is_err());
+    /// assert!(a.inv_mod(&Integer::from(4)).is_err());
     /// ```
-    pub fn inv_mod(&self, m: &BigInt) -> Result<ZMatrix, SymplexError> {
+    pub fn inv_mod(&self, m: &Integer) -> Result<ZMatrix, SymplexError> {
         self.require_square("inv_mod")?;
-        if *m < BigInt::from(2) {
+        if *m < 2 {
             return Err(invalid(
                 "inv_mod",
                 format!("modulus must be at least 2, got {m}"),
@@ -1776,11 +1789,11 @@ impl ZMatrix {
     ///
     /// Same as [`lll`](Self::lll).
     pub fn lll_default(&self) -> Result<ZMatrix, SymplexError> {
-        self.lll(LLL_DEFAULT_DELTA)
+        self.lll(&lll_default_delta())
     }
 
     /// Lenstra–Lenstra–Lovász reduction of the lattice basis formed by the
-    /// **rows**, with Lovász parameter `δ` (a [`Rational64`]).  SymPy:
+    /// **rows**, with Lovász parameter `δ` (a [`Rational`]).  SymPy:
     /// `Matrix.lll(delta)`.
     ///
     /// The Gram–Schmidt data is kept as exact rationals, so the result is
@@ -1804,16 +1817,16 @@ impl ZMatrix {
     ///
     /// ```
     /// use symplex::matrix::ZMatrix;
-    /// use symplex::num_rational::Ratio;
+    /// use symplex::num::Rational;
     ///
     /// let b = ZMatrix::from_i64(&[&[1, 1, 1], &[-1, 0, 2], &[3, 5, 6]]).unwrap();
-    /// let r = b.lll(Ratio::new(3, 4)).unwrap();
+    /// let r = b.lll(&Rational::new(3, 4).unwrap()).unwrap();
     /// assert_eq!(r, ZMatrix::from_i64(&[&[0, 1, 0], &[1, 0, 1], &[-1, 0, 2]]).unwrap());
     /// // Same lattice: identical Hermite normal forms.
     /// assert_eq!(r.hermite_normal_form(), b.hermite_normal_form());
-    /// assert!(b.lll(Ratio::new(1, 4)).is_err());
+    /// assert!(b.lll(&Rational::new(1, 4).unwrap()).is_err());
     /// ```
-    pub fn lll(&self, delta: Rational64) -> Result<ZMatrix, SymplexError> {
+    pub fn lll(&self, delta: &Rational) -> Result<ZMatrix, SymplexError> {
         self.lll_impl(delta, false).map(|(y, _)| y)
     }
 
@@ -1829,16 +1842,16 @@ impl ZMatrix {
     ///
     /// ```
     /// use symplex::matrix::ZMatrix;
-    /// use symplex::num_rational::Ratio;
+    /// use symplex::num::Rational;
     ///
     /// let b = ZMatrix::from_i64(&[&[1, 1, 1], &[-1, 0, 2], &[3, 5, 6]]).unwrap();
-    /// let lll = b.lll_with_transform(Ratio::new(3, 4)).unwrap();
+    /// let lll = b.lll_with_transform(&Rational::new(3, 4).unwrap()).unwrap();
     /// assert_eq!(&lll.transform * &b, lll.reduced);
     /// assert!(lll.transform.is_unimodular());
     /// ```
     pub fn lll_with_transform(
         &self,
-        delta: Rational64,
+        delta: &Rational,
     ) -> Result<LllReduction<ZMatrix>, SymplexError> {
         let (reduced, t) = self.lll_impl(delta, true)?;
         let transform = t.ok_or_else(|| {
@@ -1854,16 +1867,11 @@ impl ZMatrix {
     /// incremental `μ` / `‖b*‖²` updates on a swap.
     fn lll_impl(
         &self,
-        delta: Rational64,
+        delta: &Rational,
         track: bool,
     ) -> Result<(ZMatrix, Option<ZMatrix>), SymplexError> {
-        let (num, den) = (*delta.numer(), *delta.denom());
-        if den == 0 {
-            return Err(invalid("lll", "delta denominator must be non-zero"));
-        }
-        let delta = Ratio::new(BigInt::from(num), BigInt::from(den));
-        let quarter = Ratio::new(BigInt::from(1), BigInt::from(4));
-        if delta <= quarter || delta >= Q::one() {
+        let quarter = Rational::from_parts(Integer::from(1), Integer::from(4));
+        if *delta <= quarter || *delta >= Q::one() {
             return Err(invalid(
                 "lll",
                 format!("delta must lie in the open interval (1/4, 1), got {delta}"),
@@ -1875,16 +1883,16 @@ impl ZMatrix {
             return Err(dependent());
         }
 
-        let mut y: Vec<Vec<BigInt>> = self.to_rows();
-        let mut t: Option<Vec<Vec<BigInt>>> = track.then(|| {
+        let mut y: Vec<Vec<Integer>> = self.to_rows();
+        let mut t: Option<Vec<Vec<Integer>>> = track.then(|| {
             (0..m)
                 .map(|i| {
                     (0..m)
                         .map(|j| {
                             if i == j {
-                                BigInt::one()
+                                Integer::one()
                             } else {
-                                BigInt::zero()
+                                Integer::zero()
                             }
                         })
                         .collect()
@@ -1897,10 +1905,7 @@ impl ZMatrix {
         let mut g_star: Vec<Q> = vec![Q::zero(); m];
         let mut y_star: Vec<Vec<Q>> = Vec::with_capacity(m);
         for i in 0..m {
-            let mut yi: Vec<Q> = y[i]
-                .iter()
-                .map(|v| Ratio::from_integer(v.clone()))
-                .collect();
+            let mut yi: Vec<Q> = y[i].iter().map(|v| Rational::from(v.clone())).collect();
             for j in 0..i {
                 if g_star[j].is_zero() {
                     return Err(dependent());
@@ -1922,14 +1927,14 @@ impl ZMatrix {
             y_star.push(yi);
         }
 
-        let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+        let half = Rational::from_parts(Integer::from(1), Integer::from(2));
         // Size-reduce row k against row l: b_k ← b_k − ⌊μ_kl + ½⌋ b_l.
-        let reduce_row = |y: &mut [Vec<BigInt>],
+        let reduce_row = |y: &mut [Vec<Integer>],
                           mu: &mut [Vec<Q>],
-                          t: &mut Option<Vec<Vec<BigInt>>>,
+                          t: &mut Option<Vec<Vec<Integer>>>,
                           k: usize,
                           l: usize| {
-            let r = (&mu[k][l] + &half).floor().to_integer();
+            let r = (&mu[k][l] + &half).floor();
             if r.is_zero() {
                 return;
             }
@@ -1938,7 +1943,7 @@ impl ZMatrix {
                 *a -= &r * b;
             }
             let mul: Vec<Q> = mu[l][..l].to_vec();
-            let rq = Ratio::from_integer(r.clone());
+            let rq = Rational::from(r.clone());
             for (a, b) in mu[k].iter_mut().zip(&mul) {
                 *a -= &rq * b;
             }
@@ -1956,7 +1961,7 @@ impl ZMatrix {
             if mu[k][k - 1].abs() > half {
                 reduce_row(&mut y, &mut mu, &mut t, k, k - 1);
             }
-            let lovasz = g_star[k] >= (&delta - &mu[k][k - 1] * &mu[k][k - 1]) * &g_star[k - 1];
+            let lovasz = g_star[k] >= (delta - &mu[k][k - 1] * &mu[k][k - 1]) * &g_star[k - 1];
             if lovasz {
                 for l in (0..k.saturating_sub(1)).rev() {
                     if mu[k][l].abs() > half {
@@ -2006,7 +2011,7 @@ impl ZMatrix {
 impl QMatrix {
     /// Convert to a [`ZMatrix`] if every entry is an integer.
     pub fn to_zmatrix(&self) -> Option<ZMatrix> {
-        if self.data.iter().all(Ratio::is_integer) {
+        if self.data.iter().all(Rational::is_integer) {
             Some(self.map(|q| q.numer().clone()))
         } else {
             None
@@ -2015,27 +2020,27 @@ impl QMatrix {
 
     /// `true` if every entry is an integer.
     pub fn is_integer(&self) -> bool {
-        self.data.iter().all(Ratio::is_integer)
+        self.data.iter().all(Rational::is_integer)
     }
 
     /// Convert to a symbolic [`Matrix`] of rational literals in `ctx`.
     pub fn to_matrix(&self, ctx: &Context) -> Matrix {
         Matrix::from_rows_unchecked(
             self.rows()
-                .map(|r| r.iter().map(|v| ctx.from_ratio(v.clone())).collect())
+                .map(|r| r.iter().map(|v| ctx.from_rational(v.clone())).collect())
                 .collect(),
         )
     }
 
     /// Multiply every row by the least common multiple of its denominators.
     /// Returns the integer matrix and the per-row multipliers `sᵢ > 0`.
-    fn integer_rows(&self) -> (Vec<BigInt>, Vec<BigInt>) {
+    fn integer_rows(&self) -> (Vec<Integer>, Vec<Integer>) {
         let n = self.ncols;
         let mut data = Vec::with_capacity(self.data.len());
         let mut scales = Vec::with_capacity(self.nrows);
         for i in 0..self.nrows {
             let row = &self.data[i * n..(i + 1) * n];
-            let s = row.iter().fold(BigInt::one(), |l, q| l.lcm(q.denom()));
+            let s = row.iter().fold(Integer::one(), |l, q| l.lcm(q.denom()));
             for q in row {
                 if s.is_one() {
                     data.push(q.numer().clone());
@@ -2051,10 +2056,10 @@ impl QMatrix {
     /// Multiply every column by the least common multiple of its
     /// denominators.  Returns the integer data and the per-column
     /// multipliers `sⱼ > 0`.
-    fn integer_cols(&self) -> (Vec<BigInt>, Vec<BigInt>) {
+    fn integer_cols(&self) -> (Vec<Integer>, Vec<Integer>) {
         let (n, m) = (self.nrows, self.ncols);
-        let scales: Vec<BigInt> = (0..m)
-            .map(|j| (0..n).fold(BigInt::one(), |l, i| l.lcm(self.data[i * m + j].denom())))
+        let scales: Vec<Integer> = (0..m)
+            .map(|j| (0..n).fold(Integer::one(), |l, i| l.lcm(self.data[i * m + j].denom())))
             .collect();
         let data = self
             .data
@@ -2080,18 +2085,18 @@ impl QMatrix {
     /// ```
     /// use symplex::matrix::{QMatrix, ZMatrix};
     /// use symplex::linprog::q;
-    /// use symplex::num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let m = QMatrix::new(vec![vec![q(1, 2), q(1, 3)], vec![q(2, 1), q(-1, 6)]]).unwrap();
     /// let (z, s) = m.clear_denominators();
-    /// assert_eq!(s, BigInt::from(6));
+    /// assert_eq!(s, Integer::from(6));
     /// assert_eq!(z, ZMatrix::from_i64(&[&[3, 2], &[12, -1]]).unwrap());
     /// ```
-    pub fn clear_denominators(&self) -> (ZMatrix, BigInt) {
+    pub fn clear_denominators(&self) -> (ZMatrix, Integer) {
         let s = self
             .data
             .iter()
-            .fold(BigInt::one(), |l, q| l.lcm(q.denom()));
+            .fold(Integer::one(), |l, q| l.lcm(q.denom()));
         let z = self.map(|q| q.numer() * (&s / q.denom()));
         (z, s)
     }
@@ -2120,14 +2125,14 @@ impl QMatrix {
     }
 
     /// The matrix of the same shape whose entries are `a[k] / d`.
-    fn with_scaled(&self, a: Vec<BigInt>, d: &BigInt) -> QMatrix {
+    fn with_scaled(&self, a: Vec<Integer>, d: &Integer) -> QMatrix {
         let data: Vec<Q> = a
             .into_iter()
             .map(|v| {
                 if v.is_zero() {
                     Q::zero()
                 } else {
-                    Ratio::new(v, d.clone())
+                    Rational::from_parts(v, d.clone())
                 }
             })
             .collect();
@@ -2224,8 +2229,8 @@ impl QMatrix {
         self.require_square("det")?;
         let (a, scales) = self.integer_rows();
         let dz = try_det(a, self.nrows).map_err(|e| kernel_failed("det", e))?;
-        let denom: BigInt = scales.into_iter().product();
-        Ok(Ratio::new(dz, denom))
+        let denom: Integer = scales.into_iter().product();
+        Ok(Rational::from_parts(dz, denom))
     }
 
     /// Solve `A·X = B` for square nonsingular `A` (`B` may have several
@@ -2308,9 +2313,9 @@ impl QMatrix {
         let coeffs =
             try_char_poly(z.into_flat(), n).map_err(|e| kernel_failed("char_poly_coeffs", e))?;
         if s.is_one() {
-            return Ok(coeffs.into_iter().map(Ratio::from_integer).collect());
+            return Ok(coeffs.into_iter().map(Rational::from).collect());
         }
-        let mut pow = BigInt::one();
+        let mut pow = Integer::one();
         Ok(coeffs
             .into_iter()
             .enumerate()
@@ -2318,7 +2323,7 @@ impl QMatrix {
                 if i > 0 {
                     pow *= &s;
                 }
-                Ratio::new(c, pow.clone())
+                Rational::from_parts(c, pow.clone())
             })
             .collect())
     }
@@ -2418,14 +2423,14 @@ impl QMatrix {
             for j in k..n {
                 let v = &rows[k * n + j];
                 if !v.is_zero() {
-                    u.data[k * n + j] = Ratio::new(v.clone(), denom.clone());
+                    u.data[k * n + j] = Rational::from_parts(v.clone(), denom.clone());
                 }
             }
             // Entry (i, k) before step k cleared it is pivot[k] · L[i][k].
             for i in (k + 1)..n {
                 let v = &col[i * n + k];
                 if !v.is_zero() {
-                    l.data[i * n + k] = Ratio::new(v.clone(), pivots[k].clone());
+                    l.data[i * n + k] = Rational::from_parts(v.clone(), pivots[k].clone());
                 }
             }
         }
@@ -2740,8 +2745,8 @@ impl TryFrom<&Matrix> for ZMatrix {
     /// `eval` if the raw entries are not).
     fn try_from(m: &Matrix) -> Result<Self, SymplexError> {
         let rows = m
-            .to_bigint_rows()
-            .or_else(|| m.eval().to_bigint_rows())
+            .to_integer_rows()
+            .or_else(|| m.eval().to_integer_rows())
             .ok_or_else(|| {
                 invalid(
                     "ZMatrix::try_from",
@@ -2912,7 +2917,7 @@ mod tests {
     }
 
     fn q(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     struct Lcg(u64);
@@ -2928,10 +2933,10 @@ mod tests {
 
     fn random_z(n: usize, m: usize, seed: u64) -> ZMatrix {
         let mut g = Lcg(seed);
-        ZMatrix::from_fn(n, m, |_, _| BigInt::from(g.next())).unwrap()
+        ZMatrix::from_fn(n, m, |_, _| Integer::from(g.next())).unwrap()
     }
 
-    /// Reference RREF over `Ratio<BigInt>` (plain Gauss–Jordan).
+    /// Reference RREF over `Rational` (plain Gauss–Jordan).
     fn naive_rref(a: &QMatrix) -> (QMatrix, Vec<usize>) {
         let mut rows = a.to_rows();
         let (n, m) = a.shape();
@@ -2969,17 +2974,17 @@ mod tests {
     fn construction_and_access() {
         let m = z(&[&[1, 2, 3], &[4, 5, 6]]);
         assert_eq!(m.shape(), (2, 3));
-        assert_eq!(m[(1, 2)], BigInt::from(6));
+        assert_eq!(m[(1, 2)], Integer::from(6));
         assert_eq!(
             m.row(1),
-            &[BigInt::from(4), BigInt::from(5), BigInt::from(6)]
+            &[Integer::from(4), Integer::from(5), Integer::from(6)]
         );
-        assert_eq!(m.col(0), vec![BigInt::from(1), BigInt::from(4)]);
+        assert_eq!(m.col(0), vec![Integer::from(1), Integer::from(4)]);
         assert!(m.try_get(2, 0).is_none());
         assert_eq!(m.transpose().shape(), (3, 2));
         assert_eq!(m.transpose().transpose(), m);
         assert!(ZMatrix::new(vec![]).is_err());
-        assert!(ZMatrix::from_flat(2, 2, vec![BigInt::zero(); 3]).is_err());
+        assert!(ZMatrix::from_flat(2, 2, vec![Integer::zero(); 3]).is_err());
         assert!(ZMatrix::identity(3).unwrap().is_identity());
         assert!(!z(&[&[1, 1], &[0, 1]]).is_identity());
         assert_eq!(
@@ -3001,8 +3006,8 @@ mod tests {
         assert_eq!(&a + &b, z(&[&[1, 3], &[4, 4]]));
         assert_eq!(&a - &a, ZMatrix::zeros(2, 2).unwrap());
         assert_eq!(-&a, z(&[&[-1, -2], &[-3, -4]]));
-        assert_eq!(a.scale(&BigInt::from(2)), z(&[&[2, 4], &[6, 8]]));
-        assert_eq!(a.trace().unwrap(), BigInt::from(5));
+        assert_eq!(a.scale(&Integer::from(2)), z(&[&[2, 4], &[6, 8]]));
+        assert_eq!(a.trace().unwrap(), Integer::from(5));
         assert!(a.matmul(&z(&[&[1, 2, 3]])).is_err());
         assert!(a.add(&z(&[&[1, 2, 3]])).is_err());
         let h = ZMatrix::hstack(&[&a, &b]).unwrap();
@@ -3039,7 +3044,7 @@ mod tests {
         assert_eq!(p, vec![0, 1]);
         let (r2, _) = naive_rref(&a);
         assert_eq!(r, r2);
-        assert!(r.row(2).iter().all(Zero::is_zero));
+        assert!(r.row(2).iter().all(Rational::is_zero));
         let zero = QMatrix::zeros(2, 3).unwrap();
         assert_eq!(zero.rref().1, Vec::<usize>::new());
         assert_eq!(zero.rank(), 0);
@@ -3063,7 +3068,7 @@ mod tests {
     fn det_and_inverse() {
         let a = qm(&[&[2, 1, 0], &[1, 3, 1], &[0, 1, 4]]);
         assert_eq!(a.det().unwrap(), q(18, 1));
-        assert_eq!(a.to_zmatrix().unwrap().det().unwrap(), BigInt::from(18));
+        assert_eq!(a.to_zmatrix().unwrap().det().unwrap(), Integer::from(18));
         let inv = a.inv().unwrap();
         assert!((&a * &inv).is_identity());
         assert!((&inv * &a).is_identity());
@@ -3090,17 +3095,17 @@ mod tests {
     #[test]
     fn det_zero_pivot_column_needs_row_swap() {
         let a = z(&[&[0, 1], &[1, 0]]);
-        assert_eq!(a.det().unwrap(), BigInt::from(-1));
+        assert_eq!(a.det().unwrap(), Integer::from(-1));
         let b = z(&[&[0, 0, 1], &[0, 1, 0], &[1, 0, 0]]);
-        assert_eq!(b.det().unwrap(), BigInt::from(-1));
+        assert_eq!(b.det().unwrap(), Integer::from(-1));
         let c = z(&[&[0, 2, 3], &[0, 0, 5], &[0, 1, 1]]);
-        assert_eq!(c.det().unwrap(), BigInt::zero());
-        assert_eq!(z(&[&[7]]).det().unwrap(), BigInt::from(7));
+        assert_eq!(c.det().unwrap(), Integer::zero());
+        assert_eq!(z(&[&[7]]).det().unwrap(), Integer::from(7));
         // Zero in the pivot column of a row that is not the pivot row.
         let d = z(&[&[2, 3, 1], &[0, 5, 7], &[4, 1, 9]]);
         assert_eq!(
             d.det().unwrap(),
-            BigInt::from(2 * (45 - 7) - 3 * (0 - 28) + (0 - 20))
+            Integer::from(2 * (45 - 7) - 3 * (0 - 28) + (0 - 20))
         );
     }
 
@@ -3120,7 +3125,7 @@ mod tests {
         let HermiteNormalForm { h, u } = a.hermite_normal_form_with_transform();
         assert_eq!(h, z(&[&[2, 4, 4], &[0, 6, 0], &[0, 0, 12]]));
         assert_eq!(&u * &a, h);
-        assert_eq!(u.det().unwrap().abs(), BigInt::one());
+        assert_eq!(u.det().unwrap().abs(), Integer::one());
         assert_eq!(
             a.smith_normal_form(),
             z(&[&[2, 0, 0], &[0, 6, 0], &[0, 0, 12]])
@@ -3142,7 +3147,7 @@ mod tests {
         let c = z(&[&[1, 2, 3], &[-2, -4, -6], &[0, 1, 1]]);
         let (h, _, p) = c.row_hnf();
         assert_eq!(p, vec![0, 1]);
-        assert!(h.row(2).iter().all(Zero::is_zero));
+        assert!(h.row(2).iter().all(Integer::is_zero));
         assert_eq!(
             z(&[&[2, 0], &[0, 3]]).smith_normal_form(),
             z(&[&[1, 0], &[0, 6]])
@@ -3180,13 +3185,13 @@ mod tests {
                 if variant == 1 && n > 1 {
                     // last row = sum of the others: rank deficient
                     for j in 0..m {
-                        let s: BigInt = (0..n - 1).map(|i| a.get(i, j).clone()).sum();
+                        let s: Integer = (0..n - 1).map(|i| a.get(i, j).clone()).sum();
                         a[(n - 1, j)] = s;
                     }
                 }
                 if variant == 2 {
                     for i in 0..n {
-                        a[(i, 0)] = BigInt::zero();
+                        a[(i, 0)] = Integer::zero();
                     }
                 }
                 let (h, pivots) = a.row_hnf_modular();
@@ -3217,14 +3222,14 @@ mod tests {
         assert!(!z(&[&[1, 2, 3]]).is_unimodular());
         assert_eq!(
             z(&[&[2, 0], &[0, 3]]).lattice_determinant().unwrap(),
-            BigInt::from(6)
+            Integer::from(6)
         );
         assert_eq!(
             z(&[&[2, 0, 1], &[0, 3, 1]]).lattice_determinant().unwrap(),
-            BigInt::one()
+            Integer::one()
         );
         assert!(z(&[&[1, 2], &[2, 4]]).lattice_determinant().is_err());
-        assert_eq!(z(&[&[4, 6], &[8, 10]]).content(), BigInt::from(2));
+        assert_eq!(z(&[&[4, 6], &[8, 10]]).content(), Integer::from(2));
     }
 
     #[test]
@@ -3286,7 +3291,7 @@ mod tests {
         let (zc, s) = QMatrix::new(vec![vec![q(1, 2), q(1, 3)], vec![q(2, 1), q(-1, 6)]])
             .unwrap()
             .clear_denominators();
-        assert_eq!(s, BigInt::from(6));
+        assert_eq!(s, Integer::from(6));
         assert_eq!(zc, z(&[&[3, 2], &[12, -1]]));
     }
 }

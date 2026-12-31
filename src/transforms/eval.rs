@@ -60,9 +60,6 @@
 //!
 //! Uses the iterative bottom-up walker — no recursion.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -82,6 +79,7 @@ mod orthopoly;
 mod quadratic_tower;
 mod special02;
 mod trig_radicals;
+use crate::num::{Integer, Rational};
 pub(crate) use digit_guard::*;
 pub(crate) use integer_sequences::*;
 pub(crate) use lib_values::*;
@@ -626,9 +624,9 @@ pub(crate) fn eval(arena: &mut Arena, expr: ExprId) -> ExprId {
                     } else {
                         let p = r.numer().clone();
                         let q = r.denom().clone();
-                        // Rust BigInt `/` truncates toward zero; adjust for negative
+                        // Rust Integer `/` truncates toward zero; adjust for negative
                         let floor_val = if p.is_negative() && !(&p % &q).is_zero() {
-                            &p / &q - BigInt::from(1)
+                            &p / &q - Integer::from(1)
                         } else {
                             &p / &q
                         };
@@ -652,9 +650,9 @@ pub(crate) fn eval(arena: &mut Arena, expr: ExprId) -> ExprId {
                     } else {
                         let p = r.numer().clone();
                         let q = r.denom().clone();
-                        // Rust BigInt `/` truncates toward zero; adjust for positive
+                        // Rust Integer `/` truncates toward zero; adjust for positive
                         let ceil_val = if p.is_positive() && !(&p % &q).is_zero() {
-                            &p / &q + BigInt::from(1)
+                            &p / &q + Integer::from(1)
                         } else {
                             &p / &q
                         };
@@ -1001,16 +999,15 @@ fn as_negated(arena: &mut Arena, id: ExprId) -> Option<ExprId> {
 /// `p`; `Ratio`'s `%` reduces with a gcd quadratic in it even against a
 /// one-word operand.
 fn mod_positive(a: &Q, m: &Q) -> Q {
-    use num_integer::Integer;
     if m.is_integer() && m.is_positive() {
         let r = a.numer().mod_floor(&(a.denom() * m.numer()));
         return if r.is_zero() {
             Q::zero()
         } else {
-            Ratio::new_raw(r, a.denom().clone())
+            Rational::new_raw_reduced(r, a.denom().clone())
         };
     }
-    let mut result = a % m;
+    let mut result = a - m * (a / m).trunc();
     if result.is_negative() {
         result += m;
     }
@@ -1762,13 +1759,16 @@ mod tests {
                     e.k,
                     e.n
                 );
-                let q = Ratio::new(BigInt::from(e.k), BigInt::from(e.n));
+                let q = Rational::from_parts(Integer::from(e.k), Integer::from(e.n));
                 let neg = a.neg(v);
                 let neg = eval(&mut a, neg);
                 let (f_pos, f_neg, want_pos, want_neg) = match table {
-                    SpecialTable::Cos => {
-                        (a.acos(v), a.acos(neg), q.clone(), Ratio::one() - q.clone())
-                    }
+                    SpecialTable::Cos => (
+                        a.acos(v),
+                        a.acos(neg),
+                        q.clone(),
+                        Rational::one() - q.clone(),
+                    ),
                     SpecialTable::Tan => (a.atan(v), a.atan(neg), q.clone(), -q.clone()),
                 };
                 let got_pos = eval(&mut a, f_pos);

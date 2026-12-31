@@ -23,9 +23,6 @@
 //! so by the time we reach a `Mul` or `Pow`, the children are already
 //! in expanded form.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
@@ -40,6 +37,7 @@ use crate::base::combinatorics::multinomial_u64;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::truth::Truth;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ExpandOpts
@@ -245,7 +243,7 @@ pub(crate) fn expansion_terms_bound(arena: &Arena, expr: ExprId, cap: usize) -> 
                 let n = arena
                     .as_num(*e)
                     .filter(|r| r.is_integer() && r.is_positive())
-                    .and_then(|r| usize::try_from(r.to_integer()).ok())
+                    .and_then(|r| usize::try_from(r.trunc()).ok())
                     .filter(|&n| n <= max_expand && k > 1);
                 match n {
                     // C(n + k − 1, k − 1), built as in `try_multinomial_expand`.
@@ -343,7 +341,9 @@ pub(crate) fn expand_with(arena: &mut Arena, expr: ExprId, opts: &ExpandOpts) ->
 /// (a denominator: `s⁻ᵏ`, `1/√s`, `1/sin s`).
 fn negative_power_base(arena: &Arena, id: ExprId) -> Option<ExprId> {
     match arena.node(id) {
-        ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Signed::is_negative) => Some(*base),
+        ExprNode::Pow(base, e) if arena.as_num(*e).is_some_and(Rational::is_negative) => {
+            Some(*base)
+        }
         _ => None,
     }
 }
@@ -437,7 +437,7 @@ fn resolve_vanishing_denominators(arena: &mut Arena, expr: ExprId, deep: bool) -
     }
     if !order
         .iter()
-        .any(|&id| matches!(arena.node(id), ExprNode::Pow(_, e) if arena.as_num(*e).is_some_and(Signed::is_negative)))
+        .any(|&id| matches!(arena.node(id), ExprNode::Pow(_, e) if arena.as_num(*e).is_some_and(Rational::is_negative)))
     {
         return expr;
     }
@@ -1249,7 +1249,7 @@ fn expand_pow(
 fn try_multinomial_expand(arena: &mut Arena, base: ExprId, exp: ExprId) -> Option<ExprId> {
     let exp_val = match arena.as_num(exp) {
         Some(r) if r.is_integer() => {
-            let n: i64 = r.to_integer().try_into().ok()?;
+            let n: i64 = r.trunc().try_into().ok()?;
             n
         }
         _ => return None,
@@ -1444,7 +1444,7 @@ fn binomial_expand_terms(arena: &mut Arena, children: &[ExprId], n: usize) -> Ex
     let a = children[0];
     let b = children[1];
 
-    let mut coeff = BigInt::one(); // C(n, 0) = 1
+    let mut coeff = Integer::one(); // C(n, 0) = 1
     let mut terms = Vec::with_capacity(n + 1);
 
     // k=0: C(n,0) · a^n · b^0 = a^n
@@ -1458,13 +1458,13 @@ fn binomial_expand_terms(arena: &mut Arena, children: &[ExprId], n: usize) -> Ex
 
     for k in 1..=n {
         // C(n, k) = C(n, k-1) * (n - k + 1) / k
-        coeff *= BigInt::from(n - k + 1);
-        coeff /= BigInt::from(k);
+        coeff *= Integer::from(n - k + 1);
+        coeff /= Integer::from(k);
 
         // Build coefficient expression (skip if 1)
         let mut factors: SmallVec<[ExprId; 4]> = SmallVec::new();
-        if coeff != BigInt::one() {
-            let coeff_r = Ratio::from_integer(coeff.clone());
+        if coeff != Integer::one() {
+            let coeff_r = Rational::from(coeff.clone());
             let nid = arena.intern_num(coeff_r);
             factors.push(arena.intern(ExprNode::Num(nid)));
         }
@@ -1514,8 +1514,8 @@ fn multinomial_expand_terms(arena: &mut Arena, children: &[ExprId], n: usize) ->
 
         // Build term: coeff · x₁^n₁ · x₂^n₂ · … · xₖ^nₖ
         let mut factors: SmallVec<[ExprId; 6]> = SmallVec::new();
-        if coeff != BigInt::one() {
-            let coeff_r = Ratio::from_integer(coeff);
+        if coeff != Integer::one() {
+            let coeff_r = Rational::from(coeff);
             let nid = arena.intern_num(coeff_r);
             factors.push(arena.intern(ExprNode::Num(nid)));
         }

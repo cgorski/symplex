@@ -2,7 +2,7 @@
 //!
 //! Demonstrates:
 //! - `LpProblem`: a two-phase simplex with Bland's rule running entirely on
-//!   `Ratio<BigInt>`, so optima, shadow prices and certificates are exact;
+//!   `Rational`, so optima, shadow prices and certificates are exact;
 //! - shadow prices (`duals`) and the strong-duality identity `cᵀx* = yᵀb`;
 //! - an infeasible program with its Farkas certificate, checked explicitly;
 //! - `feasible_nonneg`: an exact "is `b` a non-negative combination of
@@ -13,11 +13,11 @@
 //!
 //! Run with: `cargo run --example exact_lp`
 
-use num_traits::{Signed, Zero};
-use symplex::linprog::{LpProblem, LpStatus, Objective, Q, feasible_nonneg, linprog_matrix, q, qi};
+use symplex::linprog::{LpProblem, LpStatus, Objective, feasible_nonneg, linprog_matrix, q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 
-fn show(v: &[Q]) -> String {
+fn show(v: &[Rational]) -> String {
     let parts: Vec<String> = v.iter().map(|x| x.to_string()).collect();
     format!("({})", parts.join(", "))
 }
@@ -43,12 +43,12 @@ fn main() {
     println!("objective  : {}", sol.objective.clone().unwrap());
     println!("duals y    : {}", show(&sol.duals));
     // Strong duality with x ≥ 0 and rⱼxⱼ = 0: cᵀx* = yᵀb.
-    let ytb: Q = rows.iter().zip(&sol.duals).map(|((_, b), y)| b * y).sum();
+    let ytb: Rational = rows.iter().zip(&sol.duals).map(|((_, b), y)| b * y).sum();
     println!("yᵀb        : {ytb}   (= cᵀx*, strong duality)");
     assert_eq!(Some(ytb), sol.objective);
     // Complementary slackness: yᵢ·(aᵢx* − bᵢ) = 0.
     for (i, (row, b)) in rows.iter().enumerate() {
-        let slack: Q = row.iter().zip(&sol.x).map(|(a, x)| a * x).sum::<Q>() - b;
+        let slack: Rational = row.iter().zip(&sol.x).map(|(a, x)| a * x).sum::<Rational>() - b;
         assert!((&slack * &sol.duals[i]).is_zero());
         println!("row {i}: slack = {slack:>4}, y = {}", sol.duals[i]);
     }
@@ -95,7 +95,7 @@ fn main() {
         Some(mu) => {
             println!("μ = {}", show(&mu));
             for (row, rhs) in a.iter().zip(&b) {
-                let lhs: Q = row.iter().zip(&mu).map(|(c, m)| c * m).sum();
+                let lhs: Rational = row.iter().zip(&mu).map(|(c, m)| c * m).sum();
                 assert_eq!(&lhs, rhs);
             }
             println!("verified exactly: A·μ = b");

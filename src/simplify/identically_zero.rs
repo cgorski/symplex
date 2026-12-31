@@ -34,9 +34,6 @@
 
 use std::cell::Cell;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::base::arena::Arena;
@@ -388,6 +385,7 @@ pub(crate) fn nonzero_at_a_sample(arena: &mut Arena, e: ExprId) -> bool {
 // 0.59, whose `0/d` and `zoo·f` obey it too; the zero tests of this layer
 // and above name it here.
 pub(crate) use crate::base::canon::may_vanish_on_a_region;
+use crate::num::Integer;
 
 /// Largest `|k|` of a power `exp(m/L)^k` built by [`in_exponentials`].
 /// The conversion to a rational function has its own size budget; up to
@@ -445,19 +443,19 @@ fn in_exponentials(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
     let one = arena.one();
     let e_const = arena.e_const();
     // `L` of the numeric part of the exponents (1 for `e` alone).
-    let mut numeric_lcd: Option<BigInt> = None;
+    let mut numeric_lcd: Option<Integer> = None;
     for id in walk::post_order_ids(arena, e) {
         match *arena.node(id) {
             ExprNode::Exp(arg) => {
                 for (c, m) in exponent_terms(arena, arg) {
                     if m == one {
-                        let l = numeric_lcd.get_or_insert_with(BigInt::one);
+                        let l = numeric_lcd.get_or_insert_with(Integer::one);
                         *l = l.lcm(c.denom());
                     }
                 }
             }
             ExprNode::E => {
-                numeric_lcd.get_or_insert_with(BigInt::one);
+                numeric_lcd.get_or_insert_with(Integer::one);
             }
             _ => {}
         }
@@ -467,7 +465,7 @@ fn in_exponentials(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
     let (e, unit) = match numeric_lcd {
         Some(l) => {
             let t = arena.positive_symbol("__exp_unit");
-            let power = arena.num_ratio(Q::from_integer(l.clone()));
+            let power = arena.num_ratio(Q::from(l.clone()));
             let t_l = arena.pow(t, power);
             let mut cache: FxHashMap<ExprId, ExprId> = FxHashMap::default();
             for id in walk::post_order_ids(arena, e) {
@@ -483,11 +481,11 @@ fn in_exponentials(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
         None => (e, None),
     };
     let order = walk::post_order_ids(arena, e);
-    let mut lcd: FxHashMap<ExprId, BigInt> = FxHashMap::default();
+    let mut lcd: FxHashMap<ExprId, Integer> = FxHashMap::default();
     for &id in &order {
         if let ExprNode::Exp(arg) = *arena.node(id) {
             for (c, m) in exponent_terms(arena, arg) {
-                let l = lcd.entry(m).or_insert_with(BigInt::one);
+                let l = lcd.entry(m).or_insert_with(Integer::one);
                 *l = l.lcm(c.denom());
             }
         }
@@ -507,26 +505,26 @@ fn in_exponentials(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
                         _ => lcd
                             .get(&m)
                             .cloned()
-                            .unwrap_or_else(BigInt::one)
+                            .unwrap_or_else(Integer::one)
                             .lcm(c.denom()),
                     };
-                    let k = &c * Q::from_integer(l.clone());
+                    let k = &c * Q::from(l.clone());
                     if !k.is_integer() {
                         return None;
                     }
-                    let k = k.to_integer();
-                    if k.abs() > BigInt::from(MAX_EXP_POWER) {
+                    let k = k.trunc();
+                    if k.abs() > MAX_EXP_POWER {
                         return None;
                     }
                     let base = match &unit {
                         Some((t, _)) if m == one => *t,
                         _ => {
-                            let inv_l = arena.num_ratio(Q::new(BigInt::one(), l));
+                            let inv_l = arena.num_ratio(Q::from_parts(Integer::one(), l));
                             let base_arg = arena.mul(&[inv_l, m]);
                             arena.exp(base_arg)
                         }
                     };
-                    let k = arena.num_ratio(Q::from_integer(k));
+                    let k = arena.num_ratio(Q::from(k));
                     factors.push(arena.pow(base, k));
                 }
                 arena.mul(&factors)
@@ -954,12 +952,7 @@ mod tests {
             for point in 0..SAMPLE_POINTS {
                 let v = sample_value(arena, s.raw_id(), point).unwrap();
                 let q = arena.as_num(v).unwrap().clone();
-                assert!(
-                    allowed
-                        .iter()
-                        .any(|&m| q == Q::from_integer(BigInt::from(m))),
-                    "{name}: {q}"
-                );
+                assert!(allowed.iter().any(|&m| q == m), "{name}: {q}");
             }
         }
         let irr = ctx.symbol_with("g", &[A::Irrational]).unwrap();

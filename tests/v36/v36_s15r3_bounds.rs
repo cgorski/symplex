@@ -8,6 +8,7 @@ use symplex::prelude::*;
 use symplex::stats::Distribution;
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::{Integer, Rational};
 
 // ── R3.1: FormalPowerSeries::coefficients ──────────────────────────────
 
@@ -262,14 +263,13 @@ fn refused_series_coefficients_are_not_taylor_stand_ins() {
 #[test]
 fn sequences_of_a_huge_index_are_refused() {
     use symplex::ntheory::{fibonacci, lucas, primorial, try_fibonacci, try_lucas, try_primorial};
-    use symplex::num_bigint::BigInt;
-    let zero = BigInt::from(0);
+    let zero = Integer::from(0);
     for n in [(1i64 << 27) + 1, 1 << 31, 1 << 40, i64::MAX, -(1i64 << 40)] {
         assert_eq!(assert_fast!(Duration::from_secs(1), fibonacci(n)), zero);
         assert_eq!(assert_fast!(Duration::from_secs(1), lucas(n)), zero);
         assert!(try_fibonacci(n).is_err() && try_lucas(n).is_err(), "{n}");
     }
-    let beyond_i64 = BigInt::from(u64::MAX) * BigInt::from(u64::MAX);
+    let beyond_i64 = Integer::from(u64::MAX) * Integer::from(u64::MAX);
     assert!(try_fibonacci(beyond_i64.clone()).is_err());
     assert_eq!(lucas(-beyond_i64), zero);
     for n in [5_000_001u64, 1 << 31, 1 << 40, u64::MAX] {
@@ -278,12 +278,12 @@ fn sequences_of_a_huge_index_are_refused() {
     }
     assert_eq!(
         try_fibonacci(90).unwrap(),
-        BigInt::from(2_880_067_194_370_816_120i64)
+        Integer::from(2_880_067_194_370_816_120i64)
     );
-    assert_eq!(fibonacci(-8), BigInt::from(-21));
-    assert_eq!(try_lucas(40).unwrap(), BigInt::from(228_826_127));
-    assert_eq!(try_primorial(5).unwrap(), BigInt::from(2310));
-    assert_eq!(primorial(0), BigInt::from(1));
+    assert_eq!(fibonacci(-8), Integer::from(-21));
+    assert_eq!(try_lucas(40).unwrap(), Integer::from(228_826_127));
+    assert_eq!(try_primorial(5).unwrap(), Integer::from(2310));
+    assert_eq!(primorial(0), Integer::from(1));
     // The product of the primes up to a bound has the same cap (the
     // 5·10⁶-th prime, 86,028,121): `primorial_up_to(2³¹)` listed 10⁸ primes.
     use symplex::ntheory::{primorial_up_to, try_primorial_up_to};
@@ -294,8 +294,8 @@ fn sequences_of_a_huge_index_are_refused() {
         );
         assert!(try_primorial_up_to(n).is_err(), "{n}");
     }
-    assert_eq!(try_primorial_up_to(10).unwrap(), BigInt::from(210));
-    assert_eq!(primorial_up_to(1), BigInt::from(1));
+    assert_eq!(try_primorial_up_to(10).unwrap(), Integer::from(210));
+    assert_eq!(primorial_up_to(1), Integer::from(1));
     // The cap itself is an index that is computed (not here: 17 s).
     assert!(try_fibonacci(1000).unwrap().bits() == 694);
 }
@@ -437,8 +437,6 @@ fn power_of_a_polynomial_beyond_the_size_bound_is_refused() {
 #[test]
 fn value_of_a_sparse_polynomial_of_huge_degree() {
     use symplex::linprog::qi;
-    use symplex::num_bigint::BigInt;
-    use symplex::num_rational::Ratio;
     let one: MultiPoly = MultiPoly::from_int(1, 1);
     let p = |n: u32| MultiPoly::monomial(qi(1), vec![n]).add(&one);
     let huge = p(1 << 31);
@@ -448,7 +446,7 @@ fn value_of_a_sparse_polynomial_of_huge_degree() {
     );
     assert_eq!(huge.eval(&[qi(-1)]).unwrap(), qi(2));
     assert_eq!(huge.eval(&[qi(0)]).unwrap(), qi(1));
-    for v in [qi(2), qi(-3), Ratio::new(BigInt::from(1), BigInt::from(2))] {
+    for v in [qi(2), qi(-3), Rational::new(1, 2).unwrap()] {
         let r = assert_fast!(Duration::from_secs(1), huge.eval(std::slice::from_ref(&v)));
         assert!(
             matches!(r, Err(SymplexError::ComputationFailed { .. })),
@@ -458,21 +456,21 @@ fn value_of_a_sparse_polynomial_of_huge_degree() {
     let v = p(20_000).eval(&[qi(3)]).unwrap();
     assert!(v.is_integer());
     assert_eq!(v.numer().bits(), 31_700);
-    assert_eq!(v.numer() % BigInt::from(4), BigInt::from(2));
-    assert_eq!(v.numer() % BigInt::from(7), BigInt::from(3));
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-    let two_100 = BigInt::from(1u8) << 100u32;
+    assert_eq!(v.numer() % Integer::from(4), Integer::from(2));
+    assert_eq!(v.numer() % Integer::from(7), Integer::from(3));
+    let half = Rational::new(1, 2).unwrap();
+    let two_100 = Integer::from(1u8) << 100u32;
     assert_eq!(
         p(100).eval(&[half]).unwrap(),
-        Ratio::new(&two_100 + BigInt::from(1), two_100)
+        Rational::new(&two_100 + 1, two_100).unwrap()
     );
     // A dense polynomial is unchanged: (x + 1)^5 at 2/3 is (5/3)^5.
     let x: MultiPoly = MultiPoly::var(1, 0);
     let dense = x.add(&one).pow(5);
-    let point = Ratio::new(BigInt::from(2), BigInt::from(3));
+    let point = Rational::new(2, 3).unwrap();
     assert_eq!(
         dense.eval(&[point]).unwrap(),
-        Ratio::new(BigInt::from(3125), BigInt::from(243))
+        Rational::new(3125, 243).unwrap()
     );
 }
 

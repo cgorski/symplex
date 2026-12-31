@@ -40,8 +40,7 @@ fn size_in(arena: &Arena, expr: ExprId, var_sym: SymbolId, outer_power: bool) ->
                 .fold(0usize, |sum, child| sum.saturating_add(of(child))),
             ExprNode::Pow(base, exp) => match arena.as_num(*exp) {
                 Some(q) => {
-                    let steps = num_traits::ToPrimitive::to_usize(&q.abs().ceil().to_integer())
-                        .unwrap_or(usize::MAX);
+                    let steps = q.abs().ceil().to_usize().unwrap_or(usize::MAX);
                     if outer_power {
                         of(base).min(1).saturating_mul(steps)
                     } else {
@@ -569,7 +568,7 @@ pub(super) fn try_distribute_sum_factor(
         if is_sum(arena, *b)
             && !is_polynomial_in(arena, *b, var, var_sym)
             && arena.as_num(*n).is_some_and(|q| {
-                q.is_integer() && *q >= Q::from_integer(2.into()) && *q <= Q::from_integer(4.into())
+                q.is_integer() && *q >= 2 && *q <= 4
             }))
     };
     let idx = dependent

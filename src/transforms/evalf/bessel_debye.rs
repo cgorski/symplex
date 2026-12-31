@@ -56,11 +56,9 @@ use super::wp::{RM, Wp};
 use std::cell::RefCell;
 
 use astro_float::BigFloat;
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, ToPrimitive, Zero};
 
 use crate::base::errors::SymplexError;
+use crate::num::{Integer, Rational};
 
 /// The function of [`debye`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +78,7 @@ const MIN_ORDER: f64 = 16.0;
 /// `U_k`: its nonzero coefficients `(j, c_j)` (`j ≡ k mod 2`, `k ≤ j ≤ 3k`)
 /// and upper bounds of `log₂ abs(c_j)`.
 struct UPoly {
-    coeffs: Vec<(usize, Ratio<BigInt>)>,
+    coeffs: Vec<(usize, Rational)>,
     lg: Vec<f64>,
 }
 
@@ -90,11 +88,11 @@ thread_local! {
 }
 
 /// An upper bound of `log₂ abs(c)` for a nonzero rational.
-fn lg_upper(c: &Ratio<BigInt>) -> f64 {
-    let lg_int = |n: &BigInt| -> (f64, f64) {
+fn lg_upper(c: &Rational) -> f64 {
+    let lg_int = |n: &Integer| -> (f64, f64) {
         // (lower, upper) bounds of log₂ abs(n).
         let bits = n.bits() as f64;
-        match n.abs().to_f64() {
+        match Some(n.abs().to_f64()) {
             Some(f) if f.is_finite() && f > 0.0 => {
                 let l = f.log2();
                 (l - 1e-9, l + 1e-9)
@@ -111,22 +109,22 @@ fn lg_upper(c: &Ratio<BigInt>) -> f64 {
 /// `c_j·(j/2 + 1/(8(j + 1)))·p^(j+1)` and `−c_j·(j/2 + 5/(8(j + 3)))·p^(j+3)`.
 fn next_poly(u: &UPoly) -> UPoly {
     let top = u.coeffs.iter().map(|(j, _)| *j).max().unwrap_or(0) + 3;
-    let mut dense: Vec<Ratio<BigInt>> = vec![Ratio::zero(); top + 1];
+    let mut dense: Vec<Rational> = vec![Rational::zero(); top + 1];
     for (j, c) in &u.coeffs {
         let j = *j;
-        let jb = BigInt::from(j as u64);
-        let a = Ratio::new(
-            BigInt::from(4u64) * &jb * BigInt::from(j as u64 + 1) + BigInt::from(1u64),
-            BigInt::from(8u64) * BigInt::from(j as u64 + 1),
+        let jb = Integer::from(j as u64);
+        let a = Rational::from_parts(
+            Integer::from(4u64) * &jb * Integer::from(j as u64 + 1) + Integer::from(1u64),
+            Integer::from(8u64) * Integer::from(j as u64 + 1),
         );
-        let b = Ratio::new(
-            BigInt::from(4u64) * &jb * BigInt::from(j as u64 + 3) + BigInt::from(5u64),
-            BigInt::from(8u64) * BigInt::from(j as u64 + 3),
+        let b = Rational::from_parts(
+            Integer::from(4u64) * &jb * Integer::from(j as u64 + 3) + Integer::from(5u64),
+            Integer::from(8u64) * Integer::from(j as u64 + 3),
         );
         dense[j + 1] += c * a;
         dense[j + 3] -= c * b;
     }
-    let coeffs: Vec<(usize, Ratio<BigInt>)> = dense
+    let coeffs: Vec<(usize, Rational)> = dense
         .into_iter()
         .enumerate()
         .filter(|(_, c)| !c.is_zero())
@@ -141,7 +139,7 @@ fn with_u<R>(n: usize, f: impl FnOnce(&[UPoly]) -> R) -> R {
         let mut us = cell.borrow_mut();
         if us.is_empty() {
             us.push(UPoly {
-                coeffs: vec![(0, Ratio::from_integer(BigInt::from(1u64)))],
+                coeffs: vec![(0, Rational::from(1u64))],
                 lg: vec![0.0],
             });
         }
@@ -606,7 +604,7 @@ mod tests {
     #[test]
     fn first_polynomials_match_dlmf() {
         with_u(3, |us| {
-            let r = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+            let r = |n: i64, d: i64| Rational::from_parts(Integer::from(n), Integer::from(d));
             assert_eq!(us[1].coeffs, vec![(1, r(1, 8)), (3, r(-5, 24))]);
             assert_eq!(
                 us[2].coeffs,

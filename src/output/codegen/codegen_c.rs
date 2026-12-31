@@ -32,7 +32,7 @@ use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 use crate::base::func::{Backend, Func, Kernel};
 use crate::base::node::{ExprId, ExprNode};
-use num_traits::ToPrimitive;
+use crate::num::Integer;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeSet;
 
@@ -609,15 +609,15 @@ impl<'a> CEmitter<'a> {
                         self.schedule(id, Plan::PowInt(n), &[(base, v)]);
                         return Ok(());
                     }
-                    let one = num_bigint::BigInt::from(1);
-                    let two = num_bigint::BigInt::from(2);
+                    let one = Integer::from(1);
+                    let two = Integer::from(2);
                     if *r.numer() == one && *r.denom() == two {
                         self.schedule(id, Plan::Unary("sqrt"), &[(base, v)]);
                         return Ok(());
                     }
                     // The principal cube root: NaN for a negative base, as
                     // `compile()` (C's `cbrt` is the real root).
-                    if *r.numer() == one && *r.denom() == num_bigint::BigInt::from(3) {
+                    if *r.numer() == one && *r.denom() == 3 {
                         self.schedule(id, Plan::RtUnary("cbrt"), &[(base, v)]);
                         return Ok(());
                     }
@@ -1110,7 +1110,7 @@ fn is_neg_one_mul(arena: &Arena, id: ExprId) -> bool {
 /// `expm1(x)` and `x^(−1 − 10⁻²⁰)` the real `1/x` of a negative `x`.
 fn is_const(arena: &Arena, id: ExprId, value: f64) -> bool {
     if let Some(r) = arena.as_num(id) {
-        return r.is_integer() && r.numer().to_f64() == Some(value);
+        return r.is_integer() && r.numer().to_f64() == (value);
     }
     if value < 0.0
         && let ExprNode::Neg(inner) = arena.node(id)

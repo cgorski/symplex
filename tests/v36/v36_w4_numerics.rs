@@ -9,15 +9,21 @@
 //! `FromZero` are directed roundings, `ToEven`/`ToOdd` round to nearest,
 //! `None` truncates.
 
+use num_traits::ToPrimitive as _;
+use num_traits::Zero as _;
 use std::cmp::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use astro_float::{BigFloat, Consts, RoundingMode, Sign, WORD_BIT_SIZE};
-use num_bigint::{BigInt, BigUint, Sign as BSign};
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_bigint::{BigInt as Backend, BigUint, Sign as BSign};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
+
+/// The library's integer with the value of the backend's.
+fn own(n: &Backend) -> Integer {
+    Integer::from_signed_bytes_le(&n.to_signed_bytes_le())
+}
 
 /// Runs `f` on its own thread and fails the test if it has not returned
 /// after `secs` seconds (the thread is abandoned).
@@ -80,7 +86,7 @@ fn breakpoint_scans_with_huge_slopes_return() {
 
 // ── astro-float property test ─────────────────────────────────────────────
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 const MODES: [RoundingMode; 7] = [
     RoundingMode::None,
@@ -114,14 +120,14 @@ impl Rng {
 /// The exact value `m·2^e` of a finite BigFloat.
 #[derive(Clone, Debug)]
 struct Dyadic {
-    m: BigInt,
+    m: Integer,
     e: i64,
 }
 
 fn to_dyadic(x: &BigFloat) -> Option<Dyadic> {
     if x.is_zero() {
         return Some(Dyadic {
-            m: BigInt::zero(),
+            m: Integer::zero(),
             e: 0,
         });
     }
@@ -136,7 +142,7 @@ fn to_dyadic(x: &BigFloat) -> Option<Dyadic> {
         BSign::Plus
     };
     Some(Dyadic {
-        m: BigInt::from_biguint(s, m),
+        m: own(&Backend::from_biguint(s, m)),
         e: i64::from(exp) - (WORD_BIT_SIZE * words.len()) as i64,
     })
 }
@@ -162,9 +168,9 @@ fn make_bf(top_first: &[u64], neg: bool, exp: i32) -> BigFloat {
 
 fn pow2(k: i64) -> Q {
     if k >= 0 {
-        Q::from_integer(BigInt::one() << (k as usize))
+        Q::from(Integer::one() << (k as usize))
     } else {
-        Q::new(BigInt::one(), BigInt::one() << ((-k) as usize))
+        Q::new(Integer::one(), Integer::one() << ((-k) as usize)).unwrap()
     }
 }
 
@@ -175,7 +181,7 @@ fn floor_log2(a: &Q) -> i64 {
 
 /// astro-float's rounding of the magnitude `n + frac` (`half`: `frac`
 /// against 1/2; `exact`: `frac = 0`), as measured.
-fn apply_rule(n: BigInt, exact: bool, half: Ordering, neg: bool, rm: RoundingMode) -> BigInt {
+fn apply_rule(n: Integer, exact: bool, half: Ordering, neg: bool, rm: RoundingMode) -> Integer {
     if exact {
         return n;
     }
@@ -185,8 +191,8 @@ fn apply_rule(n: BigInt, exact: bool, half: Ordering, neg: bool, rm: RoundingMod
         RoundingMode::Up => !neg,
         RoundingMode::Down => neg,
         _ if half != Ordering::Equal => half == Ordering::Greater,
-        RoundingMode::ToEven => n.bit(0),
-        _ => !n.bit(0),
+        RoundingMode::ToEven => n.is_odd(),
+        _ => n.is_even(),
     };
     if up { n + 1 } else { n }
 }
@@ -199,7 +205,7 @@ fn expect_round(q: &Q, e0: i64, p: usize, rm: RoundingMode) -> Dyadic {
     let s = &a * pow2(t);
     let n = s.numer() / s.denom();
     let rem = s.numer() - &n * s.denom();
-    let half = (&rem * BigInt::from(2)).cmp(s.denom());
+    let half = (&rem * Integer::from(2)).cmp(s.denom());
     let r = apply_rule(n, rem.is_zero(), half, neg, rm);
     Dyadic {
         m: if neg { -r } else { r },
@@ -208,13 +214,13 @@ fn expect_round(q: &Q, e0: i64, p: usize, rm: RoundingMode) -> Dyadic {
 }
 
 /// The expected result of rounding `sqrt(m·2^e)` (`m > 0`) to `p` bits.
-fn expect_sqrt(m: &BigInt, e: i64, p: usize, rm: RoundingMode) -> Dyadic {
+fn expect_sqrt(m: &Integer, e: i64, p: usize, rm: RoundingMode) -> Dyadic {
     let (mut m, mut e) = (m.clone(), e);
     if e.rem_euclid(2) == 1 {
         m <<= 1usize;
         e -= 1;
     }
-    let mu = m.to_biguint().unwrap();
+    let mu = BigUint::from_bytes_le(&m.to_signed_bytes_le());
     let ls = (mu.bits() as i64 - 1) / 2;
     let t = 2 * (p as i64 - ls - 1);
     // n = floor(sqrt(m·2^t)); compare 4·m·2^t with (2n + 1)².
@@ -235,7 +241,7 @@ fn expect_sqrt(m: &BigInt, e: i64, p: usize, rm: RoundingMode) -> Dyadic {
         (n, exact, (&mu * 4u32).cmp(&((&two_n1 * &two_n1) << sh)))
     };
     Dyadic {
-        m: apply_rule(BigInt::from(n), exact, half, false, rm),
+        m: apply_rule(own(&Backend::from(n)), exact, half, false, rm),
         e: e / 2 - t / 2,
     }
 }
@@ -270,9 +276,9 @@ fn exact_add(a: &Dyadic, b: &Dyadic) -> Dyadic {
     let floor_bit = big.e.min(top(big) - 1024);
     if top(small) < floor_bit - 2 {
         let eps = if small.m.is_negative() {
-            -BigInt::one()
+            -Integer::one()
         } else {
-            BigInt::one()
+            Integer::one()
         };
         return Dyadic {
             m: (&big.m << ((big.e - floor_bit + 2) as usize)) + eps,
@@ -388,10 +394,10 @@ fn check_case(
 ) -> Result<(), String> {
     let (da, db) = (to_dyadic(a).unwrap(), to_dyadic(b).unwrap());
     let desc = format!("{op:?} {rm:?} p={p} a={a:?} b={b:?}");
-    let int = |d: Dyadic| (Q::from_integer(d.m), d.e);
+    let int = |d: Dyadic| (Q::from(d.m), d.e);
     match op {
         Op::Cmp => {
-            let want = exact_add(&da, &neg_dyadic(&db)).m.cmp(&BigInt::zero());
+            let want = exact_add(&da, &neg_dyadic(&db)).m.cmp(&Integer::zero());
             let got = (a.partial_cmp(b), a.cmp(b).map(|s| s.cmp(&0)));
             if got == (Some(want), Some(want)) {
                 Ok(())
@@ -408,14 +414,14 @@ fn check_case(
         ),
         Op::Mul => judge(
             &a.mul(b, p, rm),
-            (Q::from_integer(&da.m * &db.m), da.e + db.e),
+            (Q::from(&da.m * &db.m), da.e + db.e),
             rm,
             &desc,
         ),
         Op::Div if db.m.is_zero() => Ok(()),
         Op::Div => judge(
             &a.div(b, p, rm),
-            (Q::new(da.m, db.m), da.e - db.e),
+            (Q::new(da.m, db.m).unwrap(), da.e - db.e),
             rm,
             &desc,
         ),
@@ -432,13 +438,13 @@ fn check_case(
         }
         Op::Powi(0) => judge(&a.powi(0, p, rm), (Q::one(), 0), rm, &desc),
         Op::Powi(n) => {
-            let want = (Q::from_integer(da.m.pow(n as u32)), da.e * n as i64);
+            let want = (Q::from(da.m.pow(n as u32)), da.e * n as i64);
             judge(&a.powi(n, p, rm), want, rm, &desc)
         }
         Op::Reciprocal if da.m.is_zero() => Ok(()),
         Op::Reciprocal => judge(
             &a.reciprocal(p, rm),
-            (Q::new(BigInt::one(), da.m), -da.e),
+            (Q::new(Integer::one(), da.m).unwrap(), -da.e),
             rm,
             &desc,
         ),
@@ -652,7 +658,7 @@ fn astro_float_transcendentals_are_within_an_ulp() {
     let p = 128;
     let mut cases: Vec<Case> = Vec::new();
     for &(name, m, e, big, big_e) in TRANSCENDENTAL_REFS {
-        let reference = (Q::from_integer(big.parse::<BigInt>().unwrap()), big_e);
+        let reference = (Q::from(big.parse::<Integer>().unwrap()), big_e);
         for rm in MODES {
             let reference = reference.clone();
             let desc = format!("{name}({m}·2^{e}) {rm:?}");
@@ -673,10 +679,9 @@ fn astro_float_transcendentals_are_within_an_ulp() {
                     let (q, qe) = reference;
                     // The error in ulps of the result's binade.
                     let k = floor_log2(&q.abs()) + 1 + qe;
-                    let err = (Q::from_integer(got.m) * pow2(got.e - (k - p as i64))
+                    let err = (Q::from(got.m) * pow2(got.e - (k - p as i64))
                         - q * pow2(qe - (k - p as i64)))
-                    .to_f64()
-                    .unwrap_or(f64::INFINITY);
+                    .to_f64();
                     let negative = r.is_negative();
                     let ok = match rm {
                         RoundingMode::ToEven | RoundingMode::ToOdd => err.abs() <= 0.5 + 1e-30,

@@ -408,11 +408,11 @@ pub(crate) fn extract_linear_coeff(arena: &mut Arena, expr: ExprId, var: ExprId)
     }
     // Numeric coefficients: the polynomial reading.
     let poly = crate::poly::polybridge::expr_to_poly(arena, expr, var)?;
-    if poly.degree()? != 1 || !num_traits::Zero::is_zero(&poly.coeff(0)) {
+    if poly.degree()? != 1 || !poly.coeff(0).is_zero() {
         return None;
     }
     let a = poly.coeff(1);
-    if num_traits::Zero::is_zero(&a) {
+    if a.is_zero() {
         return None;
     }
     let nid = arena.intern_num(a);

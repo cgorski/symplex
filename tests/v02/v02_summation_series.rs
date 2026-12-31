@@ -3,16 +3,15 @@
 //! (`series_at_infinity`), the `Ex`-based `FormalPowerSeries`, convergence
 //! tests, and the `Ex`-based finite-difference API.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::finite_diff::{apply_finite_diff, equispaced_grid, finite_diff_weights};
 use symplex::formal_series::FormalPowerSeries;
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-fn rat(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn rat(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 fn approx(a: f64, b: f64, tol: f64) -> bool {

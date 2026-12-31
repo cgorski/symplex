@@ -8,7 +8,7 @@
 //! back (exact `eval`, and 16-digit complex evaluation), SymPy 1.14
 //! `solve`, mpmath 1.3 at 30 and 60 digits.
 
-use symplex::num_complex::Complex64;
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 fn parse(ctx: &Context, s: &str) -> Ex {

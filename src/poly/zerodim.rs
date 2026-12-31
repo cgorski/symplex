@@ -26,16 +26,13 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
 use super::dense::Poly;
 use super::groebner::{standard_monomial_count, try_groebner_basis};
 use super::multipoly::{GrevLex, MonomialOrd, MultiPoly};
 use crate::base::errors::SymplexError;
+use crate::num::Rational;
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 type Vector = BTreeMap<Vec<u32>, Q>;
 
 /// Separating linear forms tried before giving up.
@@ -304,7 +301,7 @@ impl Radical {
             let mut ell = MultiPoly::zero(nv);
             for (j, &cj) in c.iter().enumerate() {
                 if cj != 0 {
-                    ell = ell.add(&MultiPoly::var(nv, j).scale(&Q::from_integer(BigInt::from(cj))));
+                    ell = ell.add(&MultiPoly::var(nv, j).scale(&Q::from(cj)));
                 }
             }
             let pb = q.power_basis(&ell)?;
@@ -335,7 +332,7 @@ mod tests {
     use super::*;
 
     fn q(n: i64) -> Q {
-        Q::from_integer(BigInt::from(n))
+        Q::from(n)
     }
 
     /// `(x² − 1)² = 0, y = x`: 4 solutions with multiplicity, 2 distinct.

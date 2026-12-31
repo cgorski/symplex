@@ -170,10 +170,9 @@ Which of Himmelblau's four minima is found depends on the seed; the values print
 `poly_fit(&xs, &ys, degree)` is a backward-stable least-squares fit (column-scaled Vandermonde, Householder QR; the normal equations are never formed) returning **ascending** coefficients; `eval_poly(&c, x)` evaluates them by Horner's rule and `linear_fit` returns a `LinearFit { slope, intercept }`. `poly_fit_exact(&points, degree)` solves the normal equations over ℚ, so for consistent data it recovers the exact polynomial, and for inconsistent data the exact least-squares solution. `Ex::poly_fit_points(&ctx, &points, &x, degree)` is the same thing returning an `Ex`.
 
 ```rust
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::prelude::*;
 use symplex::optimize::{LinearFit, eval_poly, linear_fit, poly_fit, poly_fit_exact};
+use symplex::num::{Integer, Rational};
 
 fn main() {
     let ctx = Context::new();
@@ -193,8 +192,8 @@ fn main() {
     println!("{slope:.12} {intercept:.12}");                            // 0.700000000000 0.700000000000
 
     // The same six samples over ℚ: exact recovery.
-    let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
-    let pts: Vec<(Ratio<BigInt>, Ratio<BigInt>)> = (-2..=3)
+    let q = |n: i64, d: i64| Rational::new(Integer::from(n), Integer::from(d)).unwrap();
+    let pts: Vec<(Rational, Rational)> = (-2..=3)
         .map(|i| {
             let t = q(i, 1);
             (t.clone(), &t * &t / q(3, 1) - &t / q(2, 1) + q(1, 7))

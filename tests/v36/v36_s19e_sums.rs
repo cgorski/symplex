@@ -41,7 +41,7 @@ fn check_all_bounds(ctx: &Context, body: &str, lo: &str, hi: &str) -> usize {
     let s = f.summation(&k, &lo, &hi);
     assert!(!s.to_string().starts_with("Sum("), "refused: {s}");
     let at = |e: &Ex, a: i64, b: i64| e.subs_i64(&m, a).subs_i64(&n, b).eval();
-    let int = |e: &Ex| i64::try_from(e.as_rational().unwrap().to_integer()).unwrap();
+    let int = |e: &Ex| i64::try_from(e.as_rational().unwrap().trunc()).unwrap();
     let mut defined = 0;
     for a in -6..=6 {
         for b in -6..=6 {

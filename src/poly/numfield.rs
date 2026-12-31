@@ -29,9 +29,6 @@
 
 use std::sync::Arc;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::dense::Poly;
@@ -40,15 +37,16 @@ use super::traits::{EuclideanDomain, Field, Ring};
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 fn qzero() -> Q {
-    <Q as Zero>::zero()
+    Q::zero()
 }
 
 fn qone() -> Q {
-    <Q as One>::one()
+    Q::one()
 }
 
 /// Largest `[K : ℚ]·deg f` for which a norm is computed and factored over ℤ.
@@ -149,11 +147,11 @@ impl Ring for AlgNum {
     }
 
     fn is_zero(&self) -> bool {
-        matches!(self, AlgNum::Rat(q) if Zero::is_zero(q))
+        matches!(self, AlgNum::Rat(q) if q.is_zero())
     }
 
     fn is_one(&self) -> bool {
-        matches!(self, AlgNum::Rat(q) if One::is_one(q))
+        matches!(self, AlgNum::Rat(q) if q.is_one())
     }
 
     fn add(&self, rhs: &Self) -> Self {
@@ -174,7 +172,7 @@ impl Ring for AlgNum {
         match (self, rhs) {
             (AlgNum::Rat(a), AlgNum::Rat(b)) => AlgNum::Rat(Ring::mul(a, b)),
             (AlgNum::Rat(a), AlgNum::Elt(p, m)) | (AlgNum::Elt(p, m), AlgNum::Rat(a)) => {
-                if Zero::is_zero(a) {
+                if a.is_zero() {
                     AlgNum::Rat(qzero())
                 } else {
                     AlgNum::Elt(p.scale(a), Arc::clone(m))
@@ -212,7 +210,7 @@ impl Field for AlgNum {
     fn inv(&self) -> Self {
         match self {
             AlgNum::Rat(a) => {
-                if Zero::is_zero(a) {
+                if a.is_zero() {
                     AlgNum::Rat(qzero())
                 } else {
                     AlgNum::Rat(qone() / a)
@@ -296,7 +294,7 @@ impl NumberField {
         let coeffs: Vec<Poly> = f.coeffs().iter().map(AlgNum::to_poly).collect();
         let mut points: Vec<(i64, Q)> = Vec::with_capacity(total + 1);
         for x0 in 0..=total {
-            let x0q = Q::from_integer(BigInt::from(x0));
+            let x0q = Q::from(x0);
             let mut g = Poly::zero();
             for c in coeffs.iter().rev() {
                 g = g.scale(&x0q).add(c);
@@ -332,7 +330,7 @@ impl NumberField {
             } else {
                 -((k / 2) as i64)
             };
-            let shift = Ring::mul(&alpha, &AlgNum::Rat(Q::from_integer(BigInt::from(s))));
+            let shift = Ring::mul(&alpha, &AlgNum::Rat(Q::from(s)));
             let g = f.taylor_shift(&Ring::neg(&shift));
             let norm = self.norm(&g)?;
             if norm
@@ -476,7 +474,7 @@ impl Combination {
         let add_times_u = |out: &mut [Q], v: &[Q], j: usize, k: &Q| {
             let (d, s) = (degs[j], strides[j]);
             for (idx, x) in v.iter().enumerate() {
-                if Zero::is_zero(x) {
+                if x.is_zero() {
                     continue;
                 }
                 let kx = x * k;
@@ -486,7 +484,7 @@ impl Combination {
                 } else {
                     let base = idx - e * s;
                     for (l, c) in self.mps[j].coeffs().iter().enumerate().take(d) {
-                        if !Zero::is_zero(c) {
+                        if !c.is_zero() {
                             out[base + l * s] -= &kx * c;
                         }
                     }
@@ -498,7 +496,7 @@ impl Combination {
             let mut next = vec![qzero(); dim];
             for (j, &k) in self.coeffs.iter().enumerate() {
                 if k != 0 {
-                    add_times_u(&mut next, &acc, j, &Q::from_integer(BigInt::from(k)));
+                    add_times_u(&mut next, &acc, j, &Q::from(k));
                 }
             }
             next[0] += c;
@@ -534,14 +532,14 @@ fn invert(m: &[Vec<Q>]) -> Option<Vec<Vec<Q>>> {
         })
         .collect();
     for col in 0..n {
-        let piv = (col..n).find(|&r| !Zero::is_zero(&a[r][col]))?;
+        let piv = (col..n).find(|&r| !a[r][col].is_zero())?;
         a.swap(col, piv);
         let inv = qone() / &a[col][col];
         for v in a[col].iter_mut() {
             *v = &*v * &inv;
         }
         for r in 0..n {
-            if r != col && !Zero::is_zero(&a[r][col]) {
+            if r != col && !a[r][col].is_zero() {
                 let f = a[r][col].clone();
                 let pivot_row = a[col].clone();
                 for (v, p) in a[r].iter_mut().zip(&pivot_row) {
@@ -730,14 +728,14 @@ impl ExtField {
             let vec = coords(&value, d);
             let mut red = vec.clone();
             for (p, row) in &echelon {
-                if !Zero::is_zero(&red[*p]) {
+                if !red[*p].is_zero() {
                     let f = red[*p].clone() / &row[*p];
                     for (x, y) in red.iter_mut().zip(row) {
                         *x = &*x - &(&f * y);
                     }
                 }
             }
-            let Some(p) = red.iter().position(|x| !Zero::is_zero(x)) else {
+            let Some(p) = red.iter().position(|x| !x.is_zero()) else {
                 continue;
             };
             echelon.push((p, red));
@@ -901,7 +899,7 @@ impl ExtField {
                     }
                     ExprNode::Neg(inner) => cache.get(&inner)?.neg(),
                     ExprNode::Pow(base, e) => {
-                        let k = arena.as_num(e)?.to_integer();
+                        let k = arena.as_num(e)?.trunc();
                         let b = cache.get(&base)?;
                         if k.is_negative() {
                             // Only a nonzero constant may be inverted.
@@ -962,20 +960,20 @@ impl ExtField {
             .iter()
             .flat_map(|c| self.coordinates(c))
             .collect();
-        let mut l: BigInt = One::one();
+        let mut l: Integer = Integer::one();
         for q in &cs {
-            l = num_integer::Integer::lcm(&l, q.denom());
+            l = l.lcm(q.denom());
         }
-        let lq = Q::from_integer(l.clone());
-        let mut g: BigInt = Zero::zero();
+        let lq = Q::from(l.clone());
+        let mut g: Integer = Integer::zero();
         for q in &cs {
             let n = q * &lq;
-            g = num_integer::Integer::gcd(&g, n.numer());
+            g = g.gcd(n.numer());
         }
-        if Zero::is_zero(&g) {
+        if g.is_zero() {
             return qone();
         }
-        Q::new(l, g)
+        Q::from_parts(l, g)
     }
 
     /// The expression `Σ cⱼ αʲ` of an element.
@@ -993,7 +991,7 @@ impl ExtField {
                 let mut terms = Vec::with_capacity(b.exprs.len());
                 for (row, &e) in b.inv.iter().zip(&b.exprs) {
                     let c: Q = row.iter().zip(&v).map(|(x, y)| x * y).sum();
-                    if Zero::is_zero(&c) {
+                    if c.is_zero() {
                         continue;
                     }
                     let cid = arena.num_ratio(c);
@@ -1008,7 +1006,7 @@ impl ExtField {
             AlgNum::Elt(p, _) => {
                 let mut terms = Vec::with_capacity(p.coeffs().len());
                 for (j, c) in p.coeffs().iter().enumerate() {
-                    if Zero::is_zero(c) {
+                    if c.is_zero() {
                         continue;
                     }
                     let nid = arena.intern_num(c.clone());
@@ -1063,7 +1061,7 @@ mod tests {
     use super::*;
 
     fn q(n: i64) -> Q {
-        Q::from_integer(BigInt::from(n))
+        Q::from(n)
     }
 
     fn poly(cs: &[i64]) -> Poly {

@@ -2,6 +2,7 @@
 //! Every test says what was wrong before and cites its oracle.
 
 #![allow(unused_imports)]
+use symplex::num::Rational;
 use symplex::prelude::*;
 
 fn decimal(src: &str, digits: u32) -> Result<String, SymplexError> {
@@ -126,7 +127,7 @@ fn bernoulli_one_is_the_value_of_the_bernoulli_function() {
     ] {
         assert_eq!(decimal(s, 40).unwrap(), want, "{s}");
     }
-    let r = |p: i64, q: i64| num_rational::Ratio::new(p.into(), q.into());
+    let r = |p: i64, q: i64| Rational::new(p, q).unwrap();
     assert_eq!(symplex::ntheory::bernoulli(1), Some(r(1, 2)));
     // The other numbers are those of both conventions.
     assert_eq!(symplex::ntheory::bernoulli(2), Some(r(1, 6)));

@@ -30,12 +30,9 @@
 
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
 use super::dense::Poly;
 use super::traits::{BindingStrength, CoeffDisplay, EuclideanDomain, Field, IntegralCoeff, Ring};
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // The type
@@ -110,8 +107,8 @@ impl RationalFn {
         Self::from_poly(Poly::from_int(n))
     }
 
-    /// Create from a `Ratio<BigInt>`.
-    pub fn from_rational(r: Ratio<BigInt>) -> Self {
+    /// Create from a `Rational`.
+    pub fn from_rational(r: Rational) -> Self {
         Self::from_poly(Poly::constant(r))
     }
 
@@ -139,13 +136,13 @@ impl RationalFn {
     ///
     /// Returns `Some(p/q)` if both numer and denom are degree 0,
     /// `None` otherwise.
-    pub fn to_rational(&self) -> Option<Ratio<BigInt>> {
+    pub fn to_rational(&self) -> Option<Rational> {
         if !self.is_constant_rational() {
             return None;
         }
         let n = self.numer.coeff(0);
         let d = self.denom.coeff(0);
-        if Zero::is_zero(&d) {
+        if d.is_zero() {
             return None;
         }
         Some(n / d)
@@ -161,7 +158,7 @@ impl RationalFn {
         // Cancel common factors.
         let g = Poly::gcd(&self.numer, &self.denom);
         if let Some(g_lc) = g.leading_coeff()
-            && (g.degree() > Some(0) || !One::is_one(g_lc))
+            && (g.degree() > Some(0) || !g_lc.is_one())
         {
             self.numer = self.numer.div_rem(&g).0;
             self.denom = self.denom.div_rem(&g).0;
@@ -169,10 +166,10 @@ impl RationalFn {
 
         // Make denom monic.
         if let Some(lc) = self.denom.leading_coeff()
-            && !One::is_one(lc)
+            && !lc.is_one()
         {
             let lc = lc.clone();
-            let inv_lc = Ratio::new(lc.denom().clone(), lc.numer().clone());
+            let inv_lc = Rational::from_parts(lc.denom().clone(), lc.numer().clone());
             self.numer = self.numer.scale(&inv_lc);
             self.denom = self.denom.scale(&inv_lc);
         }
@@ -306,27 +303,27 @@ impl IntegralCoeff for RationalFn {
         }
         let n = self.numer.coeff(0);
         let d = self.denom.coeff(0);
-        if Zero::is_zero(&d) {
+        if d.is_zero() {
             return false;
         }
         let val = n / d;
-        One::is_one(val.denom())
+        val.denom().is_one()
     }
 
-    fn to_integer(&self) -> Option<BigInt> {
+    fn to_integer(&self) -> Option<Integer> {
         if !self.is_integer() {
             return None;
         }
         let val = self.numer.coeff(0) / self.denom.coeff(0);
-        if One::is_one(val.denom()) {
+        if val.denom().is_one() {
             Some(val.numer().clone())
         } else {
             None
         }
     }
 
-    fn from_integer(n: BigInt) -> Self {
-        RationalFn::from_poly(Poly::constant(Ratio::from_integer(n)))
+    fn from_integer(n: Integer) -> Self {
+        RationalFn::from_poly(Poly::constant(Rational::from(n)))
     }
 }
 
@@ -336,7 +333,7 @@ impl IntegralCoeff for RationalFn {
 
 impl fmt::Display for RationalFn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.denom.is_constant() && One::is_one(&self.denom.coeff(0)) {
+        if self.denom.is_constant() && self.denom.coeff(0).is_one() {
             // Denominator is 1: just print the numerator.
             write!(f, "{}", self.numer)
         } else {
@@ -357,10 +354,10 @@ impl fmt::Debug for RationalFn {
 
 impl CoeffDisplay for RationalFn {
     fn fmt_coeff(&self, f: &mut fmt::Formatter<'_>, env: BindingStrength) -> fmt::Result {
-        if self.denom.is_constant() && One::is_one(&self.denom.coeff(0)) {
+        if self.denom.is_constant() && self.denom.coeff(0).is_one() {
             // Denominator is 1: display the numerator.
             if self.numer.is_constant() {
-                // Constant: delegate to the Ratio<BigInt> CoeffDisplay.
+                // Constant: delegate to the Rational CoeffDisplay.
                 self.numer.coeff(0).fmt_coeff(f, env)
             } else {
                 // Polynomial numerator: needs parens in Product context or tighter.
@@ -391,8 +388,8 @@ impl CoeffDisplay for RationalFn {
 mod tests {
     use super::*;
 
-    fn r(n: i64, d: i64) -> Ratio<BigInt> {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+    fn r(n: i64, d: i64) -> Rational {
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     /// RationalFn from integer.
@@ -647,13 +644,16 @@ mod tests {
 
     #[test]
     fn integral_from_integer() {
-        let a = <RationalFn as IntegralCoeff>::from_integer(BigInt::from(42));
+        let a = <RationalFn as IntegralCoeff>::from_integer(Integer::from(42));
         assert_eq!(a, rf_int(42));
     }
 
     #[test]
     fn integral_to_integer() {
-        assert_eq!(IntegralCoeff::to_integer(&rf_int(7)), Some(BigInt::from(7)));
+        assert_eq!(
+            IntegralCoeff::to_integer(&rf_int(7)),
+            Some(Integer::from(7))
+        );
         assert_eq!(IntegralCoeff::to_integer(&rf_poly(&[0, 1])), None);
     }
 

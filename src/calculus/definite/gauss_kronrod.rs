@@ -1,6 +1,7 @@
 //! Numeric quadrature: adaptive Gauss–Kronrod G7/K15 (part of [`definite`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Numeric quadrature: adaptive Gauss–Kronrod G7/K15
@@ -1084,7 +1085,7 @@ fn peak_points(arena: &mut Arena, f: ExprId, x: ExprId, lo: f64, hi: f64) -> Vec
         .into_iter()
         .filter_map(|id| match *arena.node(id) {
             ExprNode::Pow(base, exp)
-                if arena.as_num(exp).is_some_and(Signed::is_negative)
+                if arena.as_num(exp).is_some_and(Rational::is_negative)
                     && walk::contains(arena, base, x) =>
             {
                 match *arena.node(base) {
@@ -1555,7 +1556,7 @@ fn degree_bound(arena: &Arena, e: ExprId, x: ExprId) -> Option<usize> {
                     if !n.is_integer() || n.is_negative() {
                         return None;
                     }
-                    let n = n.to_integer().to_usize()?;
+                    let n = n.trunc().to_usize()?;
                     deg.get(base)?.saturating_mul(n)
                 }
                 _ => return None,

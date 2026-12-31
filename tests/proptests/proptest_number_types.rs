@@ -494,6 +494,74 @@ proptest! {
         })
     }
 
+    /// `<<`, `>>` and their assigning forms by a distance of each primitive
+    /// type (`>>` of a negative number rounds toward `-∞`, as `BigInt`'s).
+    #[test]
+    fn integer_shifts(a in arb_bigint(), raw in 0u128..=127, which in 0usize..12) {
+        let i = &int(&a);
+        with_primitive!(which, raw, |k| {
+            let (left, right) = (&a << *k, &a >> *k);
+            same_int(&(i << *k), &left)?;
+            same_int(&(i.clone() << *k), &left)?;
+            same_int(&(i >> *k), &right)?;
+            same_int(&(i.clone() >> *k), &right)?;
+            let mut y = i.clone();
+            y <<= *k;
+            same_int(&y, &left)?;
+            let mut y = i.clone();
+            y >>= *k;
+            same_int(&y, &right)?;
+        })
+    }
+
+    /// Roots, trailing zeros and powers of two against `BigInt`; `None`
+    /// where `BigInt` panics (no real root).
+    #[test]
+    fn integer_roots_and_powers_of_two(a in arb_bigint(), n in 0u32..=9, k in 0u32..300) {
+        let i = int(&a);
+        prop_assert_eq!(i.sqrt().map(|r| old_int(&r)), (!a.is_negative()).then(|| a.sqrt()));
+        let real = n != 0 && (n % 2 == 1 || !a.is_negative());
+        prop_assert_eq!(i.nth_root(n).map(|r| old_int(&r)), real.then(|| a.nth_root(n)));
+        prop_assert_eq!(i.trailing_zeros(), a.trailing_zeros());
+        let is_power = a.is_positive() && a == pow2(u32::try_from(a.bits() - 1).unwrap());
+        prop_assert_eq!(i.is_power_of_two(), is_power);
+        prop_assert!(int(&pow2(k)).is_power_of_two());
+        prop_assert!(!int(&-pow2(k)).is_power_of_two());
+    }
+
+    /// `==` and the order with a primitive, with an `Integer` and with a
+    /// `Rational`, on either side, are those of the values in the old type.
+    #[test]
+    fn comparison_across_types(
+        a in arb_bigint(), q in arb_ratio(), raw in arb_raw(), which in 0usize..12, near in -1i8..=1,
+    ) {
+        with_primitive!(which, raw, |k| {
+            let old_k = k.old();
+            // The scalar itself and its neighbours, or equality is never seen.
+            for n in [a.clone(), &old_k + near] {
+                let (i, order) = (int(&n), n.cmp(&old_k));
+                prop_assert_eq!(i == *k, order.is_eq());
+                prop_assert_eq!(*k == i, order.is_eq());
+                prop_assert_eq!(i.partial_cmp(k), Some(order));
+                prop_assert_eq!(k.partial_cmp(&i), Some(order.reverse()));
+            }
+            for r in [q.clone(), Ratio::from_integer(&old_k + near), &q + &old_k] {
+                let (x, order) = (rat(&r), r.cmp(&Ratio::from_integer(old_k.clone())));
+                prop_assert_eq!(x == *k, order.is_eq());
+                prop_assert_eq!(*k == x, order.is_eq());
+                prop_assert_eq!(x.partial_cmp(k), Some(order));
+                prop_assert_eq!(k.partial_cmp(&x), Some(order.reverse()));
+            }
+        });
+        for r in [q.clone(), Ratio::from_integer(a.clone()), Ratio::from_integer(&a + near)] {
+            let (x, i, order) = (rat(&r), int(&a), r.cmp(&Ratio::from_integer(a.clone())));
+            prop_assert_eq!(x == i, order.is_eq());
+            prop_assert_eq!(i == x, order.is_eq());
+            prop_assert_eq!(x.partial_cmp(&i), Some(order));
+            prop_assert_eq!(i.partial_cmp(&x), Some(order.reverse()));
+        }
+    }
+
     /// The three divisions with remainder, one by one and together, against
     /// `BigInt`'s; each satisfies `a = q·b + r`.  `None` for a zero divisor.
     #[test]
@@ -530,7 +598,7 @@ proptest! {
         for b in [b, small] {
             let (x, y) = (Integer::from(a), Integer::from(b));
             let (p, q) = (i128::from(a), i128::from(b));
-            let is = |n: Integer, k: i128| n.to_i128() == Some(k) && n == Integer::from(k);
+            let is = |n: Integer, k: i128| n.to_i128() == Some(k) && n == k;
             prop_assert!(is(&x + &y, p + q) && is(&x - &y, p - q) && is(&x * &y, p * q));
             prop_assert!(is(x.abs(), p.abs()) && is(x.signum(), p.signum()) && is(x.pow(e), p.pow(e)));
             prop_assert_eq!(x.cmp(&y), p.cmp(&q));
@@ -775,7 +843,7 @@ proptest! {
     ) {
         let r = rat(&a);
         let best = r.best_approximation(&Integer::from(max));
-        same_rat(&best, &symplex::numeric::best_rational_approx(&a, &BigInt::from(max)))?;
+        prop_assert_eq!(&best, &symplex::numeric::best_rational_approx(&rat(&a), &Integer::from(max)));
         if max < 40 {
             let error = |q: &Q| (q - &a).abs();
             let found = (1..=max)
@@ -794,7 +862,7 @@ proptest! {
             prop_assert_eq!(r.best_approximation(&Integer::from(low)), r.best_approximation(&Integer::one()));
         }
         match (Rational::from_f64_approx(x, max), symplex::numeric::f64_to_ratio_approx(x, max)) {
-            (Some(new), Some(old)) => same_rat(&new, &old)?,
+            (Some(new), Some(old)) => prop_assert_eq!(new, old),
             (new, old) => prop_assert!(new.is_none() && old.is_none()),
         }
     }
@@ -944,12 +1012,13 @@ proptest! {
         let r = rat(&a);
         if a.is_zero() {
             prop_assert!(r.recip().is_none());
-            prop_assert_eq!(r.pow(e).is_none(), e < 0);
+            prop_assert_eq!(r.checked_pow(e).is_none(), e < 0);
         } else {
             same_rat(&r.recip().unwrap(), &a.recip())?;
         }
         if !a.is_zero() || e >= 0 {
-            same_rat(&r.pow(e).unwrap(), &a.pow(e))?;
+            same_rat(&r.checked_pow(e).unwrap(), &a.pow(e))?;
+            same_rat(&r.pow(e.unsigned_abs()), &a.pow(e.abs()))?;
         }
     }
 
@@ -1073,8 +1142,8 @@ fn a_zero_divisor_panics_as_before_and_the_constructors_refuse() {
     assert!(old_new && old_recip && int_div && int_rem);
     assert!(Rational::new(1, 0).is_err());
     assert!(Rational::zero().recip().is_none());
-    assert!(Rational::zero().pow(-3).is_none());
-    assert_eq!(Rational::zero().pow(0), Some(Rational::one()));
+    assert!(Rational::zero().checked_pow(-3).is_none());
+    assert_eq!(Rational::zero().checked_pow(0), Some(Rational::one()));
     assert_eq!(Q::zero().pow(0), Q::one());
 }
 
@@ -1492,6 +1561,38 @@ proptest! {
             prop_assert_eq!(&json, &format!("{{\"re\":{},\"im\":{}}}", part(a), part(b)));
             let read = |x: f64| serde_json::from_str::<f64>(&part(x)).unwrap();
             same_complex(serde_json::from_str(&json).unwrap(), C::new(read(a), read(b)))?;
+        }
+    }
+    /// The elementary functions against those of `num-complex`, whose
+    /// formulas they are: the same parts, bit for bit.
+    #[test]
+    fn complex_functions(
+        a in arb_f64(), b in arb_f64(), c in -8.0f64..8.0, d in arb_f64(), n in -20i32..=20,
+    ) {
+        for (re, im) in [(a, b), (a, 0.0), (a, -0.0), (0.0, b), (c, d), (d, c)] {
+            let (z, old) = (Complex64::new(re, im), C::new(re, im));
+            same_complex(z.exp(), old.exp())?;
+            same_complex(z.ln(), old.ln())?;
+            same_complex(z.sqrt(), old.sqrt())?;
+            same_complex(z.sin(), old.sin())?;
+            same_complex(z.cos(), old.cos())?;
+            same_complex(z.tan(), old.tan())?;
+            same_complex(z.sinh(), old.sinh())?;
+            same_complex(z.cosh(), old.cosh())?;
+            same_complex(z.tanh(), old.tanh())?;
+            equal_complex(z.asin(), old.asin())?;
+            equal_complex(z.acos(), old.acos())?;
+            equal_complex(z.atan(), old.atan())?;
+            equal_complex(z.asinh(), old.asinh())?;
+            // `(z ± 1)/2` overflows on the way in the old quotient beyond this.
+            if re.abs().max(im.abs()) < 2f64.powi(500) {
+                equal_complex(z.acosh(), old.acosh())?;
+            }
+            equal_complex(z.atanh(), old.atanh())?;
+            same_complex(z.powf(c), old.powf(c))?;
+            equal_complex(z.powi(n), old.powi(n))?;
+            equal_complex(z.powc(Complex64::new(c, a)), old.powc(C::new(c, a)))?;
+            same_complex(Complex64::from_polar(re, im), C::from_polar(re, im))?;
         }
     }
 }

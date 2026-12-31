@@ -5,6 +5,7 @@
 
 #![allow(non_snake_case)]
 
+use symplex::num::Integer;
 use symplex::prelude::*;
 use symplex::tree::ExprTree;
 
@@ -1333,10 +1334,7 @@ fn factorint_one() {
 fn factorint_negative() {
     let result = symplex::ntheory::factorint(-12);
     // Documented: the sign is dropped, |−12| = 2² · 3.
-    let want = vec![
-        (num_bigint::BigInt::from(2), 2u32),
-        (num_bigint::BigInt::from(3), 1u32),
-    ];
+    let want = vec![(Integer::from(2), 2u32), (Integer::from(3), 1u32)];
     assert_eq!(result, want, "factorint(-12)");
 }
 
@@ -1347,36 +1345,32 @@ fn factorint_negative() {
 #[test]
 fn stirling2_zero_zero() {
     let result = symplex::combinatorics::stirling2(0, 0);
-    assert_eq!(result, Some(num_bigint::BigInt::from(1)), "S(0,0) = 1");
+    assert_eq!(result, Some(Integer::from(1)), "S(0,0) = 1");
 }
 
 #[test]
 fn stirling2_negative() {
     let result = symplex::combinatorics::stirling2(-1, 2);
     // No partitions of a negative-size set: 0 (not a panic, not None).
-    assert_eq!(
-        result,
-        Some(num_bigint::BigInt::from(0)),
-        "S(-1, 2) = {result:?}"
-    );
+    assert_eq!(result, Some(Integer::from(0)), "S(-1, 2) = {result:?}");
 }
 
 #[test]
 fn partition_count_zero() {
     let result = symplex::combinatorics::partition_count(0);
-    assert_eq!(result, Some(num_bigint::BigInt::from(1)), "p(0) = 1");
+    assert_eq!(result, Some(Integer::from(1)), "p(0) = 1");
 }
 
 #[test]
 fn partition_count_negative() {
     let result = symplex::combinatorics::partition_count(-1);
-    assert_eq!(result, Some(num_bigint::BigInt::from(0)), "p(-1) = 0");
+    assert_eq!(result, Some(Integer::from(0)), "p(-1) = 0");
 }
 
 #[test]
 fn partition_count_one() {
     let result = symplex::combinatorics::partition_count(1);
-    assert_eq!(result, Some(num_bigint::BigInt::from(1)), "p(1) = 1");
+    assert_eq!(result, Some(Integer::from(1)), "p(1) = 1");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1752,11 +1746,7 @@ fn does_not_contain_absent_symbol() {
 #[test]
 fn mod_inverse_coprime() {
     let result = symplex::ntheory::mod_inverse(3_i64, 7_i64);
-    assert_eq!(
-        result,
-        Some(num_bigint::BigInt::from(5)),
-        "3^(-1) mod 7 = 5"
-    );
+    assert_eq!(result, Some(Integer::from(5)), "3^(-1) mod 7 = 5");
 }
 
 #[test]
@@ -1768,11 +1758,7 @@ fn mod_inverse_not_coprime() {
 #[test]
 fn mod_inverse_one() {
     let result = symplex::ntheory::mod_inverse(1_i64, 7_i64);
-    assert_eq!(
-        result,
-        Some(num_bigint::BigInt::from(1)),
-        "1^(-1) mod 7 = 1"
-    );
+    assert_eq!(result, Some(Integer::from(1)), "1^(-1) mod 7 = 1");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2404,22 +2390,18 @@ fn solve_x_squared_plus_one() {
 
 #[test]
 fn gcd_with_zero() {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-    let a = BigInt::from(0);
-    let b = BigInt::from(5);
+    let a = Integer::from(0);
+    let b = Integer::from(5);
     let g = a.gcd(&b);
-    assert_eq!(g, BigInt::from(5), "gcd(0, 5) = 5");
+    assert_eq!(g, Integer::from(5), "gcd(0, 5) = 5");
 }
 
 #[test]
 fn gcd_both_zero() {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-    let a = BigInt::from(0);
-    let b = BigInt::from(0);
+    let a = Integer::from(0);
+    let b = Integer::from(0);
     let g = a.gcd(&b);
-    assert_eq!(g, BigInt::from(0), "gcd(0, 0) = 0");
+    assert_eq!(g, Integer::from(0), "gcd(0, 0) = 0");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

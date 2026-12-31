@@ -11,23 +11,21 @@
 use std::time::Duration;
 
 use symplex::multipoly::{GrevLex, MultiPoly};
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
-use symplex::num_traits::{One, Signed, Zero};
 use symplex::poly_ex::Poly;
 use symplex::prelude::*;
 use symplex::stats::Rng;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 fn q(n: i64, d: i64) -> Q {
-    Ratio::new(BigInt::from(n), BigInt::from(d))
+    Rational::new(Integer::from(n), Integer::from(d)).unwrap()
 }
 
 fn qi(n: i64) -> Q {
-    Ratio::from_integer(BigInt::from(n))
+    Rational::from(n)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -35,7 +33,7 @@ fn qi(n: i64) -> Q {
 // ═══════════════════════════════════════════════════════════════════════════
 
 fn normalize(mut c: Vec<Q>) -> Vec<Q> {
-    while c.last().is_some_and(Zero::is_zero) {
+    while c.last().is_some_and(Rational::is_zero) {
         c.pop();
     }
     c
@@ -164,7 +162,7 @@ fn gcd_fast_path_equals_euclid_on_random_rational_polynomials() {
             "case {case}: gcd lost the planted factor"
         );
         // Monic, whatever the leading coefficients of the inputs.
-        assert!(expected.last().is_some_and(One::is_one));
+        assert!(expected.last().is_some_and(Rational::is_one));
     }
 }
 
@@ -405,7 +403,7 @@ fn interpolation_reproduces_known_polynomials_through_n_plus_1_rational_points()
             .iter()
             .map(|xk| {
                 let y = mp.eval(std::slice::from_ref(xk)).unwrap();
-                (ctx.from_ratio(xk.clone()), ctx.from_ratio(y))
+                (ctx.from_rational(xk.clone()), ctx.from_rational(y))
             })
             .collect();
         let ip = Ex::poly_interpolate(&pts, &x).unwrap();
@@ -509,8 +507,8 @@ fn cauchy_bound_bounds_every_real_root() {
         }
         // Exact Sturm counts agree: every real root lies in (−B, B].
         let e = ex_from_coeffs(&ctx, &x, &p);
-        let b = ctx.from_ratio(bound.clone());
-        let nb = ctx.from_ratio(-bound);
+        let b = ctx.from_rational(bound.clone());
+        let nb = ctx.from_rational(-bound);
         assert_eq!(e.count_real_roots(&x), Some(roots.len()), "case {case}");
         assert_eq!(
             e.count_real_roots_in(&x, &nb, &b),

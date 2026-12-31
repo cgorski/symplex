@@ -14,8 +14,6 @@
 
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::api::expr::{Ex, SimplifyOpts};
@@ -25,6 +23,7 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::domains::exact_matrix::QMatrix;
 use crate::domains::linprog::Q;
 use crate::domains::matrix::{RF_POINTS, RF_TERM_BUDGET, rf_sample_point};
+use crate::num::Integer;
 use crate::poly::domain::CoeffDomain;
 use crate::poly::modpoly::DensePoly;
 use crate::poly::multipoly::{GrevLex, MultiPoly};
@@ -430,11 +429,11 @@ fn rref_solve_rational(
     let ctx = unknowns.first()?.context();
     let mut values: Vec<Ex> = unknowns.to_vec();
     for (i, &pc) in pivots.iter().enumerate() {
-        let mut v = ctx.from_ratio(r[(i, n_vars)].clone());
+        let mut v = ctx.from_rational(r[(i, n_vars)].clone());
         for &f in &free {
             let c = &r[(i, f)];
             if !c.is_zero() {
-                v -= ctx.from_ratio(c.clone()) * &unknowns[f];
+                v -= ctx.from_rational(c.clone()) * &unknowns[f];
             }
         }
         // Same clean-up as the symbolic path, so parametric solutions print
@@ -540,7 +539,7 @@ pub(crate) struct Tower {
     /// The parameters: polynomial variables `0..syms.len()`.
     syms: Vec<ExprId>,
     /// The radicand primes: generator `uⱼ` is variable `syms.len() + j`.
-    primes: Vec<BigInt>,
+    primes: Vec<Integer>,
     /// The common root index (1 when there is no radical).
     l: u32,
     /// Is `i` a generator (the last variable)?
@@ -561,7 +560,7 @@ type FracResult = Option<Option<(Mp, Mp)>>;
 /// The prime factorisation of a positive integer below `2⁶⁴` by trial
 /// division, or `None` when a cofactor is left that the trial division
 /// bound does not prove prime.
-fn small_factorization(n: &BigInt) -> Option<Vec<(BigInt, u32)>> {
+fn small_factorization(n: &Integer) -> Option<Vec<(Integer, u32)>> {
     let mut m = n.to_u64()?;
     if m == 0 {
         return None;
@@ -575,7 +574,7 @@ fn small_factorization(n: &BigInt) -> Option<Vec<(BigInt, u32)>> {
                 m /= p;
                 e += 1;
             }
-            out.push((BigInt::from(p), e));
+            out.push((Integer::from(p), e));
         }
         p += if p == 2 { 1 } else { 2 };
     }
@@ -583,7 +582,7 @@ fn small_factorization(n: &BigInt) -> Option<Vec<(BigInt, u32)>> {
         if p * p <= m {
             return None;
         }
-        out.push((BigInt::from(m), 1));
+        out.push((Integer::from(m), 1));
     }
     Some(out)
 }
@@ -636,7 +635,7 @@ impl Tower {
                 ExprNode::Pow(b, x) => {
                     let x = arena.as_num(*x)?;
                     if x.is_integer() {
-                        if x.to_integer().to_i64()?.unsigned_abs() > MAX_POWER {
+                        if x.trunc().to_i64()?.unsigned_abs() > MAX_POWER {
                             return None;
                         }
                         stack.push(*b);
@@ -682,10 +681,10 @@ impl Tower {
             };
         }
         // Factor the radicands (exponent of each prime in |q|).
-        let mut primes: Vec<BigInt> = Vec::new();
-        let mut factored: Vec<Vec<(BigInt, i64)>> = Vec::with_capacity(radicals.len());
+        let mut primes: Vec<Integer> = Vec::new();
+        let mut factored: Vec<Vec<(Integer, i64)>> = Vec::with_capacity(radicals.len());
         for (_, q, _, _) in &radicals {
-            let mut f: Vec<(BigInt, i64)> = Vec::new();
+            let mut f: Vec<(Integer, i64)> = Vec::new();
             for (p, e) in small_factorization(&q.numer().abs())? {
                 f.push((p, i64::from(e)));
             }
@@ -699,7 +698,7 @@ impl Tower {
             }
             factored.push(f);
         }
-        let five = BigInt::from(5);
+        let five = Integer::from(5);
         if !golden.is_empty() && !primes.contains(&five) {
             primes.push(five.clone());
         }
@@ -721,7 +720,7 @@ impl Tower {
                 let j = primes.binary_search(p).ok()?;
                 let e = k.checked_mul(*s)?.checked_mul(li / i64::from(*t))?;
                 let whole = u32::try_from(e.div_euclid(li).unsigned_abs()).ok()?;
-                let pw = Q::from_integer(p.pow(whole));
+                let pw = Q::from(p.pow(whole));
                 if e.div_euclid(li) >= 0 {
                     c *= pw;
                 } else {
@@ -760,7 +759,7 @@ impl Tower {
             let j = tower.primes.binary_search(&five).ok()?;
             let mut e = vec![0u32; nv];
             e[ns + j] = l / 2;
-            let half = Q::new(BigInt::from(1), BigInt::from(2));
+            let half = Q::from_parts(Integer::from(1), Integer::from(2));
             let phi = Mp::from_terms(nv, vec![(vec![0u32; nv], half.clone()), (e, half)])?;
             for g in golden {
                 tower.atoms.insert(g, phi.clone());
@@ -886,15 +885,15 @@ impl Tower {
         let np = self.primes.len();
         let mut bits: u32 = 64;
         while bits <= 4096 {
-            let scale = BigInt::from(1) << bits;
+            let scale = Integer::from(1) << bits;
             let enclosures: Vec<(Q, Q)> = self
                 .primes
                 .iter()
                 .map(|pr| {
-                    let s = (pr * &scale * &scale).sqrt();
+                    let s = (pr * &scale * &scale).floor_sqrt();
                     (
-                        Q::new(s.clone(), scale.clone()),
-                        Q::new(s + 1, scale.clone()),
+                        Q::from_parts(s.clone(), scale.clone()),
+                        Q::from_parts(s + 1, scale.clone()),
                     )
                 })
                 .collect();
@@ -977,7 +976,7 @@ impl Tower {
                 for j in 0..np {
                     let k = e[ns + j] / l;
                     if k > 0 {
-                        c *= Q::from_integer(self.primes[j].pow(k));
+                        c *= Q::from(self.primes[j].pow(k));
                         e[ns + j] %= l;
                     }
                 }
@@ -1098,7 +1097,7 @@ impl Tower {
                         (n, d)
                     }
                     ExprNode::Pow(b, x) => {
-                        let k = arena.as_num(*x)?.to_integer().to_i64()?;
+                        let k = arena.as_num(*x)?.trunc().to_i64()?;
                         let (bn, bd) = val.get(b)?;
                         if k >= 0 {
                             (
@@ -1424,7 +1423,7 @@ impl Tower {
         // re-canonicalise the partial sum each time.
         let poly_ex = |terms: &[(Vec<u32>, Q)]| -> Ex {
             let items = terms.iter().map(|(e, c)| {
-                let mut factors = vec![ctx.from_ratio(c.clone())];
+                let mut factors = vec![ctx.from_rational(c.clone())];
                 for (k, &p) in e.iter().enumerate() {
                     if p > 0 {
                         factors.push(syms[k].powi(i64::from(p)));
@@ -1450,7 +1449,7 @@ impl Tower {
                 for (j, p) in self.primes.iter().enumerate() {
                     if g[j] > 0 {
                         let root = ctx
-                            .from_ratio(Q::from_integer(p.clone()))
+                            .from_rational(Q::from(p.clone()))
                             .sqrt()
                             .powi(i64::from(g[j]));
                         factors.push(root);
@@ -1625,7 +1624,7 @@ impl CoeffDomain for TowerK<'_> {
         Mp::from_int(self.0.nvars(), 1)
     }
     fn embed_u64(&self, n: u64) -> Mp {
-        Mp::constant(self.0.nvars(), Q::from_integer(BigInt::from(n)))
+        Mp::constant(self.0.nvars(), Q::from(n))
     }
     fn is_zero(&self, a: &Mp) -> bool {
         a.is_zero()
@@ -2000,7 +1999,7 @@ fn kp_radical_roots(tower: &Tower, g: &[Mp], handle: &Ex) -> Option<Vec<Ex>> {
         };
         tower.frac_to_ex(&f, handle)
     };
-    let qn = |n: i64, d: i64| Q::new(BigInt::from(n), BigInt::from(d));
+    let qn = |n: i64, d: i64| Q::from_parts(Integer::from(n), Integer::from(d));
     let sc = |c: &Mp, n: i64, d: i64| c.scale(&qn(n, d));
     let mul = |a: &Mp, b: &Mp| tower.mul_r(a, b);
     let tidy = |e: Ex| e.eval();
@@ -2126,7 +2125,7 @@ fn kp_quartic_roots(tower: &Tower, g: &[Mp], handle: &Ex) -> Option<Vec<Ex>> {
         };
         tower.frac_to_ex(&f, handle)
     };
-    let qn = |n: i64, d: i64| Q::new(BigInt::from(n), BigInt::from(d));
+    let qn = |n: i64, d: i64| Q::from_parts(Integer::from(n), Integer::from(d));
     let sc = |c: &Mp, n: i64, d: i64| c.scale(&qn(n, d));
     let mul = |a: &Mp, b: &Mp| tower.mul_r(a, b);
     let tidy = |e: Ex| e.eval();

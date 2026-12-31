@@ -34,6 +34,7 @@
 
 use super::*;
 use crate::base::truth::Truth;
+use crate::num::Rational;
 use crate::output::codegen::numeric_rt as rt;
 
 /// Half an ulp of 1: the relative rounding of one operation.
@@ -313,7 +314,7 @@ impl Evaluator {
         if terms.len() < 2 || !rough.is_rough() {
             return None;
         }
-        let mut total = Ratio::<BigInt>::zero();
+        let mut total = Rational::zero();
         let mut size = 0.0f64;
         for k in &terms {
             let id = nodes.get(*k).copied().flatten()?;
@@ -446,11 +447,7 @@ fn constant(arena: &Arena, id: ExprId, rough: Val) -> Val {
 
 /// The operation at `id` and the children it takes.
 fn lower(arena: &Arena, id: ExprId, var: ExprId) -> (Op, Vec<ExprId>) {
-    let is = |c: ExprId, n: i32| {
-        arena
-            .as_num(c)
-            .is_some_and(|r| *r == Ratio::from_integer(BigInt::from(n)))
-    };
+    let is = |c: ExprId, n: i32| arena.as_num(c).is_some_and(|r| *r == n);
     let neg_one =
         |c: ExprId| is(c, -1) || matches!(arena.node(c), ExprNode::Neg(inner) if is(*inner, 1));
     let constant = |v: f64| (Op::Constant(Val::new(v, 0.0, U)), Vec::new());
@@ -470,7 +467,7 @@ fn lower(arena: &Arena, id: ExprId, var: ExprId) -> (Op, Vec<ExprId>) {
                         Val::new(v, 0.0, U)
                     }
                 }
-                None => Val::exact(if r.numer().sign() == num_bigint::Sign::Minus {
+                None => Val::exact(if r.is_negative() {
                     f64::NEG_INFINITY
                 } else {
                     f64::INFINITY
@@ -591,7 +588,7 @@ fn library(arena: &Arena, f: LibFn, args: &[ExprId]) -> (Op, Vec<ExprId>) {
         let n = arena
             .as_num(order)
             .filter(|r| r.is_integer())
-            .and_then(|r| num_traits::ToPrimitive::to_i32(r.numer()));
+            .and_then(|r| r.numer().to_i32());
         return n.map_or((Op::Unknown, Vec::new()), |n| {
             (Op::Ordered(function, n), vec![x])
         });
@@ -1430,7 +1427,7 @@ mod tests {
         // ln(x + 10²⁰) at 1/2: the sum absorbs x.
         let v = at(
             |a, x| {
-                let big = a.big_int(BigInt::from(10).pow(20));
+                let big = a.big_int(Integer::from(10).pow(20));
                 let s = a.add(&[x, big]);
                 a.ln(s)
             },

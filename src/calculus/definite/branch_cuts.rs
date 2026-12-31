@@ -1,6 +1,7 @@
 //! Branch cuts of the antiderivative along the real path (part of [`definite`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Branch cuts of the antiderivative along the real path
@@ -838,8 +839,8 @@ fn located_polynomial_crossings(
     }
     // `P·Q̄ = M + i·N` coefficient by coefficient.
     let len = pc.len() + qc.len() - 1;
-    let mut re_c: Vec<Ratio<BigInt>> = Vec::with_capacity(len);
-    let mut im_c: Vec<Ratio<BigInt>> = Vec::with_capacity(len);
+    let mut re_c: Vec<Rational> = Vec::with_capacity(len);
+    let mut im_c: Vec<Rational> = Vec::with_capacity(len);
     for k in 0..len {
         let mut terms = Vec::new();
         for (i, &a) in pc.iter().enumerate() {
@@ -865,7 +866,7 @@ fn located_polynomial_crossings(
     }
     let chain = SturmChain::new(&n_poly);
     // The roots of `N` in (a rational enclosure of) the range.
-    let enclose = |v: f64, below: bool| -> Option<Ratio<BigInt>> {
+    let enclose = |v: f64, below: bool| -> Option<Rational> {
         if !v.is_finite() {
             return None;
         }
@@ -892,7 +893,7 @@ fn located_polynomial_crossings(
     // Isolating intervals separated strictly, then a rational point
     // between each two (where `N` is not 0).
     let mut ivs = chain.isolate_all_real_roots();
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     for _ in 0..64 {
         if ivs.windows(2).all(|w| w[0].upper < w[1].lower) {
             break;
@@ -908,7 +909,7 @@ fn located_polynomial_crossings(
     if !ivs.windows(2).all(|w| w[0].upper < w[1].lower) {
         return None;
     }
-    let one = Ratio::from_integer(BigInt::from(1));
+    let one = Rational::from(1);
     let mut signs: Vec<SignSet> = Vec::with_capacity(ivs.len() + 1);
     for k in 0..=ivs.len() {
         let t = match (k.checked_sub(1).and_then(|j| ivs.get(j)), ivs.get(k)) {

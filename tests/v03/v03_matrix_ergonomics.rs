@@ -2,19 +2,17 @@
 //! structure queries, exact numeric conversion, `subs_map`, `nnz`, and
 //! the multi-argument gcd/lcm helpers in `ntheory`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use symplex::matrix::Matrix;
 use symplex::ntheory::{gcd_many, igcd, ilcm, lcm_many, rational_lcm_of_denominators};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn bi(n: i64) -> BigInt {
-    BigInt::from(n)
+fn bi(n: i64) -> Integer {
+    Integer::from(n)
 }
 
-fn q(n: i64, d: i64) -> Ratio<BigInt> {
-    Ratio::new(bi(n), bi(d))
+fn q(n: i64, d: i64) -> Rational {
+    Rational::new(bi(n), bi(d)).unwrap()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -235,14 +233,14 @@ fn is_integer_matrix_after_eval() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// to_rational_rows / to_bigint_rows / from_ratio / from_bigint
+// to_rational_rows / to_integer_rows / from_rational_rows / from_integer_rows
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
 fn to_rational_rows_round_trip() {
     let ctx = Context::new();
     let rows = vec![vec![q(1, 2), q(-3, 4)], vec![q(5, 1), q(0, 1)]];
-    let m = Matrix::from_ratio(&ctx, &rows).unwrap();
+    let m = Matrix::from_rational_rows(&ctx, &rows).unwrap();
     assert_eq!(m.shape(), (2, 2));
     assert_eq!(m.to_rational_rows().unwrap(), rows);
 }
@@ -266,33 +264,33 @@ fn to_rational_rows_after_eval() {
 fn to_bigint_rows_round_trip() {
     let ctx = Context::new();
     let rows = vec![vec![bi(1), bi(-2)], vec![bi(3), bi(4)]];
-    let m = Matrix::from_bigint(&ctx, &rows).unwrap();
+    let m = Matrix::from_integer_rows(&ctx, &rows).unwrap();
     assert_eq!(m, matrix![ctx, [1, -2], [3, 4]]);
-    assert_eq!(m.to_bigint_rows().unwrap(), rows);
+    assert_eq!(m.to_integer_rows().unwrap(), rows);
 }
 
 #[test]
 fn to_bigint_rows_none_for_fraction() {
     let ctx = Context::new();
     let m = Matrix::new(vec![vec![ctx.int(1), ctx.rational(1, 2)]]).unwrap();
-    assert!(m.to_bigint_rows().is_none());
+    assert!(m.to_integer_rows().is_none());
 }
 
 #[test]
 fn to_bigint_rows_handles_huge_values() {
     let ctx = Context::new();
-    let big = BigInt::parse_bytes(b"123456789012345678901234567890", 10).unwrap();
-    let m = Matrix::from_bigint(&ctx, &[vec![big.clone()]]).unwrap();
-    assert_eq!(m.to_bigint_rows().unwrap(), vec![vec![big]]);
+    let big = Integer::from_str_radix("123456789012345678901234567890", 10).unwrap();
+    let m = Matrix::from_integer_rows(&ctx, &[vec![big.clone()]]).unwrap();
+    assert_eq!(m.to_integer_rows().unwrap(), vec![vec![big]]);
 }
 
 #[test]
 fn from_ratio_from_bigint_reject_empty_and_jagged() {
     let ctx = Context::new();
-    assert!(Matrix::from_ratio(&ctx, &[]).is_err());
-    assert!(Matrix::from_ratio(&ctx, &[vec![q(1, 1)], vec![]]).is_err());
-    assert!(Matrix::from_bigint(&ctx, &[]).is_err());
-    assert!(Matrix::from_bigint(&ctx, &[vec![bi(1), bi(2)], vec![bi(3)]]).is_err());
+    assert!(Matrix::from_rational_rows(&ctx, &[]).is_err());
+    assert!(Matrix::from_rational_rows(&ctx, &[vec![q(1, 1)], vec![]]).is_err());
+    assert!(Matrix::from_integer_rows(&ctx, &[]).is_err());
+    assert!(Matrix::from_integer_rows(&ctx, &[vec![bi(1), bi(2)], vec![bi(3)]]).is_err());
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -432,7 +430,7 @@ fn rational_lcm_of_denominators_clears_denominators() {
     let l = rational_lcm_of_denominators(&v);
     assert_eq!(l, bi(21));
     for r in &v {
-        assert!((r * Ratio::from_integer(l.clone())).is_integer());
+        assert!((r * Rational::from(l.clone())).is_integer());
     }
 }
 

@@ -14,14 +14,13 @@ pub use crate::api::expr_solve_ext::{
 use crate::base::arena::Arena;
 use crate::poly::groebner;
 use crate::poly::multipoly::*;
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Zero;
 
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::num::Complex64;
+use crate::num::Rational;
 use rustc_hash::FxHashMap;
 
 /// Solve a system of multivariate polynomial equations over ℚ.
@@ -43,9 +42,7 @@ use rustc_hash::FxHashMap;
 ///   or if a Gröbner basis needs more than its work budget
 ///   ([`try_groebner_basis`](crate::groebner::try_groebner_basis); up to
 ///   0.60.0 such a call did not return).
-pub fn solve_polynomial_system(
-    polys: &[MultiPoly<GrevLex>],
-) -> Result<Vec<Vec<Ratio<BigInt>>>, String> {
+pub fn solve_polynomial_system(polys: &[MultiPoly<GrevLex>]) -> Result<Vec<Vec<Rational>>, String> {
     if polys.is_empty() {
         return Ok(vec![vec![]]);
     }
@@ -106,7 +103,7 @@ pub fn solve_polynomial_system(
 fn solve_triangular(
     basis: &[MultiPoly<Lex>],
     num_vars: usize,
-) -> Result<Vec<Vec<Ratio<BigInt>>>, String> {
+) -> Result<Vec<Vec<Rational>>, String> {
     if num_vars == 0 {
         return Ok(vec![vec![]]);
     }
@@ -199,7 +196,7 @@ fn solve_triangular(
 fn univariate_in(poly: &MultiPoly<Lex>, var_idx: usize) -> Option<crate::poly::Poly> {
     let max_deg = poly.terms().map(|(exp, _)| exp[var_idx]).max().unwrap_or(0);
     let len = crate::base::cast::bounded_len(max_deg, crate::base::cast::MAX_DENSE_DEGREE)? + 1;
-    let mut coeffs = vec![Ratio::<BigInt>::zero(); len];
+    let mut coeffs = vec![Rational::zero(); len];
     for (exp, coeff) in poly.terms() {
         coeffs[exp[var_idx] as usize] += coeff;
     }
@@ -215,7 +212,7 @@ fn univariate_in(poly: &MultiPoly<Lex>, var_idx: usize) -> Option<crate::poly::P
 /// root beyond the cap was missed, and a constant term beyond `i64` read as
 /// `0`, so the roots of `(p(y) − p(0))/y` were returned unchecked (`0` for
 /// `y² − 2⁷¹`).
-fn rational_roots_of_poly(poly: &crate::poly::Poly) -> Vec<Ratio<BigInt>> {
+fn rational_roots_of_poly(poly: &crate::poly::Poly) -> Vec<Rational> {
     if poly.is_zero() || poly.is_constant() {
         return vec![];
     }
@@ -350,7 +347,7 @@ fn convert_node_multi(
             if !exp_val.is_integer() {
                 return None;
             }
-            let n: u32 = exp_val.to_integer().try_into().ok()?;
+            let n: u32 = exp_val.trunc().try_into().ok()?;
             // The degree cap of the univariate conversion: `x^1000000000`
             // was a billion multiplications (`solve_system_ex` hung).
             let cap = crate::poly::polybridge::MAX_EXPR_POLY_DEGREE;
@@ -710,7 +707,7 @@ const MAX_SYSTEM_SOLUTIONS: usize = 2048;
 /// is proved nonzero ([`constant_is_zero`]).
 fn count_different(arena: &mut Arena, solutions: &[Vec<ExprId>]) -> usize {
     use crate::transforms::evalf::evalf_complex64;
-    let mut values: FxHashMap<ExprId, Option<num_complex::Complex64>> = FxHashMap::default();
+    let mut values: FxHashMap<ExprId, Option<Complex64>> = FxHashMap::default();
     for &id in solutions.iter().flatten() {
         values
             .entry(id)
@@ -1124,8 +1121,8 @@ fn multipoly_to_expr(arena: &mut Arena, poly: &MultiPoly<Lex>, var_ids: &[ExprId
     }
 }
 
-/// Convert a `Ratio<BigInt>` to an expression in the arena.
-fn ratio_to_expr(arena: &mut Arena, r: &Ratio<BigInt>) -> ExprId {
+/// Convert a `Rational` to an expression in the arena.
+fn ratio_to_expr(arena: &mut Arena, r: &Rational) -> ExprId {
     let nid = arena.intern_num(r.clone());
     arena.intern(ExprNode::Num(nid))
 }
@@ -1133,13 +1130,14 @@ fn ratio_to_expr(arena: &mut Arena, r: &Ratio<BigInt>) -> ExprId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::num::Integer;
 
-    fn rat(n: i64) -> Ratio<BigInt> {
-        Ratio::from_integer(BigInt::from(n))
+    fn rat(n: i64) -> Rational {
+        Rational::from(n)
     }
 
-    fn ratio(p: i64, q: i64) -> Ratio<BigInt> {
-        Ratio::new(BigInt::from(p), BigInt::from(q))
+    fn ratio(p: i64, q: i64) -> Rational {
+        Rational::from_parts(Integer::from(p), Integer::from(q))
     }
 
     /// Rational roots from the factorisation: a constant term beyond `i64`
@@ -1147,7 +1145,7 @@ mod tests {
     /// `y² − 2⁷¹`) and a root beyond the divisor cap (`10¹²`).
     #[test]
     fn rational_roots_beyond_i64_and_the_divisor_cap() {
-        let two71 = Ratio::from_integer(BigInt::from(1u8) << 71usize);
+        let two71 = Rational::from(Integer::from(1u8) << 71usize);
         let p = crate::poly::Poly::from_coeffs(vec![-two71, rat(0), rat(1)]);
         assert!(rational_roots_of_poly(&p).is_empty());
         let big = rat(1_000_000_000_000);

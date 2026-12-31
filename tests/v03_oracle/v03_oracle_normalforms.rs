@@ -34,9 +34,6 @@ use super::oracle_common;
 
 use std::sync::OnceLock;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
 use oracle_common::*;
 use serde_json::Value;
 use symplex::normalforms::{
@@ -45,6 +42,7 @@ use symplex::normalforms::{
     smith_normal_form_with_transforms,
 };
 use symplex::ntheory::{gcd_many, lcm_many};
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 const KNOWN_BUGS: &[KnownBug] = &[];
@@ -84,7 +82,7 @@ fn run_v03(
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
-type Rows = Vec<Vec<BigInt>>;
+type Rows = Vec<Vec<Integer>>;
 
 fn int_rows(v: Option<&Value>) -> Result<Rows, String> {
     let arr = v.and_then(Value::as_array).ok_or("missing matrix")?;
@@ -96,7 +94,7 @@ fn int_rows(v: Option<&Value>) -> Result<Rows, String> {
                 .map(|c| {
                     c.as_str()
                         .ok_or("cell is not a string")?
-                        .parse::<BigInt>()
+                        .parse::<Integer>()
                         .map_err(|e| format!("bad integer: {e}"))
                 })
                 .collect()
@@ -106,12 +104,13 @@ fn int_rows(v: Option<&Value>) -> Result<Rows, String> {
 
 fn matrix_in(ctx: &Context, fx: &Fixture) -> Result<(Matrix, Rows), Status> {
     let rows = int_rows(fx.field("matrix")).map_err(Status::SkippedOracle)?;
-    let m = Matrix::from_bigint(ctx, &rows).map_err(|e| Status::NotImplemented(format!("{e}")))?;
+    let m = Matrix::from_integer_rows(ctx, &rows)
+        .map_err(|e| Status::NotImplemented(format!("{e}")))?;
     Ok((m, rows))
 }
 
 fn bigint_rows_of(m: &Matrix, what: &str) -> Result<Rows, Status> {
-    m.to_bigint_rows()
+    m.to_integer_rows()
         .ok_or_else(|| Status::Fail(format!("{what} has a non-integer entry: {m}")))
 }
 
@@ -274,7 +273,7 @@ fn normalforms_row_hnf_matches_derived_reference_and_is_unimodular() {
             other => return Status::Fail(format!("is_unimodular(U) = {other:?}")),
         }
         // Idempotence.
-        match hermite_normal_form(&h).map(|hh| hh.to_bigint_rows()) {
+        match hermite_normal_form(&h).map(|hh| hh.to_integer_rows()) {
             Ok(Some(hh)) if hh == hr => {}
             Ok(Some(hh)) => {
                 return Status::Fail(format!(
@@ -298,7 +297,7 @@ fn normalforms_smith_invariant_factors() {
             Ok(v) => v,
             Err(s) => return s,
         };
-        let want: Vec<BigInt> = fx.str_list("snf_diag").iter().map(|s| bigint(s)).collect();
+        let want: Vec<Integer> = fx.str_list("snf_diag").iter().map(|s| bigint(s)).collect();
         let s = match smith_normal_form(&m) {
             Ok(s) => s,
             Err(e) => return Status::NotImplemented(format!("{e}")),
@@ -312,7 +311,7 @@ fn normalforms_smith_invariant_factors() {
             return Status::Fail(format!("SNF shape {nr}x{nc} differs from input"));
         }
         // Diagonal, positive, divisibility chain, zeros last.
-        let mut diag: Vec<BigInt> = Vec::new();
+        let mut diag: Vec<Integer> = Vec::new();
         for (i, row) in sr.iter().enumerate() {
             for (j, v) in row.iter().enumerate() {
                 if i != j && !v.is_zero() {
@@ -323,7 +322,7 @@ fn normalforms_smith_invariant_factors() {
                 diag.push(row[i].clone());
             }
         }
-        let nz: Vec<BigInt> = diag.iter().filter(|d| !d.is_zero()).cloned().collect();
+        let nz: Vec<Integer> = diag.iter().filter(|d| !d.is_zero()).cloned().collect();
         if diag.iter().skip(nz.len()).any(|d| !d.is_zero()) {
             return Status::Fail(format!("zero invariant factors not last: {diag:?}"));
         }
@@ -414,12 +413,12 @@ fn normalforms_integer_nullspace_is_a_z_basis() {
                     kr.first().map_or(0, Vec::len)
                 ));
             }
-            let flat: Vec<BigInt> = kr.iter().map(|r| r[0].clone()).collect();
-            if flat.iter().all(Zero::is_zero) {
+            let flat: Vec<Integer> = kr.iter().map(|r| r[0].clone()).collect();
+            if flat.iter().all(Integer::is_zero) {
                 return Status::Fail("kernel basis contains the zero vector".into());
             }
             for (i, row) in rows.iter().enumerate() {
-                let s: BigInt = row.iter().zip(&flat).map(|(a, b)| a * b).sum();
+                let s: Integer = row.iter().zip(&flat).map(|(a, b)| a * b).sum();
                 if !s.is_zero() {
                     return Status::Fail(format!("A·k != 0: row {i} gives {s} for k = {flat:?}"));
                 }
@@ -429,7 +428,7 @@ fn normalforms_integer_nullspace_is_a_z_basis() {
         if !basis_rows.is_empty() {
             // A ℤ-basis of the (saturated) kernel lattice has primitive
             // maximal minors: the index of its row lattice in ℤⁿ ∩ span is 1.
-            let b = match Matrix::from_bigint(ctx, &basis_rows) {
+            let b = match Matrix::from_integer_rows(ctx, &basis_rows) {
                 Ok(b) => b,
                 Err(e) => return Status::Fail(format!("{e}")),
             };
@@ -483,7 +482,7 @@ fn normalforms_lattice_determinant_is_gcd_of_maximal_minors() {
 #[test]
 fn normalforms_gcd_many_lcm_many() {
     run_v03("normalforms", "igcd_ilcm", |_ctx, fx| {
-        let vals: Vec<BigInt> = fx.str_list("values").iter().map(|s| bigint(s)).collect();
+        let vals: Vec<Integer> = fx.str_list("values").iter().map(|s| bigint(s)).collect();
         let (Some(want_g), Some(want_l)) = (fx.str("gcd"), fx.str("lcm")) else {
             return Status::SkippedOracle("no gcd/lcm".into());
         };

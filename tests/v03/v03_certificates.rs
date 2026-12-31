@@ -10,16 +10,13 @@ use symplex::certificates::{
     prove_nonnegative_on_box,
 };
 use symplex::linprog::Feasibility;
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
-use symplex::num_traits::Zero;
 use symplex::poly_ex::Poly;
 use symplex::prelude::*;
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 fn q(n: i64, d: i64) -> Q {
-    Q::new(BigInt::from(n), BigInt::from(d))
+    Q::new(Integer::from(n), Integer::from(d)).unwrap()
 }
 
 fn proved(out: Result<BoxOutcome, SymplexError>) -> BoxCertificate {
@@ -44,7 +41,7 @@ fn check_identity_numerically(cert: &BoxCertificate) {
             let t = q((seed % 1000) as i64, 1000);
             let (lo, hi) = (b.lo.as_rational().unwrap(), b.hi.as_rational().unwrap());
             let point = &lo + (&hi - &lo) * t;
-            subs.push((b.var.clone(), ctx.from_ratio(point)));
+            subs.push((b.var.clone(), ctx.from_rational(point)));
         }
         let refs: Vec<(&Ex, &Ex)> = subs.iter().map(|(a, b)| (a, b)).collect();
         let l = lhs.subs_map(&refs).eval().as_rational().unwrap();
@@ -534,6 +531,7 @@ use symplex::certificates::{
     HalfLineCertificate, HalfLineOutcome, HalfLineUnknown, Ray, prove_nonnegative_on_halfline,
     prove_nonnegative_on_reals,
 };
+use symplex::num::{Integer, Rational};
 
 fn hl_proved(out: Result<HalfLineOutcome, SymplexError>) -> HalfLineCertificate {
     match out {
@@ -553,7 +551,7 @@ fn check_halfline_numerically(cert: &HalfLineCertificate) {
             Ray::AtLeast => &a + &t,
             Ray::AtMost => &a - &t,
         };
-        let xe = ctx.from_ratio(x);
+        let xe = ctx.from_rational(x);
         let l = lhs.subs(cert.var(), &xe).eval().as_rational().unwrap();
         let r = rhs.subs(cert.var(), &xe).eval().as_rational().unwrap();
         assert_eq!(l, r);

@@ -1,6 +1,7 @@
 //! Transcendental solving via inversion peeling (part of [`solve`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Transcendental solving via inversion peeling
@@ -49,17 +50,14 @@ fn logs_of_rationals_reduced(arena: &mut Arena, e: ExprId) -> ExprId {
                 .filter(|q| q.is_positive() && !q.is_one())
                 .cloned()
                 .and_then(|q| {
-                    let (n, d) = (
-                        Q::from_integer(q.numer().clone()),
-                        Q::from_integer(q.denom().clone()),
-                    );
+                    let (n, d) = (Q::from(q.numer().clone()), Q::from(q.denom().clone()));
                     let mut terms = Vec::with_capacity(2);
                     for (part, sign) in [(n, 1i64), (d, -1i64)] {
                         if part.is_one() {
                             continue;
                         }
                         let (r, k) = perfect_power_base(&part)?;
-                        let r = arena.num_ratio(Q::from_integer(r));
+                        let r = arena.num_ratio(Q::from(r));
                         let ln_r = arena.ln(r);
                         let k = arena.int(sign * k);
                         terms.push(arena.mul(&[k, ln_r]));
@@ -222,7 +220,7 @@ pub(crate) fn real_members_of_family(
     let k = arena.div(neg, im_step);
     let k = logs_of_rationals_reduced(arena, k);
     let index = match arena.as_num(k) {
-        Some(q) if q.is_integer() => q.to_integer(),
+        Some(q) if q.is_integer() => q.trunc(),
         Some(_) => return RealMembers::None,
         None => {
             // The one integer `k₀` can be: the certified 20-digit value
@@ -240,13 +238,13 @@ pub(crate) fn real_members_of_family(
             let rest = arena.sub(k, m_id);
             let rest = eval(arena, rest);
             match sign_checked(arena, rest) {
-                Some(0) => BigInt::from(m),
+                Some(0) => Integer::from(m),
                 Some(_) => return RealMembers::None,
                 None => return RealMembers::Undecided,
             }
         }
     };
-    let index = arena.num_ratio(Q::from_integer(index));
+    let index = arena.num_ratio(Q::from(index));
     let (re_offset, re_step) = (part(arena, offset, false), part(arena, step, false));
     let shift = arena.mul(&[index, re_step]);
     let value = arena.add(&[re_offset, shift]);
@@ -472,7 +470,7 @@ pub(super) fn solve_by_peeling(
         ExprNode::Sin(inner) => {
             // Domain check: sin(x) = c has no real solutions when |c| > 1
             if let Some(c) = arena.as_num(rhs)
-                && c.abs() > Ratio::one()
+                && c.abs() > Rational::one()
                 && cx.range_restricted(arena, inner, var)
             {
                 tracing::debug!("solve_by_peeling: sin domain error, |c| > 1");
@@ -499,7 +497,7 @@ pub(super) fn solve_by_peeling(
         ExprNode::Cos(inner) => {
             // Domain check: cos(x) = c has no real solutions when |c| > 1
             if let Some(c) = arena.as_num(rhs)
-                && c.abs() > Ratio::one()
+                && c.abs() > Rational::one()
                 && cx.range_restricted(arena, inner, var)
             {
                 tracing::debug!("solve_by_peeling: cos domain error, |c| > 1");
@@ -641,13 +639,13 @@ pub(super) fn solve_by_peeling(
                     arena.as_num(rhs).cloned(),
                 ) && b.is_integer()
                     && r.is_integer()
-                    && b > Ratio::one()
+                    && b > Rational::one()
                     && r.is_positive()
                 {
-                    let b_int = b.to_integer();
-                    let r_int = r.to_integer();
+                    let b_int = b.trunc();
+                    let r_int = r.trunc();
                     // Try small powers: b^1, b^2, ... up to b^64
-                    let mut power = BigInt::one();
+                    let mut power = Integer::one();
                     for k in 0u32..65 {
                         if power == r_int {
                             let k_expr = arena.int(k as i64);
@@ -767,7 +765,7 @@ pub(super) fn solve_by_peeling(
             let real_inner = cx.real_for_real_var(arena, inner, var);
             if real_inner
                 && let Some(c) = arena.as_num(rhs)
-                && *c < Ratio::one()
+                && *c < Rational::one()
                 && cx.range_restricted(arena, inner, var)
             {
                 tracing::debug!("solve_by_peeling: cosh domain error, rhs < 1");
@@ -855,7 +853,7 @@ pub(super) fn solve_by_peeling(
             let (lo, hi) = if is_erf {
                 (-Q::one(), Q::one())
             } else {
-                (Q::zero(), Q::from_integer(BigInt::from(2)))
+                (Q::zero(), Q::from(2))
             };
             // a constant `rhs` by its certified sign against the ends (`ln 3`:
             // up to 0.50 the real solve of `exp(erf x) = 3` gave `erfinv(ln 3)`,
@@ -1188,7 +1186,7 @@ pub(crate) fn lattice_indices(
     lo: ExprId,
     hi: ExprId,
     max: usize,
-) -> Option<Vec<BigInt>> {
+) -> Option<Vec<Integer>> {
     let mut quotients = [lo, hi];
     for q in &mut quotients {
         let d = arena.sub(*q, offset);
@@ -1207,15 +1205,15 @@ pub(crate) fn integers_around(
     arena: &mut Arena,
     quotients: [ExprId; 2],
     max: usize,
-) -> Option<Vec<BigInt>> {
+) -> Option<Vec<Integer>> {
     let integer = |arena: &Arena, id: ExprId| {
         arena
             .as_num(id)
             .filter(|q| q.is_integer())
-            .map(|q| q.to_integer())
+            .map(|q| q.trunc())
     };
-    let mut floors: Vec<BigInt> = Vec::with_capacity(2);
-    let mut ceilings: Vec<BigInt> = Vec::with_capacity(2);
+    let mut floors: Vec<Integer> = Vec::with_capacity(2);
+    let mut ceilings: Vec<Integer> = Vec::with_capacity(2);
     for q in quotients {
         let q = crate::transforms::eval::eval(arena, q);
         let f = arena.floor(q);
@@ -1236,15 +1234,15 @@ pub(crate) fn integers_around(
                     .and_then(|v| v.to_f64())
                     .filter(|v| v.abs() < 1_099_511_627_776.0)?;
                 let k = crate::base::cast::f64_to_i64(v.floor())?;
-                floors.push(BigInt::from(k) - BigInt::one());
-                ceilings.push(BigInt::from(k) + BigInt::from(2));
+                floors.push(Integer::from(k) - Integer::one());
+                ceilings.push(Integer::from(k) + Integer::from(2));
             }
         }
     }
-    let first = floors.into_iter().min()? - BigInt::one();
-    let last = ceilings.into_iter().max()? + BigInt::one();
-    let count = num_traits::ToPrimitive::to_usize(&(&last - &first)).filter(|&c| c <= max)?;
-    Some((0..=count).map(|i| &first + BigInt::from(i)).collect())
+    let first = floors.into_iter().min()? - Integer::one();
+    let last = ceilings.into_iter().max()? + Integer::one();
+    let count = (&last - &first).to_usize().filter(|&c| c <= max)?;
+    Some((0..=count).map(|i| &first + Integer::from(i)).collect())
 }
 
 /// Largest `|p|` for which `f^(p/q) = c` with a numeric `c` is inverted
@@ -1301,7 +1299,7 @@ fn power_preimages(arena: &mut Arena, c: ExprId, n: &Q, cx: &SolveCx) -> Option<
         }));
     }
     let symbolic = !crate::base::walk::free_symbols(arena, c).is_empty();
-    let p_abs: i64 = num_traits::ToPrimitive::to_i64(&p.abs()).unwrap_or(i64::MAX);
+    let p_abs: i64 = p.abs().to_i64().unwrap_or(i64::MAX);
     if q.is_one() || (!symbolic && p_abs <= MAX_POWER_PREIMAGES) {
         // u^|p| = c^(sign p), then f = u^q.
         let base = if p.is_negative() {
@@ -1325,7 +1323,7 @@ fn power_preimages(arena: &mut Arena, c: ExprId, n: &Q, cx: &SolveCx) -> Option<
             None
         } else {
             gaussian_rational_arg(arena, c).map(|t| {
-                if p.is_negative() && t != Ratio::one() {
+                if p.is_negative() && t != Rational::one() {
                     -t
                 } else {
                     t
@@ -1357,7 +1355,7 @@ fn power_preimages(arena: &mut Arena, c: ExprId, n: &Q, cx: &SolveCx) -> Option<
     let parametric = crate::base::walk::free_symbols(arena, c)
         .into_iter()
         .any(|s| Some(s) != cx.period());
-    let inv_n = Ratio::one() / n.clone();
+    let inv_n = Rational::one() / n.clone();
     let inv_n_id = arena.num_ratio(inv_n);
     if parametric {
         match principal_power_preimage(arena, c, n) {
@@ -1621,7 +1619,7 @@ fn same_power(
         return None;
     }
     let (p, q) = (n.numer().abs(), n.denom().clone());
-    let p_abs = num_traits::ToPrimitive::to_i64(&p).filter(|&p| p <= MAX_POWER_PREIMAGES)?;
+    let p_abs = p.to_i64().filter(|&p| p <= MAX_POWER_PREIMAGES)?;
     let real = crate::base::truth::Truth::from(AssumptionCache::new().query(arena, b, Props::REAL))
         .is_true();
     let mut every = vec![b];
@@ -1637,8 +1635,8 @@ fn same_power(
         let zero = arena.zero;
         for k in 1..=p_abs {
             // the turn `2kq/p` in units of `π`
-            let turn = Ratio::new(BigInt::from(2 * k) * &q, p.clone());
-            if turn >= Q::from_integer(2.into()) {
+            let turn = Rational::from_parts(Integer::from(2 * k) * &q, p.clone());
+            if turn >= 2 {
                 break;
             }
             for up in [true, false] {
@@ -1730,8 +1728,8 @@ pub(super) fn principal_power_condition(arena: &mut Arena, c: ExprId, n: &Q) -> 
             arena.gt(c, zero)
         });
     }
-    let b = Ratio::new(p, q);
-    if b == Ratio::new(BigInt::one(), BigInt::from(2)) {
+    let b = Rational::from_parts(p, q);
+    if b == Rational::from_parts(Integer::one(), Integer::from(2)) {
         let re = arena.re(c);
         let re = crate::transforms::eval::eval(arena, re);
         let im = arena.im(c);
@@ -1793,14 +1791,14 @@ pub(super) fn principal_power_preimage(
     let Some(range) = arg_range(arena, c) else {
         return Truth::Unknown;
     };
-    let b = Ratio::new(p, q);
+    let b = Rational::from_parts(p, q);
     let positive = n.is_positive();
     let (lo, hi) = (&range.center - &range.half, &range.center + &range.half);
     let point = range.half.is_zero();
     // the range of `f^(p/q)` shifted by `2k` turns: `(a, a + 2b]` for
     // `p > 0`, `[a, a + 2b)` for `p < 0`
     let meets = |k: i64| {
-        let shift = Ratio::from_integer(BigInt::from(2 * k));
+        let shift = Rational::from(2 * k);
         let (a, e) = (&shift - &b, &shift + &b);
         match (point, positive) {
             (true, true) => a < lo && lo <= e,
@@ -1906,7 +1904,7 @@ fn arg_range(arena: &mut Arena, value: ExprId) -> Option<ArgRange> {
     if out.half >= Q::one() {
         return None;
     }
-    let two = Q::from_integer(BigInt::from(2));
+    let two = Q::from(2);
     while out.center > Q::one() {
         out.center -= &two;
     }
@@ -1966,7 +1964,7 @@ fn gaussian_rational_arg(arena: &mut Arena, c: ExprId) -> Option<Q> {
     let im = crate::transforms::eval::eval(arena, im);
     let a = arena.as_num(re)?.clone();
     let b = arena.as_num(im)?.clone();
-    let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+    let q = |n: i64, d: i64| Rational::from_parts(Integer::from(n), Integer::from(d));
     Some(match (a.signum(), b.signum()) {
         (sa, sb) if sa.is_zero() && sb.is_zero() => return None,
         (sa, sb) if sb.is_zero() => {
@@ -1996,17 +1994,16 @@ fn gaussian_rational_arg(arena: &mut Arena, c: ExprId) -> Option<Q> {
 /// Is the `k`-th root `u` of `u^n = c` (argument `π·(t + 2k)/n`, `t·π =
 /// arg c`) in the sector `−π/q < arg u ≤ π/q` of principal `q`-th roots?
 /// Exactly then `(u^q)^(1/q) = u`, and `u^q` solves `f^(p/q) = c`.
-fn in_principal_sector(t: &Q, k: usize, n: i64, q: &BigInt) -> bool {
-    let two = Ratio::from_integer(BigInt::from(2));
-    let mut s = (t + Ratio::from_integer(BigInt::from(2 * k as i64)))
-        / Ratio::from_integer(BigInt::from(n));
-    while s > Ratio::one() {
+fn in_principal_sector(t: &Q, k: usize, n: i64, q: &Integer) -> bool {
+    let two = Rational::from(2);
+    let mut s = (t + Rational::from(2 * k as i64)) / Rational::from(n);
+    while s > Rational::one() {
         s -= &two;
     }
-    while s <= -Ratio::<BigInt>::one() {
+    while s <= -Rational::one() {
         s += &two;
     }
-    let bound = Ratio::new(BigInt::one(), q.clone());
+    let bound = Rational::from_parts(Integer::one(), q.clone());
     -bound.clone() < s && s <= bound
 }
 

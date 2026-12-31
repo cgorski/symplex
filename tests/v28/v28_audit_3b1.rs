@@ -40,7 +40,8 @@
 // Reference values are quoted at the digits mpmath printed them.
 #![allow(clippy::excessive_precision)]
 
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 use symplex::stats::data::{
@@ -310,7 +311,7 @@ fn aic_bic_counts_beyond_i64() -> R {
     assert_eq!(aic(&l, usize::MAX).to_string(), "36893488147419103236");
     // (2^64 - 1) ln 10 + 6 (0.28: ln(1/10) + 6, k read as -1)
     let b = bic(&l, usize::MAX, 10);
-    let want = ctx.from_bigint(usize::MAX.into()) * ctx.int(10).ln() + ctx.int(6);
+    let want = ctx.from_integer(usize::MAX) * ctx.int(10).ln() + ctx.int(6);
     assert_eq!((&b - &want).simplify(), ctx.zero());
     // mpmath: log(2**64 - 1) + 6 = 50.36141955583649980264865 (0.28: iπ + 6)
     let b = bic(&l, 1, usize::MAX);
@@ -329,10 +330,13 @@ fn joint_from_counts_beyond_usize() -> R {
     assert_eq!(
         j[0][0],
         "18446744073709551615/18446744073709551616"
-            .parse::<Q>()
+            .parse::<Rational>()
             .unwrap()
     );
-    assert_eq!(j[0][1], "1/18446744073709551616".parse::<Q>().unwrap());
+    assert_eq!(
+        j[0][1],
+        "1/18446744073709551616".parse::<Rational>().unwrap()
+    );
     // Independent margins: I = 0 exactly (a table of four counts past usize::MAX in total).
     let j = joint_from_counts(&[vec![m, m], vec![m, m]])?;
     assert_eq!(j[0][0], q(1, 4));
@@ -427,7 +431,7 @@ fn concordance_counts_match_the_pairwise_definition() -> R {
 #[test]
 fn nmi_min_max_decided_on_the_exact_entropies() -> R {
     let ctx = Context::new();
-    let e: Q = "1/1000000000000000000000000000000".parse().unwrap();
+    let e: Rational = "1/1000000000000000000000000000000".parse().unwrap();
     let joint = vec![vec![qi(1) - qi(2) * &e, e.clone()], vec![qi(0), e.clone()]];
     // mpmath (80 dps): I/min(H) = 0.98021771157908860078, I/max(H) = 0.49500502184551809379
     let min = normalized_mutual_information(&ctx, &joint, Norm::Min)?.eval_f64()?;
@@ -457,11 +461,14 @@ fn beta_binomial_predictive_masses_by_recursion() -> R {
     // Fraction: comb(40, 3) rf(7/3, 3) rf(5/2, 37) / rf(29/6, 40)
     //   = 315706917416061504278206830610972295164800/29193441429839812936906622332787739527542933
     //   (scipy: betabinom.pmf(3, 40, 7/3, 5/2) = 0.0108143097200374)
-    let want: Q =
+    let want: Rational =
         "315706917416061504278206830610972295164800/29193441429839812936906622332787739527542933"
             .parse()
             .unwrap();
-    assert_eq!(pred.density(&ctx.int(3)).simplify(), ctx.from_ratio(want));
+    assert_eq!(
+        pred.density(&ctx.int(3)).simplify(),
+        ctx.from_rational(want)
+    );
     // n α / (α + β) = 40 (7/3) / (29/6) = 560/29
     assert_eq!(pred.mean(), ctx.rational(560, 29));
     let big = symplex::stats::estimation::posterior_predictive_beta_binomial(

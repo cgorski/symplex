@@ -1,19 +1,17 @@
 //! Integration tests for the `groebner` module — Buchberger's algorithm and FGLM.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use symplex::groebner::*;
 use symplex::multipoly::*;
+use symplex::num::{Integer, Rational};
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-fn rat(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn rat(n: i64) -> Rational {
+    Rational::from(n)
 }
 
-fn rat_frac(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn rat_frac(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -712,7 +710,7 @@ fn buchberger_result_is_monic() {
     for p in &gb {
         let lc = p.leading_coeff().unwrap();
         assert!(
-            lc == &Ratio::one(),
+            lc == &Rational::one(),
             "leading coefficient should be 1, got {lc} for poly {p}"
         );
     }

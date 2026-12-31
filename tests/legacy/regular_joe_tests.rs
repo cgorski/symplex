@@ -3,6 +3,7 @@
 //!
 //! Any test that fails here is a real usability bug or documentation issue.
 
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1218,18 +1219,16 @@ fn matrix_times_inverse_is_identity() {
 
 #[test]
 fn stirling2_basic() {
-    use num_bigint::BigInt;
     use symplex::combinatorics::stirling2;
     // README: stirling2(10, 4) = Some(34105)
-    assert_eq!(stirling2(10, 4), Some(BigInt::from(34105)));
+    assert_eq!(stirling2(10, 4), Some(Integer::from(34105)));
 }
 
 #[test]
 fn partition_count_100() {
-    use num_bigint::BigInt;
     use symplex::combinatorics::partition_count;
     // README: partition_count(100) = Some(190569292)
-    assert_eq!(partition_count(100), Some(BigInt::from(190569292)));
+    assert_eq!(partition_count(100), Some(Integer::from(190569292)));
 }
 
 #[test]
@@ -1245,24 +1244,22 @@ fn isprime_basic() {
 
 #[test]
 fn factorint_360() {
-    use num_bigint::BigInt;
     use symplex::ntheory::factorint;
     // README: factorint(360) = [(2,3), (3,2), (5,1)]
     let factors = factorint(360);
     assert!(
-        factors.contains(&(BigInt::from(2), 3))
-            && factors.contains(&(BigInt::from(3), 2))
-            && factors.contains(&(BigInt::from(5), 1)),
+        factors.contains(&(Integer::from(2), 3))
+            && factors.contains(&(Integer::from(3), 2))
+            && factors.contains(&(Integer::from(5), 1)),
         "factorint(360) should be [(2,3),(3,2),(5,1)], got: {factors:?}"
     );
 }
 
 #[test]
 fn mod_inverse_basic() {
-    use num_bigint::BigInt;
     use symplex::ntheory::mod_inverse;
     // README: mod_inverse(17, 43) = Some(38)
-    assert_eq!(mod_inverse(17, 43), Some(BigInt::from(38)));
+    assert_eq!(mod_inverse(17, 43), Some(Integer::from(38)));
     // Verify: 17 * 38 mod 43 = 646 mod 43 = 646 - 15*43 = 646 - 645 = 1
     assert_eq!((17_i64 * 38) % 43, 1);
 }

@@ -6,11 +6,10 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
-use num_traits::Pow;
 use symplex::prelude::*;
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::Integer;
 
 /// Generous for a debug build on a loaded CI machine: the release times
 /// are milliseconds.
@@ -31,13 +30,13 @@ fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
 #[test]
 fn radicals_of_perfect_powers_with_huge_bases_are_quick() {
     let ctx = Context::new();
-    let v: BigInt = Pow::pow(BigInt::from(10), 5999u32) + 3;
+    let v: Integer = Integer::from(10).pow(5999u32) + 3;
     let v2 = &v * &v;
     let r = timed("(v^2)^(3/5)", || {
-        ctx.from_bigint(v2.clone()).pow(&ctx.rational(3, 5))
+        ctx.from_integer(v2.clone()).pow(&ctx.rational(3, 5))
     });
     assert_eq!(r.to_string(), format!("{v2}^(3/5)"));
-    assert_eq!(r.powi(5), ctx.from_bigint(v2).powi(3));
+    assert_eq!(r.powi(5), ctx.from_integer(v2).powi(3));
 }
 
 /// A perfect power of a composite base over 2,048 bits now leaves the
@@ -51,23 +50,21 @@ fn radicals_of_perfect_powers_with_huge_bases_are_quick() {
 #[test]
 fn a_perfect_power_of_a_huge_composite_leaves_the_radical() {
     let ctx = Context::new();
-    let p: BigInt = (BigInt::from(1) << 1279u32) - 1;
-    let q: BigInt = (BigInt::from(1) << 2203u32) - 1;
+    let p: Integer = (Integer::from(1) << 1279u32) - 1;
+    let q: Integer = (Integer::from(1) << 2203u32) - 1;
     let b = &p * &q;
     let r = timed("sqrt(3*(p*q)^4)", || {
-        ctx.from_bigint(Pow::pow(&b, 4u32) * 3).sqrt()
+        ctx.from_integer(b.pow(4u32) * 3).sqrt()
     });
-    assert_eq!(r, &ctx.from_bigint(Pow::pow(&b, 2u32)) * &ctx.int(3).sqrt());
+    assert_eq!(r, &ctx.from_integer(b.pow(2u32)) * &ctx.int(3).sqrt());
     let c = timed("cbrt(5*(p*q)^3)", || {
-        ctx.from_bigint(Pow::pow(&b, 3u32) * 5).cbrt()
+        ctx.from_integer(b.pow(3u32) * 5).cbrt()
     });
-    assert_eq!(c, &ctx.from_bigint(b.clone()) * &ctx.int(5).cbrt());
+    assert_eq!(c, &ctx.from_integer(b.clone()) * &ctx.int(5).cbrt());
     // A prime base is extracted as before (`isprime(2**4423 - 1)` → `True`).
-    let m: BigInt = (BigInt::from(1) << 4423u32) - 1;
-    let r = timed("sqrt(7*m^4)", || {
-        ctx.from_bigint(Pow::pow(&m, 4u32) * 7).sqrt()
-    });
-    assert_eq!(r, &ctx.from_bigint(Pow::pow(&m, 2u32)) * &ctx.int(7).sqrt());
+    let m: Integer = (Integer::from(1) << 4423u32) - 1;
+    let r = timed("sqrt(7*m^4)", || ctx.from_integer(m.pow(4u32) * 7).sqrt());
+    assert_eq!(r, &ctx.from_integer(m.pow(2u32)) * &ctx.int(7).sqrt());
 }
 
 /// Before: 2.1 s of CPU in a release build (`simplify` of the Pythagorean
@@ -84,14 +81,14 @@ fn a_perfect_power_of_a_huge_composite_leaves_the_radical() {
 #[test]
 fn special_values_at_huge_rational_multiples_of_pi_are_quick() {
     let ctx = Context::new();
-    let a: BigInt = Pow::pow(BigInt::from(3), 8_000u32);
-    let b: BigInt = Pow::pow(BigInt::from(7), 4_000u32);
+    let a: Integer = Integer::from(3).pow(8_000u32);
+    let b: Integer = Integer::from(7).pow(4_000u32);
     let src = format!("sin({a}*pi/{b})^2 + cos({a}*pi/{b})^2");
     let e = ctx.parse(&src).unwrap();
     let s = timed("sin(q pi)^2 + cos(q pi)^2", || e.simplify());
     assert_eq!(s.to_string(), "1");
 
-    let k: BigInt = Pow::pow(BigInt::from(10), 4000u32);
+    let k: Integer = Integer::from(10).pow(4000u32);
     for (src, want) in [
         (format!("sin(({})/6*pi)", &k * 6 + 1), "1/2"),
         (format!("cos(({})/3*pi)", &k * 3 + 1), "1/2"),

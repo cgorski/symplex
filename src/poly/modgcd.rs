@@ -29,15 +29,13 @@
 //! Primes are taken below `2⁶²` (so [`Fp64`] applies) in descending order
 //! and cached.  Everything here is deterministic.
 
+use num_traits::ToPrimitive as _;
 use std::sync::{Mutex, OnceLock};
-
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 
 use super::modpoly::{Fp64, PolyIn, RingOps};
 use super::multipoly::Exps;
 use crate::base::rng::SplitMix64;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Integer gcd
@@ -45,7 +43,7 @@ use crate::base::rng::SplitMix64;
 
 /// `gcd(a, b) ≥ 0` (`gcd(0, 0) = 0`), equal to `num_integer::Integer::gcd`:
 /// Lehmer's algorithm, [`crate::base::numeric::gcd_big`].
-pub(crate) fn int_gcd(a: &BigInt, b: &BigInt) -> BigInt {
+pub(crate) fn int_gcd(a: &Integer, b: &Integer) -> Integer {
     crate::base::numeric::gcd_big(a, b)
 }
 
@@ -53,10 +51,10 @@ pub(crate) fn int_gcd(a: &BigInt, b: &BigInt) -> BigInt {
 /// all are zero).  The shortest operand is taken first, so that every
 /// further gcd starts with one division of a long operand by a short one;
 /// stops as soon as the gcd is `1`.
-pub(crate) fn content<'a>(xs: impl IntoIterator<Item = &'a BigInt>) -> BigInt {
-    let xs: Vec<&BigInt> = xs.into_iter().filter(|x| !x.is_zero()).collect();
+pub(crate) fn content<'a>(xs: impl IntoIterator<Item = &'a Integer>) -> Integer {
+    let xs: Vec<&Integer> = xs.into_iter().filter(|x| !x.is_zero()).collect();
     let Some(start) = (0..xs.len()).min_by_key(|&i| xs[i].bits()) else {
-        return BigInt::zero();
+        return Integer::zero();
     };
     let mut g = xs[start].abs();
     for (i, x) in xs.iter().enumerate() {
@@ -72,9 +70,9 @@ pub(crate) fn content<'a>(xs: impl IntoIterator<Item = &'a BigInt>) -> BigInt {
 
 /// `n/d` in lowest terms with a positive denominator (`d ≠ 0`): the value
 /// and representation of `Ratio::new(n, d)`, reduced with [`int_gcd`].
-pub(crate) fn ratio_reduced(n: BigInt, d: BigInt) -> num_rational::Ratio<BigInt> {
+pub(crate) fn ratio_reduced(n: Integer, d: Integer) -> Rational {
     if d.is_zero() {
-        return num_rational::Ratio::new(n, d);
+        return Rational::from_parts(n, d);
     }
     let g = int_gcd(&n, &d);
     let (mut n, mut d) = if g.is_one() { (n, d) } else { (n / &g, d / &g) };
@@ -82,18 +80,14 @@ pub(crate) fn ratio_reduced(n: BigInt, d: BigInt) -> num_rational::Ratio<BigInt>
         n = -n;
         d = -d;
     }
-    num_rational::Ratio::new_raw(n, d)
+    Rational::new_raw_reduced(n, d)
 }
 
 /// `a + b` for fractions in lowest terms with positive denominators (as
-/// every `Ratio` operation leaves them): `numeric::q_add` (SymPy's
+/// every operation of `Rational` leaves them): its `+` (SymPy's
 /// `Rational.__add__`, Henrici's sum for two fractions) with Lehmer's gcd
 /// [`int_gcd`] for two long operands.  The same reduced fraction as `a + b`.
-pub(crate) fn rat_add(
-    a: &num_rational::Ratio<BigInt>,
-    b: &num_rational::Ratio<BigInt>,
-) -> num_rational::Ratio<BigInt> {
-    use num_rational::Ratio;
+pub(crate) fn rat_add(a: &Rational, b: &Rational) -> Rational {
     if a.is_zero() {
         return b.clone();
     }
@@ -101,60 +95,60 @@ pub(crate) fn rat_add(
         return a.clone();
     }
     match (a.denom().is_one(), b.denom().is_one()) {
-        (true, true) => Ratio::from_integer(a.numer() + b.numer()),
+        (true, true) => Rational::from(a.numer() + b.numer()),
         // p/q + k = (p + k·q)/q is in lowest terms.
-        (false, true) => Ratio::new_raw(a.numer() + b.numer() * a.denom(), a.denom().clone()),
-        (true, false) => Ratio::new_raw(b.numer() + a.numer() * b.denom(), b.denom().clone()),
+        (false, true) => {
+            Rational::new_raw_reduced(a.numer() + b.numer() * a.denom(), a.denom().clone())
+        }
+        (true, false) => {
+            Rational::new_raw_reduced(b.numer() + a.numer() * b.denom(), b.denom().clone())
+        }
         (false, false) => {
             let (u, u1, v, v1) = (a.numer(), a.denom(), b.numer(), b.denom());
             let d1 = int_gcd(u1, v1);
             if d1.is_one() {
-                return Ratio::new_raw(u * v1 + v * u1, u1 * v1);
+                return Rational::new_raw_reduced(u * v1 + v * u1, u1 * v1);
             }
             let t = u * (v1 / &d1) + v * (u1 / &d1);
             if t.is_zero() {
-                return Ratio::zero();
+                return Rational::zero();
             }
             let d2 = int_gcd(&t, &d1);
             if d2.is_one() {
-                Ratio::new_raw(t, (u1 / &d1) * v1)
+                Rational::new_raw_reduced(t, (u1 / &d1) * v1)
             } else {
-                Ratio::new_raw(t / &d2, (u1 / &d1) * (v1 / &d2))
+                Rational::new_raw_reduced(t / &d2, (u1 / &d1) * (v1 / &d2))
             }
         }
     }
 }
 
 /// `a·b` for fractions in lowest terms with positive denominators:
-/// `numeric::q_mul` (cross-cancellation) with [`int_gcd`].  The same
+/// its `*` (cross-cancellation) with [`int_gcd`].  The same
 /// reduced fraction as `a * b`.
-pub(crate) fn rat_mul(
-    a: &num_rational::Ratio<BigInt>,
-    b: &num_rational::Ratio<BigInt>,
-) -> num_rational::Ratio<BigInt> {
-    use num_rational::Ratio;
+pub(crate) fn rat_mul(a: &Rational, b: &Rational) -> Rational {
     if a.is_zero() || b.is_zero() {
-        return Ratio::zero();
+        return Rational::zero();
     }
     if a.denom().is_one() && b.denom().is_one() {
-        return Ratio::from_integer(a.numer() * b.numer());
+        return Rational::from(a.numer() * b.numer());
     }
-    let div = |x: &BigInt, g: &BigInt| if g.is_one() { x.clone() } else { x / g };
+    let div = |x: &Integer, g: &Integer| if g.is_one() { x.clone() } else { x / g };
     let g1 = int_gcd(a.numer(), b.denom());
     let g2 = int_gcd(b.numer(), a.denom());
     let n = div(a.numer(), &g1) * div(b.numer(), &g2);
     let d = div(a.denom(), &g2) * div(b.denom(), &g1);
     if d.is_negative() {
-        Ratio::new_raw(-n, -d)
+        Rational::new_raw_reduced(-n, -d)
     } else {
-        Ratio::new_raw(n, d)
+        Rational::new_raw_reduced(n, d)
     }
 }
 
 /// `lcm(a, b) ≥ 0` with [`int_gcd`].
-pub(crate) fn int_lcm(a: &BigInt, b: &BigInt) -> BigInt {
+pub(crate) fn int_lcm(a: &Integer, b: &Integer) -> Integer {
     if a.is_zero() || b.is_zero() {
-        return BigInt::zero();
+        return Integer::zero();
     }
     (a / int_gcd(a, b) * b).abs()
 }
@@ -255,7 +249,7 @@ fn is_prime_u64(n: u64) -> bool {
 }
 
 /// `c mod p` in `[0, p)`.
-pub(crate) fn residue(c: &BigInt, p: u64) -> u64 {
+pub(crate) fn residue(c: &Integer, p: u64) -> u64 {
     let r = (c.magnitude() % p).to_u64().unwrap_or(0);
     if r != 0 && c.is_negative() { p - r } else { r }
 }
@@ -265,15 +259,15 @@ pub(crate) fn residue(c: &BigInt, p: u64) -> u64 {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Drop trailing zeros.
-fn trim(c: &mut Vec<BigInt>) {
-    while c.last().is_some_and(Zero::is_zero) {
+fn trim(c: &mut Vec<Integer>) {
+    while c.last().is_some_and(Integer::is_zero) {
         c.pop();
     }
 }
 
 /// `f / h` in `ℤ[x]` (ascending, normalised, `h ≠ 0`), `None` unless the
 /// division is exact with an integer quotient.
-pub(crate) fn zx_div_exact(f: &[BigInt], h: &[BigInt]) -> Option<Vec<BigInt>> {
+pub(crate) fn zx_div_exact(f: &[Integer], h: &[Integer]) -> Option<Vec<Integer>> {
     let lc = h.last()?;
     let m = h.len() - 1;
     let mut r = f.to_vec();
@@ -288,7 +282,7 @@ pub(crate) fn zx_div_exact(f: &[BigInt], h: &[BigInt]) -> Option<Vec<BigInt>> {
     if !h[0].is_zero() && !(&r[0] % &h[0]).is_zero() {
         return None;
     }
-    let mut q = vec![BigInt::zero(); r.len() - m];
+    let mut q = vec![Integer::zero(); r.len() - m];
     while r.len() > m {
         let k = r.len() - 1;
         let (qk, rem) = r[k].div_rem(lc);
@@ -313,7 +307,7 @@ pub(crate) fn zx_div_exact(f: &[BigInt], h: &[BigInt]) -> Option<Vec<BigInt>> {
 
 /// The monic gcd over `𝔽ₚ` of the images of `f` and `g` (ascending,
 /// normalised), or `None` when `p` divides both leading coefficients.
-fn gcd_image(f: &[BigInt], g: &[BigInt], p: u64) -> Option<PolyIn<Fp64>> {
+fn gcd_image(f: &[Integer], g: &[Integer], p: u64) -> Option<PolyIn<Fp64>> {
     let field = Fp64::new(p);
     let fp = PolyIn::from_coeffs(field, f.iter().map(|c| residue(c, p)).collect());
     let gp = PolyIn::from_coeffs(field, g.iter().map(|c| residue(c, p)).collect());
@@ -324,7 +318,7 @@ fn gcd_image(f: &[BigInt], g: &[BigInt], p: u64) -> Option<PolyIn<Fp64>> {
 }
 
 /// Primitive part with a positive leading coefficient.
-fn primitive_positive(mut c: Vec<BigInt>) -> Vec<BigInt> {
+fn primitive_positive(mut c: Vec<Integer>) -> Vec<Integer> {
     trim(&mut c);
     let g = content(&c);
     if !g.is_zero() && !g.is_one() {
@@ -332,7 +326,7 @@ fn primitive_positive(mut c: Vec<BigInt>) -> Vec<BigInt> {
             *x /= &g;
         }
     }
-    if c.last().is_some_and(Signed::is_negative) {
+    if c.last().is_some_and(Integer::is_negative) {
         for x in &mut c {
             *x = -std::mem::take(x);
         }
@@ -347,14 +341,14 @@ fn primitive_positive(mut c: Vec<BigInt>) -> Vec<BigInt> {
 /// number of primes exceeds a generous cap without a verified result
 /// (which the theory rules out: only finitely many primes are unlucky);
 /// the caller then runs its remainder sequence.
-pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
+pub(crate) fn zx_gcd(f: &[Integer], g: &[Integer]) -> Option<Vec<Integer>> {
     let f = primitive_positive(f.to_vec());
     let g = primitive_positive(g.to_vec());
     if f.is_empty() || g.is_empty() {
         return None;
     }
     if f.len() == 1 || g.len() == 1 {
-        return Some(vec![BigInt::one()]);
+        return Some(vec![Integer::one()]);
     }
     let lcf = f.last()?;
     let lcg = g.last()?;
@@ -363,9 +357,9 @@ pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
     // `‖h‖∞ ≤ 2^d·|lc h/lc f|·‖f‖₂`; the images reconstruct `(γ/lc h)·h`,
     // so its coefficients have at most `bits(γ) + d + bits(‖f‖₂) − bits(lc f)`
     // bits (taking the smaller of the two inputs' bounds).
-    let norm_bits = |c: &[BigInt]| {
-        let lc_bits = c.last().map_or(0, BigInt::bits);
-        let max_bits = c.iter().map(BigInt::bits).max().unwrap_or(0);
+    let norm_bits = |c: &[Integer]| {
+        let lc_bits = c.last().map_or(0, Integer::bits);
+        let max_bits = c.iter().map(Integer::bits).max().unwrap_or(0);
         // ‖c‖₂ ≤ √(n+1)·‖c‖∞.
         let sqrt_len = (64 - (c.len() as u64).leading_zeros()) as u64;
         max_bits + sqrt_len - lc_bits.min(max_bits)
@@ -377,8 +371,8 @@ pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
 
     // CRT state: the symmetric residues `hs` modulo `m` of the scaled gcd.
     let mut bound = usize::MAX;
-    let mut hs: Vec<BigInt> = Vec::new();
-    let mut m = BigInt::one();
+    let mut hs: Vec<Integer> = Vec::new();
+    let mut m = Integer::one();
     let mut tried = 0usize;
     let mut i = 0usize;
     while tried < cap {
@@ -395,7 +389,7 @@ pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
             continue;
         };
         if deg == 0 {
-            return Some(vec![BigInt::one()]);
+            return Some(vec![Integer::one()]);
         }
         if deg > bound {
             continue;
@@ -406,7 +400,7 @@ pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
         let img: Vec<u64> = hp.coeffs().iter().map(|&c| field.mul(&c, &gp)).collect();
         if deg < bound {
             bound = deg;
-            m = BigInt::from(p);
+            m = Integer::from(p);
             hs = img.iter().map(|&r| symmetric(r, p)).collect();
             if let Some(h) = verified(&f, &g, &hs) {
                 return Some(h);
@@ -415,14 +409,14 @@ pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
         }
         // Combine: x ≡ hs (mod m), x ≡ img (mod p).
         let m_inv = field.inv(&residue(&m, p)).unwrap_or(0);
-        let mp = &m * BigInt::from(p);
+        let mp = &m * Integer::from(p);
         let half = &mp >> 1u32;
         let mut stable = true;
         for (h, &r) in hs.iter_mut().zip(&img) {
             let delta = field.mul(&field.sub(&r, &residue(h, p)), &m_inv);
             if delta != 0 {
                 stable = false;
-                *h += &m * BigInt::from(delta);
+                *h += &m * Integer::from(delta);
                 if *h > half {
                     *h -= &mp;
                 }
@@ -437,16 +431,16 @@ pub(crate) fn zx_gcd(f: &[BigInt], g: &[BigInt]) -> Option<Vec<BigInt>> {
 }
 
 /// `r` in `(−p/2, p/2]`.
-fn symmetric(r: u64, p: u64) -> BigInt {
+fn symmetric(r: u64, p: u64) -> Integer {
     if r > p / 2 {
-        BigInt::from(r) - BigInt::from(p)
+        Integer::from(r) - Integer::from(p)
     } else {
-        BigInt::from(r)
+        Integer::from(r)
     }
 }
 
 /// The primitive part of the candidate `hs` when it divides `f` and `g`.
-fn verified(f: &[BigInt], g: &[BigInt], hs: &[BigInt]) -> Option<Vec<BigInt>> {
+fn verified(f: &[Integer], g: &[Integer], hs: &[Integer]) -> Option<Vec<Integer>> {
     let h = primitive_positive(hs.to_vec());
     if h.len() < 2 {
         return None;
@@ -481,10 +475,10 @@ const CERTIFY_POINTS: usize = 3;
 /// means "not certified" — a common factor, or unlucky images.
 pub(crate) fn coprime_certified<'a>(
     nv: usize,
-    f: &[(&'a [u32], &'a BigInt)],
-    g: &[(&'a [u32], &'a BigInt)],
+    f: &[(&'a [u32], &'a Integer)],
+    g: &[(&'a [u32], &'a Integer)],
 ) -> bool {
-    let degs = |t: &[(&'a [u32], &'a BigInt)]| -> Vec<u32> {
+    let degs = |t: &[(&'a [u32], &'a Integer)]| -> Vec<u32> {
         (0..nv)
             .map(|v| t.iter().map(|(e, _)| e[v]).max().unwrap_or(0))
             .collect()
@@ -535,7 +529,7 @@ pub(crate) fn coprime_certified<'a>(
 /// beyond degree [`MAX_DENSE_LIST`](crate::base::cast::MAX_DENSE_LIST).
 fn univariate_image(
     field: Fp64,
-    t: &[(&[u32], &BigInt)],
+    t: &[(&[u32], &Integer)],
     r: &[u64],
     v: usize,
     point: &[u64],
@@ -581,10 +575,10 @@ fn univariate_image(
 /// every variable) and needs the full gcd to say "no".
 pub(crate) fn main_gcd_degree_bound(
     nv: usize,
-    f: &[(&[u32], &BigInt)],
-    g: &[(&[u32], &BigInt)],
+    f: &[(&[u32], &Integer)],
+    g: &[(&[u32], &Integer)],
 ) -> Option<usize> {
-    let deg0 = |t: &[(&[u32], &BigInt)]| t.iter().map(|(e, _)| e[0]).max();
+    let deg0 = |t: &[(&[u32], &Integer)]| t.iter().map(|(e, _)| e[0]).max();
     let (df, dg) = (deg0(f)?, deg0(g)?);
     if df == 0 || dg == 0 {
         return Some(0);
@@ -626,7 +620,7 @@ pub(crate) fn main_gcd_degree_bound(
 /// vectors in lexicographic order (the last variable least significant);
 /// no zero coefficients.  The working form of [`heu_gcd`].  The keys are
 /// stored inline up to six variables (`Exps`, ordered like `Vec<u32>`).
-pub(crate) type ZMap = std::collections::BTreeMap<Exps, BigInt>;
+pub(crate) type ZMap = std::collections::BTreeMap<Exps, Integer>;
 
 /// Maximum number of evaluation points tried by [`heu_gcd`] at one level.
 const HEU_GCD_MAX_TRIES: usize = 6;
@@ -673,8 +667,8 @@ pub(crate) fn heu_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<HeuGcd> {
     let c = int_gcd(&cf, &cg);
     let f = zmap_div_scalar(f, &c);
     let g = zmap_div_scalar(g, &c);
-    let one = || ZMap::from([(Exps::from_elem(0, nv), BigInt::one())]);
-    let constant_of = |p: &ZMap| -> Option<BigInt> {
+    let one = || ZMap::from([(Exps::from_elem(0, nv), Integer::one())]);
+    let constant_of = |p: &ZMap| -> Option<Integer> {
         match p.len() {
             1 => p.get(&Exps::from_elem(0, nv)).cloned(),
             _ => None,
@@ -711,18 +705,18 @@ pub(crate) fn heu_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<HeuGcd> {
     }
     let f_norm = max_norm(&f);
     let g_norm = max_norm(&g);
-    let two = BigInt::from(2);
-    let b = &two * f_norm.clone().min(g_norm.clone()) + BigInt::from(29);
-    let lc_ratio = |norm: &BigInt, p: &ZMap| -> BigInt {
+    let two = Integer::from(2);
+    let b = &two * f_norm.clone().min(g_norm.clone()) + Integer::from(29);
+    let lc_ratio = |norm: &Integer, p: &ZMap| -> Integer {
         let lc = p
             .last_key_value()
             .map(|(_, c)| c.abs())
             .filter(|c| !c.is_zero())
-            .unwrap_or_else(BigInt::one);
+            .unwrap_or_else(Integer::one);
         norm / lc
     };
-    let mut xi = (b.clone().min(BigInt::from(99) * b.sqrt()))
-        .max(&two * lc_ratio(&f_norm, &f).min(lc_ratio(&g_norm, &g)) + BigInt::from(4));
+    let mut xi = (b.clone().min(Integer::from(99) * b.floor_sqrt()))
+        .max(&two * lc_ratio(&f_norm, &f).min(lc_ratio(&g_norm, &g)) + Integer::from(4));
     for _ in 0..HEU_GCD_MAX_TRIES {
         match heu_attempt(nv, &f, &g, &xi) {
             Attempt::Found(found) => {
@@ -735,15 +729,15 @@ pub(crate) fn heu_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<HeuGcd> {
             Attempt::Failed => return None,
         }
         // `73794·ξ·ξ^(1/4)/27011` (grows like `ξ^1.25`).
-        let root4 = xi.sqrt().sqrt().max(BigInt::from(2));
-        xi = (BigInt::from(73794) * &xi * root4) / BigInt::from(27011);
+        let root4 = xi.floor_sqrt().floor_sqrt().max(Integer::from(2));
+        xi = (Integer::from(73794) * &xi * root4) / Integer::from(27011);
     }
     None
 }
 
 /// One evaluation/interpolation round of [`heu_gcd`] at `ξ = xi` for inputs
 /// without common integer content.
-fn heu_attempt(nv: usize, f: &ZMap, g: &ZMap, xi: &BigInt) -> Attempt {
+fn heu_attempt(nv: usize, f: &ZMap, g: &ZMap, xi: &Integer) -> Attempt {
     let (Some(ff), Some(gg)) = (eval_last(nv, f, xi), eval_last(nv, g, xi)) else {
         return Attempt::Failed;
     };
@@ -791,11 +785,11 @@ fn heu_attempt(nv: usize, f: &ZMap, g: &ZMap, xi: &BigInt) -> Attempt {
 /// result has `nv − 1` variables); `None` beyond degree
 /// [`MAX_DENSE_DEGREE`](crate::base::cast::MAX_DENSE_DEGREE) in it (the
 /// powers of `ξ` are tabulated, and `ξ^deg` has `deg·log₂ ξ` bits).
-fn eval_last(nv: usize, p: &ZMap, xi: &BigInt) -> Option<ZMap> {
+fn eval_last(nv: usize, p: &ZMap, xi: &Integer) -> Option<ZMap> {
     let top = p.keys().map(|e| e[nv - 1]).max().unwrap_or(0);
     let top = crate::base::cast::bounded_len(top, crate::base::cast::MAX_DENSE_DEGREE)?;
     let mut pows = Vec::with_capacity(top + 1);
-    let mut acc = BigInt::one();
+    let mut acc = Integer::one();
     for _ in 0..=top {
         pows.push(acc.clone());
         acc *= xi;
@@ -812,7 +806,7 @@ fn eval_last(nv: usize, p: &ZMap, xi: &BigInt) -> Option<ZMap> {
 /// The polynomial in one more (last) variable whose coefficients are the
 /// symmetric `ξ`-adic digits of those of `h`: `h = Σᵢ gᵢ·ξⁱ` with every
 /// coefficient of `gᵢ` in `(−ξ/2, ξ/2]`.
-fn interpolate(h: &ZMap, xi: &BigInt) -> ZMap {
+fn interpolate(h: &ZMap, xi: &Integer) -> ZMap {
     let mut out = ZMap::new();
     for (e, c) in h {
         let mut rest = c.clone();
@@ -836,11 +830,11 @@ fn interpolate(h: &ZMap, xi: &BigInt) -> ZMap {
     out
 }
 
-fn max_norm(p: &ZMap) -> BigInt {
-    p.values().map(Signed::abs).max().unwrap_or_default()
+fn max_norm(p: &ZMap) -> Integer {
+    p.values().map(Integer::abs).max().unwrap_or_default()
 }
 
-fn zmap_scale(p: &ZMap, c: &BigInt) -> ZMap {
+fn zmap_scale(p: &ZMap, c: &Integer) -> ZMap {
     if c.is_one() {
         return p.clone();
     }
@@ -848,7 +842,7 @@ fn zmap_scale(p: &ZMap, c: &BigInt) -> ZMap {
 }
 
 /// `p / c` for a divisor `c ≠ 0` of every coefficient.
-fn zmap_div_scalar(p: &ZMap, c: &BigInt) -> ZMap {
+fn zmap_div_scalar(p: &ZMap, c: &Integer) -> ZMap {
     if c.is_one() {
         return p.clone();
     }
@@ -921,17 +915,17 @@ pub(crate) fn zmap_div_exact(f: &ZMap, h: &ZMap) -> Option<ZMap> {
 mod tests {
     use super::*;
 
-    fn b(s: &str) -> BigInt {
+    fn b(s: &str) -> Integer {
         s.parse().unwrap()
     }
 
     #[test]
     fn lehmer_matches_binary_gcd() {
         let mut rng = SplitMix64::new(7);
-        let mut big = |words: usize| -> BigInt {
-            let mut x = BigInt::zero();
+        let mut big = |words: usize| -> Integer {
+            let mut x = Integer::zero();
             for _ in 0..words {
-                x = (x << 64u32) + BigInt::from(rng.next_u64());
+                x = (x << 64u32) + Integer::from(rng.next_u64());
             }
             x
         };
@@ -943,10 +937,11 @@ mod tests {
             (60, 3, 1),
             (2, 70, 30),
         ] {
-            let g: BigInt = big(wg) + 1;
-            let a: BigInt = big(wa) * &g;
-            let bb: BigInt = -(big(wb) * &g);
-            assert_eq!(int_gcd(&a, &bb), a.gcd(&bb), "{wa} {wb} {wg}");
+            let g: Integer = big(wg) + 1;
+            let a: Integer = big(wa) * &g;
+            let bb: Integer = -(big(wb) * &g);
+            let want = num_integer::Integer::gcd(a.as_backend(), bb.as_backend());
+            assert_eq!(*int_gcd(&a, &bb).as_backend(), want, "{wa} {wb} {wg}");
         }
         assert_eq!(int_gcd(&b("0"), &b("-12")), b("12"));
         assert_eq!(int_gcd(&b("0"), &b("0")), b("0"));
@@ -963,12 +958,11 @@ mod tests {
 
     #[test]
     fn rational_arithmetic_matches_ratio() {
-        use num_rational::Ratio;
         let mut rng = SplitMix64::new(11);
-        let mut num = |words: usize| -> BigInt {
-            let mut x = BigInt::from(rng.next_u64() % 1000);
+        let mut num = |words: usize| -> Integer {
+            let mut x = Integer::from(rng.next_u64() % 1000);
             for _ in 0..words {
-                x = (x << 64u32) + BigInt::from(rng.next_u64());
+                x = (x << 64u32) + Integer::from(rng.next_u64());
             }
             if rng.next_u64().is_multiple_of(2) {
                 -x
@@ -976,37 +970,38 @@ mod tests {
                 x
             }
         };
-        let mut vals: Vec<Ratio<BigInt>> = Vec::new();
+        let mut vals: Vec<Rational> = Vec::new();
         for w in [0usize, 1, 3, 9] {
             let common = num(w).abs() + 1;
-            vals.push(Ratio::from_integer(num(w)));
-            vals.push(Ratio::new(num(w) * &common, num(w).abs() + 1));
-            vals.push(Ratio::new(num(w), (num(w).abs() + 1) * &common));
+            vals.push(Rational::from(num(w)));
+            vals.push(Rational::from_parts(num(w) * &common, num(w).abs() + 1));
+            vals.push(Rational::from_parts(num(w), (num(w).abs() + 1) * &common));
         }
-        vals.push(Ratio::zero());
+        vals.push(Rational::zero());
+        let old = |q: &Rational| {
+            num_rational::Ratio::new_raw(
+                q.numer().as_backend().clone(),
+                q.denom().as_backend().clone(),
+            )
+        };
+        fn parts(q: &Rational) -> (&num_bigint::BigInt, &num_bigint::BigInt) {
+            (q.numer().as_backend(), q.denom().as_backend())
+        }
         for a in &vals {
             for b in &vals {
                 let (s, p) = (rat_add(a, b), rat_mul(a, b));
-                let (s0, p0) = (a + b, a * b);
-                assert_eq!(
-                    (s.numer(), s.denom()),
-                    (s0.numer(), s0.denom()),
-                    "{a} + {b}"
-                );
-                assert_eq!(
-                    (p.numer(), p.denom()),
-                    (p0.numer(), p0.denom()),
-                    "{a} * {b}"
-                );
+                let (s0, p0) = (old(a) + old(b), old(a) * old(b));
+                assert_eq!(parts(&s), (s0.numer(), s0.denom()), "{a} + {b}");
+                assert_eq!(parts(&p), (p0.numer(), p0.denom()), "{a} * {b}");
             }
         }
         assert_eq!(
-            ratio_reduced(BigInt::from(6), BigInt::from(-4)),
-            Ratio::new(BigInt::from(-3), BigInt::from(2))
+            ratio_reduced(Integer::from(6), Integer::from(-4)),
+            Rational::from_parts(Integer::from(-3), Integer::from(2))
         );
         assert_eq!(
-            int_lcm(&BigInt::from(-6), &BigInt::from(4)),
-            BigInt::from(12)
+            int_lcm(&Integer::from(-6), &Integer::from(4)),
+            Integer::from(12)
         );
     }
 
@@ -1038,8 +1033,8 @@ mod tests {
         assert!(!is_prime_u64(3_215_031_751) && is_prime_u64(2_305_843_009_213_693_951));
     }
 
-    fn zx(cs: &[i64]) -> Vec<BigInt> {
-        cs.iter().map(|&c| BigInt::from(c)).collect()
+    fn zx(cs: &[i64]) -> Vec<Integer> {
+        cs.iter().map(|&c| Integer::from(c)).collect()
     }
 
     #[test]
@@ -1064,9 +1059,9 @@ mod tests {
         let c = b("5").pow(2000u32) - 3;
         let d = b("7").pow(1500u32) + 1;
         // (x + a)(c·x − d)(x + 1) and (x + a)(c·x − d)(x − 1)²
-        let lin = |k: &BigInt, l: &BigInt| vec![k.clone(), l.clone()];
-        let mul = |p: &[BigInt], q: &[BigInt]| {
-            let mut out = vec![BigInt::zero(); p.len() + q.len() - 1];
+        let lin = |k: &Integer, l: &Integer| vec![k.clone(), l.clone()];
+        let mul = |p: &[Integer], q: &[Integer]| {
+            let mut out = vec![Integer::zero(); p.len() + q.len() - 1];
             for (i, x) in p.iter().enumerate() {
                 for (j, y) in q.iter().enumerate() {
                     out[i + j] += x * y;
@@ -1085,7 +1080,7 @@ mod tests {
         cs.iter()
             .enumerate()
             .filter(|(_, c)| **c != 0)
-            .map(|(i, &c)| (Exps::from_slice(&[i as u32]), BigInt::from(c)))
+            .map(|(i, &c)| (Exps::from_slice(&[i as u32]), Integer::from(c)))
             .collect()
     }
 
@@ -1112,13 +1107,13 @@ mod tests {
         };
         let f = mul(&h, &cf);
         let g = mul(&h, &cg);
-        assert_eq!(max_norm(&f), BigInt::from(28));
-        assert_eq!(max_norm(&g), BigInt::from(112));
+        assert_eq!(max_norm(&f), Integer::from(28));
+        assert_eq!(max_norm(&g), Integer::from(112));
         assert!(matches!(
-            heu_attempt(1, &f, &g, &BigInt::from(85)),
+            heu_attempt(1, &f, &g, &Integer::from(85)),
             Attempt::Retry
         ));
-        match heu_attempt(1, &f, &g, &BigInt::from(696)) {
+        match heu_attempt(1, &f, &g, &Integer::from(696)) {
             Attempt::Found(found) => {
                 let expected = HeuGcd {
                     h: h.clone(),
@@ -1177,19 +1172,14 @@ mod tests {
         assert_eq!(main_gcd_degree_bound(2, &a, &c), Some(0));
         assert!(!coprime_certified(2, &a, &c));
         // (x + y)⁸ and its derivative 8(x + y)⁷: degree 7.
-        let p8: Vec<(Vec<u32>, BigInt)> = (0..=8u32)
-            .map(|k| {
-                (
-                    e(k, 8 - k),
-                    num_integer::binomial(BigInt::from(8), BigInt::from(k)),
-                )
-            })
+        let p8: Vec<(Vec<u32>, Integer)> = (0..=8u32)
+            .map(|k| (e(k, 8 - k), Integer::from(num_integer::binomial(8, k))))
             .collect();
-        let d8: Vec<(Vec<u32>, BigInt)> = (1..=8u32)
-            .map(|k| (e(k - 1, 8 - k), BigInt::from(k) * &p8[k as usize].1))
+        let d8: Vec<(Vec<u32>, Integer)> = (1..=8u32)
+            .map(|k| (e(k - 1, 8 - k), Integer::from(k) * &p8[k as usize].1))
             .collect();
-        let tp: Vec<(&[u32], &BigInt)> = p8.iter().map(|(e, c)| (&e[..], c)).collect();
-        let td: Vec<(&[u32], &BigInt)> = d8.iter().map(|(e, c)| (&e[..], c)).collect();
+        let tp: Vec<(&[u32], &Integer)> = p8.iter().map(|(e, c)| (&e[..], c)).collect();
+        let td: Vec<(&[u32], &Integer)> = d8.iter().map(|(e, c)| (&e[..], c)).collect();
         assert_eq!(main_gcd_degree_bound(2, &tp, &td), Some(7));
         // A polynomial free of x: degree 0 at once.
         let fy = [(&e01[..], &one), (&e00[..], &one)];

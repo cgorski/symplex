@@ -123,7 +123,7 @@ fn main() {
 
     // ── 5. Numerical complex evaluation ────────────────────────────
     //
-    // eval_complex64() returns a `Complex64` (num_complex) with `re`/`im` fields
+    // eval_complex64() returns a `Complex64` (symplex::num) with `re`/`im` fields
 
     println!("\n--- Numerical Complex Evaluation ---");
 

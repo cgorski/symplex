@@ -21,7 +21,6 @@
 use super::ball::CBall;
 use super::wp::RM;
 use astro_float::BigFloat;
-use num_traits::{One, Zero};
 use rustc_hash::FxHashMap;
 
 use super::accuracy::{self, Bound};
@@ -134,7 +133,7 @@ pub(super) fn exact_value(arena: &Arena, id: ExprId, exact: &ExactMap) -> Option
             if !n.is_integer() || !has_operand(arena, *b, exact) {
                 return None;
             }
-            let n: i64 = n.to_integer().try_into().ok()?;
+            let n: i64 = n.trunc().try_into().ok()?;
             let m = u32::try_from(n.unsigned_abs())
                 .ok()
                 .filter(|&m| m <= MAX_EXPONENT)?;
@@ -199,11 +198,10 @@ pub(super) fn refine(z: &Gauss, value: Complex, e: Bound, prec: usize) -> CBall 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
-    use num_traits::Signed;
+    use crate::num::Integer;
 
     fn q(n: i64, d: i64) -> Q {
-        Q::new(BigInt::from(n), BigInt::from(d))
+        Q::from_parts(Integer::from(n), Integer::from(d))
     }
 
     #[test]
@@ -229,7 +227,7 @@ mod tests {
             im: q(-2, 5),
         };
         assert!(z.powu(5).is_some());
-        let big = Gauss::real(Q::from_integer(BigInt::one() << 20_000u32));
+        let big = Gauss::real(Q::from(Integer::one() << 20_000u32));
         assert!(big.powu(3).is_none());
     }
 }

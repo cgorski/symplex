@@ -1,6 +1,7 @@
 //! sin, cos, tan and cot at rational multiples of π, in radicals (part of [`eval`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ── sin, cos, tan and cot at rational multiples of π, in radicals ───────────
 //
@@ -48,8 +49,9 @@ fn listed_denominator(q: &Q, denominators: &[i64]) -> Option<i64> {
 
 /// `q mod m` (`m > 0`) as a multiple of `1/n`, `n` the denominator of `q`.
 fn numerator_mod(q: &Q, m: i64) -> Option<i64> {
-    use num_integer::Integer;
-    q.numer().mod_floor(&(q.denom() * BigInt::from(m))).to_i64()
+    q.numer()
+        .mod_floor(&(q.denom() * Integer::from(m)))
+        .to_i64()
 }
 
 /// `cos(q·π)` in radicals at the denominators of [`COS_PI_DENOMINATORS`]
@@ -65,7 +67,7 @@ pub(super) fn cos_pi_radical(arena: &mut Arena, q: &Q) -> Option<ExprId> {
 /// odd `n` of the list, `n` and `n/2` for an even one).
 pub(super) fn sin_pi_radical(arena: &mut Arena, q: &Q) -> Option<ExprId> {
     listed_denominator(q, &COS_PI_DENOMINATORS)?;
-    let shifted = q - Ratio::new(BigInt::from(1), BigInt::from(2));
+    let shifted = q - Rational::from_parts(Integer::from(1), Integer::from(2));
     cos_pi_radical(arena, &shifted)
 }
 
@@ -109,7 +111,7 @@ fn cos_pi_reduced(arena: &mut Arena, p: i64, n: i64) -> ExprId {
         // √((1 + cos 2x)/2), positive on [0, π/2]: √(1/2 ± √2/4) at π/8,
         // 3π/8 and √(5/8 ± √5/8) at π/10, 3π/10 (see `sqrt_of_surd`).
         8 | 10 => {
-            let r = |p: i64, n: i64| Ratio::new(BigInt::from(p), BigInt::from(n));
+            let r = |p: i64, n: i64| Rational::from_parts(Integer::from(p), Integer::from(n));
             let (a, b, c) = if n == 8 {
                 (r(1, 2), r(1, 4), 2)
             } else {
@@ -132,9 +134,9 @@ fn cos_pi_reduced(arena: &mut Arena, p: i64, n: i64) -> ExprId {
                 60 => (20, 30),
                 _ => (40, 60),
             };
-            let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-            let x = Ratio::new(BigInt::from(p), BigInt::from(a));
-            let y = Ratio::new(BigInt::from(p), BigInt::from(b));
+            let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+            let x = Rational::from_parts(Integer::from(p), Integer::from(a));
+            let y = Rational::from_parts(Integer::from(p), Integer::from(b));
             let cos_of = |arena: &mut Arena, r: Q| {
                 // Every argument here has a listed denominator (a divisor of
                 // `a` or `b`, or twice an odd one).
@@ -174,7 +176,7 @@ fn sqrt_of_surd(arena: &mut Arena, a: Q, b: Q, c: i64) -> ExprId {
         let radicand = positive(arena, b);
         return arena.pow(radicand, half);
     }
-    let norm = &a * &a - &b * &b * Ratio::from_integer(BigInt::from(c));
+    let norm = &a * &a - &b * &b * Rational::from(c);
     let norm_id = arena.num_ratio(norm);
     let numerator = arena.pow(norm_id, half);
     let conjugate = positive(arena, -b);
@@ -196,7 +198,7 @@ pub(super) fn tan_pi_radical(arena: &mut Arena, q: &Q) -> Option<ExprId> {
         let angle = pi_times(arena, q.clone());
         return eval_tan(arena, angle);
     }
-    let r = |p: i64, n: i64| Ratio::new(BigInt::from(p), BigInt::from(n));
+    let r = |p: i64, n: i64| Rational::from_parts(Integer::from(p), Integer::from(n));
     match n {
         // SymPy's `table10`: √(1 ∓ 2√5/5), √(5 ∓ 2√5) at π/10, π/5, 3π/10,
         // 2π/5 (the differences as in [`sqrt_of_surd`]).
@@ -249,7 +251,7 @@ fn cot_pi_radical(arena: &mut Arena, q: &Q) -> Option<ExprId> {
         return None;
     }
     let p = numerator_mod(q, 1)?;
-    let r = |p: i64, n: i64| Ratio::new(BigInt::from(p), BigInt::from(n));
+    let r = |p: i64, n: i64| Rational::from_parts(Integer::from(p), Integer::from(n));
     match n {
         // cot x = tan(π/2 − x).
         5 | 10 => tan_pi_radical(arena, &(r(1, 2) - r(p, n))),
@@ -313,7 +315,7 @@ pub(super) fn eval_cot_quotients(
                 if !e.is_integer() {
                     return None;
                 }
-                (b, e.to_integer().to_i64()?)
+                (b, e.trunc().to_i64()?)
             }
             _ => (c, 1),
         };
@@ -495,7 +497,7 @@ fn principal_imaginary_pi(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         ExprNode::Add(terms) => terms.clone(),
         _ => smallvec::smallvec![inner],
     };
-    let two = Q::from_integer(BigInt::from(2));
+    let two = Q::from(2);
     for (k, &t) in terms.iter().enumerate() {
         let Some(q) = as_imaginary_pi_multiple(arena, t) else {
             continue;
@@ -730,12 +732,12 @@ fn ln_of_exp(arena: &mut Arena, y: ExprId) -> Option<ExprId> {
     let im = eval(arena, parts.im);
     let turns = if let Some(q) = as_pi_multiple(arena, im) {
         // q − r for the r ∈ (−1, 1] with q ≡ r (mod 2), in units of 2π.
-        let two = Ratio::from_integer(BigInt::from(2));
-        let shifted = mod_positive(&(q.clone() + Ratio::one()), &two);
+        let two = Rational::from(2);
+        let shifted = mod_positive(&(q.clone() + Rational::one()), &two);
         let r = if shifted.is_zero() {
-            Ratio::one()
+            Rational::one()
         } else {
-            shifted - Ratio::one()
+            shifted - Rational::one()
         };
         (q - r) / two
     } else {
@@ -748,12 +750,12 @@ fn ln_of_exp(arena: &mut Arena, y: ExprId) -> Option<ExprId> {
         if (v - k * tau).abs() >= std::f64::consts::PI * (1.0 - 1e-9) {
             return None;
         }
-        Ratio::from_integer(BigInt::from(k as i64))
+        Rational::from(k as i64)
     };
     if turns.is_zero() {
         return Some(y);
     }
-    let shift = pi_times(arena, turns * Ratio::from_integer(BigInt::from(-2)));
+    let shift = pi_times(arena, turns * Rational::from(-2));
     let i_shift = arena.mul(&[arena.i_unit, shift]);
     Some(arena.add(&[y, i_shift]))
 }
@@ -784,14 +786,14 @@ fn ln_of_special_complex(arena: &mut Arena, z: ExprId) -> Option<ExprId> {
     let im_sign = crate::poly::algebraic::sign_checked(arena, im)?;
     // `q·π`, the angle of `|b|/|a|` in [0, π/2].
     let (re_sign, q) = if arena.is_zero_structural(re) {
-        (0, Ratio::new(BigInt::from(1), BigInt::from(2)))
+        (0, Rational::from_parts(Integer::from(1), Integer::from(2)))
     } else {
         let re_sign = crate::poly::algebraic::sign_checked(arena, re)?;
         let ratio = arena.div(im, re);
         let ratio = eval(arena, ratio);
         let q = match arena.as_num(ratio) {
             // Niven: a rational tangent of a rational multiple of π is 0 or ±1.
-            Some(r) if r.abs().is_one() => Ratio::new(BigInt::from(1), BigInt::from(4)),
+            Some(r) if r.abs().is_one() => Rational::from_parts(Integer::from(1), Integer::from(4)),
             Some(_) => return None,
             None => special_angle_of(arena, ratio, SpecialTable::Tan)?.1,
         };
@@ -800,7 +802,7 @@ fn ln_of_special_complex(arena: &mut Arena, z: ExprId) -> Option<ExprId> {
     if im_sign == 0 || (re_sign != 0 && q.is_zero()) {
         return None;
     }
-    let pi_q = if re_sign >= 0 { q } else { Ratio::one() - q };
+    let pi_q = if re_sign >= 0 { q } else { Rational::one() - q };
     let arg = if im_sign > 0 { pi_q } else { -pi_q };
     let i_arg = {
         let t = pi_times(arena, arg);
@@ -872,7 +874,7 @@ pub(super) fn eval_pow_root(arena: &mut Arena, base: ExprId, exp: ExprId) -> Opt
     // `2*(-1)**(1/3)`).  Before 0.23 odd roots of negative integers folded to
     // the real root (∛(−8) → −2) while `evalf` took the principal one; the
     // real root is `Ex::real_root`.
-    if base_r.is_negative() && base_r != -Ratio::from_integer(BigInt::from(1)) {
+    if base_r.is_negative() && base_r != -Rational::from(1) {
         let abs_r = -base_r;
         // Before 0.29 `r^(1/k)` was built and handed to a fresh `eval`
         // pass, which extracted its radical again (through this function).
@@ -931,7 +933,7 @@ fn negative_constant_power(arena: &mut Arena, w: ExprId, exp: ExprId) -> Option<
     let negative = match arena.node(w) {
         ExprNode::Mul(cs) => {
             cs.first()
-                .is_some_and(|&c| arena.as_num(c).is_some_and(Signed::is_negative))
+                .is_some_and(|&c| arena.as_num(c).is_some_and(Rational::is_negative))
                 && cache.query(arena, w, Props::NEGATIVE) == Some(true)
                 && cache.query(arena, w, Props::FINITE) == Some(true)
         }
@@ -987,7 +989,7 @@ fn positive_root(arena: &mut Arena, r: &Q, exp: ExprId, n: u32) -> Option<ExprId
     if !md.is_one() {
         return None;
     }
-    Some(arena.num_ratio(Ratio::new(kn, kd)))
+    Some(arena.num_ratio(Rational::from_parts(kn, kd)))
 }
 
 /// Evaluate `abs(inner)` for known numeric values.
@@ -1090,7 +1092,6 @@ fn is_arithmetic_constant(arena: &Arena, id: ExprId) -> bool {
 /// evaluation, which the exact zero tests also try, see [`Difference`]).
 pub(super) fn eval_sign(arena: &mut Arena, inner: ExprId, original: ExprId) -> Option<ExprId> {
     if let Some(r) = arena.as_num(inner) {
-        use num_traits::{Signed, Zero};
         if r.is_positive() {
             return Some(arena.one);
         }
@@ -1270,12 +1271,12 @@ pub(super) fn eval_asin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     }
     // asin(1/2) = π/6
     if let Some(r) = arena.as_num(inner) {
-        let half = Ratio::new(1.into(), 2.into());
+        let half = Rational::from_parts(1.into(), 2.into());
         if *r == half {
             let sixth = arena.rational(1, 6);
             return Some(arena.mul(&[sixth, arena.pi]));
         }
-        let neg_half = Ratio::new((-1).into(), 2.into());
+        let neg_half = Rational::from_parts((-1).into(), 2.into());
         if *r == neg_half {
             let neg_sixth = arena.rational(-1, 6);
             return Some(arena.mul(&[neg_sixth, arena.pi]));
@@ -1292,7 +1293,7 @@ pub(super) fn eval_asin(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     }
     // asin(v) = π/2 − acos(v) = s·(1/2 − q)·π for |v| = cos(qπ).
     if let Some((s, q)) = special_angle_of(arena, inner, SpecialTable::Cos) {
-        let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+        let half = Rational::from_parts(Integer::from(1), Integer::from(2));
         return Some(pi_times(arena, (half - q) * s));
     }
     let pos = negated_constant(arena, inner)?;
@@ -1314,12 +1315,12 @@ pub(super) fn eval_acos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     } // acos(-1) = π
     // acos(1/2) = π/3
     if let Some(r) = arena.as_num(inner) {
-        let half = Ratio::new(1.into(), 2.into());
+        let half = Rational::from_parts(1.into(), 2.into());
         if *r == half {
             let third = arena.rational(1, 3);
             return Some(arena.mul(&[third, arena.pi]));
         }
-        let neg_half = Ratio::new((-1).into(), 2.into());
+        let neg_half = Rational::from_parts((-1).into(), 2.into());
         if *r == neg_half {
             // acos(-1/2) = 2π/3
             let two_thirds = arena.rational(2, 3);
@@ -1340,7 +1341,11 @@ pub(super) fn eval_acos(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     }
     // acos(±cos(qπ)) = qπ or (1 − q)π (principal range [0, π]).
     if let Some((s, q)) = special_angle_of(arena, inner, SpecialTable::Cos) {
-        let angle = if s.is_negative() { Ratio::one() - q } else { q };
+        let angle = if s.is_negative() {
+            Rational::one() - q
+        } else {
+            q
+        };
         return Some(pi_times(arena, angle));
     }
     // acos(−u) = π − acos(u) on all of ℂ, used when acos(u) folds (SymPy's
@@ -1386,14 +1391,14 @@ pub(super) fn reciprocal_at_zero(
             if k.is_zero() {
                 return None;
             }
-            let inv = k.recip();
+            let inv = k.inverse();
             c_factors.push(arena.num_ratio(inv));
             continue;
         }
         let ExprNode::Pow(b, m) = *arena.node(f) else {
             return None;
         };
-        if !arena.as_num(m).is_some_and(Signed::is_negative) {
+        if !arena.as_num(m).is_some_and(Rational::is_negative) {
             return None;
         }
         let b = cache.get(&b).copied().unwrap_or(b);
@@ -1503,15 +1508,15 @@ fn inverse_of_trig_at_pi_multiple(
     };
     let q = as_pi_multiple(arena, u)?;
     let q = if cot {
-        Ratio::new(BigInt::from(1), BigInt::from(2)) - q
+        Rational::from_parts(Integer::from(1), Integer::from(2)) - q
     } else {
         q
     };
     let one = Q::one();
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
     // asin(sin(qπ)) in [−π/2, π/2] and acos(cos(qπ)) in [0, π], in units of π.
     let asin_of_sin = |q: &Q| {
-        let mut r = mod_positive(q, &Ratio::from_integer(BigInt::from(2)));
+        let mut r = mod_positive(q, &Rational::from(2));
         if r > one {
             r = &one - r;
         }
@@ -1523,7 +1528,7 @@ fn inverse_of_trig_at_pi_multiple(
         r
     };
     let acos_of_cos = |q: &Q| {
-        let two = Ratio::from_integer(BigInt::from(2));
+        let two = Rational::from(2);
         let r = mod_positive(q, &two);
         if r > one { two - r } else { r }
     };
@@ -1669,7 +1674,7 @@ fn is_square_root_tower(arena: &Arena, id: ExprId) -> bool {
             ExprNode::Pow(b, e) => {
                 match arena.as_num(*e) {
                     Some(q) if q.is_integer() => {}
-                    Some(q) if *q.denom() == BigInt::from(2) => irrational = true,
+                    Some(q) if *q.denom() == 2 => irrational = true,
                     _ => return false,
                 }
                 stack.push(*b);
@@ -1717,14 +1722,14 @@ fn special_angle_of(arena: &mut Arena, v: ExprId, table: SpecialTable) -> Option
     if (steps - r).abs() > 1e-6 {
         return None;
     }
-    let q = Ratio::new(BigInt::from(r as i64), BigInt::from(SPECIAL_LCM));
+    let q = Rational::from_parts(Integer::from(r as i64), Integer::from(SPECIAL_LCM));
     let entries = match table {
         SpecialTable::Cos => SPECIAL_COS,
         SpecialTable::Tan => SPECIAL_TAN,
     };
     let entry = entries
         .iter()
-        .find(|e| Ratio::new(BigInt::from(e.k), BigInt::from(e.n)) == q)?;
+        .find(|e| Rational::from_parts(Integer::from(e.k), Integer::from(e.n)) == q)?;
     let abs_v = if x < 0.0 {
         let neg = arena.neg(v);
         eval(arena, neg)
@@ -1738,7 +1743,11 @@ fn special_angle_of(arena: &mut Arena, v: ExprId, table: SpecialTable) -> Option
             return None;
         }
     }
-    let s: Q = if x < 0.0 { -Ratio::one() } else { Ratio::one() };
+    let s: Q = if x < 0.0 {
+        -Rational::one()
+    } else {
+        Rational::one()
+    };
     Some((s, q))
 }
 
@@ -1898,7 +1907,7 @@ fn eval_atan2_infinite(arena: &mut Arena, y: ExprId, x: ExprId) -> Option<ExprId
     } else {
         arena.sign_of_real_constant(finite)?
     };
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
     let angle: Q = match (y_inf, x_inf) {
         (_, Some(value_class::Sign::Positive)) => Q::zero(),
         (_, Some(value_class::Sign::Negative)) if sign == Ordering::Less => -Q::one(),
@@ -1937,11 +1946,11 @@ fn eval_atan2_special(arena: &mut Arena, y: ExprId, x: ExprId) -> Option<ExprId>
     };
     let sy = sign_of(arena, y)?;
     let sx = sign_of(arena, x)?;
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
     let angle: Q = match (sy, sx) {
         (0, 0) => return None,
-        (0, 1) => Ratio::zero(),
-        (0, _) => Ratio::one(),
+        (0, 1) => Rational::zero(),
+        (0, _) => Rational::one(),
         (1, 0) => half,
         (_, 0) => -half,
         _ => {
@@ -1951,8 +1960,8 @@ fn eval_atan2_special(arena: &mut Arena, y: ExprId, x: ExprId) -> Option<ExprId>
             let q = as_pi_multiple(arena, a)?;
             match (sy, sx) {
                 (_, 1) => q,
-                (1, _) => q + Ratio::one(),
-                _ => q - Ratio::one(),
+                (1, _) => q + Rational::one(),
+                _ => q - Rational::one(),
             }
         }
     };
@@ -2095,7 +2104,7 @@ pub(super) fn eval_acosh(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         // in [−1, 1]; anything else is left alone.
         let v = eval_acos(arena, inner)?;
         let q = as_pi_multiple(arena, v)?;
-        if q.is_negative() || q > Ratio::one() {
+        if q.is_negative() || q > Rational::one() {
             return None;
         }
         return Some(arena.mul(&[arena.i_unit, v]));

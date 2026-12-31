@@ -3,7 +3,7 @@
 //! piecewise inputs through the Laplace, Fourier, Z and Mellin transforms.
 //! Each test says what was wrong before and cites its oracle.
 
-use symplex::num_complex::Complex64;
+use symplex::num::Complex64;
 use symplex::polysys::solve_system_ex;
 use symplex::prelude::*;
 

@@ -2,8 +2,8 @@
 //! Cardano for cubics and SymPy's `roots_quartic` (Ferrari / Descartes–
 //! Euler) for quartics, exact in `K`.
 
-use num_complex::Complex64;
 use std::f64::consts::SQRT_2;
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 /// Each of `got` is within `1e-13` of a distinct member of `want`.

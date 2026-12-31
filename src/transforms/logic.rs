@@ -2092,10 +2092,7 @@ fn without_identity_equations(arena: &mut Arena, root: ExprId) -> Option<ExprId>
                 let expanded = crate::transforms::eval::eval(arena, expanded);
                 if !arena.is_zero_structural(expanded) {
                     id
-                } else if arena
-                    .as_num(den)
-                    .is_some_and(|q| !num_traits::Zero::is_zero(q))
-                {
+                } else if arena.as_num(den).is_some_and(|q| !q.is_zero()) {
                     if equation {
                         arena.bool_true
                     } else {

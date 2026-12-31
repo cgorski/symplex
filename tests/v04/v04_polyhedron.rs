@@ -7,7 +7,6 @@
 //! with `linter.style.longLine` enabled and no errors or warnings; the
 //! emitter must reproduce it byte for byte.
 
-use num_traits::Signed;
 use symplex::certificates::{
     ParamBound, PolyhedronCertificate, PolyhedronLeanNames, PolyhedronOpts, PolyhedronOutcome,
     PolyhedronUnknown, prove_nonnegative_on_polyhedron, prove_polyhedron_empty,
@@ -215,7 +214,7 @@ fn refutation_points_are_exact_and_inside_the_set() {
             let subs = |e: &Ex| {
                 let mut e = e.clone();
                 for (v, val) in &point {
-                    e = e.subs(v, &ctx.from_ratio(val.clone()));
+                    e = e.subs(v, &ctx.from_rational(val.clone()));
                 }
                 e.eval().as_rational().unwrap()
             };

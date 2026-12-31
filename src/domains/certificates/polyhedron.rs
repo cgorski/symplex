@@ -36,9 +36,6 @@ use std::fmt;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::context::Context;
 use crate::api::eq::Equation;
 use crate::api::expr::Ex;
@@ -51,6 +48,7 @@ use crate::domains::certificates::serial::{
 };
 use crate::domains::certificates::{Certificate, Outcome};
 use crate::domains::linprog::{BudgetHit, LpMeter, LpProblem, LpStatus, Q, Stop};
+use crate::num::Rational;
 use crate::output::lean::{
     Block, LeanOpts, MATHLIB_LINE_WIDTH, Proof, Tactic, lean_ident, wrap_lean,
 };
@@ -721,7 +719,7 @@ impl PolyhedronCertificate {
         if let Some(atom) = self.lambda_atom() {
             for (a, c) in self.lambda.iter().enumerate().skip(1) {
                 if !c.is_zero() {
-                    acc += ctx.from_ratio(c.clone()) * atom.powi(a as i64);
+                    acc += ctx.from_rational(c.clone()) * atom.powi(a as i64);
                 }
             }
         }
@@ -809,7 +807,7 @@ impl PolyhedronCertificate {
         let ctx = self.goal.context();
         let mut rhs = ctx.zero();
         for t in &self.terms {
-            rhs += ctx.from_ratio(t.weight.clone()) * self.product_expr(t);
+            rhs += ctx.from_rational(t.weight.clone()) * self.product_expr(t);
         }
         Equation::new(self.lambda() * self.goal.to_ex(), rhs)
     }
@@ -820,7 +818,7 @@ impl PolyhedronCertificate {
     pub fn verify(&self) -> bool {
         if not_real(self.goal.gens()).is_some()
             || self.lambda.first().is_none_or(|c| !c.is_one())
-            || self.lambda.iter().any(Signed::is_negative)
+            || self.lambda.iter().any(Rational::is_negative)
             || self.terms.iter().any(|t| !t.weight.is_positive())
         {
             return false;
@@ -834,7 +832,7 @@ impl PolyhedronCertificate {
             let Ok(p) = self.product_poly(t) else {
                 return false;
             };
-            let Ok(scaled) = p.scale(&ctx.from_ratio(t.weight.clone())) else {
+            let Ok(scaled) = p.scale(&ctx.from_rational(t.weight.clone())) else {
                 return false;
             };
             let Ok(sum) = acc.add(&scaled) else {
@@ -1526,7 +1524,7 @@ impl PolyhedronProver {
         let mut push = |t: PolyhedronTerm, p: Poly, c: u32| {
             labels.push(t);
             columns.push(p);
-            cost.push(Q::from_integer(BigInt::from(c)));
+            cost.push(Q::from(c));
         };
         for (k, h) in self.hyps.iter().enumerate() {
             for (a, b) in self.multipliers(degree) {
@@ -1834,7 +1832,7 @@ impl PolyhedronProver {
         };
         let mut cost = stage.cost.clone();
         for a in 1..=lambda_cols.len() {
-            cost.push(Q::from_integer(BigInt::from(1 + 20 * a as u32)));
+            cost.push(Q::from(1 + 20 * a as u32));
         }
 
         // Monomial rows.
@@ -1886,7 +1884,7 @@ impl PolyhedronProver {
             .collect();
         let mut lambda: Vec<Q> = vec![Q::one()];
         lambda.extend(sol.x[n_basis..].iter().cloned());
-        while lambda.len() > 1 && lambda.last().is_some_and(Zero::is_zero) {
+        while lambda.len() > 1 && lambda.last().is_some_and(Rational::is_zero) {
             lambda.pop();
         }
         let cert = PolyhedronCertificate {
@@ -2048,11 +2046,9 @@ fn refute(
     let n = if param.is_some() { width - 1 } else { width };
     let samples: Vec<Option<Q>> = match param {
         Some((_, lo)) => {
-            let mut s: Vec<Q> = (0..=6)
-                .map(|k| lo + Q::from_integer(BigInt::from(k)))
-                .collect();
+            let mut s: Vec<Q> = (0..=6).map(|k| lo + Q::from(k)).collect();
             for big in [10i64, 100, 1000] {
-                s.push(lo + Q::from_integer(BigInt::from(big)));
+                s.push(lo + Q::from(big));
             }
             s.into_iter().map(Some).collect()
         }
@@ -2091,7 +2087,7 @@ fn refute(
             }
             continue;
         }
-        let bound = Q::from_integer(BigInt::from(1_000_000));
+        let bound = Q::from(1_000_000);
         let mut lp = LpProblem::minimize(gc.clone());
         for i in 0..n {
             lp = lp.bounds(i, Bounds::closed(-bound.clone(), bound.clone()));

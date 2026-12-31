@@ -52,8 +52,6 @@
 
 use std::f64::consts::{LN_2, PI, SQRT_2};
 
-use num_traits::{One, Signed, Zero};
-
 use super::common::{
     check_confidence, check_unit_open, chi_squared_sf, ex, f_sf, f_sf_rational, invalid, qi, qu,
 };
@@ -2259,7 +2257,7 @@ pub struct PairwiseComparison {
 /// let pairs = tukey_hsd(&ctx, &g, 0.95)?;
 /// assert_eq!((pairs[0].i, pairs[0].j), (0, 1));
 /// assert_eq!(pairs[0].diff, qi(-4));
-/// assert_eq!(pairs[0].se, ctx.from_ratio(q(34, 45)).sqrt());
+/// assert_eq!(pairs[0].se, ctx.from_rational(q(34, 45)).sqrt());
 /// assert!((pairs[0].p_adj - 0.013_913_287_267_276_697).abs() < 1e-7);
 /// assert!((pairs[0].ci.lower - -7.192_999).abs() < 1e-5);
 /// # Ok::<(), SymplexError>(())
@@ -2318,7 +2316,8 @@ pub fn tukey_hsd(
     for i in 0..k {
         for j in i + 1..k {
             let diff = &means[i] - &means[j];
-            let var = &mse / qi(2) * (qu(groups[i].len()).recip() + qu(groups[j].len()).recip());
+            let var =
+                &mse / qi(2) * (qu(groups[i].len()).inverse() + qu(groups[j].len()).inverse());
             let se = ex(ctx, &var).sqrt();
             let statistic = ex(ctx, &diff.abs()) / &se;
             // Roots of the exact rationals: `var` is the square of the

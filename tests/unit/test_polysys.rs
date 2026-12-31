@@ -1,25 +1,23 @@
 //! Integration tests for polynomial system solving (`polysys`) and
 //! 2-DOF planar inverse kinematics (`robotics::inverse_kinematics_2dof`).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Zero;
 use symplex::multipoly::{GrevLex, MultiPoly};
+use symplex::num::{Integer, Rational};
 use symplex::polysys::solve_polynomial_system;
 use symplex::robotics::inverse_kinematics_2dof;
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 
-fn rat(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn rat(n: i64) -> Rational {
+    Rational::from(n)
 }
 
-fn ratio(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn ratio(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 /// Sort a solution set so that comparisons are order-independent.
-fn sorted(mut sols: Vec<Vec<Ratio<BigInt>>>) -> Vec<Vec<Ratio<BigInt>>> {
+fn sorted(mut sols: Vec<Vec<Rational>>) -> Vec<Vec<Rational>> {
     // Each individual solution vector is already ordered by variable index,
     // so we only sort the outer vec.
     sols.sort_by(|a, b| {
@@ -35,7 +33,7 @@ fn sorted(mut sols: Vec<Vec<Ratio<BigInt>>>) -> Vec<Vec<Ratio<BigInt>>> {
 }
 
 /// Verify that `point` is a common root of all `polys` (each evaluates to 0).
-fn verify_solution(polys: &[MultiPoly<GrevLex>], point: &[Ratio<BigInt>]) {
+fn verify_solution(polys: &[MultiPoly<GrevLex>], point: &[Rational]) {
     for (i, p) in polys.iter().enumerate() {
         let val = p.eval(point).unwrap();
         assert!(

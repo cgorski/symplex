@@ -21,6 +21,7 @@
 //! never floats converted with `limit_denominator`.
 
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::estimation::{
     IntervalMethod, confidence_interval_mean_z, confidence_interval_mean_z_exact,
@@ -48,12 +49,12 @@ fn clamp01(x: f64) -> f64 {
 struct Triple {
     k: usize,
     n: usize,
-    conf: Q,
+    conf: Rational,
     conf_f64: f64,
 }
 
 fn triples() -> Vec<Triple> {
-    let t = |k, n, conf: Q, conf_f64| Triple {
+    let t = |k, n, conf: Rational, conf_f64| Triple {
         k,
         n,
         conf,
@@ -575,14 +576,14 @@ fn mean_z_exact_matches_scipy_norm_interval() {
 #[test]
 fn mean_z_exact_matches_f64_function() {
     let ctx = Context::new();
-    let cases: [(&[i64], Q, Q, f64); 4] = [
+    let cases: [(&[i64], Rational, Rational, f64); 4] = [
         (&[1, 2, 3], qi(2), q(95, 100), 0.95),
         (&[5, 7, 8, 9, 10, 12], q(3, 2), q(99, 100), 0.99),
         (&[-4, 0, 4, 8], q(1, 3), q(9, 10), 0.9),
         (&[7], qi(1), q(999, 1000), 0.999),
     ];
     for (data, sigma, conf, conf_f64) in cases {
-        let data: Vec<Q> = data.iter().map(|&x| qi(x)).collect();
+        let data: Vec<Rational> = data.iter().map(|&x| qi(x)).collect();
         let exact = confidence_interval_mean_z_exact(&ctx, &data, &sigma, &conf).unwrap();
         let f = confidence_interval_mean_z(&data, &sigma, conf_f64).unwrap();
         close(ev(&exact.lower), f.lower, 1e-12);

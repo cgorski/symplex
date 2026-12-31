@@ -4,6 +4,7 @@
 //! reference value cites its oracle: mpmath 1.3 at 50 digits (`polyroots`,
 //! `eig`), numpy 2 for the multisets.
 
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 fn p(ctx: &Context, s: &str) -> Ex {
@@ -23,7 +24,7 @@ fn matrix(ctx: &Context, rows: &[&[&str]]) -> Matrix {
 /// Every value of `want` is matched by one of `got` (as multisets) to
 /// `1e-10` relative.
 fn same_values(got: &[Ex], want: &[(f64, f64)], what: &str) {
-    let mut z: Vec<num_complex::Complex64> = got
+    let mut z: Vec<Complex64> = got
         .iter()
         .map(|e| {
             e.eval_complex64()
@@ -32,7 +33,7 @@ fn same_values(got: &[Ex], want: &[(f64, f64)], what: &str) {
         .collect();
     assert_eq!(z.len(), want.len(), "{what}: {z:?}");
     for &(re, im) in want {
-        let w = num_complex::Complex64::new(re, im);
+        let w = Complex64::new(re, im);
         let k = (0..z.len())
             .min_by(|&a, &b| (z[a] - w).norm().total_cmp(&(z[b] - w).norm()))
             .unwrap();

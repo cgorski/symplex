@@ -3,7 +3,7 @@
 //! integer partitions (counting and enumeration).
 //!
 //! **Unified API** — every function accepts arbitrary-precision integers via
-//! `impl Into<BigInt>`.  Returns `Option<BigInt>` where `None` means the
+//! `impl Into<Integer>`.  Returns `Option<Integer>` where `None` means the
 //! input doesn't fit in a machine-sized integer, or that the exact result
 //! would have more than [`MAX_RESULT_BITS`] bits (half a gigabyte), which
 //! is decided from a proven lower bound on its size — such a value cannot
@@ -21,27 +21,25 @@
 //!
 //! ```
 //! use symplex::combinatorics::{stirling2, stirling1, multinomial, partition_count};
-//! use num_bigint::BigInt;
+//! use symplex::num::Integer;
 //!
 //! // Stirling number of the second kind: S(4, 2) = 7
-//! assert_eq!(stirling2(4, 2), Some(BigInt::from(7)));
+//! assert_eq!(stirling2(4, 2), Some(Integer::from(7)));
 //!
 //! // Stirling number of the first kind (signed): s(4, 1) = -6
-//! assert_eq!(stirling1(4, 1), Some(BigInt::from(-6)));
+//! assert_eq!(stirling1(4, 1), Some(Integer::from(-6)));
 //!
 //! // Multinomial coefficient: 6! / (2! * 3! * 1!) = 60
-//! assert_eq!(multinomial(6, &[2, 3, 1]), Some(BigInt::from(60)));
+//! assert_eq!(multinomial(6, &[2, 3, 1]), Some(Integer::from(60)));
 //!
 //! // Number of integer partitions: p(5) = 7
-//! assert_eq!(partition_count(5), Some(BigInt::from(7)));
+//! assert_eq!(partition_count(5), Some(Integer::from(7)));
 //! ```
-
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 
 // The integer kernels live in `base` so that every layer can use them;
 // this module is their public home.
 pub use crate::base::combinatorics::{binomial, factorial, multinomial};
+use crate::num::Integer;
 
 /// Largest result, in bits, that the functions of this module compute
 /// (`2³²` bits, 512 MiB); beyond it they return `None`.  The test is made
@@ -102,18 +100,18 @@ const MAX_TRIANGLE_CELLS: u64 = 1 << 32;
 ///
 /// ```
 /// use symplex::combinatorics::stirling2;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(stirling2(0, 0), Some(BigInt::from(1)));
-/// assert_eq!(stirling2(4, 2), Some(BigInt::from(7)));
-/// assert_eq!(stirling2(5, 3), Some(BigInt::from(25)));
+/// assert_eq!(stirling2(0, 0), Some(Integer::from(1)));
+/// assert_eq!(stirling2(4, 2), Some(Integer::from(7)));
+/// assert_eq!(stirling2(5, 3), Some(Integer::from(25)));
 /// assert_eq!(stirling2(u64::MAX, 2), None); // 2⁶³ bits
 /// ```
-pub fn stirling2(n: impl Into<BigInt>, k: impl Into<BigInt>) -> Option<BigInt> {
+pub fn stirling2(n: impl Into<Integer>, k: impl Into<Integer>) -> Option<Integer> {
     let n = n.into();
     let k = k.into();
     if n.is_negative() || k.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     let n: u64 = n.try_into().ok()?;
     let k: u64 = k.try_into().ok()?;
@@ -123,29 +121,29 @@ pub fn stirling2(n: impl Into<BigInt>, k: impl Into<BigInt>) -> Option<BigInt> {
     stirling2_u64(n, k)
 }
 
-fn stirling2_u64(n: u64, k: u64) -> Option<BigInt> {
+fn stirling2_u64(n: u64, k: u64) -> Option<Integer> {
     // Base cases
     if k > n {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if n == 0 && k == 0 {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     if k == 0 || n == 0 {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
 
     // Fast paths (closed-form, O(1) or O(n) — work for any u64 n)
     if k == 1 || k == n {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     if k == 2 {
         // S(n, 2) = 2^(n-1) - 1
-        return Some((BigInt::one() << (n - 1) as usize) - BigInt::one());
+        return Some((Integer::one() << (n - 1) as usize) - Integer::one());
     }
     if k == n - 1 {
         // S(n, n-1) = C(n, 2) = n*(n-1)/2
-        return Some(BigInt::from(n) * BigInt::from(n - 1) / BigInt::from(2));
+        return Some(Integer::from(n) * Integer::from(n - 1) / Integer::from(2));
     }
 
     // General case: S(n, k) = (1/k!)·Σⱼ (−1)^(k−j)·C(k, j)·jⁿ (DLMF
@@ -161,13 +159,13 @@ fn stirling2_u64(n: u64, k: u64) -> Option<BigInt> {
     if too_large(n as f64 * (k as f64).log2()) {
         return stirling2_by_rows(n, k);
     }
-    let mut sum = BigInt::zero();
-    let mut binom = BigInt::one(); // C(k, j)
+    let mut sum = Integer::zero();
+    let mut binom = Integer::one(); // C(k, j)
     for j in 0..=k {
         if j > 0 {
-            binom = binom * BigInt::from(k - j + 1) / BigInt::from(j);
+            binom = binom * Integer::from(k - j + 1) / Integer::from(j);
         }
-        let term = &binom * BigInt::from(j).pow(exponent);
+        let term = &binom * Integer::from(j).pow(exponent);
         if (k - j).is_multiple_of(2) {
             sum += term;
         } else {
@@ -179,21 +177,21 @@ fn stirling2_u64(n: u64, k: u64) -> Option<BigInt> {
 
 /// `S(n, k)` from the triangle `S(i, j) = j·S(i−1, j) + S(i−1, j−1)`, row
 /// by row (`O(n·k)` additions); `None` beyond [`MAX_TRIANGLE_CELLS`].
-fn stirling2_by_rows(n: u64, k: u64) -> Option<BigInt> {
+fn stirling2_by_rows(n: u64, k: u64) -> Option<Integer> {
     if n.checked_mul(k)? > MAX_TRIANGLE_CELLS {
         return None;
     }
     let n = usize::try_from(n).ok()?;
     let k = crate::base::cast::bounded_len(k, crate::base::cast::MAX_TERMS)?;
 
-    let mut prev = vec![BigInt::zero(); k + 1];
-    prev[0] = BigInt::one(); // S(0, 0) = 1
+    let mut prev = vec![Integer::zero(); k + 1];
+    prev[0] = Integer::one(); // S(0, 0) = 1
 
     for i in 1..=n {
-        let mut curr = vec![BigInt::zero(); k + 1];
+        let mut curr = vec![Integer::zero(); k + 1];
         for j in 1..=k.min(i) {
             // S(i, j) = j * S(i-1, j) + S(i-1, j-1)
-            curr[j] = BigInt::from(j as u64) * &prev[j] + &prev[j - 1];
+            curr[j] = Integer::from(j as u64) * &prev[j] + &prev[j - 1];
         }
         prev = curr;
     }
@@ -226,18 +224,18 @@ fn stirling2_by_rows(n: u64, k: u64) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::combinatorics::stirling1;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(stirling1(0, 0), Some(BigInt::from(1)));
-/// assert_eq!(stirling1(3, 1), Some(BigInt::from(2)));
-/// assert_eq!(stirling1(4, 1), Some(BigInt::from(-6)));
+/// assert_eq!(stirling1(0, 0), Some(Integer::from(1)));
+/// assert_eq!(stirling1(3, 1), Some(Integer::from(2)));
+/// assert_eq!(stirling1(4, 1), Some(Integer::from(-6)));
 /// assert_eq!(stirling1(u64::MAX, 1), None); // (2⁶⁴ − 2)!
 /// ```
-pub fn stirling1(n: impl Into<BigInt>, k: impl Into<BigInt>) -> Option<BigInt> {
+pub fn stirling1(n: impl Into<Integer>, k: impl Into<Integer>) -> Option<Integer> {
     let n = n.into();
     let k = k.into();
     if n.is_negative() || k.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     let n: u64 = n.try_into().ok()?;
     let k: u64 = k.try_into().ok()?;
@@ -253,25 +251,25 @@ pub fn stirling1(n: impl Into<BigInt>, k: impl Into<BigInt>) -> Option<BigInt> {
     stirling1_u64(n, k)
 }
 
-fn stirling1_u64(n: u64, k: u64) -> Option<BigInt> {
+fn stirling1_u64(n: u64, k: u64) -> Option<Integer> {
     // Base cases
     if k > n {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if n == 0 && k == 0 {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     if k == 0 || n == 0 {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
 
     // Fast paths (closed-form — work for any u64 n)
     if k == n {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     if k == n - 1 {
         // s(n, n-1) = -C(n, 2) = -n*(n-1)/2
-        return Some(-(BigInt::from(n) * BigInt::from(n - 1) / BigInt::from(2)));
+        return Some(-(Integer::from(n) * Integer::from(n - 1) / Integer::from(2)));
     }
     if k == 1 {
         // s(n, 1) = (-1)^{n-1} * (n-1)!, by binary splitting (up to 0.39 a
@@ -310,14 +308,14 @@ fn stirling1_u64(n: u64, k: u64) -> Option<BigInt> {
     let n = usize::try_from(n).ok()?;
     let k = crate::base::cast::bounded_len(k, crate::base::cast::MAX_TERMS)?;
 
-    let mut prev = vec![BigInt::zero(); k + 1];
-    prev[0] = BigInt::one(); // s(0, 0) = 1
+    let mut prev = vec![Integer::zero(); k + 1];
+    prev[0] = Integer::one(); // s(0, 0) = 1
 
     for i in 1..=n {
-        let mut curr = vec![BigInt::zero(); k + 1];
+        let mut curr = vec![Integer::zero(); k + 1];
         for j in 1..=k.min(i) {
             // s(i, j) = -(i-1) * s(i-1, j) + s(i-1, j-1)
-            curr[j] = -BigInt::from((i - 1) as u64) * &prev[j] + &prev[j - 1];
+            curr[j] = -Integer::from((i - 1) as u64) * &prev[j] + &prev[j - 1];
         }
         prev = curr;
     }
@@ -332,16 +330,16 @@ const STIRLING1_PRODUCT_MAX_K: u64 = 64;
 
 /// The coefficients of `x⁰, …, xᵈ` (lowest first) of `∏_{i=lo}^{hi} (x − i)`,
 /// by halves (depth `log₂(hi − lo)`).
-fn falling_product_low(lo: u64, hi: u64, d: usize) -> Vec<BigInt> {
+fn falling_product_low(lo: u64, hi: u64, d: usize) -> Vec<Integer> {
     const LEAF: u64 = 16;
     if hi < lo {
-        return vec![BigInt::one()];
+        return vec![Integer::one()];
     }
     if hi - lo < LEAF {
-        let mut c = vec![BigInt::one()];
+        let mut c = vec![Integer::one()];
         for i in lo..=hi {
             // c · (x − i), cut at degree d
-            let mut next = vec![BigInt::zero(); (c.len() + 1).min(d + 1)];
+            let mut next = vec![Integer::zero(); (c.len() + 1).min(d + 1)];
             for (j, cj) in c.iter().enumerate() {
                 next[j] -= cj * i;
                 if j < d {
@@ -355,7 +353,7 @@ fn falling_product_low(lo: u64, hi: u64, d: usize) -> Vec<BigInt> {
     let mid = lo + (hi - lo) / 2;
     let a = falling_product_low(lo, mid, d);
     let b = falling_product_low(mid + 1, hi, d);
-    let mut out = vec![BigInt::zero(); (a.len() + b.len() - 1).min(d + 1)];
+    let mut out = vec![Integer::zero(); (a.len() + b.len() - 1).min(d + 1)];
     for (i, ai) in a.iter().enumerate() {
         for (j, bj) in b.iter().enumerate().take(d + 1 - i.min(d + 1)) {
             out[i + j] += ai * bj;
@@ -387,19 +385,19 @@ fn falling_product_low(lo: u64, hi: u64, d: usize) -> Vec<BigInt> {
 ///
 /// ```
 /// use symplex::combinatorics::partition_count;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(partition_count(0), Some(BigInt::from(1)));
-/// assert_eq!(partition_count(5), Some(BigInt::from(7)));
-/// assert_eq!(partition_count(10), Some(BigInt::from(42)));
+/// assert_eq!(partition_count(0), Some(Integer::from(1)));
+/// assert_eq!(partition_count(5), Some(Integer::from(7)));
+/// assert_eq!(partition_count(10), Some(Integer::from(42)));
 /// ```
-pub fn partition_count(n: impl Into<BigInt>) -> Option<BigInt> {
+pub fn partition_count(n: impl Into<Integer>) -> Option<Integer> {
     let n = n.into();
     if n.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if n.is_zero() {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     let n: usize = n.try_into().ok()?;
     // log₂ p(n) < π·√(2n/3)/ln 2 (Hardy–Ramanujan), so the table holds
@@ -413,13 +411,13 @@ pub fn partition_count(n: impl Into<BigInt>) -> Option<BigInt> {
     Some(partition_count_usize(n))
 }
 
-fn partition_count_usize(n: usize) -> BigInt {
+fn partition_count_usize(n: usize) -> Integer {
     // Build table bottom-up using Euler's pentagonal recurrence.
     // p(n) = Σ_{k=1,2,3,...} (-1)^{k+1} * [p(n - g1(k)) + p(n - g2(k))]
     // where g1(k) = k*(3k-1)/2 and g2(k) = k*(3k+1)/2 are the
     // generalized pentagonal numbers.
-    let mut table = vec![BigInt::zero(); n + 1];
-    table[0] = BigInt::one();
+    let mut table = vec![Integer::zero(); n + 1];
+    table[0] = Integer::one();
 
     for i in 1..=n {
         // Use i128 for pentagonal number arithmetic to avoid overflow.
@@ -465,10 +463,10 @@ fn partition_count_usize(n: usize) -> BigInt {
 ///
 /// ```
 /// use symplex::combinatorics::npartitions;
-/// use num_bigint::BigInt;
-/// assert_eq!(npartitions(100), Some(BigInt::from(190_569_292u64)));
+/// use symplex::num::Integer;
+/// assert_eq!(npartitions(100), Some(Integer::from(190_569_292u64)));
 /// ```
-pub fn npartitions(n: impl Into<BigInt>) -> Option<BigInt> {
+pub fn npartitions(n: impl Into<Integer>) -> Option<Integer> {
     partition_count(n)
 }
 
@@ -559,20 +557,20 @@ pub fn partitions(n: u64) -> PartitionIter {
 ///
 /// ```
 /// use symplex::combinatorics::bell;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(bell(0), Some(BigInt::from(1)));
-/// assert_eq!(bell(5), Some(BigInt::from(52)));
-/// assert_eq!(bell(10), Some(BigInt::from(115_975)));
+/// assert_eq!(bell(0), Some(Integer::from(1)));
+/// assert_eq!(bell(5), Some(Integer::from(52)));
+/// assert_eq!(bell(10), Some(Integer::from(115_975)));
 /// ```
-pub fn bell(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn bell(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     if n.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     let n = n.to_usize()?;
     if n == 0 {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     // Bₙ ≥ S(n, k) for every k; k ≈ n/ln n nearly maximises the bound.
     let nf = n as f64;
@@ -586,10 +584,10 @@ pub fn bell(n: impl Into<BigInt>) -> Option<BigInt> {
     }
     // Bell triangle: row[0] = last element of the previous row,
     // row[i] = row[i-1] + prev[i-1].  B_n = first element of row n.
-    let mut prev = vec![BigInt::one()];
+    let mut prev = vec![Integer::one()];
     for _ in 1..=n {
         let mut row = Vec::with_capacity(prev.len() + 1);
-        row.push(prev.last().cloned().unwrap_or_else(BigInt::one));
+        row.push(prev.last().cloned().unwrap_or_else(Integer::one));
         for i in 0..prev.len() {
             let next = &row[i] + &prev[i];
             row.push(next);
@@ -608,17 +606,17 @@ pub fn bell(n: impl Into<BigInt>) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::combinatorics::catalan;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(catalan(0), Some(BigInt::from(1)));
-/// assert_eq!(catalan(5), Some(BigInt::from(42)));
-/// assert_eq!(catalan(15), Some(BigInt::from(9_694_845)));
+/// assert_eq!(catalan(0), Some(Integer::from(1)));
+/// assert_eq!(catalan(5), Some(Integer::from(42)));
+/// assert_eq!(catalan(15), Some(Integer::from(9_694_845)));
 /// assert_eq!(catalan(1u64 << 63), None); // about 2⁶⁴ bits
 /// ```
-pub fn catalan(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn catalan(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     if n.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     let n = n.to_u64()?;
     // Cₙ ≥ 4ⁿ/((2n + 1)(n + 1)); this also keeps 2n inside u64.
@@ -626,7 +624,7 @@ pub fn catalan(n: impl Into<BigInt>) -> Option<BigInt> {
     if too_large(2.0 * nf - ((2.0 * nf + 1.0) * (nf + 1.0)).log2()) {
         return None;
     }
-    Some(binomial(2 * n, n) / BigInt::from(n + 1))
+    Some(binomial(2 * n, n) / Integer::from(n + 1))
 }
 
 /// Number of derangements `!n` (permutations with no fixed point):
@@ -640,21 +638,21 @@ pub fn catalan(n: impl Into<BigInt>) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::combinatorics::derangements;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(derangements(0), Some(BigInt::from(1)));
-/// assert_eq!(derangements(1), Some(BigInt::from(0)));
-/// assert_eq!(derangements(4), Some(BigInt::from(9)));
-/// assert_eq!(derangements(10), Some(BigInt::from(1_334_961)));
+/// assert_eq!(derangements(0), Some(Integer::from(1)));
+/// assert_eq!(derangements(1), Some(Integer::from(0)));
+/// assert_eq!(derangements(4), Some(Integer::from(9)));
+/// assert_eq!(derangements(10), Some(Integer::from(1_334_961)));
 /// ```
-pub fn derangements(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn derangements(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     if n.is_negative() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     let n = n.to_u64()?;
     if n == 0 {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     // !n = round(n!/e) ≥ n!/3 for n ≥ 2.
     if too_large(log2_factorial_lower(n) - 2.0) {
@@ -670,10 +668,10 @@ pub fn derangements(n: impl Into<BigInt>) -> Option<BigInt> {
 
 /// The composition `x ↦ p·x + q` of `x ↦ i·x + (−1)ⁱ` for `i = lo, …, hi`
 /// (applied in that order), by halves: depth `log₂(hi − lo)`.
-fn derangement_maps(lo: u64, hi: u64) -> (BigInt, BigInt) {
+fn derangement_maps(lo: u64, hi: u64) -> (Integer, Integer) {
     const LEAF: u64 = 16;
     if hi - lo < LEAF {
-        let (mut p, mut q) = (BigInt::one(), BigInt::zero());
+        let (mut p, mut q) = (Integer::one(), Integer::zero());
         for i in lo..=hi {
             p *= i;
             q *= i;
@@ -699,10 +697,9 @@ fn derangement_maps(lo: u64, hi: u64) -> (BigInt, BigInt) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
 
-    fn bi(n: i64) -> BigInt {
-        BigInt::from(n)
+    fn bi(n: i64) -> Integer {
+        Integer::from(n)
     }
 
     /// The closed forms and product trees that replaced the recurrences of
@@ -719,8 +716,8 @@ mod tests {
                     s2.get(j).cloned().unwrap_or_default(),
                     s1.get(j).cloned().unwrap_or_default(),
                 );
-                n2[j] = BigInt::from(j) * p2 + &s2[j - 1];
-                n1[j] = -BigInt::from(i - 1) * p1 + &s1[j - 1];
+                n2[j] = Integer::from(j) * p2 + &s2[j - 1];
+                n1[j] = -Integer::from(i - 1) * p1 + &s1[j - 1];
             }
             if i == size || i == 40 {
                 for j in 0..=i {
@@ -735,7 +732,7 @@ mod tests {
         // !n = (n − 1)(!(n−1) + !(n−2))
         let (mut a, mut b) = (bi(1), bi(0));
         for n in 2..=200u64 {
-            let next = BigInt::from(n - 1) * (&a + &b);
+            let next = Integer::from(n - 1) * (&a + &b);
             (a, b) = (b, next);
             assert_eq!(derangements(n), Some(b.clone()), "!{n}");
         }
@@ -843,7 +840,7 @@ mod tests {
         //   B(5)=52, B(6)=203, B(7)=877, B(8)=4140
         let bells = [1i64, 1, 2, 5, 15, 52, 203, 877, 4140];
         for (n, &b) in bells.iter().enumerate() {
-            let mut sum = BigInt::zero();
+            let mut sum = Integer::zero();
             for k in 0..=n {
                 sum += stirling2(n as u64, k as u64).unwrap();
             }
@@ -854,7 +851,7 @@ mod tests {
     #[test]
     fn stirling2_huge_n_none() {
         // Inputs that don't fit in u64 return None
-        let huge = BigInt::from(u64::MAX) + BigInt::one();
+        let huge = Integer::from(u64::MAX) + Integer::one();
         assert_eq!(stirling2(huge, 2), None);
     }
 
@@ -948,7 +945,7 @@ mod tests {
         // x^{(n)} evaluated at x=1: 1*0*(-1)*... = 0 for n >= 2.
         // So Σ_k s(n, k) * 1^k = 0 for n >= 2.
         for n in 2..=10u64 {
-            let mut sum = BigInt::zero();
+            let mut sum = Integer::zero();
             for k in 0..=n {
                 sum += stirling1(n, k).unwrap();
             }
@@ -961,7 +958,7 @@ mod tests {
         // Σ_k |s(n, k)| = n!
         let factorials = [1i64, 1, 2, 6, 24, 120, 720, 5040, 40320];
         for n in 0..=8u64 {
-            let mut sum = BigInt::zero();
+            let mut sum = Integer::zero();
             for k in 0..=n {
                 let s = stirling1(n, k).unwrap();
                 sum += if s.is_negative() { -s } else { s };
@@ -976,7 +973,7 @@ mod tests {
 
     #[test]
     fn stirling1_huge_n_none() {
-        let huge = BigInt::from(u64::MAX) + BigInt::one();
+        let huge = Integer::from(u64::MAX) + Integer::one();
         assert_eq!(stirling1(huge, 2), None);
     }
 
@@ -988,7 +985,7 @@ mod tests {
         // This is the fundamental inverse relationship.
         for n in 0..=7u64 {
             for k in 0..=7u64 {
-                let mut sum = BigInt::zero();
+                let mut sum = Integer::zero();
                 for j in 0..=n.max(k) {
                     sum += stirling1(n, j).unwrap() * stirling2(j, k).unwrap();
                 }
@@ -1062,7 +1059,7 @@ mod tests {
 
     #[test]
     fn multinomial_huge_k_none() {
-        let huge = BigInt::from(u64::MAX) + BigInt::one();
+        let huge = Integer::from(u64::MAX) + Integer::one();
         assert_eq!(multinomial(huge.clone(), &[huge]), None);
     }
 
@@ -1097,7 +1094,7 @@ mod tests {
     fn partition_count_200() {
         assert_eq!(
             partition_count(200u64),
-            Some(BigInt::parse_bytes(b"3972999029388", 10).unwrap())
+            Some(Integer::from_str_radix("3972999029388", 10).unwrap())
         );
     }
 

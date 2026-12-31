@@ -14,6 +14,7 @@
 
 use symplex::errors::Degeneracy;
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::cox::{BaselineHazardRow, CoxModel, CoxOpts, Ties, cox_ph, cox_ph_stratified};
 use symplex::stats::survival::{Observation, log_rank_test};
@@ -198,7 +199,7 @@ fn d1_baseline_hazard_is_the_breslow_estimator() {
     let (obs, x) = d1();
     let fit = cox_ph(&obs, &x, &CoxOpts::default()).unwrap();
     let rows = fit.baseline_hazard();
-    let times: Vec<Q> = rows.iter().map(|r| r.time.clone()).collect();
+    let times: Vec<Rational> = rows.iter().map(|r| r.time.clone()).collect();
     assert_eq!(
         times,
         vec![qi(2), qi(3), qi(4), qi(5), qi(7), qi(11), qi(12)]
@@ -509,7 +510,7 @@ fn d2_baseline_hazard_under_efron_fit_is_breslow_increments() {
     let (obs, x) = d2();
     let fit = cox_ph(&obs, &x, &CoxOpts::default()).unwrap();
     let rows = fit.baseline_hazard();
-    let times: Vec<Q> = rows.iter().map(|r| r.time.clone()).collect();
+    let times: Vec<Rational> = rows.iter().map(|r| r.time.clone()).collect();
     assert_eq!(times, vec![qi(3), qi(5), qi(7), qi(8), qi(10), qi(12)]);
     let hazard: Vec<f64> = rows.iter().map(|r| r.hazard).collect();
     close_all(

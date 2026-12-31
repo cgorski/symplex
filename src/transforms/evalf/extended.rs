@@ -93,7 +93,6 @@ use super::ball::{Ball, CBall, Cache};
 use super::wp::{RM, Wp};
 use crate::base::bigfloat::is_sign_positive;
 use astro_float::BigFloat;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::{Arena, ArenaOrder};
@@ -1091,7 +1090,7 @@ fn one() -> Gauss {
 
 /// The exact `n/d`.
 fn ratio(n: i64, d: i64) -> Gauss {
-    Gauss::real(Q::new(n.into(), d.into()))
+    Gauss::real(Q::from_parts(n.into(), d.into()))
 }
 
 /// `p + d` ([`Outcome::Near`]) for the polynomial `d` (without a constant
@@ -1272,7 +1271,7 @@ fn ln_dominant(s: &Scaled, w: &mut Wp<'_>) -> Option<Outcome> {
         return None;
     }
     let minus_one = (BigFloat::from_i32(-1, 64), BigFloat::new(64));
-    let q = Q::from_integer((-1).into());
+    let q = Q::from(-1);
     let inv = power(&lead.v, Some(&q), &minus_one, Bound::EXACT, w)?;
     let r = poly_mul(
         &rest,
@@ -1300,7 +1299,7 @@ fn power(
     accuracy::mag(&s.m)?;
     if let Some(q) = q
         && q.is_integer()
-        && let Some(n) = num_traits::ToPrimitive::to_i64(&q.to_integer())
+        && let Some(n) = q.trunc().to_i64()
         && n.unsigned_abs() <= 1024
     {
         let wp = prec + 16;
@@ -2062,7 +2061,7 @@ impl Mono {
     }
 
     fn pow(&self, n: u32) -> Option<Mono> {
-        let exp = self.exp.mul(&Gauss::real(Q::from_integer(n.into())));
+        let exp = self.exp.mul(&Gauss::real(Q::from(n)));
         if !exp.small() {
             return None;
         }
@@ -2630,7 +2629,7 @@ fn poly_power(v: &Poly, q: &Q, x: &Complex, ex: Bound, w: &mut Wp<'_>) -> Option
         let value = power(&t.v, Some(q), x, ex, w)?;
         return Some(Poly::atom(Mono::exp(g), &value));
     }
-    let n = q.to_integer().to_i64()?;
+    let n = q.trunc().to_i64()?;
     if n < 1 {
         // `(e^g)^n = e^(ng)` for an integer `n`: the reciprocal of an `exp`
         // monomial above the range is one below it, and cancels exactly
@@ -2812,7 +2811,7 @@ fn binomial(v: &Poly, q: &Q, prec: usize) -> Option<Poly> {
     let mut coeffs = Vec::new();
     let mut c = Q::one();
     for n in 1..=6u32 {
-        c = c * (q - Q::from_integer((n - 1).into())) / Q::from_integer(n.into());
+        c = c * (q - Q::from(n - 1)) / Q::from(n);
         if n <= 5 && !c.is_zero() {
             coeffs.push((n, Gauss::real(c.clone())));
         }

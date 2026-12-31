@@ -329,7 +329,7 @@ fn exp_lambert_to_ratio(arena: &mut Arena, e: ExprId) -> Option<ExprId> {
                     let (k, term) = arena.as_coeff_term(t);
                     let power = k
                         .is_integer()
-                        .then(|| num_traits::ToPrimitive::to_i64(&k.to_integer()))
+                        .then(|| k.trunc().to_i64())
                         .flatten()
                         .filter(|p| p.abs() <= MAX_POWER);
                     match (lambert_argument(arena, term), power) {
@@ -476,10 +476,10 @@ fn radical_normal_form_is_zero(arena: &mut Arena, r: ExprId) -> bool {
             if !k.is_integer() {
                 return false;
             }
-            if num_traits::Zero::is_zero(&k) {
+            if k.is_zero() {
                 continue;
             }
-            let Some(ki) = num_traits::ToPrimitive::to_i64(&k.to_integer()) else {
+            let Some(ki) = k.trunc().to_i64() else {
                 return false;
             };
             if ki > 8 {
@@ -546,11 +546,9 @@ fn trig_normal_form_is_zero(arena: &mut Arena, r: ExprId) -> bool {
             let rebuilt = crate::base::walk::rebuild_with_cache(arena, id, &cache);
             let new = match arena.node(rebuilt).clone() {
                 ExprNode::Pow(b, e) => {
-                    let k = arena.as_num(e).and_then(|q| {
-                        q.is_integer()
-                            .then(|| num_traits::ToPrimitive::to_i64(&q.to_integer()))
-                            .flatten()
-                    });
+                    let k = arena
+                        .as_num(e)
+                        .and_then(|q| q.is_integer().then(|| q.trunc().to_i64()).flatten());
                     match (arena.node(b).clone(), k) {
                         (ExprNode::Sin(u), Some(k)) if (2..=64).contains(&k) => {
                             changed = true;

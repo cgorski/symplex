@@ -55,6 +55,7 @@ use crate::calculus::transform_util::{
     Factors, Linear, any_in_scope, depends_on, fail, for_each_child_in_scope, linear_in, need_sign,
     param_sign, rebuild_in_scope, require_symbol, scope_post_order, split_factors,
 };
+use crate::num::Rational;
 
 /// Maximum nesting of rule applications.
 const MAX_RULE_DEPTH: usize = 6;
@@ -921,9 +922,7 @@ fn forward_damped_trig(
     }
     let (alpha, (is_sin, beta)) = (alpha?, trig?);
     let a = arena.as_num(alpha)?.clone();
-    if !num_traits::Signed::is_positive(&a)
-        || arena.as_num(beta).is_none_or(num_traits::Zero::is_zero)
-    {
+    if !a.is_positive() || arena.as_num(beta).is_none_or(Rational::is_zero) {
         return None;
     }
     let i = arena.i_unit();
@@ -969,12 +968,7 @@ fn forward_rational(
     use crate::calculus::residue::{self, RationalQ};
     let r = residue::rational_over_q(arena, expr, x)?;
     let gap = r.degree_gap();
-    let zeros = |p: &crate::poly::Poly| {
-        p.coeffs()
-            .iter()
-            .take_while(|c| num_traits::Zero::is_zero(*c))
-            .count()
-    };
+    let zeros = |p: &crate::poly::Poly| p.coeffs().iter().take_while(|c| (*c).is_zero()).count();
     let (n0, m0) = (zeros(&r.numer), zeros(&r.denom));
     let strip_off = |p: &crate::poly::Poly, k: usize| {
         crate::poly::Poly::from_coeffs(p.coeffs().get(k..).unwrap_or(&[]).to_vec())
@@ -993,7 +987,7 @@ fn forward_rational(
     if sqf.iter().any(|(p, _)| {
         p.degree().is_some_and(|d| d > 0)
             && crate::poly::sturm::SturmChain::new(p)
-                .count_roots_in_closed(&num_rational::Ratio::from_integer(0.into()), &bound)
+                .count_roots_in_closed(&Rational::from(0), &bound)
                 > 0
     }) {
         return None;

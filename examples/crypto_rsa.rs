@@ -16,8 +16,8 @@
 //!
 //! Run with: `cargo run --example crypto_rsa`
 
-use num_bigint::BigInt;
 use symplex::ntheory::*;
+use symplex::num::Integer;
 
 fn main() {
     println!("=== RSA Encryption with symplex Number Theory ===\n");
@@ -44,27 +44,27 @@ fn main() {
     println!("  n has {} digits", n.to_string().len());
 
     // Euler's totient: φ(n) = (p-1)(q-1)
-    let phi = (&p - BigInt::from(1)) * (&q - BigInt::from(1));
+    let phi = (&p - Integer::from(1)) * (&q - Integer::from(1));
     println!("  φ(n) = (p-1)(q-1) = {phi}");
 
     // Public exponent — standard choice e = 65537
-    let e = BigInt::from(65537i64);
+    let e = Integer::from(65537i64);
     println!("  e = {e}");
 
     // Verify gcd(e, φ(n)) = 1 (required for RSA)
     let g = gcd(e.clone(), phi.clone());
     println!("  gcd(e, φ(n)) = {g}");
-    assert!(g == BigInt::from(1), "e must be coprime to φ(n)");
+    assert!(g == 1, "e must be coprime to φ(n)");
 
     // Private exponent: d = e⁻¹ mod φ(n)
     let d = mod_inverse(e.clone(), phi.clone()).expect("modular inverse must exist");
     println!("  d = e⁻¹ mod φ(n) = {d}");
 
     // Verify: e·d ≡ 1 (mod φ(n))
-    let _check = mod_pow(e.clone(), BigInt::from(1), phi.clone());
+    let _check = mod_pow(e.clone(), Integer::from(1), phi.clone());
     let ed_mod_phi = (&e * &d) % &phi;
     println!("  e·d mod φ(n) = {ed_mod_phi}");
-    assert_eq!(ed_mod_phi, BigInt::from(1), "e·d should be 1 mod φ(n)");
+    assert_eq!(ed_mod_phi, Integer::from(1), "e·d should be 1 mod φ(n)");
 
     println!("\n  Public key:  (e={e}, n={n})");
     println!("  Private key: (d={d}, n={n})");
@@ -75,7 +75,7 @@ fn main() {
 
     println!("\n--- Encryption ---");
 
-    let message = BigInt::from(42_000_000i64);
+    let message = Integer::from(42_000_000i64);
     println!("  Original message:  m = {message}");
 
     let ciphertext = mod_pow(message.clone(), e.clone(), n.clone());
@@ -101,11 +101,11 @@ fn main() {
     println!("\n--- Multiple Messages ---");
 
     let messages = [
-        BigInt::from(0i64),
-        BigInt::from(1i64),
-        BigInt::from(12345i64),
-        BigInt::from(999_999_999i64),
-        BigInt::from(1_500_000_000_000i64),
+        Integer::from(0i64),
+        Integer::from(1i64),
+        Integer::from(12345i64),
+        Integer::from(999_999_999i64),
+        Integer::from(1_500_000_000_000i64),
     ];
 
     for m in &messages {
@@ -129,7 +129,7 @@ fn main() {
 
     println!("\n--- Digital Signature ---");
 
-    let document_hash = BigInt::from(314159265i64);
+    let document_hash = Integer::from(314159265i64);
     println!("  Document hash: {document_hash}");
 
     // Sign with private key
@@ -177,8 +177,8 @@ fn main() {
 
     println!("\n--- CRT-Optimized Decryption ---");
 
-    let dp = &d % (&p - BigInt::from(1));
-    let dq = &d % (&q - BigInt::from(1));
+    let dp = &d % (&p - Integer::from(1));
+    let dq = &d % (&q - Integer::from(1));
     println!("  dp = d mod (p-1) = {dp}");
     println!("  dq = d mod (q-1) = {dq}");
 

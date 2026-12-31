@@ -16,13 +16,10 @@
 //! root-based approach that groups complex conjugate pairs into real
 //! quadratic partial-fraction terms.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::truth::Truth;
+use crate::num::Rational;
 use crate::poly::Poly;
 use crate::poly::polybridge;
 use crate::transforms::solve::Solution;
@@ -99,9 +96,9 @@ pub(crate) fn apart(arena: &mut Arena, expr: ExprId, var: ExprId) -> ExprId {
         if factors[0].0.degree().unwrap_or(0) > 2 {
             if let Some(rt_factors) = try_rt_refine(&remainder, &denom_poly) {
                 let content_inv = if content.is_one() {
-                    Ratio::one()
+                    Rational::one()
                 } else {
-                    Ratio::one() / &content
+                    Rational::one() / &content
                 };
                 let scaled = remainder.scale(&content_inv);
                 let rt_terms = decompose_poly_fraction(&scaled, &rt_factors);
@@ -148,9 +145,9 @@ pub(crate) fn apart(arena: &mut Arena, expr: ExprId, var: ExprId) -> ExprId {
     // denom_poly = content * Π f_i^e_i
     // remainder / denom_poly = (remainder / content) / (Π f_i^e_i)
     let content_inv = if content.is_one() {
-        Ratio::one()
+        Rational::one()
     } else {
-        Ratio::one() / &content
+        Rational::one() / &content
     };
     let scaled_remainder = remainder.scale(&content_inv);
 
@@ -245,7 +242,7 @@ fn decompose_poly_fraction(numer: &Poly, factors: &[(Poly, u32)]) -> Vec<(Poly, 
         .fold(Poly::from_int(1), |acc, (f, e)| &acc * &poly_pow(f, *e));
 
     // Extended GCD: s*d1 + t*d2 = 1 (since d1 and d2 are coprime).
-    let num_integer::ExtendedGcd { x: s, y: t, .. } = Poly::extended_gcd(&d1, &d2);
+    let crate::num::ExtendedGcd { x: s, y: t, .. } = Poly::extended_gcd(&d1, &d2);
 
     // numer / (d1*d2) = (numer*t)/d1 + (numer*s)/d2
     // Reduce modulo the respective denominators.
@@ -1460,7 +1457,7 @@ pub(crate) fn hermite_reduce_factor(
     let f_prime = f.derivative();
 
     // Extended GCD:  s·f + t·f' = 1  (works because f is squarefree).
-    let num_integer::ExtendedGcd { gcd: g, y: t, .. } = Poly::extended_gcd(f, &f_prime);
+    let crate::num::ExtendedGcd { gcd: g, y: t, .. } = Poly::extended_gcd(f, &f_prime);
     if g.degree().unwrap_or(0) != 0 {
         return None; // f is not squarefree
     }
@@ -1489,15 +1486,15 @@ pub(crate) fn hermite_reduce_factor(
         }
 
         let c_prime = c.derivative();
-        let km1 = Ratio::from_integer(BigInt::from((k - 1) as i64));
-        let d = &e + &c_prime.scale(&(Ratio::one() / &km1));
+        let km1 = Rational::from((k - 1) as i64);
+        let d = &e + &c_prime.scale(&(Rational::one() / &km1));
 
         // Accumulate C / ((1−k) · f^{k−1}) expressed over the common
         // denominator f^{power−1}:
         //   C / ((1−k) · f^{k−1})  =  C · f^{power−k} / ((1−k) · f^{power−1})
-        let one_minus_k = Ratio::from_integer(BigInt::from(1 - k as i64));
+        let one_minus_k = Rational::from(1 - k as i64);
         let f_extra = poly_pow(f, power - k);
-        let contrib = (&c * &f_extra).scale(&(Ratio::one() / &one_minus_k));
+        let contrib = (&c * &f_extra).scale(&(Rational::one() / &one_minus_k));
         rational_numer_acc = &rational_numer_acc + &contrib;
 
         current_numer = d;
@@ -1618,10 +1615,7 @@ fn apart_params(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<ExprId> 
             continue;
         }
         let lc: MultiPoly<Lex> = f.coeff_in(0, f.degree_in(0)).convert_order();
-        let f = if lc
-            .leading_coeff()
-            .is_some_and(num_traits::Signed::is_negative)
-        {
+        let f = if lc.leading_coeff().is_some_and(Rational::is_negative) {
             f.neg()
         } else {
             f
@@ -1671,7 +1665,7 @@ fn apart_params(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<ExprId> 
         // R = r·prim/c with a rational r and an integer-primitive `prim`
         // whose lexicographically leading coefficient is positive.
         let (num, den) = match c.as_constant() {
-            Some(cq) => (num.scale(&(Ratio::one() / cq)), fk),
+            Some(cq) => (num.scale(&(Rational::one() / cq)), fk),
             None => {
                 let ce = paramfield::factored_expr(arena, &c, &rv.vars);
                 (num, arena.mul(&[ce, fk]))
@@ -1679,15 +1673,12 @@ fn apart_params(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<ExprId> 
         };
         let mut prim = num.primitive_part_q();
         let lex: MultiPoly<Lex> = prim.convert_order();
-        if lex
-            .leading_coeff()
-            .is_some_and(num_traits::Signed::is_negative)
-        {
+        if lex.leading_coeff().is_some_and(Rational::is_negative) {
             prim = prim.neg();
         }
         let ratio = match (num.leading_coeff(), prim.leading_coeff()) {
             (Some(a), Some(b)) => a / b,
-            _ => Ratio::one(),
+            _ => Rational::one(),
         };
         let pe = crate::poly::polybridge::multipoly_to_expr(arena, &prim, &rv.vars);
         let re = arena.num_ratio(ratio);
@@ -1865,8 +1856,8 @@ fn apart_param_algebraic(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option
             .map(|c| match *arena.node(c) {
                 ExprNode::Pow(b, e) => match arena
                     .as_num(e)
-                    .filter(|k| k.is_integer() && num_traits::Signed::is_positive(*k))
-                    .and_then(|k| u32::try_from(k.to_integer()).ok())
+                    .filter(|k| k.is_integer() && (*k).is_positive())
+                    .and_then(|k| u32::try_from(k.trunc()).ok())
                 {
                     Some(k) => (b, k),
                     None => (c, 1),
@@ -1909,10 +1900,7 @@ fn apart_param_algebraic(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option
                     continue;
                 }
                 let lc: MultiPoly<Lex> = f.coeff_in(0, f.degree_in(0)).convert_order();
-                let f = if lc
-                    .leading_coeff()
-                    .is_some_and(num_traits::Signed::is_negative)
-                {
+                let f = if lc.leading_coeff().is_some_and(Rational::is_negative) {
                     f.neg()
                 } else {
                     f
@@ -2217,9 +2205,9 @@ mod tests {
 
     // ── Rothstein-Trager infrastructure ─────────────────────────────
 
-    /// Helper: build Ratio<BigInt> from i64.
-    fn ri(n: i64) -> Ratio<BigInt> {
-        Ratio::from_integer(BigInt::from(n))
+    /// Helper: build Rational from i64.
+    fn ri(n: i64) -> Rational {
+        Rational::from(n)
     }
 
     #[test]

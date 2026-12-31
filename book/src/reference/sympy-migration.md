@@ -34,7 +34,7 @@ Before the translation table, a few structural differences to be aware of:
 | `x**2 + 2*x + 1` | `&x.powi(2) + &x * 2 + 1` |
 | `x**2 + 2*x + 1` | `expr!(ctx, x^2 + 2*x + 1)` |
 | `Rational(1, 3)` | `ctx.rational(1, 3)` |
-| `r.p`, `r.q` (numerator / denominator of a `Rational`) | `e.as_ratio_i128()` → `Option<(i128, i128)>`, `e.as_ratio_parts()` → `Option<(BigInt, BigInt)>`; the full `Ratio<BigInt>` via `e.as_rational()` (types re-exported as `symplex::num_rational` / `symplex::num_bigint`) |
+| `r.p`, `r.q` (numerator / denominator of a `Rational`) | `e.as_ratio_i128()` → `Option<(i128, i128)>`, the full `Rational` (`numer()`, `denom()`) via `e.as_rational()` (types `symplex::num::{Integer, Rational}`) |
 | `Integer(42)` | `ctx.int(42)` |
 | `pi` | `ctx.pi()` |
 | `E` | `ctx.e()` |
@@ -210,8 +210,8 @@ See [Polynomials as Data](../guide/polynomials.md). Generators are explicit; any
 | `M.is_zero` | `m.is_zero()` → `Option<bool>` |
 | `all(e.is_integer for e in M)` | `m.is_integer_matrix()` → `Option<bool>` |
 | `M.subs({x: y, y: x})` (simultaneous) | `m.subs_map(&[(&x, &y), (&y, &x)])` |
-| `Matrix(rows)` from `Rational`/`int`/`float` data | `Matrix::from_ratio(&ctx, &rows)?`, `Matrix::from_bigint`, `Matrix::from_f64_rows` (exact dyadic) |
-| `[[e for e in row] for row in M.tolist()]` as numbers | `m.to_rational_rows()`, `m.to_bigint_rows()` → `Option<Vec<Vec<_>>>` |
+| `Matrix(rows)` from `Rational`/`int`/`float` data | `Matrix::from_rational_rows(&ctx, &rows)?`, `Matrix::from_integer_rows`, `Matrix::from_f64_rows` (exact dyadic) |
+| `[[e for e in row] for row in M.tolist()]` as numbers | `m.to_rational_rows()`, `m.to_integer_rows()` → `Option<Vec<Vec<_>>>` |
 | `M.diagonalize()` | `m.diagonalize()?` → `Diagonalization { p, d }` |
 | `M.is_diagonalizable()` | `m.is_diagonalizable()` → `Option<bool>` |
 | `M.jordan_form()` | `m.jordan_form()?` → `JordanForm { p, j }` |
@@ -271,7 +271,7 @@ See [Polynomials as Data](../guide/polynomials.md). Generators are explicit; any
 | `mod_inverse(a, m)` | `symplex::ntheory::mod_inverse(a, m)` |
 | `crt([r1,r2], [m1,m2])` | `symplex::ntheory::crt_i64(&[r1,r2], &[m1,m2])` |
 | `pow(a, e, m)` (3-arg pow) | `symplex::ntheory::mod_pow(a, e, m)` (a negative `e` is a power of the inverse, as in Python; where no inverse exists, and for a modulus `≤ 0`, `mod_pow` returns the documented `0` instead of an error) |
-| `igcd(a, b, c)`, `ilcm(a, b, c)` | `symplex::ntheory::igcd(&[a, b, c])`, `ilcm(&[a, b, c])` (any integer type); `gcd_many(&[BigInt])`, `lcm_many` |
+| `igcd(a, b, c)`, `ilcm(a, b, c)` | `symplex::ntheory::igcd(&[a, b, c])`, `ilcm(&[a, b, c])` (any integer type); `gcd_many(&[Integer])`, `lcm_many` |
 | `ilcm(*[r.q for r in rationals])` | `symplex::ntheory::rational_lcm_of_denominators(&rationals)` |
 | `primerange(2, 50)` | `symplex::ntheory::primerange(2, 50)` / `primes_up_to(50)` |
 | `primepi(n)`, `prime(n)` | `symplex::ntheory::primepi(n)`, `prime(n)` |
@@ -290,10 +290,10 @@ See [Polynomials as Data](../guide/polynomials.md). Generators are explicit; any
 
 | SymPy | symplex |
 |-------|---------|
-| `stirling(n, k, kind=2)` | `symplex::combinatorics::stirling2(n, k)` → `Option<BigInt>` |
-| `stirling(n, k, kind=1, signed=True)` | `symplex::combinatorics::stirling1(n, k)` → `Option<BigInt>` |
-| `npartitions(n)` / `partition(n)` | `symplex::combinatorics::partition_count(n)` → `Option<BigInt>` |
-| `multinomial_coefficients(n, k)` | `symplex::combinatorics::multinomial(n, &ks)` → `Option<BigInt>` |
+| `stirling(n, k, kind=2)` | `symplex::combinatorics::stirling2(n, k)` → `Option<Integer>` |
+| `stirling(n, k, kind=1, signed=True)` | `symplex::combinatorics::stirling1(n, k)` → `Option<Integer>` |
+| `npartitions(n)` / `partition(n)` | `symplex::combinatorics::partition_count(n)` → `Option<Integer>` |
+| `multinomial_coefficients(n, k)` | `symplex::combinatorics::multinomial(n, &ks)` → `Option<Integer>` |
 | `bell(n)` | `symplex::combinatorics::bell(n)` or `ctx.int(n).bell().eval()` |
 | `catalan(n)` | `symplex::combinatorics::catalan(n)` or `ctx.int(n).catalan_number().eval()` |
 | `subfactorial(n)` | `symplex::combinatorics::derangements(n)` or `ctx.int(n).subfactorial().eval()` |

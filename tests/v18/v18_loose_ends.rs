@@ -20,9 +20,7 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 use symplex::stats::aggregation::{majority_vote, weighted_vote};
@@ -36,6 +34,7 @@ use symplex::stats::sequential::{Decision, Sprt};
 use symplex::stats::survival::{KaplanMeier, Observation};
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::{Integer, Rational};
 
 type R = Result<(), SymplexError>;
 
@@ -55,7 +54,7 @@ fn rel_close(actual: f64, expected: f64, rel: f64) {
     );
 }
 
-fn big(s: &str) -> BigInt {
+fn big(s: &str) -> Integer {
     s.parse().unwrap_or_else(|_| panic!("not an integer: {s}"))
 }
 
@@ -112,7 +111,10 @@ fn fisher_million_cell_table_matches_scipy_to_1e9() {
     assert!(is_approximate(&two) && is_approximate(&less) && is_approximate(&greater));
     // The odds ratio stays exact: 10¹² / ((10⁶ + 7)(10⁶ − 3)).
     let stat = two.statistic_exact().unwrap();
-    assert_eq!(stat, Q::new(big("1000000000000"), big("1000003999979")));
+    assert_eq!(
+        stat,
+        Rational::new(big("1000000000000"), big("1000003999979")).unwrap()
+    );
 }
 
 #[test]
@@ -224,7 +226,7 @@ fn fisher_numeric_route_agrees_with_exact_arithmetic_just_above_the_threshold() 
     );
     assert_eq!(
         fisher(u, Alternative::TwoSided).p_value_exact(),
-        Some(Q::one())
+        Some(Rational::one())
     );
 }
 
@@ -240,7 +242,7 @@ fn fisher_exact_path_is_still_exact_up_to_the_threshold_and_fast() {
     let less = fisher(t, Alternative::Less);
     t0.assert_within(Duration::from_secs(1), "exact path at 2 000 points");
     assert_eq!(greater.p_value_exact(), Some(q(1, 2)));
-    assert_eq!(two.p_value_exact(), Some(Q::one()));
+    assert_eq!(two.p_value_exact(), Some(Rational::one()));
     let pl = less.p_value_exact().unwrap();
     assert!(pl.denom().bits() > 1000, "a genuine rational, not a dyadic");
     rel_close(less.p_value_f64().unwrap(), 0.525_220_288_141_763_2, 1e-14);
@@ -328,16 +330,16 @@ fn tie_term_is_exact_beyond_usize() {
     // Python: 3_000_000**3 - 3_000_000 = 26999999999997000000 > 2**64 = 18446744073709551616
     assert_eq!(
         tie_term(&[3_000_000]),
-        Q::from_integer(big("26999999999997000000"))
+        Rational::from(big("26999999999997000000"))
     );
     // 2_600_000³ − 2_600_000 = 17575999999997400000 (the old "safe below ~2.6·10⁶" edge)
     assert_eq!(
         tie_term(&[2_600_000, 2]),
-        Q::from_integer(big("17575999999997400006"))
+        Rational::from(big("17575999999997400006"))
     );
     assert_eq!(tie_term(&[2, 2, 3]), qi(36));
-    assert_eq!(tie_term(&[]), Q::zero());
-    assert_eq!(tie_term(&[1, 0]), Q::zero());
+    assert_eq!(tie_term(&[]), Rational::zero());
+    assert_eq!(tie_term(&[1, 0]), Rational::zero());
 }
 
 #[test]
@@ -419,10 +421,10 @@ fn kappa_from_confusion_with_billion_counts_does_not_overflow() -> R {
 #[test]
 fn rank_biserial_with_five_billion_per_group_does_not_overflow() -> R {
     // Fraction: 2·(1.5·10¹⁹)/(5·10⁹ · 5·10⁹) − 1 = 1/5   (n₁n₂ = 2.5·10¹⁹ > usize::MAX)
-    let u1 = Q::from_integer(big("15000000000000000000"));
+    let u1 = Rational::from(big("15000000000000000000"));
     assert_eq!(rank_biserial(&u1, 5_000_000_000, 5_000_000_000)?, q(1, 5));
     // U above n₁n₂ is still refused.
-    let too_big = Q::from_integer(big("25000000000000000001"));
+    let too_big = Rational::from(big("25000000000000000001"));
     is_invalid(rank_biserial(&too_big, 5_000_000_000, 5_000_000_000));
     Ok(())
 }
@@ -586,7 +588,7 @@ fn km_censoring_times_are_empty_without_censoring_and_complete_without_events() 
     assert!(none.table().is_empty());
     assert_eq!(none.censoring_times(), vec![qi(1), qi(4), qi(6)]);
     assert_eq!(none.censored_at(&qi(4)), 2);
-    assert_eq!(none.survival_at(&qi(10)), Q::one());
+    assert_eq!(none.survival_at(&qi(10)), Rational::one());
     Ok(())
 }
 

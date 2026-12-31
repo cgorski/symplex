@@ -1,6 +1,7 @@
 //! Special integrands: δ, H, |·|, sign, Piecewise, floor (part of [`definite`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Special integrands: δ, H, |·|, sign, Piecewise, floor
@@ -389,7 +390,7 @@ pub(super) fn test_point(arena: &mut Arena, lo: ExprId, hi: ExprId) -> Option<Ex
     let m = match (lo_v.is_finite(), hi_v.is_finite()) {
         (true, true) => {
             if let (Some(rl), Some(rh)) = (arena.as_num(lo).cloned(), arena.as_num(hi).cloned()) {
-                let two = Ratio::from_integer(BigInt::from(2));
+                let two = Rational::from(2);
                 let mid = (rl + rh) / two;
                 let nid = arena.intern_num(mid);
                 return Some(arena.intern(ExprNode::Num(nid)));

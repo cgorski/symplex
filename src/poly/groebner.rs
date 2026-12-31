@@ -5,10 +5,8 @@
 
 use crate::base::budget::{BudgetKind, Work};
 use crate::base::errors::SymplexError;
+use crate::num::Rational;
 use crate::poly::multipoly::*;
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -695,14 +693,14 @@ fn fglm_charged<From: MonomialOrd, To: MonomialOrd>(
     // column j = normal_form(x_i * staircase[j]) expressed in the staircase basis
     let basis_refs: Vec<&MultiPoly<From>> = basis.iter().collect();
 
-    let mut mult_matrices: Vec<Vec<Vec<Ratio<BigInt>>>> = Vec::with_capacity(n);
+    let mut mult_matrices: Vec<Vec<Vec<Rational>>> = Vec::with_capacity(n);
     for var in 0..n {
-        let mut matrix = vec![vec![Ratio::<BigInt>::zero(); d]; d]; // D×D
+        let mut matrix = vec![vec![Rational::zero(); d]; d]; // D×D
         for j in 0..d {
             // Compute x_var * staircase[j]
             let mut product_exp = staircase[j].clone();
             product_exp[var] += 1;
-            let product = MultiPoly::<From>::monomial(Ratio::one(), product_exp);
+            let product = MultiPoly::<From>::monomial(Rational::one(), product_exp);
 
             // Reduce modulo basis to get normal form
             let nf = product.reduce_charged(&basis_refs, work, OPERATION)?;
@@ -727,13 +725,13 @@ fn fglm_charged<From: MonomialOrd, To: MonomialOrd>(
     let mut echelon = IncrementalEchelon::new(d);
 
     // Cache: monomial exponent → normal form vector (coordinates in `From` staircase)
-    let mut nf_cache: HashMap<Vec<u32>, Vec<Ratio<BigInt>>> = HashMap::new();
+    let mut nf_cache: HashMap<Vec<u32>, Vec<Rational>> = HashMap::new();
 
     // Normal form of the constant monomial 1
     let zero_mono = vec![0u32; n];
-    let mut nf_one = vec![Ratio::<BigInt>::zero(); d];
+    let mut nf_one = vec![Rational::zero(); d];
     if let Some(&idx) = staircase_idx.get(&zero_mono) {
-        nf_one[idx] = Ratio::one();
+        nf_one[idx] = Rational::one();
     }
     nf_cache.insert(zero_mono.clone(), nf_one);
 
@@ -790,7 +788,7 @@ fn fglm_charged<From: MonomialOrd, To: MonomialOrd>(
                 // Linear dependency found: construct new basis element
                 // mono = Σ coeffs[i] * to_staircase[i] in the quotient
                 // So: mono - Σ coeffs[i] * to_staircase[i] is in the ideal
-                let mut new_poly = MultiPoly::<To>::monomial(Ratio::one(), mono.clone());
+                let mut new_poly = MultiPoly::<To>::monomial(Rational::one(), mono.clone());
                 for (i, c) in coeffs.iter().enumerate() {
                     if !c.is_zero() {
                         // Every `add` copies the polynomial built so far.
@@ -834,12 +832,12 @@ fn fglm_charged<From: MonomialOrd, To: MonomialOrd>(
 /// Compute the normal form of a monomial using multiplication matrices and cached NFs.
 fn compute_nf_via_matrices(
     mono: &[u32],
-    mult_matrices: &[Vec<Vec<Ratio<BigInt>>>],
-    nf_cache: &HashMap<Vec<u32>, Vec<Ratio<BigInt>>>,
+    mult_matrices: &[Vec<Vec<Rational>>],
+    nf_cache: &HashMap<Vec<u32>, Vec<Rational>>,
     n: usize,
     d: usize,
     work: &mut Work,
-) -> Result<Vec<Ratio<BigInt>>, SymplexError> {
+) -> Result<Vec<Rational>, SymplexError> {
     // If already cached, return it
     if let Some(nf) = nf_cache.get(mono) {
         return Ok(nf.clone());
@@ -864,9 +862,9 @@ fn compute_nf_via_matrices(
         Some(nf) => nf.clone(),
         None => {
             // This shouldn't happen — the constant monomial should always be cached
-            let mut nf = vec![Ratio::<BigInt>::zero(); d];
+            let mut nf = vec![Rational::zero(); d];
             if d > 0 {
-                nf[0] = Ratio::one();
+                nf[0] = Rational::one();
             }
             nf
         }
@@ -885,12 +883,12 @@ fn compute_nf_via_matrices(
 /// Multiply a D×D matrix by a D-vector.  Every row is charged to `work`:
 /// the entries looked at (`ENTRIES_PER_UNIT`) and [`coeff_op_units`] per product.
 fn matrix_vector_mul(
-    matrix: &[Vec<Ratio<BigInt>>],
-    vec: &[Ratio<BigInt>],
+    matrix: &[Vec<Rational>],
+    vec: &[Rational],
     d: usize,
     work: &mut Work,
-) -> Result<Vec<Ratio<BigInt>>, SymplexError> {
-    let mut result = vec![Ratio::<BigInt>::zero(); d];
+) -> Result<Vec<Rational>, SymplexError> {
+    let mut result = vec![Rational::zero(); d];
     for i in 0..d {
         let mut units = (d as u64) / ENTRIES_PER_UNIT + 1;
         for j in 0..d {
@@ -923,7 +921,7 @@ enum EchelonResult {
     Independent,
     /// The vector is linearly dependent; coefficients express it as
     /// a linear combination of the previously added independent vectors.
-    Dependent(Vec<Ratio<BigInt>>),
+    Dependent(Vec<Rational>),
 }
 
 /// Maintains a set of vectors in row echelon form and can incrementally
@@ -938,7 +936,7 @@ enum EchelonResult {
 /// When a new vector is checked:
 ///   - If dependent: returns coefficients c such that nf = Σ `c[i] * v_i`
 ///   - If independent: adds it as a new echelon row
-type EchelonRow = (usize, Vec<Ratio<BigInt>>, Vec<Ratio<BigInt>>);
+type EchelonRow = (usize, Vec<Rational>, Vec<Rational>);
 
 struct IncrementalEchelon {
     d: usize,
@@ -965,11 +963,7 @@ impl IncrementalEchelon {
     ///
     /// Every row reduced by is charged to `work` ([`coeff_op_units`] per
     /// product).
-    fn add(
-        &mut self,
-        nf: &[Ratio<BigInt>],
-        work: &mut Work,
-    ) -> Result<EchelonResult, SymplexError> {
+    fn add(&mut self, nf: &[Rational], work: &mut Work) -> Result<EchelonResult, SymplexError> {
         let m = self.num_independent;
         let d = self.d;
 
@@ -977,7 +971,7 @@ impl IncrementalEchelon {
         // trail tracks: nf = Σ trail[i] * v_i + v_remaining
         // When we reduce v by subtracting factor * echelon_row, we accumulate
         // trail += factor * row.coeff_part (since echelon_row = Σ coeff_part[i] * v_i)
-        let mut trail = vec![Ratio::<BigInt>::zero(); m];
+        let mut trail = vec![Rational::zero(); m];
 
         // Reduce v using existing echelon rows
         for (pivot_col, row_vec, row_coeff) in &self.rows {
@@ -1014,8 +1008,8 @@ impl IncrementalEchelon {
                 // The echelon row = nf - Σ trail[i] * v_i = v_remaining
                 // Express it as: echelon_row = (-trail[0])*v_0 + ... + (-trail[m-1])*v_{m-1} + 1*v_m
                 // where v_m is this new independent vector (nf itself)
-                let mut coeff: Vec<Ratio<BigInt>> = trail.iter().map(|t| -t.clone()).collect();
-                coeff.push(Ratio::one()); // coefficient for v_m = this vector
+                let mut coeff: Vec<Rational> = trail.iter().map(|t| -t.clone()).collect();
+                coeff.push(Rational::one()); // coefficient for v_m = this vector
 
                 self.rows.push((pivot_col, v, coeff));
                 self.num_independent += 1;
@@ -1095,7 +1089,7 @@ fn groebner_basis_lex_charged(
     // to rediscover it (4 polynomials of degree 4 in x, y, z whose grevlex
     // basis is [1] in 0.6 s).
     if let Some(one) = grevlex_gb.iter().find(|p| p.total_degree() == Some(0)) {
-        return Ok(vec![MultiPoly::constant(one.num_vars(), Ratio::one())]);
+        return Ok(vec![MultiPoly::constant(one.num_vars(), Rational::one())]);
     }
 
     // Try FGLM first, unless its dense D × D matrices are too large: the
@@ -1124,8 +1118,8 @@ fn groebner_basis_lex_charged(
 mod tests {
     use super::*;
 
-    fn r(n: i64) -> Ratio<BigInt> {
-        Ratio::from_integer(BigInt::from(n))
+    fn r(n: i64) -> Rational {
+        Rational::from(n)
     }
 
     fn unbounded() -> Work {
@@ -1297,8 +1291,8 @@ mod tests {
     #[test]
     fn test_standard_monomials_simple() {
         // Ideal (x^2, y^2) has standard monomials {1, x, y, xy}
-        let x2 = MultiPoly::<GrevLex>::monomial(Ratio::one(), vec![2, 0]);
-        let y2 = MultiPoly::<GrevLex>::monomial(Ratio::one(), vec![0, 2]);
+        let x2 = MultiPoly::<GrevLex>::monomial(Rational::one(), vec![2, 0]);
+        let y2 = MultiPoly::<GrevLex>::monomial(Rational::one(), vec![0, 2]);
         let basis = vec![x2, y2];
         let sm = standard_monomials(&basis, 2);
         assert_eq!(sm.len(), 4);

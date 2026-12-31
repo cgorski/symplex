@@ -25,7 +25,7 @@ fn timed<T>(limit_ms: u64, what: &str, f: impl FnOnce() -> T) -> T {
 fn sqrt_of_large_integer_with_square_factor_is_fast() {
     let ctx = Context::new();
     // 3912608155036063 = 7 · 23641997²
-    let n = ctx.from_i128(3912608155036063);
+    let n = ctx.from_integer(3_912_608_155_036_063_i64);
     let r = timed(50, "sqrt(3912608155036063)", || n.sqrt().eval());
     assert_eq!(s(&r), "23641997*sqrt(7)");
 }

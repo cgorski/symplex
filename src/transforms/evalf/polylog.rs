@@ -82,12 +82,11 @@ use super::ball::Cache;
 use super::wp::{RM, Wp};
 use crate::base::bigfloat::{self, is_strictly_positive, to_f64};
 use astro_float::{BigFloat, Consts};
-use num_bigint::BigInt;
-use num_rational::Ratio;
 
 use super::accuracy::{self, Bound};
 use crate::base::bigcomplex::{Complex, c_add, c_div, c_mul, c_neg, c_one, c_sub, c_zero};
 use crate::base::errors::SymplexError;
+use crate::num::{Integer, Rational};
 
 const LN2: f64 = std::f64::consts::LN_2;
 const LOG2E: f64 = std::f64::consts::LOG2_E;
@@ -461,16 +460,16 @@ fn nonpositive(n: u64, z: &Complex, wp: usize) -> Result<Sum, SymplexError> {
         return Err(super::infinite("polylog(s, 1) diverges for s ≤ 1"));
     }
     let w = c_div(z, &omz, wp, RM);
-    let mut k_fact = BigInt::from(1);
+    let mut k_fact = Integer::from(1);
     let mut w_pow = w.clone();
     let mut sum = Sum::new(wp);
     for k in 0..=n {
         super::pace(k, wp)?;
         if k > 0 {
-            k_fact *= BigInt::from(k);
+            k_fact *= Integer::from(k);
             w_pow = c_mul(&w_pow, &w, wp, RM);
         }
-        let c = super::ratio_to_bigfloat(&Ratio::from_integer(&k_fact * &row[k as usize + 1]), wp);
+        let c = super::ratio_to_bigfloat(&Rational::from(&k_fact * &row[k as usize + 1]), wp);
         sum.add(&scale(&w_pow, &c, wp), wp);
     }
     Ok(sum)

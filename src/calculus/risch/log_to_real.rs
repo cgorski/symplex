@@ -50,13 +50,11 @@
 //! - Bronstein, *Symbolic Integration I*, §2.5
 //! - SymPy `integrals/rationaltools.py`, `log_to_real` and `log_to_atan`
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
+use crate::num::{Integer, Rational};
 use crate::poly::dense::Poly;
 use crate::poly::domain::GaussQ;
 use crate::poly::generic::GenPoly;
@@ -88,10 +86,7 @@ pub(crate) fn poly_to_genpoly_rf(p: &Poly) -> GenPoly<RationalFn> {
 /// works in `ℤ[t][x]`).
 #[cfg(test)]
 pub(crate) fn poly_to_genpoly_rf_times_t(p: &Poly) -> GenPoly<RationalFn> {
-    let t_poly = Poly::from_coeffs(vec![
-        Ratio::from_integer(BigInt::from(0)),
-        Ratio::from_integer(BigInt::from(1)),
-    ]); // t
+    let t_poly = Poly::from_coeffs(vec![Rational::from(0), Rational::from(1)]); // t
     let coeffs: Vec<RationalFn> = p
         .coeffs()
         .iter()
@@ -265,13 +260,13 @@ pub(crate) fn quadratic_log_to_real(
         return None;
     }
     let (c, b, a) = (q.coeff(0), q.coeff(1), q.coeff(2));
-    let two = Q::from_integer(BigInt::from(2));
+    let two = Q::from(2);
     let u = -&b / (&two * &a);
-    let disc = &b * &b - Q::from_integer(BigInt::from(4)) * &a * &c;
+    let disc = &b * &b - Q::from(4) * &a * &c;
     if disc.is_zero() {
         return None;
     }
-    let w2 = num_traits::Signed::abs(&disc) / (Q::from_integer(BigInt::from(4)) * &a * &a);
+    let w2 = disc.abs() / (Q::from(4) * &a * &a);
 
     // P and Q from the coefficients of S, reduced modulo q.
     let mut p_coeffs = Vec::with_capacity(s.coeffs.len());
@@ -280,7 +275,10 @@ pub(crate) fn quadratic_log_to_real(
         if !coeff.denom().is_constant() {
             return None;
         }
-        let lin = coeff.numer().rem(q).scale(&coeff.denom().coeff(0).recip());
+        let lin = coeff
+            .numer()
+            .rem(q)
+            .scale(&coeff.denom().coeff(0).inverse());
         let (p0, p1) = (lin.coeff(0), lin.coeff(1));
         p_coeffs.push(&p0 + &p1 * &u);
         q_coeffs.push(p1);
@@ -299,7 +297,7 @@ pub(crate) fn quadratic_log_to_real(
     let q_expr = crate::poly::polybridge::poly_to_expr(arena, &big_q, var);
     let mut terms = Vec::new();
 
-    if num_traits::Signed::is_positive(&disc) {
+    if disc.is_positive() {
         let w_q = arena.mul(&[w, q_expr]);
         let neg_w = arena.neg(w);
         for (sign_w, sign_wq) in [(w, w_q), (neg_w, arena.neg(w_q))] {
@@ -338,13 +336,11 @@ fn two_atan_poly_over_surd(arena: &mut Arena, u: &Poly, var: ExprId, r2: &Q) -> 
     if c.is_zero() {
         return arena.zero;
     }
-    let negative = u
-        .leading_coeff()
-        .is_some_and(num_traits::Signed::is_negative);
-    let p = u.scale(&if negative { -c.recip() } else { c.recip() });
+    let negative = u.leading_coeff().is_some_and(Rational::is_negative);
+    let p = u.scale(&if negative { -c.inverse() } else { c.inverse() });
     let p_expr = crate::poly::polybridge::poly_to_expr(arena, &p, var);
     let c_id = arena.num_ratio(c);
-    let inv_r = surd(arena, &r2.recip());
+    let inv_r = surd(arena, &r2.inverse());
     let arg = arena.mul(&[c_id, inv_r, p_expr]);
     let atan = arena.atan(arg);
     let two = arena.int(if negative { -2 } else { 2 });
@@ -391,7 +387,7 @@ pub(crate) fn log_to_atan_surd(
         }
         if a.degree() < b.degree() {
             (a, b) = (-&b, a);
-            r2 = r2.recip();
+            r2 = r2.inverse();
         }
         let (quot, rem) = a.div_rem(&b);
         if rem.is_zero() {
@@ -762,8 +758,8 @@ impl Cyclotomic {
         let divisors: Vec<usize> = (1..=n).filter(|d| n.is_multiple_of(*d)).collect();
         let mut phis: Vec<(usize, Poly)> = Vec::with_capacity(divisors.len());
         for &d in &divisors {
-            let mut p = monomial(d, Q::from_integer(BigInt::from(1)));
-            p = &p - &Poly::constant(Q::from_integer(BigInt::from(1)));
+            let mut p = monomial(d, Q::from(1));
+            p = &p - &Poly::constant(Q::from(1));
             for (e, pe) in &phis {
                 if d % e == 0 {
                     let (quot, rem) = p.div_rem(pe);
@@ -789,7 +785,7 @@ impl Cyclotomic {
 
     /// Complex conjugation `ζ^k ↦ ζ^{N−k}`.
     fn conj(&self, a: &Poly) -> Poly {
-        let mut c = vec![Q::from_integer(BigInt::from(0)); self.n];
+        let mut c = vec![Q::from(0); self.n];
         for (k, v) in a.coeffs().iter().enumerate() {
             c[(self.n - k) % self.n] += v;
         }
@@ -798,7 +794,7 @@ impl Cyclotomic {
 
     /// Real and imaginary parts, `(a + ā)/2` and `−i·(a − ā)/2`.
     fn re_im(&self, a: &Poly) -> [Poly; 2] {
-        let half = Q::new(BigInt::from(1), BigInt::from(2));
+        let half = Q::from_parts(Integer::from(1), Integer::from(2));
         let ab = self.conj(a);
         let re = (a + &ab).scale(&half);
         let neg_i = monomial(3 * self.n / 4, -half);
@@ -812,7 +808,7 @@ impl Cyclotomic {
         let mut s = 0.0;
         for (k, v) in a.coeffs().iter().enumerate() {
             let angle = 2.0 * std::f64::consts::PI * k as f64 / self.n as f64;
-            s += num_traits::ToPrimitive::to_f64(v).unwrap_or(0.0) * angle.cos();
+            s += v.to_f64() * angle.cos();
         }
         s
     }
@@ -822,10 +818,10 @@ impl Cyclotomic {
     /// is a monic polynomial of degree `k` in `2cos(2π/N)`, of degree
     /// `φ(N)/2`): the coefficients `aₖ`, by elimination over ℚ.
     fn cos_coordinates(&self, r: &Poly) -> Option<Vec<Q>> {
-        let zero = Q::from_integer(BigInt::from(0));
+        let zero = Q::from(0);
         let dim = self.phi.degree()?;
         let d = dim / 2;
-        let half = Q::new(BigInt::from(1), BigInt::from(2));
+        let half = Q::from_parts(Integer::from(1), Integer::from(2));
         // Columns: the basis vectors, then r.
         let mut cols: Vec<Vec<Q>> = Vec::with_capacity(d + 1);
         for k in 0..d {
@@ -842,7 +838,7 @@ impl Cyclotomic {
         for col in 0..d {
             let p = (piv_row..dim).find(|&i| rows[i][col] != zero)?;
             rows.swap(piv_row, p);
-            let inv = rows[piv_row][col].recip();
+            let inv = rows[piv_row][col].inverse();
             for v in rows[piv_row].iter_mut() {
                 *v *= &inv;
             }
@@ -875,7 +871,7 @@ impl Cyclotomic {
         let mut radical: Vec<ExprId> = Vec::new();
         let mut any_radical = false;
         for (k, a) in coords.iter().enumerate() {
-            if a == &Q::from_integer(BigInt::from(0)) {
+            if a == &Q::from(0) {
                 continue;
             }
             let a_id = arena.num_ratio(a.clone());
@@ -885,10 +881,10 @@ impl Cyclotomic {
                 continue;
             }
             // cos(π·angle), angle = 2k/N ∈ (0, 1/2)
-            let angle = Q::new(BigInt::from(2 * k), BigInt::from(self.n));
-            let quarter = Q::new(BigInt::from(1), BigInt::from(4));
+            let angle = Q::from_parts(Integer::from(2 * k), Integer::from(self.n));
+            let quarter = Q::from_parts(Integer::from(1), Integer::from(4));
             let atom = if angle > quarter {
-                let comp = Q::new(BigInt::from(1), BigInt::from(2)) - &angle;
+                let comp = Q::from_parts(Integer::from(1), Integer::from(2)) - &angle;
                 let c = arena.num_ratio(comp);
                 let arg = arena.mul(&[c, arena.pi()]);
                 arena.sin(arg)
@@ -949,9 +945,9 @@ impl RadCyc {
     /// `p(ρ·ζ^e)`.
     fn eval_at(&self, p: &Poly, e: usize) -> Vec<Poly> {
         let n = self.cyc.n;
-        let zero = Q::from_integer(BigInt::from(0));
+        let zero = Q::from(0);
         let mut comps = vec![vec![zero; n]; self.l];
-        let mut kpow = Q::from_integer(BigInt::from(1));
+        let mut kpow = Q::from(1);
         for (m, v) in p.coeffs().iter().enumerate() {
             if m > 0 && m % self.l == 0 {
                 kpow *= &self.kappa;
@@ -970,9 +966,7 @@ impl RadCyc {
         if self.l == 1 {
             out[0] = self.cyc.reduce(&monomial(e, self.kappa.clone()));
         } else {
-            out[1] = self
-                .cyc
-                .reduce(&monomial(e, Q::from_integer(BigInt::from(1))));
+            out[1] = self.cyc.reduce(&monomial(e, Q::from(1)));
         }
         out
     }
@@ -1012,9 +1006,7 @@ impl RadCyc {
     }
 
     fn rho(&self) -> f64 {
-        num_traits::ToPrimitive::to_f64(&self.kappa)
-            .unwrap_or(f64::NAN)
-            .powf(1.0 / self.l as f64)
+        self.kappa.to_f64().powf(1.0 / self.l as f64)
     }
 
     /// The value of a real element (numerically).
@@ -1043,10 +1035,9 @@ impl RadCyc {
             .iter()
             .enumerate()
             .flat_map(|(r, x)| {
-                x.coeffs().iter().map(move |c| {
-                    rho.powi(r as i32)
-                        * num_traits::ToPrimitive::to_f64(c).unwrap_or(f64::NAN).abs()
-                })
+                x.coeffs()
+                    .iter()
+                    .map(move |c| rho.powi(r as i32) * c.to_f64().abs())
             })
             .fold(0.0, f64::max);
         if self.approx(a).abs() > 1e-9 * scale {
@@ -1093,13 +1084,13 @@ fn ratfn_quotient_mod(h0: &RationalFn, h1: &RationalFn, q: &Poly) -> Option<Poly
     if eg.gcd.degree() != Some(0) {
         return None;
     }
-    let inv = eg.x.scale(&eg.gcd.coeff(0).recip());
+    let inv = eg.x.scale(&eg.gcd.coeff(0).inverse());
     Some((&num * &inv).rem(q))
 }
 
 /// `c·x^e` as a [`Poly`].
 fn monomial(e: usize, c: Q) -> Poly {
-    let mut v = vec![Q::from_integer(BigInt::from(0)); e + 1];
+    let mut v = vec![Q::from(0); e + 1];
     v[e] = c;
     Poly::from_coeffs(v)
 }
@@ -1107,10 +1098,7 @@ fn monomial(e: usize, c: Q) -> Poly {
 /// `cos(π·angle)` in radicals for the angles of denominator 5, 8, 10 and
 /// 12 in `(0, 1/2)`; `None` otherwise.
 fn cos_radical(arena: &mut Arena, angle: &Q) -> Option<ExprId> {
-    let (p, d) = (
-        num_traits::ToPrimitive::to_i64(angle.numer())?,
-        num_traits::ToPrimitive::to_i64(angle.denom())?,
-    );
+    let (p, d) = (angle.numer().to_i64()?, angle.denom().to_i64()?);
     let half = arena.rational(1, 2);
     let sqrt = |arena: &mut Arena, e: ExprId| arena.pow(e, half);
     // (a + b·√s)/c or √(a + b·√s)/c
@@ -1166,7 +1154,6 @@ fn cyclotomic_log_to_real(
     q: &Poly,
     h_prs: &GenPoly<RationalFn>,
 ) -> Option<Vec<ExprId>> {
-    use num_traits::Signed;
     let deg = q.degree()?;
     if deg < 3 || h_prs.degree() != Some(1) {
         return None;
@@ -1184,16 +1171,16 @@ fn cyclotomic_log_to_real(
     }
     let (m, c) = found?;
     // ρ = |c|^{1/M}; L = the least divisor of M with ρ^L rational.
-    let exact_root = |z: &BigInt, k: u32| -> Option<BigInt> {
-        let r = z.nth_root(k);
-        (num_traits::Pow::pow(&r, k) == *z).then_some(r)
+    let exact_root = |z: &Integer, k: u32| -> Option<Integer> {
+        let r = z.trunc_root(k);
+        (r.pow(k) == *z).then_some(r)
     };
     let abs_c = c.abs();
     let (l, kappa) = (1..=m).filter(|l| m.is_multiple_of(*l)).find_map(|l| {
         let k = u32::try_from(m / l).ok()?;
         Some((
             l,
-            Q::new(exact_root(abs_c.numer(), k)?, exact_root(abs_c.denom(), k)?),
+            Q::from_parts(exact_root(abs_c.numer(), k)?, exact_root(abs_c.denom(), k)?),
         ))
     })?;
     let m_full = if c.is_positive() { m } else { 2 * m };
@@ -1262,10 +1249,7 @@ fn cyclotomic_log_to_real(
             let norm_g = rc.mul(&g, &rc.conj(&g));
             let [norm_g, _] = rc.re_im(&norm_g);
             let n_id = rc.real_expr(arena, &norm_g)?;
-            let lin_c = rc.real_expr(
-                arena,
-                &RadCyc::scale(&re_g, &Q::from_integer(BigInt::from(2))),
-            )?;
+            let lin_c = rc.real_expr(arena, &RadCyc::scale(&re_g, &Q::from(2)))?;
             let x2 = arena.pow(var, two);
             let lin = arena.mul(&[lin_c, var]);
             let norm = arena.add(&[x2, lin, n_id]);
@@ -1277,12 +1261,12 @@ fn cyclotomic_log_to_real(
         if !im_zero {
             // atan is odd: a negative Im g goes to the coefficient.
             let flip = rc.approx(&im_g) < 0.0;
-            let sgn = Q::from_integer(BigInt::from(if flip { -1 } else { 1 }));
+            let sgn = Q::from(if flip { -1 } else { 1 });
             let b_id = rc.real_expr(arena, &RadCyc::scale(&im_g, &sgn))?;
             let ratio = arena.div(x_plus, b_id);
             let ratio = crate::transforms::eval::eval(arena, ratio);
             let atan = arena.atan(ratio);
-            let two_v = RadCyc::scale(&v, &(Q::from_integer(BigInt::from(2)) * &sgn));
+            let two_v = RadCyc::scale(&v, &(Q::from(2) * &sgn));
             let two_v = rc.real_expr(arena, &two_v)?;
             terms.push(arena.mul(&[two_v, atan]));
         }
@@ -1312,7 +1296,7 @@ fn cyclotomic_log_to_real(
 /// e_k = (-1)^k · a_{n-k}  (k-th elementary symmetric polynomial)
 /// ```
 ///
-/// Returns `e_1, e_2, ..., e_n` as `Ratio<BigInt>` values.
+/// Returns `e_1, e_2, ..., e_n` as `Rational` values.
 /// The input polynomial must be monic (leading coefficient = 1).
 ///
 /// Returns `None` if the polynomial is zero, constant, or not monic.
@@ -1324,13 +1308,13 @@ pub(crate) fn vieta_elementary_symmetric(poly: &Poly) -> Option<Vec<Q>> {
 
     // Check monic (leading coefficient = 1).
     let lc = poly.leading_coeff()?;
-    if !num_traits::One::is_one(lc) {
+    if !lc.is_one() {
         tracing::trace!("vieta_elementary_symmetric: polynomial is not monic");
         return None;
     }
 
-    let one: Q = Ratio::from_integer(BigInt::from(1));
-    let neg_one: Q = Ratio::from_integer(BigInt::from(-1));
+    let one: Q = Rational::from(1);
+    let neg_one: Q = Rational::from(-1);
 
     let mut e = Vec::with_capacity(n);
     for k in 1..=n {
@@ -1357,12 +1341,12 @@ pub(crate) fn vieta_elementary_symmetric(poly: &Poly) -> Option<Vec<Q>> {
 /// Returns `p_1, p_2, ..., p_max_k`.
 pub(crate) fn vieta_power_sums(elementary: &[Q], max_k: usize) -> Vec<Q> {
     let n = elementary.len(); // degree of the polynomial
-    let one: Q = Ratio::from_integer(BigInt::from(1));
-    let neg_one: Q = Ratio::from_integer(BigInt::from(-1));
+    let one: Q = Rational::from(1);
+    let neg_one: Q = Rational::from(-1);
     let mut p: Vec<Q> = Vec::with_capacity(max_k);
 
     for k in 1..=max_k {
-        let mut pk = Ratio::from_integer(BigInt::from(0));
+        let mut pk = Rational::from(0);
 
         let upper = if k <= n { k - 1 } else { n };
         for i in 1..=upper {
@@ -1381,7 +1365,7 @@ pub(crate) fn vieta_power_sums(elementary: &[Q], max_k: usize) -> Vec<Q> {
         // For k ≤ n: add the (-1)^{k-1} · k · e_k term
         if k <= n {
             let sign = if (k - 1) % 2 == 0 { &one } else { &neg_one };
-            let k_rat = Ratio::from_integer(BigInt::from(k));
+            let k_rat = Rational::from(k);
             pk += sign * &k_rat * &elementary[k - 1];
         }
 
@@ -1434,7 +1418,7 @@ pub(crate) fn vieta_rootsum_poly_body(
     let power_sums = vieta_power_sums(&elementary, body_deg);
 
     // Evaluate: Σ body(α_i) = Σ_k c_k · p_k + n · c_0
-    let n_rat = Ratio::from_integer(BigInt::from(n));
+    let n_rat = Rational::from(n);
     let mut result = &n_rat * body_poly.coeff(0); // n · c_0
 
     for k in 1..=body_deg {
@@ -1460,7 +1444,7 @@ type GaussPoly = GenPoly<GaussQ>;
 
 /// The integer `n` in `ℚ(i)`.
 fn gauss_usize(n: usize) -> GaussQ {
-    GaussQ::real(Q::from_integer(BigInt::from(n)))
+    GaussQ::real(Q::from(n))
 }
 
 /// Largest degree in the root variable [`gauss_fraction`] builds.
@@ -1511,7 +1495,7 @@ fn gauss_fraction(arena: &Arena, e: ExprId, t: ExprId) -> Option<(GaussPoly, Gau
                 if !n.is_integer() {
                     return None;
                 }
-                let n = i64::try_from(n.to_integer()).ok()?;
+                let n = i64::try_from(n.trunc()).ok()?;
                 let k = usize::try_from(n.unsigned_abs()).ok()?;
                 let (p, q) = cache.get(base)?;
                 if k.saturating_mul(p.degree().unwrap_or(0).max(q.degree().unwrap_or(0)))
@@ -1604,7 +1588,7 @@ pub(crate) fn numeric_rootsum_rational_body(
         value = value.add(&sk.mul(power_sums.get(k)?));
     }
     let re = arena.num_ratio(value.re);
-    if num_traits::Zero::is_zero(&value.im) {
+    if value.im.is_zero() {
         return Some(re);
     }
     let im = arena.num_ratio(value.im);
@@ -1895,7 +1879,7 @@ mod tests {
     }
 
     fn r(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     fn sym(arena: &mut Arena, name: &str) -> ExprId {
@@ -2097,7 +2081,7 @@ mod tests {
         let sum = arena.add(&terms);
         for x0 in [r(3, 1), r(1, 3), r(-7, 2)] {
             let got = value_at(&mut arena, sum, x, x0.clone());
-            let xf = num_traits::ToPrimitive::to_f64(&x0).expect("f64");
+            let xf = x0.to_f64();
             let s2 = 2f64.sqrt();
             let want = s2 / 4.0 * ((xf - s2).abs().ln() - (xf + s2).abs().ln());
             assert!((got - want).abs() < 1e-12, "x = {xf}: {got} vs {want}");
@@ -2118,7 +2102,7 @@ mod tests {
         let df = crate::transforms::diff::diff(&mut arena, f, x);
         for x0 in [r(1, 2), r(5, 3), r(-9, 4)] {
             let got = value_at(&mut arena, df, x, x0.clone());
-            let xf = num_traits::ToPrimitive::to_f64(&x0).expect("f64");
+            let xf = x0.to_f64();
             let rt = 3f64.sqrt();
             let (av, dav) = (xf.powi(3) + 2.0 * xf, 3.0 * xf * xf + 2.0);
             let (bv, dbv) = (rt * (xf * xf - 3.0), rt * 2.0 * xf);
@@ -2146,7 +2130,7 @@ mod tests {
         let df = crate::transforms::diff::diff(&mut arena, big_f, x);
         for x0 in [r(3, 1), r(1, 2), r(-5, 2)] {
             let got = value_at(&mut arena, df, x, x0.clone());
-            let xf = num_traits::ToPrimitive::to_f64(&x0).expect("f64");
+            let xf = x0.to_f64();
             let want = 1.0 / (xf.powi(3) - 2.0);
             assert!((got - want).abs() < 1e-10, "x = {xf}: {got} vs {want}");
         }

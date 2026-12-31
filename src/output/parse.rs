@@ -49,8 +49,6 @@
 
 use std::sync::Arc;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use smallvec::SmallVec;
 
 use crate::api::context::Context;
@@ -60,6 +58,7 @@ use crate::base::func::Func;
 use crate::base::libfn::LibFn;
 use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 
 /// Error returned when parsing fails.
 #[derive(Debug, Clone)]
@@ -515,7 +514,7 @@ fn constant_of(arena: &Arena, name: &str) -> Option<ExprId> {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
-    Int(BigInt),
+    Int(Integer),
     Rational(Q),
     Ident(String),
     Plus,
@@ -706,7 +705,7 @@ impl<'a> Lexer<'a> {
                 let mantissa_end = self.pos;
                 let exponent = self.decimal_exponent(start)?;
                 let full_str = self.input[start..mantissa_end].replace('.', "");
-                let numer = full_str.parse::<BigInt>().map_err(|e| ParseError {
+                let numer = full_str.parse::<Integer>().map_err(|e| ParseError {
                     message: format!("invalid number '{}': {}", &self.input[start..self.pos], e),
                     position: start,
                 })?;
@@ -715,12 +714,12 @@ impl<'a> Lexer<'a> {
                 }
                 // value = numer · 10^(exponent − decimal_places), exactly.
                 let shift = exponent.unwrap_or(0) - decimal_places as i64;
-                let ten = BigInt::from(10);
-                let power = num_traits::pow(ten, shift.unsigned_abs() as usize);
+                let ten = Integer::from(10);
+                let power = ten.pow_u64(shift.unsigned_abs());
                 let ratio = if shift >= 0 {
-                    Ratio::from_integer(numer * power)
+                    Rational::from(numer * power)
                 } else {
-                    Ratio::new(numer, power)
+                    Rational::from_parts(numer, power)
                 };
                 Ok(Token::Rational(ratio))
             }

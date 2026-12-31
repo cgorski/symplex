@@ -22,7 +22,7 @@ use symplex::certificates::{
     prove_nonnegative_on_halfline, prove_nonnegative_on_polyhedron, prove_sos,
 };
 use symplex::linprog::{q, qi};
-use symplex::num_rational::Ratio;
+use symplex::num::Rational;
 use symplex::prelude::*;
 
 /// Absolute closeness at the tolerance the math allows (`1e-12` for an
@@ -376,7 +376,7 @@ fn fourier_series_of_ln_2_plus_cos_x_is_not_nan() {
 fn matrix_lll_reduces_the_textbook_basis_like_sympy() {
     let ctx = Context::new();
     let b = matrix![ctx, [1, 1, 1], [-1, 0, 2], [3, 5, 6]];
-    let reduced = b.lll(Ratio::new(3, 4)).unwrap();
+    let reduced = b.lll(&Rational::new(3, 4).unwrap()).unwrap();
     assert_eq!(reduced, matrix![ctx, [0, 1, 0], [1, 0, 1], [-1, 0, 2]]);
 }
 
@@ -387,7 +387,7 @@ fn matrix_lll_reduces_the_textbook_basis_like_sympy() {
 fn matrix_lll_result_is_a_unimodular_transform_of_the_input() {
     let ctx = Context::new();
     let b = matrix![ctx, [1, 1, 1], [-1, 0, 2], [3, 5, 6]];
-    let r = b.lll(Ratio::new(3, 4)).unwrap();
+    let r = b.lll(&Rational::new(3, 4).unwrap()).unwrap();
     let t = (&r * &b.inv().unwrap()).eval();
     assert_eq!(t, matrix![ctx, [-4, -1, 1], [5, 1, -1], [0, 1, 0]]);
     assert_eq!(t.det().unwrap(), ctx.int(1));
@@ -401,7 +401,7 @@ fn matrix_lll_result_is_a_unimodular_transform_of_the_input() {
 fn matrix_lll_of_the_identity_is_the_identity() {
     let ctx = Context::new();
     let id = Matrix::identity(&ctx, 3).unwrap();
-    assert_eq!(id.lll(Ratio::new(3, 4)).unwrap(), id);
+    assert_eq!(id.lll(&Rational::new(3, 4).unwrap()).unwrap(), id);
 }
 
 /// SymPy: `Matrix([[201, 37], [1648, 297]]).lll()` = `[[1, 32], [40, 1]]`
@@ -410,7 +410,7 @@ fn matrix_lll_of_the_identity_is_the_identity() {
 fn matrix_lll_reduces_a_skewed_2d_basis_to_short_vectors() {
     let ctx = Context::new();
     let b = matrix![ctx, [201, 37], [1648, 297]];
-    let r = b.lll(Ratio::new(3, 4)).unwrap();
+    let r = b.lll(&Rational::new(3, 4).unwrap()).unwrap();
     assert_eq!(r, matrix![ctx, [1, 32], [40, 1]]);
     assert_eq!(r.det().unwrap(), ctx.int(-1279));
 }
@@ -421,10 +421,10 @@ fn matrix_lll_reduces_a_skewed_2d_basis_to_short_vectors() {
 fn matrix_lll_rejects_delta_outside_the_open_interval() {
     let ctx = Context::new();
     let b = matrix![ctx, [1, 1, 1], [-1, 0, 2], [3, 5, 6]];
-    err_is_invalid(&b.lll(Ratio::new(1, 4)), "delta = 1/4");
-    err_is_invalid(&b.lll(Ratio::new(1, 1)), "delta = 1");
+    err_is_invalid(&b.lll(&Rational::new(1, 4).unwrap()), "delta = 1/4");
+    err_is_invalid(&b.lll(&Rational::new(1, 1).unwrap()), "delta = 1");
     assert!(
-        b.lll(Ratio::new(99, 100)).is_ok(),
+        b.lll(&Rational::new(99, 100).unwrap()).is_ok(),
         "delta = 99/100 is valid"
     );
 }
@@ -435,14 +435,14 @@ fn matrix_lll_rejects_delta_outside_the_open_interval() {
 fn matrix_lll_rejects_dependent_rows_and_non_integer_entries() {
     let ctx = Context::new();
     err_is_invalid(
-        &matrix![ctx, [1, 2], [2, 4]].lll(Ratio::new(3, 4)),
+        &matrix![ctx, [1, 2], [2, 4]].lll(&Rational::new(3, 4).unwrap()),
         "dependent rows",
     );
     let t = ctx.symbol("t");
     err_is_invalid(
         &(matrix![ctx, [1, 2], [3, 4]] * &t)
             .eval()
-            .lll(Ratio::new(3, 4)),
+            .lll(&Rational::new(3, 4).unwrap()),
         "symbolic entries",
     );
 }

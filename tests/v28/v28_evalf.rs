@@ -5,12 +5,10 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
-use num_traits::ToPrimitive;
-use symplex::linprog::Q;
 use symplex::prelude::*;
 
 use crate::perf_assert::cpu_time;
+use symplex::num::{Integer, Rational};
 
 fn rel_close(got: f64, want: f64, tol: f64) {
     assert!(
@@ -87,10 +85,10 @@ fn ln_of_exp_of_a_very_negative_argument() {
 
 /// `7^28000 / 3^49500`, two coprime integers of ~78,500 bits as one exact
 /// rational.
-fn huge_ratio() -> Q {
-    let n = num_traits::pow(BigInt::from(7), 28_000);
-    let d = num_traits::pow(BigInt::from(3), 49_500);
-    Q::new_raw(n, d)
+fn huge_ratio() -> Rational {
+    let n = Integer::from(7).pow(28_000);
+    let d = Integer::from(3).pow(49_500);
+    Rational::new(n, d).unwrap()
 }
 
 /// Before: `bigint_to_bigfloat` accumulated the limbs one at a time at the
@@ -105,19 +103,19 @@ fn huge_ratio() -> Q {
 fn a_huge_rational_converts_in_linear_time() {
     let ctx = Context::new();
     let q = huge_ratio();
-    let x = ctx.from_ratio(q.clone());
+    let x = ctx.from_rational(q.clone());
     // mpmath (dps 50): mpf(7)**28000/mpf(3)**49500 = 1.7498941363840049270223501661484534e+45
     assert_eq!(
         x.eval_decimal(30).unwrap(),
         "1.74989413638400492702235016615e45"
     );
-    let reference = q.to_f64().unwrap();
+    let reference = q.to_f64();
     rel_close(x.eval_f64().unwrap(), reference, 1e-15);
     let (mut t_eval, mut t_ref) = (Duration::ZERO, Duration::ZERO);
     for _ in 0..5 {
         let (v, t) = cpu_time(|| x.eval_f64().unwrap());
         t_eval += t;
-        let (r, t) = cpu_time(|| q.to_f64().unwrap());
+        let (r, t) = cpu_time(|| q.to_f64());
         t_ref += t;
         assert_eq!(v.to_bits(), r.to_bits());
     }

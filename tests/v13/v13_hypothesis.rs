@@ -3,7 +3,8 @@
 //! produced by the call quoted next to it; nothing was computed by hand.
 
 use symplex::errors::Degeneracy;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::anova::anova_one_way;
 use symplex::stats::data::{from_f64, from_i64};
@@ -223,7 +224,7 @@ fn chi_square_independence_2x3_matches_scipy() {
     assert_eq!(r.expected[0][0], q(240, 23));
     assert_eq!(r.expected.len(), 2);
     close(
-        ctx.from_ratio(r.statistic.clone()).eval_f64().unwrap(),
+        ctx.from_rational(r.statistic.clone()).eval_f64().unwrap(),
         0.271_574_651_504_035_04,
         1e-12,
     );
@@ -272,8 +273,8 @@ fn chi_square_p_value_is_the_chi_squared_survival_function() {
     let r = chi_square_independence(&ctx, &t, false).unwrap();
     // The expression is the upper regularised gamma, not a float.
     assert!(format!("{}", r.p_value).contains("uppergamma"));
-    let via_dist =
-        ctx.one() - Distribution::chi_squared(ctx.int(1)).cdf(&ctx.from_ratio(r.statistic.clone()));
+    let via_dist = ctx.one()
+        - Distribution::chi_squared(ctx.int(1)).cdf(&ctx.from_rational(r.statistic.clone()));
     close(
         r.p_value_f64().unwrap(),
         via_dist.eval_f64().unwrap(),
@@ -452,7 +453,7 @@ fn t_test_two_sample_student_and_welch_match_scipy() {
     close(s_of(&r), -5.529_270_507_777_645, 1e-12);
     close(p_of(&r), 0.001_793_879_912_454_281_1, 1e-12);
     // Fraction arithmetic: the Welch–Satterthwaite ν is exactly 3527433605/624240481.
-    assert_eq!(r.df, Some(ctx.from_ratio(q(3_527_433_605, 624_240_481))));
+    assert_eq!(r.df, Some(ctx.from_rational(q(3_527_433_605, 624_240_481))));
     close(
         r.df.clone().unwrap().eval_f64().unwrap(),
         5.650_760_744_239_527,
@@ -475,7 +476,7 @@ fn t_test_paired_matches_scipy_and_the_one_sample_test_of_differences() {
     // scipy: ttest_rel(before, after, alternative='greater').pvalue = 0.011241835343817131
     let r = t_test_paired(&ctx, &before, &after, Alternative::Greater).unwrap();
     close(p_of(&r), 0.011_241_835_343_817_131, 1e-12);
-    let d: Vec<Q> = before.iter().zip(&after).map(|(a, b)| a - b).collect();
+    let d: Vec<Rational> = before.iter().zip(&after).map(|(a, b)| a - b).collect();
     let one = t_test_one_sample(&ctx, &d, &qi(0), Alternative::Greater).unwrap();
     assert_eq!(one, r);
 }
@@ -600,7 +601,8 @@ fn anova_one_way_matches_scipy_with_exact_sums_of_squares() {
     close(r.p_value_f64().unwrap(), 0.002_398_777_329_392_908_3, 1e-12);
     // The p-value agrees with the F distribution of the same family.
     let via_cdf = ctx.one()
-        - Distribution::f_distribution(ctx.int(2), ctx.int(15)).cdf(&ctx.from_ratio(r.f.clone()));
+        - Distribution::f_distribution(ctx.int(2), ctx.int(15))
+            .cdf(&ctx.from_rational(r.f.clone()));
     close(r.p_value_f64().unwrap(), via_cdf.eval_f64().unwrap(), 1e-14);
     // scipy: f_oneway([1, 2, 3, 4], [2, 3, 4, 5, 6], [9, 8, 7]) → (14.294117647058824 = 243/17, 0.0016082648751593702)
     let g2 = [
@@ -941,7 +943,7 @@ fn spearman_test_matches_scipy() {
     let y = from_i64(&[2, 1, 4, 3, 7, 8, 5, 6]);
     // scipy: spearmanr(x, y) → (0.7619047619047621 = 16/21, 0.028004939153071815)
     let r = spearman_test(&ctx, &x, &y, Alternative::TwoSided).unwrap();
-    assert_eq!(r.statistic, ctx.from_ratio(q(16, 21)));
+    assert_eq!(r.statistic, ctx.from_rational(q(16, 21)));
     assert_eq!(r.df, Some(ctx.int(6)));
     close(p_of(&r), 0.028_004_939_153_071_815, 1e-12);
     // scipy: spearmanr(x, y, alternative='greater').pvalue = 0.014002469576535908; 'less' 0.985997530423464
@@ -1002,7 +1004,7 @@ fn kendall_test_exact_and_asymptotic_match_scipy() {
     let y = from_i64(&[2, 1, 4, 3, 7, 8, 5, 6]);
     // scipy: kendalltau(x, y, method='exact') → (0.5714285714285714 = 4/7, 0.06101190476190476 = 41/672)
     let r = kendall_test(&ctx, &x, &y, Alternative::TwoSided, true).unwrap();
-    assert_eq!(r.statistic, ctx.from_ratio(q(4, 7)));
+    assert_eq!(r.statistic, ctx.from_rational(q(4, 7)));
     assert_eq!(r.p_value_exact(), Some(q(41, 672)));
     // scipy: ... alternative='greater' 0.03050595238095238 = 41/1344; 'less' 0.9844246031746032 = 9923/10080
     let r = kendall_test(&ctx, &x, &y, Alternative::Greater, true).unwrap();
@@ -1039,7 +1041,7 @@ fn kendall_test_exact_and_asymptotic_match_scipy() {
     let xk = from_f64(&[1.2, 2.3, 3.1, 4.8, 5.0, 6.2, 7.7, 8.1, 9.4, 10.0]).unwrap();
     let yk = from_f64(&[2.1, 1.9, 4.5, 3.3, 7.2, 5.5, 8.8, 9.9, 10.5, 8.0]).unwrap();
     let r = kendall_test(&ctx, &xk, &yk, Alternative::TwoSided, true).unwrap();
-    assert_eq!(r.statistic, ctx.from_ratio(q(11, 15)));
+    assert_eq!(r.statistic, ctx.from_rational(q(11, 15)));
     assert_eq!(r.p_value_exact(), Some(q(803, 362_880)));
     let r = kendall_test(&ctx, &xk, &yk, Alternative::Greater, true).unwrap();
     assert_eq!(r.p_value_exact(), Some(q(803, 725_760)));

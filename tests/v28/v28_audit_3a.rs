@@ -30,7 +30,8 @@
 // Reference values are quoted at the digits mpmath printed them.
 #![allow(clippy::excessive_precision)]
 
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::aggregation::{
     BradleyTerryOpts, DawidSkeneInit, DawidSkeneOpts, DawidSkenePriors, LabelTable, MaceOpts,
@@ -265,7 +266,7 @@ fn tukey_hsd_far_separation_p_values() -> R {
 #[test]
 fn mauchly_p_value_is_capped_at_one() -> R {
     let ctx = Context::new();
-    let y: Vec<Vec<Q>> = [
+    let y: Vec<Vec<Rational>> = [
         [6, 4, 6, 8, 14, 18, 20, 20, 17, 21, 22],
         [4, 9, 4, 11, 17, 19, 14, 19, 17, 24, 24],
         [1, 5, 4, 8, 11, 10, 19, 18, 21, 20, 22],
@@ -308,7 +309,7 @@ fn mauchly_p_value_is_capped_at_one() -> R {
 #[test]
 fn mauchly_box_omega2_for_four_conditions() -> R {
     let ctx = Context::new();
-    let y: Vec<Vec<Q>> = [
+    let y: Vec<Vec<Rational>> = [
         [16, 10, 6, 5],
         [17, 4, 11, 7],
         [11, 19, 14, 3],
@@ -331,9 +332,8 @@ fn mauchly_box_omega2_for_four_conditions() -> R {
     Ok(())
 }
 
-fn q_f64(x: &Q) -> f64 {
-    use symplex::num_traits::ToPrimitive;
-    x.to_f64().unwrap_or(f64::NAN)
+fn q_f64(x: &Rational) -> f64 {
+    x.to_f64()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -513,9 +513,10 @@ fn fleiss_kappa_counts_beyond_usize() -> R {
     // Fraction: 127605887595351923778012890703989833721/191408831393027885767323506956780437506;
     //   statsmodels fleiss_kappa → 0.6666666666666667
     let got = fleiss_kappa(&[vec![c, c, 1], vec![d, 0, 1], vec![1, d, 0]])?;
-    let want: Q = "127605887595351923778012890703989833721/191408831393027885767323506956780437506"
-        .parse()
-        .unwrap();
+    let want: Rational =
+        "127605887595351923778012890703989833721/191408831393027885767323506956780437506"
+            .parse()
+            .unwrap();
     assert_eq!(got, want);
     Ok(())
 }
@@ -530,7 +531,7 @@ fn cohen_kappa_counts_beyond_usize() -> R {
     let t = [vec![m, 1], vec![1, 1]];
     // Fraction (Cohen 1960) = 9223372036854775807/18446744073709551616;
     // statsmodels cohens_kappa(t).kappa = nan
-    let want: Q = "9223372036854775807/18446744073709551616".parse().unwrap();
+    let want: Rational = "9223372036854775807/18446744073709551616".parse().unwrap();
     assert_eq!(kappa_from_confusion(&t, &Weights::Unweighted)?.kappa, want);
     assert_eq!(kappa_ci_from_confusion(&ctx, &t, 0.95)?.kappa, want);
     // Fraction = 105/181; statsmodels 0.580110497237569
@@ -571,7 +572,7 @@ fn item_response_summary_alpha_if_deleted_per_item() -> R {
     // Fraction: without item 0 undefined (constant total), without item 1 −30/23, without item 2 30/53;
     // pingouin cronbach_alpha(data.drop(columns=j)) → −inf, −1.3043478260869565, 0.5660377358490567
     let s = item_response_summary(&ctx, &t)?;
-    let got: Vec<Option<Q>> = s.into_iter().map(|i| i.alpha_if_deleted).collect();
+    let got: Vec<Option<Rational>> = s.into_iter().map(|i| i.alpha_if_deleted).collect();
     assert_eq!(got, vec![None, Some(q(-30, 23)), Some(q(30, 53))]);
     Ok(())
 }

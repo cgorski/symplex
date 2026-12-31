@@ -3,9 +3,8 @@
 
 use std::cmp::Ordering;
 
-use num_bigint::BigInt;
-use num_rational::Ratio as Fraction;
 use symplex::errors::ErrorKind;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::quantities::__private::{KINDS, UNITS};
 use symplex::quantities::{unit::*, *};
@@ -169,12 +168,19 @@ fn exact_numbers() {
         ("20 °C", "5863", "20"),
     ] {
         let q = AnyQuantity::parse_in(&ctx, text).unwrap();
-        let (n, d): (BigInt, BigInt) = (num.parse().unwrap(), den.parse().unwrap());
-        assert_eq!(*q.si(), ctx.from_ratio(Fraction::new(n, d)), "{text}");
+        let (n, d): (Integer, Integer) = (num.parse().unwrap(), den.parse().unwrap());
+        assert_eq!(
+            *q.si(),
+            ctx.from_rational(Rational::new(n, d).unwrap()),
+            "{text}"
+        );
     }
     let digits = "7".repeat(1000);
     let long = AnyQuantity::parse_in(&ctx, &format!("{digits} m")).unwrap();
-    assert_eq!(*long.si(), ctx.from_bigint(digits.parse().unwrap()));
+    assert_eq!(
+        *long.si(),
+        ctx.from_integer(digits.parse::<symplex::num::Integer>().unwrap())
+    );
     let g = Acceleration::parse_in(&ctx, "9.81 m/s^2").unwrap();
     assert_eq!(g.show(METER / SECOND.pow::<2>(), 4).unwrap(), "9.81 m/s²");
     assert_eq!(

@@ -37,12 +37,11 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::{Q, f64_to_ratio_exact, ratio_to_bigfloat, ratio_to_f64};
 use crate::base::walk;
 use astro_float::{BigFloat, Consts};
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 
+use crate::num::Integer;
 use std::f64::consts::{LN_2, LOG2_E};
 use tracing::debug;
 
@@ -992,7 +991,7 @@ fn degrees(pa: &Arena, post: &[ExprId], var: ExprId) -> FxHashMap<ExprId, Option
                     .try_fold(0usize, |m, d| d.map(|d| m.saturating_add(d))),
                 ExprNode::Neg(c) => of(c),
                 ExprNode::Pow(b, e) => pa.as_num(*e).and_then(|e| {
-                    let n = usize::try_from(e.is_integer().then(|| e.to_integer())?).ok()?;
+                    let n = usize::try_from(e.is_integer().then(|| e.trunc())?).ok()?;
                     of(b).map(|d| d.saturating_mul(n))
                 }),
                 _ => None,
@@ -1032,9 +1031,9 @@ impl Table {
         for k in 0..=degree {
             if k > 0 {
                 d = crate::transforms::diff::diff(pa, d, var);
-                factorial *= Q::from_integer(BigInt::from(k));
+                factorial *= Q::from(k);
             }
-            let c = pa.num_ratio(factorial.recip());
+            let c = pa.num_ratio(factorial.inverse());
             taylor.push(pa.mul(&[c, d]));
         }
         self.leaves.push(Leaf { rational, taylor });
@@ -3153,7 +3152,7 @@ fn near_peaks(
 /// between −1 and 1) alone change by more than [`SWING`] nats?
 fn swings(pa: &mut Arena, body: ExprId, var: ExprId, stand: ExprId, cc: &mut Consts) -> bool {
     let ends = [pa.int(-1), pa.zero, pa.int(1)];
-    let high = Q::from_integer(BigInt::from(1000));
+    let high = Q::from(1000);
     let power = walk::post_order_ids(pa, body).into_iter().any(|id| {
         matches!(pa.node(id), ExprNode::Pow(b, e)
             if walk::contains(pa, *b, stand)
@@ -3294,7 +3293,7 @@ fn turned(near: Option<&Near>) -> bool {
 /// The base and the exponent of `f` when it is a power up to the 8th, or `f`
 /// itself.  (`cos^6000` is a row of narrow peaks, no wave.)
 fn wave_power(pa: &Arena, f: ExprId) -> (ExprId, Option<f64>) {
-    let most = Q::from_integer(BigInt::from(8));
+    let most = Q::from(8);
     match pa.node(f) {
         ExprNode::Pow(b, e) => match pa.as_num(*e) {
             Some(q) if q > &Q::zero() && q <= &most => (*b, ratio_to_f64(q)),
@@ -3459,7 +3458,7 @@ fn wave_anchors(
 /// other than `sin`, `cos`, `abs`, `ln` and powers up to the 16th
 /// (`x^10000` has its mass within `10⁻⁴` of 1)?
 fn concentrates(pa: &Arena, body: ExprId, var: ExprId) -> bool {
-    let high = Q::from_integer(BigInt::from(16));
+    let high = Q::from(16);
     let post = walk::post_order_ids(pa, body);
     let mut with: FxHashSet<ExprId> = FxHashSet::default();
     for id in post {
@@ -3651,12 +3650,12 @@ fn dyadic_exp(u: f64, bits: u32) -> Option<Q> {
     let m = ((lg - lg.floor()).exp2() * f64::from(bits).exp2()).round();
     let m = crate::base::cast::f64_to_i64(m)?;
     let shift = k - i64::from(bits);
-    let m = BigInt::from(m);
+    let m = Integer::from(m);
     let bits = usize::try_from(shift.unsigned_abs()).ok()?;
     Some(if shift >= 0 {
-        Q::from_integer(m << bits)
+        Q::from(m << bits)
     } else {
-        Q::new(m, BigInt::one() << bits)
+        Q::from_parts(m, Integer::one() << bits)
     })
 }
 

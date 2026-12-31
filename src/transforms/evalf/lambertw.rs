@@ -83,9 +83,6 @@
 use super::wp::{RM, Wp};
 use crate::base::bigfloat;
 use astro_float::BigFloat;
-use num_bigint::BigInt;
-use num_complex::Complex64;
-use num_traits::{ToPrimitive, Zero};
 
 use super::accuracy::{self, Bound, ErrExp};
 use crate::base::arena::Arena;
@@ -94,6 +91,7 @@ use crate::base::errors::SymplexError;
 use crate::base::libfn::LibFn;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
+use crate::num::{Complex64, Integer};
 
 /// `−1/e` rounded to `f64` (mpmath's `r` of the `f64` approximations).
 const NEG_INV_E: f64 = -0.367_879_441_171_442_3;
@@ -111,13 +109,11 @@ pub(super) fn lambert_parts(
         ExprNode::Lib(LibFn::LambertW, args) => Some(match args[..] {
             [x] => Ok((x, 0)),
             [x, k] => match arena.as_num(k) {
-                Some(q) if q.is_integer() => {
-                    q.to_integer().to_i64().map(|k| (x, k)).ok_or_else(|| {
-                        SymplexError::unsupported(format!(
-                            "evaluation of the Lambert W branch {q} (beyond 64 bits)"
-                        ))
-                    })
-                }
+                Some(q) if q.is_integer() => q.trunc().to_i64().map(|k| (x, k)).ok_or_else(|| {
+                    SymplexError::unsupported(format!(
+                        "evaluation of the Lambert W branch {q} (beyond 64 bits)"
+                    ))
+                }),
                 _ => Err(SymplexError::unevaluable(format!(
                     "LambertW(x, k) needs an integer branch index k, got {}",
                     arena.display(k)
@@ -365,7 +361,7 @@ thread_local! {
 impl BranchPointCoefficients {
     /// `u_l`, extending the sequences up to it.
     fn get(&mut self, l: usize) -> Q {
-        let q = |a: i64, b: i64| Q::new(BigInt::from(a), BigInt::from(b));
+        let q = |a: i64, b: i64| Q::from_parts(Integer::from(a), Integer::from(b));
         if self.u.is_empty() {
             self.u = vec![q(-1, 1), q(1, 1)];
             self.a = vec![q(2, 1), q(-1, 1)];

@@ -1,7 +1,7 @@
 //! Integer matrix normal forms: Hermite normal form, Smith normal form,
 //! unimodular transforms and integer kernels.
 //!
-//! Everything here is exact over `BigInt`.  Inputs are [`Matrix`] values
+//! Everything here is exact over `Integer`.  Inputs are [`Matrix`] values
 //! whose entries must be integer literals (a fraction, a symbol or an
 //! unevaluated constant expression gives
 //! [`SymplexError::InvalidArgument`]); results are returned as integer
@@ -40,13 +40,11 @@
 //! assert_eq!(smith_normal_form(&a).unwrap(), matrix![ctx, [2, 0, 0], [0, 6, 0], [0, 0, 12]]);
 //! ```
 
-use num_bigint::BigInt;
-use num_rational::Rational64;
-
 use crate::base::errors::SymplexError;
 use crate::domains::decompositions::{HermiteNormalForm, LllReduction, SmithNormalForm};
 use crate::domains::exact_matrix::ZMatrix;
 use crate::domains::matrix::Matrix;
+use crate::num::{Integer, Rational};
 
 /// Integer entries of `m` as a [`ZMatrix`], trying a constant-folding
 /// `eval()` if the raw entries are not literals.
@@ -339,15 +337,15 @@ pub fn is_unimodular(m: &Matrix) -> Result<bool, SymplexError> {
 /// ```
 /// use symplex::prelude::*;
 /// use symplex::normalforms::lattice_determinant;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let ctx = Context::new();
-/// assert_eq!(lattice_determinant(&matrix![ctx, [2, 0], [0, 3]]).unwrap(), BigInt::from(6));
+/// assert_eq!(lattice_determinant(&matrix![ctx, [2, 0], [0, 3]]).unwrap(), Integer::from(6));
 /// // The columns (2, 0), (0, 3), (1, 1) generate a lattice of index 1 in ℤ².
-/// assert_eq!(lattice_determinant(&matrix![ctx, [2, 0, 1], [0, 3, 1]]).unwrap(), BigInt::from(1));
+/// assert_eq!(lattice_determinant(&matrix![ctx, [2, 0, 1], [0, 3, 1]]).unwrap(), Integer::from(1));
 /// assert!(lattice_determinant(&matrix![ctx, [1, 2], [2, 4]]).is_err());
 /// ```
-pub fn lattice_determinant(m: &Matrix) -> Result<BigInt, SymplexError> {
+pub fn lattice_determinant(m: &Matrix) -> Result<Integer, SymplexError> {
     let z = integer_matrix(m, "lattice_determinant")?;
     z.lattice_determinant()
 }
@@ -357,8 +355,8 @@ pub fn lattice_determinant(m: &Matrix) -> Result<BigInt, SymplexError> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// LLL-reduced basis of the lattice spanned by the **rows** of the integer
-/// matrix `A`, with Lovász parameter `δ` (a [`Rational64`]; the standard
-/// choice is `3/4`, [`LLL_DEFAULT_DELTA`](crate::matrix::LLL_DEFAULT_DELTA)).
+/// matrix `A`, with Lovász parameter `δ` (a [`Rational`]; the standard
+/// choice is `3/4`).
 /// SymPy: `Matrix.lll(delta)`.
 ///
 /// The Gram–Schmidt data is exact (rational), so the result satisfies the
@@ -378,16 +376,16 @@ pub fn lattice_determinant(m: &Matrix) -> Result<BigInt, SymplexError> {
 /// ```
 /// use symplex::prelude::*;
 /// use symplex::normalforms::{hermite_normal_form, lll};
-/// use symplex::num_rational::Ratio;
+/// use symplex::num::Rational;
 ///
 /// let ctx = Context::new();
 /// let b = matrix![ctx, [1, 1, 1], [-1, 0, 2], [3, 5, 6]];
-/// let r = lll(&b, Ratio::new(3, 4)).unwrap();
+/// let r = lll(&b, &Rational::new(3, 4).unwrap()).unwrap();
 /// // SymPy 1.14: Matrix([[1,1,1],[-1,0,2],[3,5,6]]).lll() == [[0,1,0],[1,0,1],[-1,0,2]]
 /// assert_eq!(r, matrix![ctx, [0, 1, 0], [1, 0, 1], [-1, 0, 2]]);
 /// assert_eq!(hermite_normal_form(&r).unwrap(), hermite_normal_form(&b).unwrap());
 /// ```
-pub fn lll(m: &Matrix, delta: Rational64) -> Result<Matrix, SymplexError> {
+pub fn lll(m: &Matrix, delta: &Rational) -> Result<Matrix, SymplexError> {
     let z = integer_matrix(m, "lll")?;
     Ok(z.lll(delta)?.to_matrix(&m.context()))
 }
@@ -405,17 +403,17 @@ pub fn lll(m: &Matrix, delta: Rational64) -> Result<Matrix, SymplexError> {
 /// ```
 /// use symplex::prelude::*;
 /// use symplex::normalforms::{is_unimodular, lll_with_transform};
-/// use symplex::num_rational::Ratio;
+/// use symplex::num::Rational;
 ///
 /// let ctx = Context::new();
 /// let b = matrix![ctx, [1, 1, 1], [-1, 0, 2], [3, 5, 6]];
-/// let lll = lll_with_transform(&b, Ratio::new(3, 4)).unwrap();
+/// let lll = lll_with_transform(&b, &Rational::new(3, 4).unwrap()).unwrap();
 /// assert_eq!((&lll.transform * &b).eval(), lll.reduced);
 /// assert!(is_unimodular(&lll.transform).unwrap());
 /// ```
 pub fn lll_with_transform(
     m: &Matrix,
-    delta: Rational64,
+    delta: &Rational,
 ) -> Result<LllReduction<Matrix>, SymplexError> {
     let z = integer_matrix(m, "lll_with_transform")?;
     let LllReduction { reduced, transform } = z.lll_with_transform(delta)?;

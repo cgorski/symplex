@@ -1,6 +1,7 @@
 //! v0.2 ergonomics — the `Equation` type.
 
 use symplex::eq::Equation;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 fn setup() -> (Context, Ex) {
@@ -57,10 +58,7 @@ fn arithmetic_with_every_scalar_kind() {
     assert_eq!(&eq + 1, Equation::new(&x + 1, ctx.int(2)));
     assert_eq!(&eq + 1_i64, Equation::new(&x + 1, ctx.int(2)));
     assert_eq!(&eq * 0.5, Equation::new(&x / 2, ctx.rational(1, 2)));
-    assert_eq!(
-        &eq - num_bigint::BigInt::from(3),
-        Equation::new(&x - 3, ctx.int(-2))
-    );
+    assert_eq!(&eq - Integer::from(3), Equation::new(&x - 3, ctx.int(-2)));
     assert_eq!(&eq * &x, Equation::new(x.powi(2), x.clone()));
     assert_eq!(&eq - x.clone(), Equation::new(ctx.zero(), 1 - &x));
 }

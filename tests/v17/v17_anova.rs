@@ -19,6 +19,7 @@
 
 use symplex::errors::Degeneracy;
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::anova::{
     Adjustment, Observation, Source, SsType, TwoWayData, anova_one_way, anova_repeated_measures,
@@ -38,7 +39,7 @@ fn ev(e: &Ex) -> f64 {
     e.eval_f64().unwrap()
 }
 
-fn qf(x: &Q) -> f64 {
+fn qf(x: &Rational) -> f64 {
     symplex::stats::data::to_f64(std::slice::from_ref(x))[0]
 }
 
@@ -68,7 +69,7 @@ fn unb() -> TwoWayData {
 }
 
 // RM3 long form: subject i, cond j, y = RM3[i][j];  wide = pd.DataFrame(RM3, columns=['c0','c1','c2'])
-fn rm3() -> Vec<Vec<Q>> {
+fn rm3() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[5, 7, 9]),
         from_i64(&[4, 5, 8]),
@@ -78,7 +79,7 @@ fn rm3() -> Vec<Vec<Q>> {
     ]
 }
 
-fn rm4() -> Vec<Vec<Q>> {
+fn rm4() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[3, 5, 6, 8]),
         from_i64(&[2, 4, 4, 7]),
@@ -89,7 +90,7 @@ fn rm4() -> Vec<Vec<Q>> {
     ]
 }
 
-fn g3() -> Vec<Vec<Q>> {
+fn g3() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[6, 8, 4, 5, 3, 4]),
         from_i64(&[8, 12, 9, 11, 6, 8]),
@@ -97,7 +98,7 @@ fn g3() -> Vec<Vec<Q>> {
     ]
 }
 
-fn g3u() -> Vec<Vec<Q>> {
+fn g3u() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[4, 5, 6, 7]),
         from_i64(&[6, 8, 9]),
@@ -362,7 +363,7 @@ fn two_way_unbalanced_type1_a_is_the_one_way_anova_on_a() {
     let ctx = Context::new();
     let r = anova_two_way_with(&ctx, &unb(), SsType::TypeI).unwrap();
     let data = unb();
-    let level = |a: usize| -> Vec<Q> {
+    let level = |a: usize| -> Vec<Rational> {
         (0..data.b_levels())
             .flat_map(|b| data.cell(a, b).unwrap().to_vec())
             .collect()
@@ -725,7 +726,7 @@ fn rm_two_subjects_three_conditions_degenerate_corrections() {
 #[test]
 fn rm_invalid_inputs() {
     let ctx = Context::new();
-    let invalid = |rows: Vec<Vec<Q>>| {
+    let invalid = |rows: Vec<Vec<Rational>>| {
         assert!(matches!(
             anova_repeated_measures(&ctx, &rows),
             Err(SymplexError::InvalidArgument { .. })
@@ -834,7 +835,7 @@ fn tukey_hsd_balanced_matches_scipy() {
     assert_eq!(pairs[0].diff, qi(-4));
     assert_eq!(pairs[1].diff, qi(-5));
     assert_eq!(pairs[2].diff, qi(-1));
-    let se = ctx.from_ratio(q(34, 45)).sqrt();
+    let se = ctx.from_rational(q(34, 45)).sqrt();
     for p in &pairs {
         assert_eq!(p.se, se);
     }
@@ -868,9 +869,9 @@ fn tukey_hsd_unbalanced_tukey_kramer_matches_scipy() {
     assert_eq!(pairs[0].diff, q(-13, 6));
     assert_eq!(pairs[1].diff, q(-11, 2));
     assert_eq!(pairs[2].diff, q(-10, 3));
-    assert_eq!(pairs[0].se, ctx.from_ratio(q(413, 648)).sqrt());
-    assert_eq!(pairs[1].se, ctx.from_ratio(q(59, 120)).sqrt());
-    assert_eq!(pairs[2].se, ctx.from_ratio(q(236, 405)).sqrt());
+    assert_eq!(pairs[0].se, ctx.from_rational(q(413, 648)).sqrt());
+    assert_eq!(pairs[1].se, ctx.from_rational(q(59, 120)).sqrt());
+    assert_eq!(pairs[2].se, ctx.from_rational(q(236, 405)).sqrt());
     close(pairs[0].p_adj, 0.188_811_304_715_616_36, 1e-9);
     close(pairs[1].p_adj, 0.000_933_779_692_532_055_2, 1e-9);
     close(pairs[2].p_adj, 0.031_533_822_027_608_016, 1e-9);
@@ -891,7 +892,7 @@ fn tukey_hsd_unbalanced_tukey_kramer_matches_scipy() {
 #[test]
 fn tukey_hsd_invalid_inputs() {
     let ctx = Context::new();
-    let invalid = |groups: Vec<Vec<Q>>, confidence: f64| {
+    let invalid = |groups: Vec<Vec<Rational>>, confidence: f64| {
         assert!(matches!(
             tukey_hsd(&ctx, &groups, confidence),
             Err(SymplexError::InvalidArgument { .. })
@@ -928,9 +929,9 @@ fn pairwise_welch_t_tests_holm_matches_scipy_and_statsmodels() {
     assert_eq!(t[0].diff, qi(-4));
     assert_eq!(t[1].diff, qi(-5));
     assert_eq!(t[2].diff, qi(-1));
-    assert_eq!(t[0].test.df, Some(ctx.from_ratio(q(125, 13))));
-    assert_eq!(t[1].test.df, Some(ctx.from_ratio(q(121, 13))));
-    assert_eq!(t[2].test.df, Some(ctx.from_ratio(q(169, 17))));
+    assert_eq!(t[0].test.df, Some(ctx.from_rational(q(125, 13))));
+    assert_eq!(t[1].test.df, Some(ctx.from_rational(q(121, 13))));
+    assert_eq!(t[2].test.df, Some(ctx.from_rational(q(169, 17))));
     close(
         t[0].test.statistic_f64().unwrap(),
         -3.464_101_615_137_755,
@@ -971,9 +972,9 @@ fn pairwise_welch_t_tests_bonferroni_unbalanced() {
     //   multipletests(p, alpha=0.05, method='holm') → [0.11919070661877638, 0.002127921228112409, 0.07317697546365853]
     let ctx = Context::new();
     let t = pairwise_t_tests(&ctx, &g3u(), Adjustment::Bonferroni, 0.05).unwrap();
-    assert_eq!(t[0].test.df, Some(ctx.from_ratio(q(1849, 467))));
-    assert_eq!(t[1].test.df, Some(ctx.from_ratio(q(363, 52))));
-    assert_eq!(t[2].test.df, Some(ctx.from_ratio(q(2116, 473))));
+    assert_eq!(t[0].test.df, Some(ctx.from_rational(q(1849, 467))));
+    assert_eq!(t[1].test.df, Some(ctx.from_rational(q(363, 52))));
+    assert_eq!(t[2].test.df, Some(ctx.from_rational(q(2116, 473))));
     close(t[0].p_adj, 0.357_572_119_856_329_14, 1e-12);
     close(t[1].p_adj, 0.002_127_921_228_112_409, 1e-12);
     close(t[2].p_adj, 0.109_765_463_195_487_8, 1e-12);

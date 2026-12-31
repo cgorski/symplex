@@ -31,6 +31,7 @@ use crate::domains::matrix::{
     Matrix, PivotWork, budget_check, ex_is_nonnegative, ex_is_positive, ex_is_zero, is_swell,
     pivot_truth, provably_nonzero, reop, simplify_function_entry, swell_or, undecided_pivot,
 };
+use crate::num::Complex64;
 
 /// Orthogonal basis vectors and the upper-triangular coefficient matrix
 /// produced by [`gram_schmidt_cols`], both as raw row-major `Vec`s.
@@ -170,7 +171,7 @@ struct RealAxis<'a> {
     real: bool,
     /// The certified values of its distinct eigenvalues (computed once,
     /// when a real matrix has a candidate).
-    values: std::cell::OnceCell<Option<Vec<num_complex::Complex64>>>,
+    values: std::cell::OnceCell<Option<Vec<Complex64>>>,
 }
 
 impl<'a> RealAxis<'a> {
@@ -406,9 +407,7 @@ fn gram_schmidt_expr(
             // symbolic `n` only `n^(-1/2)` is guaranteed to cancel.  For
             // `n < 0` the principal `√(1/n)` is `−1/√n` (before 0.31 the
             // column of `Q·R` was then `−aⱼ`: `[0, 1/2, −i]` has `n = −3/4`).
-            let positive_rational = norm_sq
-                .as_rational()
-                .is_some_and(|q| num_traits::Signed::is_positive(&q));
+            let positive_rational = norm_sq.as_rational().is_some_and(|q| q.is_positive());
             let inv_norm = if positive_rational {
                 (&one / &norm_sq).sqrt()
             } else {
@@ -1089,7 +1088,7 @@ impl Matrix {
                     for i in 0..k {
                         binom = &binom * &(n - &ctx.int(i as i64));
                     }
-                    let fact = ctx.from_bigint(factorial(k as u64));
+                    let fact = ctx.from_integer(factorial(k as u64));
                     Ok(&(&binom / &fact) * &lam.pow(&(n - &ctx.int(k as i64))))
                 });
             }
@@ -1162,12 +1161,12 @@ impl Matrix {
                         "a nilpotent Jordan block (eigenvalue 0, size > 1) has no square root of this form",
                     )?;
                     // binomial(1/2, k)·√λ/λᵏ
-                    let mut binom = Q::from_integer(1.into());
+                    let mut binom = Q::from(1);
                     for i in 0..k {
-                        binom = binom * (Q::new(1.into(), 2.into()) - Q::from_integer(i.into()))
-                            / Q::from_integer((i + 1).into());
+                        binom = binom * (Q::from_parts(1.into(), 2.into()) - Q::from(i))
+                            / Q::from(i + 1);
                     }
-                    Ok(&(&ctx.from_ratio(binom) * &principal_sqrt(lam, &axis)) / &lam.powi(k as i64))
+                    Ok(&(&ctx.from_rational(binom) * &principal_sqrt(lam, &axis)) / &lam.powi(k as i64))
                 });
             }
             Err(e) if is_swell(&e) => {

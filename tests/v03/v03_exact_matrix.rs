@@ -8,13 +8,12 @@
 //! methods against `QMatrix`, the symbolic `linsolve` route against the
 //! numeric one, and every LP optimum against the exact KKT conditions.
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
 use symplex::linprog::{
-    Feasibility, LpProblem, LpStatus, Q, feasible_nonneg_certified, nonneg_combination, q, qi,
+    Feasibility, LpProblem, LpStatus, feasible_nonneg_certified, nonneg_combination, q, qi,
 };
 use symplex::matrix::{ExactMatrix, QMatrix, ZMatrix};
 use symplex::normalforms;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -36,7 +35,7 @@ impl Lcg {
         lo + (self.next() % ((hi - lo + 1) as u64)) as i64
     }
 
-    fn rational(&mut self, hi: i64, dmax: i64) -> Q {
+    fn rational(&mut self, hi: i64, dmax: i64) -> Rational {
         q(self.range(-hi, hi), self.range(1, dmax))
     }
 }
@@ -48,7 +47,7 @@ fn random_q(n: usize, m: usize, seed: u64) -> QMatrix {
 
 fn random_z(n: usize, m: usize, seed: u64) -> ZMatrix {
     let mut g = Lcg(seed);
-    ZMatrix::from_fn(n, m, |_, _| BigInt::from(g.range(-9, 9))).unwrap()
+    ZMatrix::from_fn(n, m, |_, _| Integer::from(g.range(-9, 9))).unwrap()
 }
 
 /// Reference RREF: textbook Gauss–Jordan over `Ratio<BigInt>`.
@@ -85,7 +84,7 @@ fn reference_rref(a: &QMatrix) -> (QMatrix, Vec<usize>) {
     (QMatrix::new(rows).unwrap(), pivots)
 }
 
-fn dot(a: &[Q], b: &[Q]) -> Q {
+fn dot(a: &[Rational], b: &[Rational]) -> Rational {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
@@ -98,20 +97,20 @@ fn constructors_validate_shape() {
     assert!(QMatrix::new(vec![]).is_err());
     assert!(QMatrix::new(vec![vec![]]).is_err());
     assert!(QMatrix::new(vec![vec![qi(1)], vec![qi(1), qi(2)]]).is_err());
-    assert!(ZMatrix::from_flat(2, 3, vec![BigInt::zero(); 5]).is_err());
-    let m = ZMatrix::from_flat(2, 3, (1..=6).map(BigInt::from).collect()).unwrap();
+    assert!(ZMatrix::from_flat(2, 3, vec![Integer::zero(); 5]).is_err());
+    let m = ZMatrix::from_flat(2, 3, (1..=6).map(Integer::from).collect()).unwrap();
     assert_eq!(
         m.row(1),
-        &[BigInt::from(4), BigInt::from(5), BigInt::from(6)]
+        &[Integer::from(4), Integer::from(5), Integer::from(6)]
     );
     assert_eq!(m.into_flat().len(), 6);
-    let e = ExactMatrix::<BigInt>::identity(2).unwrap();
+    let e = ExactMatrix::<Integer>::identity(2).unwrap();
     assert!(e.is_identity());
     assert_eq!(
-        ZMatrix::diag(&[BigInt::from(2), BigInt::from(3)])
+        ZMatrix::diag(&[Integer::from(2), Integer::from(3)])
             .unwrap()
             .diagonal(),
-        vec![BigInt::from(2), BigInt::from(3)]
+        vec![Integer::from(2), Integer::from(3)]
     );
 }
 
@@ -156,7 +155,7 @@ fn arithmetic_operators_and_shape_errors() {
 fn indexing_out_of_bounds_panics_but_try_get_does_not() {
     let a = ZMatrix::identity(2).unwrap();
     assert!(a.try_get(2, 0).is_none());
-    assert_eq!(a.try_get(1, 1), Some(&BigInt::one()));
+    assert_eq!(a.try_get(1, 1), Some(&Integer::one()));
     let r = std::panic::catch_unwind(|| a[(2, 0)].clone());
     assert!(r.is_err());
 }
@@ -197,9 +196,9 @@ fn qmatrix_rank_deficient_inputs() {
     let (r, p) = a.rref();
     assert_eq!(p, vec![0]);
     assert_eq!(r.row(0), &[qi(1), qi(0), q(2, 3)]);
-    assert!(r.row(1).iter().all(Zero::is_zero));
+    assert!(r.row(1).iter().all(Rational::is_zero));
     assert_eq!(a.nullspace().len(), 2);
-    assert_eq!(a.det().unwrap(), Q::zero());
+    assert_eq!(a.det().unwrap(), Rational::zero());
     assert!(a.inv().is_err());
     assert_eq!(QMatrix::zeros(3, 2).unwrap().rank(), 0);
     assert_eq!(QMatrix::identity(4).unwrap().rref().1, vec![0, 1, 2, 3]);
@@ -224,7 +223,7 @@ fn qmatrix_det_inv_solve_identities() {
         let inv = a.inv().unwrap();
         assert!((&a * &inv).is_identity());
         assert!((&inv * &a).is_identity());
-        assert_eq!(inv.det().unwrap(), Q::one() / &da);
+        assert_eq!(inv.det().unwrap(), Rational::one() / &da);
         let x = a.solve(&b).unwrap();
         assert_eq!(&a * &x, b);
         assert_eq!(x, &inv * &b);
@@ -245,17 +244,17 @@ fn qmatrix_det_of_fractional_matrix() {
 fn zmatrix_det_rank_content() {
     let a = ZMatrix::from_i64(&[&[2, 0, 1], &[1, 3, 2], &[1, 1, 3]]).unwrap();
     // 2·(9 − 2) − 0 + 1·(1 − 3) = 12
-    assert_eq!(a.det().unwrap(), BigInt::from(12));
+    assert_eq!(a.det().unwrap(), Integer::from(12));
     assert_eq!(a.rank(), 3);
-    assert_eq!(a.content(), BigInt::one());
+    assert_eq!(a.content(), Integer::one());
     let singular = ZMatrix::from_i64(&[&[2, 0, 1], &[1, 3, 2], &[1, 1, 1]]).unwrap();
-    assert_eq!(singular.det().unwrap(), BigInt::zero());
+    assert_eq!(singular.det().unwrap(), Integer::zero());
     assert_eq!(singular.rank(), 2);
     assert_eq!(
         ZMatrix::from_i64(&[&[6, 9], &[3, 12]]).unwrap().content(),
-        BigInt::from(3)
+        Integer::from(3)
     );
-    assert_eq!(ZMatrix::zeros(2, 2).unwrap().content(), BigInt::zero());
+    assert_eq!(ZMatrix::zeros(2, 2).unwrap().content(), Integer::zero());
     for seed in 1..=10u64 {
         let z = random_z(6, 6, seed);
         assert_eq!(
@@ -319,11 +318,11 @@ fn matrix_det_inv_solve_route_through_qmatrix() {
     let z3 = random_z(3, 3, 3).to_matrix(&ctx);
     let z4 = random_z(4, 4, 4).to_matrix(&ctx);
     assert_eq!(
-        z3.det().unwrap().as_bigint().unwrap(),
+        z3.det().unwrap().as_integer().unwrap(),
         ZMatrix::try_from(&z3).unwrap().det().unwrap()
     );
     assert_eq!(
-        z4.det().unwrap().as_bigint().unwrap(),
+        z4.det().unwrap().as_integer().unwrap(),
         ZMatrix::try_from(&z4).unwrap().det().unwrap()
     );
 }
@@ -525,7 +524,7 @@ fn normal_forms_on_zmatrix_and_matrix_agree() {
             .unwrap()
             .lattice_determinant()
             .unwrap(),
-        BigInt::one()
+        Integer::one()
     );
     let e = normalforms::hermite_normal_form(&Matrix::new(vec![vec![ctx.rational(1, 2)]]).unwrap())
         .unwrap_err()
@@ -541,7 +540,12 @@ fn normal_forms_on_zmatrix_and_matrix_agree() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Exact KKT check for `max c·x s.t. A x ≤ b, x ≥ 0`.
-fn check_max_le_kkt(c: &[Q], a: &[Vec<Q>], b: &[Q], sol: &symplex::linprog::LpSolution) {
+fn check_max_le_kkt(
+    c: &[Rational],
+    a: &[Vec<Rational>],
+    b: &[Rational],
+    sol: &symplex::linprog::LpSolution,
+) {
     assert_eq!(sol.status, LpStatus::Optimal);
     let x = &sol.x;
     let y = &sol.duals;
@@ -553,7 +557,7 @@ fn check_max_le_kkt(c: &[Q], a: &[Vec<Q>], b: &[Q], sol: &symplex::linprog::LpSo
     assert!(y.iter().all(|v| !v.is_negative()), "duals ≥ 0: {y:?}");
     // Reduced costs c − Aᵀy ≤ 0, and = 0 where x_j > 0.
     for j in 0..c.len() {
-        let aty: Q = a.iter().zip(y).map(|(row, yi)| &row[j] * yi).sum();
+        let aty: Rational = a.iter().zip(y).map(|(row, yi)| &row[j] * yi).sum();
         let r = &c[j] - aty;
         assert!(!r.is_positive(), "reduced cost {r} at column {j}");
         if x[j].is_positive() {
@@ -577,10 +581,10 @@ fn random_fractional_lps_satisfy_kkt_exactly() {
     for seed in 1..=25u64 {
         let mut g = Lcg(seed * 7919);
         let (m, n) = (g.range(2, 7) as usize, g.range(2, 9) as usize);
-        let c: Vec<Q> = (0..n).map(|_| g.rational(9, 5)).collect();
+        let c: Vec<Rational> = (0..n).map(|_| g.rational(9, 5)).collect();
         // Non-negative rows and right-hand sides keep the problem feasible
         // (x = 0) and bounded (every column has a positive entry).
-        let mut a: Vec<Vec<Q>> = (0..m)
+        let mut a: Vec<Vec<Rational>> = (0..m)
             .map(|_| (0..n).map(|_| q(g.range(0, 9), g.range(1, 6))).collect())
             .collect();
         for j in 0..n {
@@ -588,7 +592,7 @@ fn random_fractional_lps_satisfy_kkt_exactly() {
                 a[0][j] = qi(1);
             }
         }
-        let b: Vec<Q> = (0..m).map(|_| q(g.range(1, 40), g.range(1, 4))).collect();
+        let b: Vec<Rational> = (0..m).map(|_| q(g.range(1, 40), g.range(1, 4))).collect();
         let mut p = LpProblem::maximize(c.clone());
         for (row, rhs) in a.iter().zip(&b) {
             p = p.le(row.clone(), rhs.clone());
@@ -630,10 +634,10 @@ fn fractional_farkas_certificates_are_exact() {
     for seed in 1..=15u64 {
         let mut g = Lcg(seed * 104729);
         let (m, n) = (g.range(2, 5) as usize, g.range(2, 6) as usize);
-        let a: Vec<Vec<Q>> = (0..m)
+        let a: Vec<Vec<Rational>> = (0..m)
             .map(|_| (0..n).map(|_| g.rational(6, 4)).collect())
             .collect();
-        let b: Vec<Q> = (0..m).map(|_| g.rational(9, 3)).collect();
+        let b: Vec<Rational> = (0..m).map(|_| g.rational(9, 3)).collect();
         match feasible_nonneg_certified(&a, &b).unwrap() {
             Feasibility::Feasible(x) => {
                 assert!(x.iter().all(|v| !v.is_negative()));
@@ -644,7 +648,7 @@ fn fractional_farkas_certificates_are_exact() {
             Feasibility::Infeasible { farkas: Some(y) } => {
                 // Aᵀy ≥ 0 and yᵀb < 0.
                 for j in 0..n {
-                    let g: Q = a.iter().zip(&y).map(|(row, yi)| &row[j] * yi).sum();
+                    let g: Rational = a.iter().zip(&y).map(|(row, yi)| &row[j] * yi).sum();
                     assert!(!g.is_negative(), "Aᵀy component {j} = {g}");
                 }
                 assert!(dot(&y, &b).is_negative(), "yᵀb = {}", dot(&y, &b));
@@ -668,7 +672,7 @@ fn cone_membership_with_fractional_generators() {
         Feasibility::Feasible(lambda) => {
             assert!(lambda.iter().all(|v| !v.is_negative()));
             for i in 0..3 {
-                let comb: Q = cone.iter().zip(&lambda).map(|(v, l)| &v[i] * l).sum();
+                let comb: Rational = cone.iter().zip(&lambda).map(|(v, l)| &v[i] * l).sum();
                 assert_eq!(comb, target[i]);
             }
         }

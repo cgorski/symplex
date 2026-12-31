@@ -7,8 +7,8 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use num_bigint::BigInt;
 use symplex::macros::Rule;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 /// Run `work` on a thread of its own and wait `secs` seconds for its answer: `None` when the
@@ -477,8 +477,8 @@ fn poly_keeps_coefficients_that_are_not_proved_zero() {
 #[test]
 fn mod_pow_of_a_negative_exponent_is_a_power_of_the_inverse() {
     use symplex::ntheory::mod_pow;
-    let big = |s: &str| s.parse::<BigInt>().unwrap();
-    let cases: [(BigInt, i64, BigInt, &str); 9] = [
+    let big = |s: &str| s.parse::<Integer>().unwrap();
+    let cases: [(Integer, i64, Integer, &str); 9] = [
         (2.into(), -1, 7.into(), "4"),
         (3.into(), -2, 7.into(), "4"),
         (10.into(), -3, 17.into(), "11"),
@@ -513,11 +513,11 @@ fn mod_pow_of_a_negative_exponent_is_a_power_of_the_inverse() {
     }
     // No inverse: the documented stand-in.
     for (b, m) in [(2, 4), (0, 5), (6, 9)] {
-        assert_eq!(mod_pow(b, -1, m), BigInt::from(0), "pow({b}, -1, {m})");
+        assert_eq!(mod_pow(b, -1, m), Integer::from(0), "pow({b}, -1, {m})");
     }
     // Non-negative exponents and the non-positive modulus are as before.
-    assert_eq!(mod_pow(2, 10, 1000), BigInt::from(24));
-    assert_eq!(mod_pow(2, 10, -7), BigInt::from(0));
+    assert_eq!(mod_pow(2, 10, 1000), Integer::from(24));
+    assert_eq!(mod_pow(2, 10, -7), Integer::from(0));
 }
 
 // ── W35: the compiled `fibonacci` and `lucas` off the integers ──────────────

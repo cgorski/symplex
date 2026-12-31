@@ -13,9 +13,8 @@ use std::fs;
 use std::ops;
 use std::path::{Path, PathBuf};
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::expr_view::ExprView;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::quantities::{Quantity, Unit, Vector3, kind};
 use symplex::solvers::ZeroForm;
@@ -345,7 +344,7 @@ macro_rules! symbol_has {
     };
 }
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 type S = &'static Symbol;
 type E = &'static Ex;
 
@@ -386,19 +385,19 @@ symbol_has! {
     // Expression ⊕ number: one impl for every `Scalar`, so three of them.
     "$trait<T> for Ex" =>
         Symbol: [ops::Add<i32> + ops::Sub<i32> + ops::Mul<i32> + ops::Div<i32>],
-        Symbol: [ops::Add<f64> + ops::Sub<u64> + ops::Mul<BigInt> + ops::Div<Q>];
+        Symbol: [ops::Add<f64> + ops::Sub<u64> + ops::Mul<Integer> + ops::Div<Q>];
     "$trait<T> for &Ex" =>
         S: [ops::Add<i32> + ops::Sub<i32> + ops::Mul<i32> + ops::Div<i32>],
-        S: [ops::Add<f64> + ops::Sub<u64> + ops::Mul<BigInt> + ops::Div<Q>];
+        S: [ops::Add<f64> + ops::Sub<u64> + ops::Mul<Integer> + ops::Div<Q>];
     "$trait<Ex> for $t" =>
         i64: [ops::Add<Symbol> + ops::Sub<Symbol> + ops::Mul<Symbol> + ops::Div<Symbol>],
         f64: [ops::Add<Symbol> + ops::Sub<Symbol> + ops::Mul<Symbol> + ops::Div<Symbol>],
-        BigInt: [ops::Add<Symbol> + ops::Sub<Symbol> + ops::Mul<Symbol> + ops::Div<Symbol>],
+        Integer: [ops::Add<Symbol> + ops::Sub<Symbol> + ops::Mul<Symbol> + ops::Div<Symbol>],
         Q: [ops::Add<Symbol> + ops::Sub<Symbol> + ops::Mul<Symbol> + ops::Div<Symbol>];
     "$trait<&Ex> for $t" =>
         i64: [ops::Add<S> + ops::Sub<S> + ops::Mul<S> + ops::Div<S>],
         f64: [ops::Add<S> + ops::Sub<S> + ops::Mul<S> + ops::Div<S>],
-        BigInt: [ops::Add<S> + ops::Sub<S> + ops::Mul<S> + ops::Div<S>],
+        Integer: [ops::Add<S> + ops::Sub<S> + ops::Mul<S> + ops::Div<S>],
         Q: [ops::Add<S> + ops::Sub<S> + ops::Mul<S> + ops::Div<S>];
     // `e += x`.  (`x += 1` must not compile: `fail/compound_assign_on_symbol.rs`.)
     "AddAssign<Ex> for Ex" => Ex: [ops::AddAssign<Symbol>];

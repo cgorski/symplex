@@ -42,9 +42,6 @@
 //! If nothing above succeeds, an error is returned and the caller keeps a
 //! formal `Residue` node.
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode};
@@ -52,6 +49,7 @@ use crate::base::numeric::Q;
 use crate::base::truth::{Evidence, SignSet, Truth};
 use crate::base::walk;
 use crate::calculus::calculus_util;
+use crate::num::{Complex64, Integer, Rational};
 use crate::poly::Poly;
 use crate::transforms::{diff, eval, subs};
 
@@ -334,7 +332,7 @@ fn singular_polys_off_origin(arena: &mut Arena, g: ExprId, t: ExprId) -> Option<
             ExprNode::Pow(b, x) => {
                 let int_exp = arena.as_num(x).filter(|q| q.is_integer()).cloned();
                 match int_exp {
-                    Some(q) if !num_traits::Signed::is_negative(&q) => true,
+                    Some(q) if !q.is_negative() => true,
                     Some(_) => {
                         let factors: Vec<ExprId> = match arena.node(b) {
                             ExprNode::Mul(fs) => fs.to_vec(),
@@ -385,7 +383,7 @@ fn singular_polys_off_origin(arena: &mut Arena, g: ExprId, t: ExprId) -> Option<
 /// one) must have as many distinct roots found as its degree.
 fn nonzero_roots(arena: &mut Arena, polys: &[ExprId], t: ExprId) -> Option<Vec<ExprId>> {
     use crate::poly::Poly;
-    let mut rational = Poly::from_coeffs(vec![num_rational::Ratio::one()]);
+    let mut rational = Poly::from_coeffs(vec![Rational::one()]);
     let mut symbolic: Vec<ExprId> = Vec::new();
     for &p in polys {
         let coeffs = calculus_util::poly_coeffs_symbolic(arena, p, t)?;
@@ -407,8 +405,7 @@ fn nonzero_roots(arena: &mut Arena, polys: &[ExprId], t: ExprId) -> Option<Vec<E
         if tail.len() <= 1 {
             continue;
         }
-        let nums: Option<Vec<num_rational::Ratio<BigInt>>> =
-            tail.iter().map(|&c| arena.as_num(c).cloned()).collect();
+        let nums: Option<Vec<Rational>> = tail.iter().map(|&c| arena.as_num(c).cloned()).collect();
         if let Some(nums) = nums {
             rational = rational.mul(&Poly::from_coeffs(nums));
         } else {
@@ -530,8 +527,8 @@ impl RationalQ {
     /// `Option<bool>` up to 0.49, whose `false` meant "odd".)
     pub(crate) fn parity(&self) -> Option<Parity> {
         let par = |p: &Poly| -> Option<Parity> {
-            let even = p.coeffs().iter().skip(1).step_by(2).all(Zero::is_zero);
-            let odd = p.coeffs().iter().step_by(2).all(Zero::is_zero);
+            let even = p.coeffs().iter().skip(1).step_by(2).all(Rational::is_zero);
+            let odd = p.coeffs().iter().step_by(2).all(Rational::is_zero);
             match (even, odd) {
                 (true, _) => Some(Parity::Even),
                 (false, true) => Some(Parity::Odd),
@@ -581,7 +578,7 @@ fn rational_degree_bound(arena: &Arena, e: ExprId, var: ExprId) -> Option<u64> {
                 ExprNode::Neg(c) => deg.get(c).copied().unwrap_or(0),
                 ExprNode::Pow(b, k) => {
                     let k = arena.as_num(*k).filter(|q| q.is_integer())?;
-                    let k = u64::try_from(k.to_integer().magnitude()).ok()?;
+                    let k = u64::try_from(k.trunc().magnitude()).ok()?;
                     deg.get(b).copied().unwrap_or(0).checked_mul(k)?
                 }
                 _ => 0,
@@ -673,7 +670,7 @@ fn ball_re_signs(g: &Poly, balls: &[crate::poly::roots::RootBall]) -> Vec<SignSe
             undecided += 1;
         }
     }
-    let even = g.coeffs().iter().skip(1).step_by(2).all(Zero::is_zero);
+    let even = g.coeffs().iter().skip(1).step_by(2).all(Rational::is_zero);
     if undecided > 0 && even {
         let h = Poly::from_coeffs(g.coeffs().iter().step_by(2).cloned().collect());
         let lo = -crate::poly::sturm::cauchy_bound(&h) - Q::one();
@@ -743,8 +740,8 @@ fn rational_poles(arena: &mut Arena, d: &Poly, bound: ExprId) -> Option<Vec<Rati
             }
             2 => {
                 let (a, b, c) = (factor.coeff(2), factor.coeff(1), factor.coeff(0));
-                let disc = &b * &b - Q::from_integer(BigInt::from(4)) * &a * &c;
-                let two_a = Q::from_integer(BigInt::from(2)) * &a;
+                let disc = &b * &b - Q::from(4) * &a * &c;
+                let two_a = Q::from(2) * &a;
                 let centre_q = -b / &two_a;
                 // Real roots: of opposite signs when their product `c/a` is
                 // negative (the `+` one is the larger for `a > 0`), else
@@ -979,7 +976,7 @@ fn shifted_coeffs(p: &Poly, g: &Poly, count: usize) -> Vec<Poly> {
     for j in 0..count {
         if j > 0 {
             der = der.derivative();
-            fact *= Q::from_integer(BigInt::from(j));
+            fact *= Q::from(j);
         }
         out.push(der.scale(&(Q::one() / &fact)).rem(g));
     }
@@ -1193,9 +1190,9 @@ pub(crate) fn fourier_rational(
 
 /// `v / n!`
 fn divide_by_factorial(arena: &mut Arena, v: ExprId, n: usize) -> ExprId {
-    let mut fact = BigInt::one();
+    let mut fact = Integer::one();
     for k in 2..=n {
-        fact *= BigInt::from(k);
+        fact *= Integer::from(k);
     }
     let f = arena.big_int(fact);
     arena.div(v, f)
@@ -1252,7 +1249,7 @@ fn coefficient_is_zero(arena: &mut Arena, c: ExprId) -> Truth {
             let mut all_nonzero = true;
             for f in factors {
                 let base = match *arena.node(f) {
-                    ExprNode::Pow(b, e) if arena.as_num(e).is_some_and(Signed::is_positive) => b,
+                    ExprNode::Pow(b, e) if arena.as_num(e).is_some_and(Rational::is_positive) => b,
                     _ => f,
                 };
                 match constant_is_zero(arena, base) {
@@ -1301,7 +1298,7 @@ struct PointValue {
     /// parameters: nonzero for generic values of them).
     nonzero: bool,
     /// The complex value, when `v` is a finite number.
-    value: Option<num_complex::Complex64>,
+    value: Option<Complex64>,
 }
 
 fn point_value(arena: &mut Arena, v: ExprId) -> PointValue {
@@ -1309,7 +1306,7 @@ fn point_value(arena: &mut Arena, v: ExprId) -> PointValue {
     if arena.is_zero_structural(v) {
         return PointValue {
             nonzero: false,
-            value: Some(num_complex::Complex64::new(0.0, 0.0)),
+            value: Some(Complex64::new(0.0, 0.0)),
         };
     }
     if !walk::free_symbols(arena, v).is_empty() {
@@ -1346,7 +1343,6 @@ fn point_value(arena: &mut Arena, v: ExprId) -> PointValue {
 /// position (nonzero when certified nonzero at a sample point,
 /// [`coefficient_is_zero`]).
 pub(crate) fn analytic_at_zero(arena: &mut Arena, e: ExprId, t: ExprId) -> bool {
-    use num_complex::Complex64;
     let zero = arena.zero();
     let mut stack = vec![e];
     let mut seen = rustc_hash::FxHashSet::default();
@@ -1378,10 +1374,10 @@ pub(crate) fn analytic_at_zero(arena: &mut Arena, e: ExprId, t: ExprId) -> bool 
             ExprNode::Pow(b, x) => {
                 let nonneg_int = arena
                     .as_num(x)
-                    .is_some_and(|q| q.is_integer() && !num_traits::Signed::is_negative(q));
+                    .is_some_and(|q| q.is_integer() && !q.is_negative());
                 let neg_int = arena
                     .as_num(x)
-                    .is_some_and(|q| q.is_integer() && num_traits::Signed::is_negative(q));
+                    .is_some_and(|q| q.is_integer() && q.is_negative());
                 if nonneg_int {
                     true
                 } else if !walk::contains(arena, b, t) {
@@ -1464,9 +1460,7 @@ fn is_finite_constant(arena: &mut Arena, v: ExprId, t: ExprId) -> bool {
             ExprNode::Ln(inner) if arena.is_zero_structural(*inner) => return false,
             ExprNode::Pow(base, exp)
                 if arena.is_zero_structural(*base)
-                    && arena
-                        .as_num(*exp)
-                        .is_some_and(num_traits::Signed::is_negative) =>
+                    && arena.as_num(*exp).is_some_and(Rational::is_negative) =>
             {
                 return false;
             }

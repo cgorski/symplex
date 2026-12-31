@@ -21,9 +21,7 @@
 //!   `sympy/series/gruntz.py` (BSD-3-Clause; notice in
 //!   `THIRD-PARTY-NOTICES.md`).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_integer::Integer as _;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -37,6 +35,7 @@ use crate::base::value_class::{Sign, ValueClass};
 use crate::calculus::calculus_util::{
     EvaluationScope, NonzeroExpr, ZeroDecision, ZeroTest, div_by, recip, settle_constant,
 };
+use crate::num::{Integer, Rational};
 
 /// Maximum recursion depth for the Gruntz algorithm.  The depth grows with
 /// the nesting of the expression as well as with the algorithm's own
@@ -282,7 +281,7 @@ fn budgeted_series(
         crate::base::cast::MAX_SERIES_TERMS,
     ));
     let mut deriv = expr;
-    let mut factorial = Ratio::from_integer(BigInt::from(1));
+    let mut factorial = Rational::from(1);
     for k in 0..order {
         budget.charge_size(arena, deriv)?;
         // A formal derivative (`d re(u)/dx` for a variable not declared
@@ -310,8 +309,7 @@ fn budgeted_series(
             } else {
                 let k_id = arena.int(i64::from(k));
                 let power = arena.pow(var, k_id);
-                let coeff_nid =
-                    arena.intern_num(Ratio::from_integer(BigInt::from(1)) / factorial.clone());
+                let coeff_nid = arena.intern_num(Rational::from(1) / factorial.clone());
                 let coeff = arena.intern(ExprNode::Num(coeff_nid));
                 arena.mul(&[value, coeff, power])
             };
@@ -323,7 +321,7 @@ fn budgeted_series(
             }
             deriv = crate::transforms::diff::diff(arena, deriv, var);
             deriv = crate::transforms::eval::eval(arena, deriv);
-            factorial *= Ratio::from_integer(BigInt::from(i64::from(k) + 1));
+            factorial *= Rational::from(i64::from(k) + 1);
         }
     }
 
@@ -394,10 +392,8 @@ fn leadterm_by_tseries(
 /// `e^{−x}·ω⁻²` and the limit `∞` (it is `−1/2`).
 fn variable_as_log_omega(arena: &mut Arena, f: ExprId, logw: ExprId, l: ExprId) -> ExprId {
     let (c, s) = match arena.node(logw).clone() {
-        ExprNode::Symbol(_) => (Q::from_integer(BigInt::from(1)), logw),
-        ExprNode::Neg(a) if matches!(arena.node(a), ExprNode::Symbol(_)) => {
-            (Q::from_integer(BigInt::from(-1)), a)
-        }
+        ExprNode::Symbol(_) => (Q::from(1), logw),
+        ExprNode::Neg(a) if matches!(arena.node(a), ExprNode::Symbol(_)) => (Q::from(-1), a),
         ExprNode::Mul(cs) if cs.len() == 2 => {
             match (arena.as_num(cs[0]).cloned(), arena.node(cs[1])) {
                 (Some(c), ExprNode::Symbol(_)) if !c.is_zero() => (c, cs[1]),
@@ -409,7 +405,7 @@ fn variable_as_log_omega(arena: &mut Arena, f: ExprId, logw: ExprId, l: ExprId) 
     if !crate::base::walk::contains(arena, f, s) {
         return f;
     }
-    let inv = arena.intern_num(Q::from_integer(BigInt::from(1)) / c);
+    let inv = arena.intern_num(Q::from(1) / c);
     let inv = arena.intern(ExprNode::Num(inv));
     let x_of_l = arena.mul(&[inv, l]);
     let g = crate::transforms::subs::subs(arena, f, s, x_of_l);
@@ -611,7 +607,7 @@ fn ramification_index(arena: &Arena, f: ExprId, w: ExprId) -> i64 {
             }
             _ => continue,
         };
-        q = num_integer::Integer::lcm(&q, &d);
+        q = q.lcm(&d);
         if q > MAX_RAMIFICATION {
             return 1;
         }
@@ -2293,7 +2289,7 @@ fn leadterm(
                             "cancellation at an irrational exponent",
                         ));
                     }
-                    Ratio::from_integer(BigInt::from(0))
+                    Rational::from(0)
                 }
             };
             // Two spellings of one constant (`asinh 2` beside the
@@ -2565,7 +2561,7 @@ enum ExpKey {
 impl ExpKey {
     fn value(&self) -> f64 {
         match self {
-            ExpKey::Exact(r) => num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN),
+            ExpKey::Exact(r) => r.to_f64(),
             ExpKey::Approx(v) => *v,
         }
     }
@@ -2661,7 +2657,7 @@ fn unary_is_singular_at(arena: &Arena, template: &ExprNode, c: ExprId) -> bool {
             None => false,
         },
         ExprNode::Atanh(_) => match r {
-            Some(r) => r.abs() == Ratio::from_integer(BigInt::from(1)),
+            Some(r) => r.abs() == 1,
             None => false,
         },
         ExprNode::Sign(_) | ExprNode::Heaviside(_) => r.is_some_and(|r| r.is_zero()),
@@ -2776,13 +2772,13 @@ fn unary_leadterm(
                 && cn.is_integer()
                 && !cn.is_positive()
             {
-                let n = (-cn.to_integer()).to_u64().unwrap_or(0);
-                let mut fact = BigInt::from(1u64);
+                let n = (-cn.trunc()).to_u64().unwrap_or(0);
+                let mut fact = Integer::from(1u64);
                 for i in 2..=n {
-                    fact *= BigInt::from(i);
+                    fact *= Integer::from(i);
                 }
                 let sign = if n % 2 == 0 { 1 } else { -1 };
-                let coeff_rat = Ratio::from_integer(BigInt::from(sign)) / Ratio::from_integer(fact);
+                let coeff_rat = Rational::from(sign) / Rational::from(fact);
                 let coeff = {
                     let nid = arena.intern_num(coeff_rat);
                     arena.intern(ExprNode::Num(nid))
@@ -3008,11 +3004,7 @@ fn leadterm_add_by_series(
     // negative order, and `Γ(x + 1)/(x·Γ(x))` at `∞` failed.
     let floor = vanishes_to_positive_order(arena, budget, f, w, logw);
     let below_floor = |arena: &Arena, e: ExprId| -> bool {
-        floor.is_some_and(|k| {
-            arena
-                .as_num(e)
-                .is_some_and(|r| *r < Ratio::from_integer(BigInt::from(k)))
-        })
+        floor.is_some_and(|k| arena.as_num(e).is_some_and(|r| *r < k))
     };
 
     // Strategy 1: normalise poles and expand as a regular Taylor series.
@@ -3158,11 +3150,11 @@ fn simplify_positive_powers(arena: &mut Arena, f: ExprId, w: ExprId) -> ExprId {
                     arena.pow(w, ab)
                 }
                 ExprNode::Mul(children) => {
-                    let mut w_exp = Ratio::from_integer(BigInt::from(0));
+                    let mut w_exp = Rational::from(0);
                     let mut rest: SmallVec<[ExprId; 4]> = SmallVec::new();
                     for &c in &children {
                         if c == w {
-                            w_exp += Ratio::from_integer(BigInt::from(1));
+                            w_exp += Rational::from(1);
                         } else if let ExprNode::Pow(inner, a) = arena.node(c).clone()
                             && inner == w
                             && let Some(r) = arena.as_num(a)
@@ -4640,7 +4632,7 @@ fn rewrite_tractable_pass(
                         }
                         Some(r) => {
                             let v = if is_floor { r.floor() } else { r.ceil() };
-                            let nid = arena.intern_num(v);
+                            let nid = arena.intern_num(Rational::from(v));
                             arena.intern(ExprNode::Num(nid))
                         }
                         None => rebuilt,

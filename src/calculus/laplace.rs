@@ -39,10 +39,6 @@
 //! `e^(−as)F(s)` (delay), `s^(−ν)`, `1/√(s²+a²)`, `atan(a/s)`,
 //! `1/(s√(s+a²))` and constants (`δ`).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::combinatorics::factorial;
 use crate::base::errors::SymplexError;
@@ -53,6 +49,7 @@ use crate::calculus::transform_util::{
     linear_in, need_sign, param_sign, rebuild_in_scope, scope_post_order, split_independent,
     symbol_id,
 };
+use crate::num::Rational;
 
 const OP: &str = "laplace_transform";
 const INVERSE_OP: &str = "inverse_laplace_transform";
@@ -273,7 +270,7 @@ fn forward_rational(arena: &mut Arena, expr: ExprId, t: ExprId, s: ExprId) -> Op
             continue;
         }
         let fact = factorial(u64::try_from(k).ok()?);
-        let c = c * Ratio::from_integer(fact);
+        let c = c * Rational::from(fact);
         let c = arena.num_ratio(c);
         let e = arena.int(-i64::try_from(k).ok()? - 1);
         let sp = arena.pow(s, e);
@@ -358,7 +355,7 @@ fn elementary_expint(arena: &mut Arena, e: ExprId) -> ExprId {
             ExprNode::Lib(LibFn::ExpInt, args) if args.len() == 2 => arena
                 .as_num(args[0])
                 .filter(|n| n.is_integer() && !n.is_positive())
-                .and_then(|n| u64::try_from(-n.to_integer()).ok())
+                .and_then(|n| u64::try_from(-n.trunc()).ok())
                 .filter(|&k| k <= 16)
                 .map(|k| (args[1], k)),
             _ => None,
@@ -370,7 +367,7 @@ fn elementary_expint(arena: &mut Arena, e: ExprId) -> ExprId {
                 let kf = factorial(k);
                 let mut terms = Vec::new();
                 for j in 0..=k {
-                    let c = Ratio::new(kf.clone(), factorial(j));
+                    let c = Rational::from_parts(kf.clone(), factorial(j));
                     let c = arena.num_ratio(c);
                     let p = arena
                         .int(i64::try_from(j).unwrap_or(0) - i64::try_from(k).unwrap_or(0) - 1);
@@ -410,15 +407,13 @@ fn rewrite_for_table(arena: &mut Arena, expr: ExprId, t: ExprId) -> ExprId {
         match node {
             ExprNode::Pow(b, e)
                 if matches!(arena.node(b), ExprNode::Sin(_) | ExprNode::Cos(_))
-                    && arena.as_num(e).is_some_and(|q| {
-                        q.is_integer()
-                            && q.is_positive()
-                            && *q <= Ratio::from_integer(BigInt::from(8))
-                    }) =>
+                    && arena
+                        .as_num(e)
+                        .is_some_and(|q| q.is_integer() && q.is_positive() && *q <= 8) =>
             {
                 let n: u32 = arena
                     .as_num(e)
-                    .and_then(|q| q.to_integer().try_into().ok())
+                    .and_then(|q| q.trunc().try_into().ok())
                     .unwrap_or(1);
                 let lin = match arena.node(b).clone() {
                     ExprNode::Sin(a) => crate::simplify::fu::linearize_sin_power(arena, a, n),
@@ -624,12 +619,12 @@ fn try_table_forward(
                 && r.is_integer()
                 && r.is_positive()
             {
-                let n_val = r.to_integer().try_into().ok()?;
+                let n_val = r.trunc().try_into().ok()?;
                 let fact = factorial(n_val);
-                let fact_rat = Ratio::from_integer(fact);
+                let fact_rat = Rational::from(fact);
                 let fact_id = arena.num_ratio(fact_rat.clone());
 
-                let n_plus_1_rat = r + Ratio::one();
+                let n_plus_1_rat = r + Rational::one();
                 let n_plus_1_id = arena.num_ratio(n_plus_1_rat.clone());
                 let s_pow = arena.pow(s, n_plus_1_id);
                 return Some(arena.div(fact_id, s_pow));
@@ -859,7 +854,7 @@ fn try_special_forward(
                 return Ok(None);
             }
             let n: u32 = n
-                .to_integer()
+                .trunc()
                 .try_into()
                 .map_err(|_| fail(OP, "Bessel order too large"))?;
             let Some(Linear { a, b }) = linear_in(arena, arg, t) else {
@@ -1286,7 +1281,7 @@ fn check_t_power(arena: &Arena, expr: ExprId, t: ExprId, t_sym: SymbolId) -> u64
         && r.is_integer()
         && r.is_positive()
     {
-        return r.to_integer().try_into().unwrap_or(0);
+        return r.trunc().try_into().unwrap_or(0);
     }
 
     0
@@ -1399,7 +1394,7 @@ fn try_tn_exp(
                 if !r.is_integer() || !r.is_positive() {
                     return None;
                 }
-                n_val = r.to_integer().try_into().ok()?;
+                n_val = r.trunc().try_into().ok()?;
             } else {
                 return None;
             }
@@ -1438,7 +1433,7 @@ fn try_tn_exp(
 
         // n! / (s - a)^(n+1)
         let fact = factorial(n_val);
-        let fact_rat = Ratio::from_integer(fact);
+        let fact_rat = Rational::from(fact);
         let fact_id = arena.num_ratio(fact_rat.clone());
 
         let s_minus_a = arena.sub(s, a);
@@ -1769,7 +1764,7 @@ fn try_special_inverse(
                 if arena.as_num(k).is_some() && arena.as_num(b).is_some() {
                     return Ok(None); // numeric: rational-function path
                 }
-                let n: u64 = (-r.to_integer())
+                let n: u64 = (-r.trunc())
                     .try_into()
                     .map_err(|_| fail(INVERSE_OP, "power too large"))?;
                 let a = arena.div(b, k);
@@ -1786,7 +1781,7 @@ fn try_special_inverse(
                     arena.pow(t, m)
                 };
                 let f = factorial(nm1);
-                let f_id = arena.num_ratio(Ratio::from_integer(f).clone());
+                let f_id = arena.num_ratio(Rational::from(f).clone());
                 let den = arena.mul(&[kn, f_id]);
                 let num = arena.mul(&[tp, ex]);
                 return Ok(Some(arena.div(num, den)));
@@ -2114,8 +2109,8 @@ fn inverse_degree2(
     // Case 2: Non-zero linear term → complete the square
     // s² + b·s + c = (s + b/2)² + (c - b²/4)
     // Let α = -b/2, β² = c - b²/4
-    let alpha = -&b / Ratio::from_integer(BigInt::from(2));
-    let beta_sq = &c - &(&b * &b) / Ratio::from_integer(BigInt::from(4));
+    let alpha = -&b / Rational::from(2);
+    let beta_sq = &c - &(&b * &b) / Rational::from(4);
 
     if beta_sq.is_zero() {
         // Repeated root: denominator is c₂·(s - α)² where α = -b/2 (Bug 9)
@@ -2343,7 +2338,7 @@ fn inverse_power_form(
         && r.is_integer()
         && r.is_positive()
     {
-        let n_val: u64 = r.to_integer().try_into().ok()?;
+        let n_val: u64 = r.trunc().try_into().ok()?;
 
         // Check if base is linear in s: base = s - a
         let base_poly = crate::poly::polybridge::expr_to_poly(arena, base, s)?;
@@ -2381,7 +2376,7 @@ fn inverse_power_form(
 
         // (n-1)!
         let fact = factorial(n_val - 1);
-        let fact_rat = Ratio::from_integer(fact);
+        let fact_rat = Rational::from(fact);
         let fact_id = arena.num_ratio(fact_rat.clone());
 
         // result = numer * t^(n-1) * exp(at) / (n-1)!

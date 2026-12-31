@@ -600,7 +600,7 @@ fn arc_excludes(arena: &mut Arena, p: &Phase, prop: crate::base::assumptions::Pr
         return false;
     }
     let phi = w.arg();
-    let half = num_traits::ToPrimitive::to_f64(&p.spread).unwrap_or(1.0) * PI;
+    let half = p.spread.to_f64() * PI;
     // is the angle `t` (mod 2π) possibly in `(phi − half, phi + half]`?
     let reaches = |t: f64| {
         let mut d = (t - phi) % (2.0 * PI);
@@ -1066,9 +1066,7 @@ pub(crate) fn family_in_domain(
             }
             None => match crate::transforms::evalf::evalf_complex64(arena, s0) {
                 Ok(z) if z.re.is_finite() => {
-                    let t = -z.re
-                        / (num_traits::ToPrimitive::to_f64(&c).unwrap_or(1.0)
-                            * std::f64::consts::PI);
+                    let t = -z.re / (c.to_f64() * std::f64::consts::PI);
                     let m = member(arena, t.round() as i64);
                     if arena.is_zero_structural(m) {
                         Some(true)
@@ -1149,7 +1147,7 @@ pub(crate) fn family_in_domain(
         let q = arena.div(neg_s0, d);
         let q = crate::transforms::eval::eval(arena, q);
         let at = if let Some(r) = arena.as_num(q) {
-            Some(r.is_integer().then(|| r.to_integer()))
+            Some(r.is_integer().then(|| r.trunc()))
         } else {
             match crate::transforms::evalf::evalf_complex64(arena, q) {
                 Ok(z) if near(z.re) && near(z.im) => {

@@ -48,8 +48,6 @@
 //! contradictory set panics.
 
 use bitflags::bitflags;
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -57,6 +55,7 @@ use crate::base::func::{Constants, Func, Poles, RealOn};
 use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Props — property flags
@@ -1536,7 +1535,7 @@ impl AssumptionCache {
                 ExprNode::Num(n) => Some(arena.num(*n).clone()),
                 ExprNode::Symbol(_) => {
                     let v = self.cache.get(&c)?.pinned_value()?;
-                    Some(Q::from_integer(BigInt::from(v)))
+                    Some(Q::from(v))
                 }
                 _ => self.pinned.get(&c).cloned(),
             }
@@ -1552,11 +1551,11 @@ impl AssumptionCache {
             ExprNode::Pow(b, e) => {
                 let e = arena.as_num(*e)?;
                 let base = value(*b)?;
-                let k: i32 = e.is_integer().then(|| e.to_integer().to_i32())??;
+                let k: i32 = e.is_integer().then(|| e.trunc().to_i32())??;
                 if (base.is_zero() && k < 0) || k.unsigned_abs() > 64 {
                     return None;
                 }
-                Some(num_traits::Pow::pow(base, k))
+                Some(base.powi(k))
             }
             _ => None,
         }
@@ -1609,8 +1608,8 @@ impl AssumptionCache {
 
             // Even/odd for integers.
             if val.is_integer() {
-                let int_val = val.to_integer();
-                if (&int_val % BigInt::from(2)).is_zero() {
+                let int_val = val.trunc();
+                if (&int_val % Integer::from(2)).is_zero() {
                     a.known_true.insert(Props::EVEN);
                     a.known_false.insert(Props::ODD);
                 } else {
@@ -2401,7 +2400,7 @@ impl AssumptionCache {
         let one = crate::base::numeric::qi(1);
         match arena.node(e) {
             ExprNode::Num(nid) => {
-                let r = num_traits::Signed::abs(arena.num(*nid));
+                let r = arena.num(*nid).abs();
                 if closed { r <= one } else { r < one }
             }
             ExprNode::Sin(arg) | ExprNode::Cos(arg) if closed => {
@@ -3151,7 +3150,6 @@ const POLY_SIGN_MAX_DEGREE: usize = 24;
 fn polynomial_sign_facts(arena: &Arena, id: ExprId) -> Assumptions {
     use crate::api::expr_poly_ext::poly_sign_on_interval;
     use crate::base::extended::Extended;
-    use num_rational::Ratio;
 
     let mut facts = Assumptions::default();
     let syms = crate::base::walk::free_symbols(arena, id);
@@ -3175,7 +3173,7 @@ fn polynomial_sign_facts(arena: &Arena, id: ExprId) -> Assumptions {
 
     // The symbol's domain as a closed interval plus whether the finite
     // endpoint is excluded (`x > 0` rather than `x ≥ 0`).
-    let zero = Ratio::from_integer(BigInt::from(0));
+    let zero = Rational::from(0);
     let (lo, hi, open_at) = if sym.query(Props::POSITIVE) == Some(true) {
         (
             Extended::Finite(zero.clone()),
@@ -3210,7 +3208,7 @@ fn polynomial_sign_facts(arena: &Arena, id: ExprId) -> Assumptions {
         if !poly_sign_on_interval(g, &lo, &hi, false) || !g.eval(a).is_zero() {
             return false;
         }
-        let bound = crate::poly::sturm::cauchy_bound(g) + Ratio::from_integer(BigInt::from(1));
+        let bound = crate::poly::sturm::cauchy_bound(g) + Rational::from(1);
         let chain = crate::poly::sturm::SturmChain::new(g);
         let roots_closed = match (&lo, &hi) {
             (Extended::Finite(l), Extended::PosInf) => chain.count_roots_in_closed(l, &bound),

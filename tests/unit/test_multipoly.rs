@@ -1,24 +1,23 @@
 //! Integration tests for the `multipoly` module — sparse multivariate
 //! polynomials over ℚ.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::multipoly::{
     GrLex, GrevLex, Lex, MonomialOrd, MultiPoly, monomial_coprime, monomial_div, monomial_divides,
     monomial_lcm, monomial_mul, s_polynomial,
 };
+use symplex::num::{Integer, Rational};
 
 // Alias for the default ordering — avoids type annotations on every constructor call.
 type Poly = MultiPoly<GrevLex>;
 
 // ── Helper ─────────────────────────────────────────────────────────────────
 
-fn rat(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn rat(n: i64) -> Rational {
+    Rational::from(n)
 }
 
-fn rat_frac(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn rat_frac(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 // ── 1. Zero polynomial ────────────────────────────────────────────────────

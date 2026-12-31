@@ -19,6 +19,7 @@
 use std::f64::consts::LN_10;
 
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::PValue;
 use symplex::stats::agreement::{RatingTable, cochrans_q};
@@ -79,13 +80,13 @@ fn is_invalid_argument(e: &SymplexError) -> bool {
 // ── Data ─────────────────────────────────────────────────────────────────
 
 /// `[[9000, 1000], [1000, 9000]]`: χ² = 12800 on 1 df without correction.
-fn extreme_table() -> Vec<Vec<Q>> {
+fn extreme_table() -> Vec<Vec<Rational>> {
     vec![from_i64(&[9000, 1000]), from_i64(&[1000, 9000])]
 }
 
 /// Three groups of 50, `y = 1000 i + (j mod 2)`: `F = 196 000 000` on
 /// `(2, 147)`.  Python: `groups = [[1000*i + (j % 2) for j in range(50)] for i in range(3)]`.
-fn extreme_groups() -> Vec<Vec<Q>> {
+fn extreme_groups() -> Vec<Vec<Rational>> {
     (0..3)
         .map(|i| (0..50).map(|j| qi(1000 * i + (j % 2))).collect())
         .collect()
@@ -93,7 +94,7 @@ fn extreme_groups() -> Vec<Vec<Q>> {
 
 /// 30 subjects × 3 conditions, `y[i][j] = 10⁶ j + noise[i][j] + i` with
 /// `noise = [i % 3, i² % 5, 7i % 4]`: `F = 1740000870000435/97` on `(2, 58)`.
-fn extreme_repeated() -> Vec<Vec<Q>> {
+fn extreme_repeated() -> Vec<Vec<Rational>> {
     (0..30i64)
         .map(|i| {
             let noise = [i % 3, (i * i) % 5, (7 * i) % 4];
@@ -106,14 +107,14 @@ fn extreme_repeated() -> Vec<Vec<Q>> {
 
 /// `x = 0..80`, `y = 1000 x + (i mod 2)`: slope `2133001/2133`, intercept
 /// `13/27`, `t² = 13649079798003/82` on 78 df for the slope.
-fn extreme_regression() -> (Vec<Q>, Vec<Vec<Q>>) {
-    let x: Vec<Vec<Q>> = (0..80i64).map(|i| vec![qi(i)]).collect();
-    let y: Vec<Q> = (0..80i64).map(|i| qi(1000 * i + (i % 2))).collect();
+fn extreme_regression() -> (Vec<Rational>, Vec<Vec<Rational>>) {
+    let x: Vec<Vec<Rational>> = (0..80i64).map(|i| vec![qi(i)]).collect();
+    let y: Vec<Rational> = (0..80i64).map(|i| qi(1000 * i + (i % 2))).collect();
     (y, x)
 }
 
 /// The RM3 dataset of `tests/v17/v17_anova.rs` (5 subjects × 3 conditions).
-fn rm3() -> Vec<Vec<Q>> {
+fn rm3() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[5, 7, 9]),
         from_i64(&[4, 5, 8]),
@@ -528,7 +529,7 @@ fn ols_p_values_log10() {
 
     // The module's ordinary example: statsmodels pvalues[1] 0.00049290666057244
     //   → log10 -3.3072353132506056
-    let x: Vec<Vec<Q>> = from_i64(&[1, 2, 3, 4, 5, 6, 7])
+    let x: Vec<Vec<Rational>> = from_i64(&[1, 2, 3, 4, 5, 6, 7])
         .into_iter()
         .map(|v| vec![v])
         .collect();

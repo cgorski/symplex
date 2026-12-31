@@ -1,6 +1,7 @@
 //! General u-substitution (part of [`integrate`](super)).
 
 use super::*;
+use num_integer::Integer as _;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // General u-substitution
@@ -496,7 +497,6 @@ pub(super) fn try_power_substitution(
     var_sym: SymbolId,
     depth: usize,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     if depth < 2 {
         return None;
     }
@@ -513,7 +513,7 @@ pub(super) fn try_power_substitution(
         arena
             .as_num(n)
             .filter(|q| q.is_integer())
-            .and_then(|q| num_traits::ToPrimitive::to_i64(q.numer()))
+            .and_then(|q| q.numer().to_i64())
     };
     let mut m: i64 = 0;
     let mut others: SmallVec<[ExprId; 4]> = SmallVec::new();

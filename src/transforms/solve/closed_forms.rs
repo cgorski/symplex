@@ -1,6 +1,7 @@
 //! Linear solver: a*x + b = 0 → x = -b/a (part of [`solve`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Linear solver: a*x + b = 0 → x = -b/a
@@ -37,11 +38,11 @@ pub(super) fn solve_quadratic(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
     }
 
     // Discriminant: b² - 4ac
-    let discriminant = &b * &b - Ratio::from_integer(BigInt::from(4)) * &a * &c;
+    let discriminant = &b * &b - Rational::from(4) * &a * &c;
 
     if discriminant.is_zero() {
         // Double root: x = -b / (2a)
-        let two_a = Ratio::from_integer(BigInt::from(2)) * &a;
+        let two_a = Rational::from(2) * &a;
         let value = -b / two_a;
         let value_id = arena.num_ratio(value.clone());
         return vec![Solution { value: value_id }];
@@ -61,7 +62,7 @@ pub(super) fn solve_quadratic(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
         };
 
         let i_sqrt = arena.mul(&[arena.i_unit, sqrt_abs_disc]);
-        let two_a_val = Ratio::from_integer(BigInt::from(2)) * &a;
+        let two_a_val = Rational::from(2) * &a;
         let two_a_id = arena.num_ratio(two_a_val.clone());
         let two_a_inv = {
             let neg_one = arena.neg_one;
@@ -82,7 +83,7 @@ pub(super) fn solve_quadratic(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
 
     // Check if the discriminant is a perfect square (rational root).
     if let Some(sqrt_disc) = rational_sqrt(&discriminant) {
-        let two_a = Ratio::from_integer(BigInt::from(2)) * &a;
+        let two_a = Rational::from(2) * &a;
 
         // x = (-b ± √Δ) / (2a)
         let x1 = (-&b + &sqrt_disc) / &two_a;
@@ -107,7 +108,7 @@ pub(super) fn solve_quadratic(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
             let disc_id = arena.num_ratio(discriminant.clone());
             arena.sqrt(disc_id)
         };
-        let two_a_val = Ratio::from_integer(BigInt::from(2)) * &a;
+        let two_a_val = Rational::from(2) * &a;
         let two_a_id = arena.num_ratio(two_a_val.clone());
         let two_a_inv = {
             let neg_one = arena.neg_one;
@@ -223,11 +224,11 @@ fn solve_cubic_cardano(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
     // negative is written as −cbrt(|radicand|).  The signs follow from the
     // exact rational data: for Δ ≥ 0, √Δ ≥ |q|/2 exactly when p ≥ 0.
     let (p_rat, q_rat, disc_rat) = {
-        let three_r = Ratio::from_integer(BigInt::from(3));
-        let nine_r = Ratio::from_integer(BigInt::from(9));
-        let two_r = Ratio::from_integer(BigInt::from(2));
-        let four_r = Ratio::from_integer(BigInt::from(4));
-        let twenty_seven_r = Ratio::from_integer(BigInt::from(27));
+        let three_r = Rational::from(3);
+        let nine_r = Rational::from(9);
+        let two_r = Rational::from(2);
+        let four_r = Rational::from(4);
+        let twenty_seven_r = Rational::from(27);
         let p_r = (&three_r * &a * &c - &b * &b) / (&three_r * &a * &a);
         let q_r = (&two_r * &b * &b * &b - &nine_r * &a * &b * &c + &twenty_seven_r * &a * &a * &d)
             / (&twenty_seven_r * &a * &a * &a);
@@ -289,7 +290,7 @@ fn cardano_radicand_signs(p: &Q, q: &Q, disc: &Q) -> (i8, i8) {
     if disc.is_negative() {
         return (0, 0);
     }
-    let neg_q_sign: i8 = match q.cmp(&Ratio::zero()) {
+    let neg_q_sign: i8 = match q.cmp(&Rational::zero()) {
         Ordering::Less => 1,
         Ordering::Equal => 0,
         Ordering::Greater => -1,
@@ -299,7 +300,7 @@ fn cardano_radicand_signs(p: &Q, q: &Q, disc: &Q) -> (i8, i8) {
         return (neg_q_sign, neg_q_sign);
     }
     // Δ > 0: √Δ > |q|/2 ⇔ p > 0; √Δ = |q|/2 ⇔ p = 0; √Δ < |q|/2 ⇔ p < 0.
-    let p_sign = match p.cmp(&Ratio::zero()) {
+    let p_sign = match p.cmp(&Rational::zero()) {
         Ordering::Less => -1i8,
         Ordering::Equal => 0,
         Ordering::Greater => 1,
@@ -400,12 +401,12 @@ fn solve_quartic_ferrari(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
     // Exact rational depressed coefficients (also used for the biquadratic
     // shortcut below and for the resolvent-root filter).
     let (p_rat, q_rat, r_rat) = {
-        let r3 = Ratio::from_integer(BigInt::from(3));
-        let r4 = Ratio::from_integer(BigInt::from(4));
-        let r8 = Ratio::from_integer(BigInt::from(8));
-        let r16 = Ratio::from_integer(BigInt::from(16));
-        let r64 = Ratio::from_integer(BigInt::from(64));
-        let r256 = Ratio::from_integer(BigInt::from(256));
+        let r3 = Rational::from(3);
+        let r4 = Rational::from(4);
+        let r8 = Rational::from(8);
+        let r16 = Rational::from(16);
+        let r64 = Rational::from(64);
+        let r256 = Rational::from(256);
         let a2 = &a * &a;
         let a3 = &a2 * &a;
         let a4 = &a3 * &a;
@@ -423,9 +424,9 @@ fn solve_quartic_ferrari(arena: &mut Arena, poly: &Poly) -> Vec<Solution> {
     // m = p/2, giving 0/0), so solve the quadratic in s = t² and take
     // t = ±√s instead.
     if q_rat.is_zero() {
-        let quad = Poly::from_coeffs(vec![r_rat.clone(), p_rat.clone(), Ratio::one()]);
+        let quad = Poly::from_coeffs(vec![r_rat.clone(), p_rat.clone(), Rational::one()]);
         let s_roots = solve_quadratic(arena, &quad);
-        let four_a = Ratio::from_integer(BigInt::from(4)) * &a;
+        let four_a = Rational::from(4) * &a;
         let shift_rat = &b / &four_a;
         let shift = arena.num_ratio(shift_rat.clone());
         let half = arena.rational(1, 2);
@@ -622,7 +623,7 @@ fn find_preferred_resolvent_root(resolvent: &Poly, p_rat: &Q) -> Option<Q> {
     // had its roots in cube roots of `81/44957696·√21 ± …` instead of in
     // `ℚ(√2)` (up to 0.46).  Its linear factors over ℤ are its rational
     // roots.
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     let (_, factors) = resolvent.factor_over_z();
     let mut fallback = found.map(|(m, _)| m);
     for (f, _) in &factors {
@@ -642,19 +643,19 @@ fn find_preferred_resolvent_root(resolvent: &Poly, p_rat: &Q) -> Option<Q> {
 /// non-degenerate (`2m ≠ p`).
 fn rational_resolvent_root_by_divisors(resolvent: &Poly, p_rat: &Q) -> Option<(Q, bool)> {
     let (int_poly, _scale) = clear_denominators(resolvent);
-    let a0 = int_poly.coeff(0).to_integer();
+    let a0 = int_poly.coeff(0).trunc();
     let an = {
         let v = int_poly.leading_coeff()?;
-        v.to_integer()
+        v.trunc()
     };
 
-    let two_r = Ratio::from_integer(BigInt::from(2));
+    let two_r = Rational::from(2);
     let mut fallback: Option<Q> = None;
 
     if a0.is_zero() {
         // m = 0 is a root.  Record it but keep looking for a non-degenerate one.
-        let zero = Ratio::zero();
-        if &two_r * &zero - p_rat != Ratio::zero() {
+        let zero = Rational::zero();
+        if &two_r * &zero - p_rat != Rational::zero() {
             return Some((zero, true));
         }
         fallback = Some(zero);
@@ -666,11 +667,11 @@ fn rational_resolvent_root_by_divisors(resolvent: &Poly, p_rat: &Q) -> Option<(Q
         let bq = reduced.coeff(1);
         let cq = reduced.coeff(0);
         if !aq.is_zero() {
-            let disc = &bq * &bq - Ratio::from_integer(BigInt::from(4)) * &aq * &cq;
+            let disc = &bq * &bq - Rational::from(4) * &aq * &cq;
             if let Some(sqrt_d) = rational_sqrt(&disc) {
-                let two_aq = Ratio::from_integer(BigInt::from(2)) * &aq;
+                let two_aq = Rational::from(2) * &aq;
                 for candidate in [(-&bq + &sqrt_d) / &two_aq, (-&bq - &sqrt_d) / &two_aq] {
-                    if &two_r * &candidate - p_rat != Ratio::zero() {
+                    if &two_r * &candidate - p_rat != Rational::zero() {
                         return Some((candidate, true));
                     }
                     if fallback.is_none() {
@@ -686,10 +687,11 @@ fn rational_resolvent_root_by_divisors(resolvent: &Poly, p_rat: &Q) -> Option<(Q
         for p_div in &divs_a0 {
             for q_div in &divs_an {
                 for &sign in &[1i64, -1i64] {
-                    let candidate = Ratio::new(p_div * BigInt::from(sign), q_div.clone());
+                    let candidate =
+                        Rational::from_parts(p_div * Integer::from(sign), q_div.clone());
                     if resolvent.eval(&candidate).is_zero() {
                         // Prefer a root where 2m - p ≠ 0.
-                        if &two_r * &candidate - p_rat != Ratio::zero() {
+                        if &two_r * &candidate - p_rat != Rational::zero() {
                             return Some((candidate, true));
                         }
                         if fallback.is_none() {
@@ -731,7 +733,7 @@ fn coprime_square_free_factors(poly: &Poly) -> Vec<Poly> {
     let mut out: Vec<Poly> = Vec::new();
     let primitive = |p: &Poly| {
         let p = p.primitive_part();
-        if p.leading_coeff().is_some_and(Signed::is_negative) {
+        if p.leading_coeff().is_some_and(Rational::is_negative) {
             -&p
         } else {
             p
@@ -794,11 +796,8 @@ fn coprime_square_free_factors(poly: &Poly) -> Vec<Poly> {
 /// evaluated modulo a prime of 61 bits first, and exactly only when that is 0.
 fn without_rational_roots(p: Poly) -> (Poly, Vec<Poly>) {
     const PRIME: u64 = (1 << 61) - 1;
-    let modulus = BigInt::from(PRIME);
-    let residue = |c: &BigInt| -> u128 {
-        use num_integer::Integer;
-        num_traits::ToPrimitive::to_u128(&c.mod_floor(&modulus)).unwrap_or(0)
-    };
+    let modulus = Integer::from(PRIME);
+    let residue = |c: &Integer| -> u128 { c.mod_floor(&modulus).to_u128().unwrap_or(0) };
     let (Some(lead), Some(constant)) = (p.leading_coeff().cloned(), p.coeffs().first().cloned())
     else {
         return (p, Vec::new());
@@ -808,7 +807,7 @@ fn without_rational_roots(p: Poly) -> (Poly, Vec<Poly>) {
     let mut tried = 0usize;
     'search: for b in divisors(lead.numer()) {
         for a in divisors(&constant.numer().abs()) {
-            if num_integer::gcd(a.clone(), b.clone()) != BigInt::one() {
+            if a.gcd(&b) != Integer::one() {
                 continue;
             }
             for a in [a.clone(), -a] {
@@ -827,8 +826,8 @@ fn without_rational_roots(p: Poly) -> (Poly, Vec<Poly>) {
                 }
                 if value == 0 {
                     linear.push(Poly::from_coeffs(vec![
-                        Ratio::from_integer(-a),
-                        Ratio::from_integer(b.clone()),
+                        Rational::from(-a),
+                        Rational::from(b.clone()),
                     ]));
                 }
             }
@@ -946,17 +945,17 @@ pub(super) fn rational_sqrt(r: &Q) -> Option<Q> {
         return None;
     }
     if r.is_zero() {
-        return Some(Ratio::zero());
+        return Some(Rational::zero());
     }
 
     let n = r.numer().abs();
     let d = r.denom().abs();
 
-    let sqrt_n = n.sqrt();
-    let sqrt_d = d.sqrt();
+    let sqrt_n = n.floor_sqrt();
+    let sqrt_d = d.floor_sqrt();
 
     if &sqrt_n * &sqrt_n == n && &sqrt_d * &sqrt_d == d {
-        Some(Ratio::new(sqrt_n, sqrt_d))
+        Some(Rational::from_parts(sqrt_n, sqrt_d))
     } else {
         None
     }
@@ -965,32 +964,32 @@ pub(super) fn rational_sqrt(r: &Q) -> Option<Q> {
 /// Clear denominators of a polynomial's coefficients.
 ///
 /// Returns the integer-coefficient polynomial and the scale factor.
-pub(super) fn clear_denominators(poly: &Poly) -> (Poly, BigInt) {
+pub(super) fn clear_denominators(poly: &Poly) -> (Poly, Integer) {
     if poly.is_zero() {
-        return (Poly::zero(), BigInt::one());
+        return (Poly::zero(), Integer::one());
     }
 
     // Compute LCM of all denominators.
-    let mut lcm = BigInt::one();
+    let mut lcm = Integer::one();
     for c in poly.coeffs() {
         let d = c.denom().abs();
-        lcm = num_integer::lcm(lcm, d);
+        lcm = lcm.lcm(&d);
     }
 
     // Multiply all coefficients by the LCM.
-    let scale = Ratio::from_integer(lcm.clone());
+    let scale = Rational::from(lcm.clone());
     let scaled = poly.scale(&scale);
 
     (scaled, lcm)
 }
 
-/// Compute all positive divisors of `n` (a positive BigInt).
+/// Compute all positive divisors of `n` (a positive Integer).
 ///
 /// Returns them in ascending order.  For n=0, returns `[1]` as a
 /// fallback.
-pub(super) fn divisors(n: &BigInt) -> Vec<BigInt> {
+pub(super) fn divisors(n: &Integer) -> Vec<Integer> {
     if n.is_zero() {
-        return vec![BigInt::one()];
+        return vec![Integer::one()];
     }
 
     let n_abs = n.abs();
@@ -1002,7 +1001,7 @@ pub(super) fn divisors(n: &BigInt) -> Vec<BigInt> {
         Ok(v) if v <= 1_000_000u64 => v,
         _ => {
             // Very large coefficient — just return 1 and n.
-            return vec![BigInt::one(), n_abs];
+            return vec![Integer::one(), n_abs];
         }
     };
 
@@ -1010,9 +1009,9 @@ pub(super) fn divisors(n: &BigInt) -> Vec<BigInt> {
     let mut i = 1u64;
     while i * i <= limit {
         if limit.is_multiple_of(i) {
-            result.push(BigInt::from(i));
+            result.push(Integer::from(i));
             if i * i != limit {
-                result.push(BigInt::from(limit / i));
+                result.push(Integer::from(limit / i));
             }
         }
         i += 1;

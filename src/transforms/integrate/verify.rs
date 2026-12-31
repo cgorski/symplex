@@ -1,6 +1,8 @@
 //! Nested powers over the reals (part of [`integrate`](super)).
 
 use super::*;
+use crate::num::Complex64;
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Nested powers over the reals
@@ -35,7 +37,7 @@ pub(super) fn flatten_nested_pow(
     };
     let (m, n) = (arena.as_num(inner_exp)?.clone(), arena.as_num(exp)?.clone());
     let combined = &m * &n;
-    let two = num_bigint::BigInt::from(2);
+    let two = Integer::from(2);
     let even_integer = |q: &crate::base::numeric::Q| q.is_integer() && (q.numer() % &two).is_zero();
     let principal =
         n.is_integer() || (m > crate::base::numeric::qi(-1) && m <= crate::base::numeric::qi(1));
@@ -263,7 +265,7 @@ pub(super) fn steps_at(
 ) -> Option<f64> {
     for &p in points {
         let eps = 1e-7 * p.abs().max(1.0);
-        let at = |arena: &mut Arena, e: ExprId, t: f64| -> Option<num_complex::Complex64> {
+        let at = |arena: &mut Arena, e: ExprId, t: f64| -> Option<Complex64> {
             let q = crate::base::numeric::f64_to_ratio_exact(t)?;
             let tv = arena.num_ratio(q);
             let s = crate::transforms::subs::subs(arena, e, var, tv);
@@ -562,7 +564,7 @@ fn steps_on_the_grid(arena: &mut Arena, f: ExprId, big_f: ExprId, var: ExprId) -
             .ok()
             .filter(|z| z.re.is_finite() && z.im.is_finite())
     };
-    type Ends = (f64, num_complex::Complex64, num_complex::Complex64);
+    type Ends = (f64, Complex64, Complex64);
     // Is `F(b) − F(a)` clearly not the integral over `[a, b]`?
     let clear_gap = |arena: &mut Arena, a: &Ends, b: &Ends| -> bool {
         let w = b.0 - a.0;

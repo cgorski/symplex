@@ -24,12 +24,11 @@
 
 use std::time::Duration;
 
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
 use symplex::prelude::*;
 use symplex::stats::Rng;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
 /// Generous bound for a debug build (measured: ≈ 1.3 s for degree 40 and
 /// ≈ 2.3 s for degree 50 on a laptop).
@@ -41,7 +40,7 @@ fn binomial_tail(ctx: &Context, n: usize, k: usize, denom: i64) -> (Ex, Ex) {
     let p = ctx.symbol("p");
     let one_minus_p = ctx.one() - &p;
     let tail = (k..=n).fold(ctx.zero(), |acc, j| {
-        acc + ctx.from_ratio(symplex::stats::data::binomial_q(n, j))
+        acc + ctx.from_rational(symplex::stats::data::binomial_q(n, j))
             * p.powi(j as i64)
             * one_minus_p.powi((n - j) as i64)
     });
@@ -219,14 +218,14 @@ fn nroots_keeps_genuinely_tiny_roots() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     // x² − 10⁻⁴⁰: roots ±10⁻²⁰, far above the noise tolerance.
-    let tiny = ctx.from_ratio(Ratio::new(BigInt::from(1), BigInt::from(10).pow(40)));
+    let tiny = ctx.from_rational(Rational::new(1, Integer::from(10).pow(40)).unwrap());
     let roots = (&x.powi(2) - tiny).nroots(&x, 10).expect("polynomial");
     assert_eq!(roots.len(), 2);
     assert!((roots[0].re + 1e-20).abs() < 1e-33, "{roots:?}");
     assert!((roots[1].re - 1e-20).abs() < 1e-33, "{roots:?}");
     assert!(roots.iter().all(|z| z.im == 0.0), "{roots:?}");
     // And a tiny root off the axis keeps its real part too: (x − 10⁻²⁰)² + 1.
-    let shift = ctx.from_ratio(Ratio::new(BigInt::from(1), BigInt::from(10).pow(20)));
+    let shift = ctx.from_rational(Rational::new(1, Integer::from(10).pow(20)).unwrap());
     let roots = ((&x - shift).powi(2) + 1)
         .expand()
         .nroots(&x, 10)

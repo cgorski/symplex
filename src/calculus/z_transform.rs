@@ -39,10 +39,6 @@
 //! under every convention for `H(0)`. Both `H(n − k)` and `H(n − k + 1/2)`
 //! are accepted on input, with `H(0)` read as `1`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode, SymbolId};
@@ -50,6 +46,7 @@ use crate::base::numeric::Q;
 use crate::calculus::transform_util::{
     Linear, Split, depends_on, extract_linear_coeff, fail, linear_in, split_independent, symbol_id,
 };
+use crate::num::{Integer, Rational};
 use crate::prelude::*;
 
 const OP: &str = "z_transform";
@@ -220,8 +217,8 @@ fn condition_set(arena: &mut Arena, cond: ExprId, n_var: ExprId) -> Option<IntSe
                 }
                 // al·n + be ⋚ 0 ⇔ n ⋚ θ (al > 0) or n ⋛ θ (al < 0)
                 let theta = -be / al.clone();
-                let fl = theta.floor().to_integer().to_i64()?;
-                let ce = theta.ceil().to_integer().to_i64()?;
+                let fl = theta.floor().to_i64()?;
+                let ce = theta.ceil().to_i64()?;
                 let integral = theta.is_integer();
                 let above_strict = vec![(fl.saturating_add(1).max(0), None)]; // n > θ
                 let above = vec![(ce.max(0), None)]; // n ≥ θ
@@ -352,7 +349,7 @@ fn try_piecewise_sequence(
 /// `g(n + a)` for the delayed transforms: `b^(n + c)` with an integer `c`
 /// written `b^c·b^n` (valid on the principal branch for every `n`, since
 /// `e^{c·Log b} = b^c`), so that the table sees `b^n`.
-fn substitute_shift(arena: &mut Arena, g: ExprId, n_var: ExprId, a: &BigInt) -> ExprId {
+fn substitute_shift(arena: &mut Arena, g: ExprId, n_var: ExprId, a: &Integer) -> ExprId {
     let an = arena.big_int(a.clone());
     let shifted_n = arena.add(&[n_var, an]);
     let h = crate::transforms::subs::subs(arena, g, n_var, shifted_n);
@@ -417,7 +414,7 @@ fn try_step_shift(
             && let Some(bq) = arena.as_num(b).cloned()
         {
             // H(n + b): u[n − ⌈−b⌉]
-            let m = (-bq).ceil().to_integer().to_i64();
+            let m = (-bq).ceil().to_i64();
             if let Some(m) = m {
                 step = Some((i, m.max(0)));
                 break;
@@ -448,29 +445,29 @@ fn try_step_shift(
     Ok(Some(arena.mul(&[zp, hz])))
 }
 
-/// If `e` is a negative integer literal, return it as `BigInt` (`Some(-m)`).
-fn negative_integer_exponent(arena: &Arena, e: ExprId) -> Option<num_bigint::BigInt> {
+/// If `e` is a negative integer literal, return it as `Integer` (`Some(-m)`).
+fn negative_integer_exponent(arena: &Arena, e: ExprId) -> Option<Integer> {
     let r = arena.as_num(e)?;
-    (r.is_integer() && r.is_negative()).then(|| r.to_integer())
+    (r.is_integer() && r.is_negative()).then(|| r.trunc())
 }
 
 /// Non-negative integer shift `k` from a step argument `n − k` or
 /// `n − k + 1/2` (the form produced by [`discrete_step`]).
-fn shift_of(arena: &mut Arena, arg: ExprId, n_var: ExprId) -> Option<BigInt> {
+fn shift_of(arena: &mut Arena, arg: ExprId, n_var: ExprId) -> Option<Integer> {
     let Linear { a, b } = linear_in(arena, arg, n_var)?;
     if a != arena.one {
         return None;
     }
     let b = arena.as_num(b)?.clone();
     // b = −k  or  b = −k + 1/2
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
     let k = if b.is_integer() { -b } else { half - b };
-    (k.is_integer() && !k.is_negative()).then(|| k.to_integer())
+    (k.is_integer() && !k.is_negative()).then(|| k.trunc())
 }
 
 /// `Num` node of the integer `−k`.  (Up to 0.62.0 the shifts were cast from
 /// `u64` to `i64`: `δ[n − 10¹⁹]` had the transform `z^8446744073709551616`.)
-fn negated(arena: &mut Arena, k: &BigInt) -> ExprId {
+fn negated(arena: &mut Arena, k: &Integer) -> ExprId {
     arena.big_int(-k)
 }
 
@@ -499,7 +496,7 @@ const MAX_POWER_OF_N: u32 = 256;
 /// The exponent `k` of a factor `nᵏ` as a number of applications of the
 /// derivative rule, or the refusal beyond [`MAX_POWER_OF_N`].
 fn power_of_n(k: &Q) -> Result<u32, SymplexError> {
-    u32::try_from(k.to_integer())
+    u32::try_from(k.trunc())
         .ok()
         .filter(|&k| k <= MAX_POWER_OF_N)
         .ok_or_else(|| {
@@ -552,7 +549,7 @@ fn try_extended_forward(
             let Some(k) = shift_of(arena, arg, n_var) else {
                 return Ok(None);
             };
-            let one_minus_k = arena.big_int(BigInt::from(1) - k);
+            let one_minus_k = arena.big_int(Integer::from(1) - k);
             let zp = arena.pow(z_var, one_minus_k);
             let z_minus_1 = arena.sub(z_var, one);
             Ok(Some(arena.div(zp, z_minus_1)))
@@ -632,7 +629,7 @@ fn try_extended_forward(
                     && k.is_positive()
                 {
                     // The sum of the powers is bounded like each of them.
-                    n_power = power_of_n(&(Q::from_integer(n_power.into()) + k))?;
+                    n_power = power_of_n(&(Q::from(n_power) + k))?;
                 } else {
                     rest.push(c);
                 }
@@ -707,7 +704,7 @@ fn try_normalized_forward(
         && a == one
         && let Some(k) = arena.as_num(b).cloned()
         && k.is_integer()
-        && let Ok(k) = i64::try_from(k.to_integer())
+        && let Ok(k) = i64::try_from(k.trunc())
         && (1..=MAX_HARMONIC_SHIFT).contains(&k)
     {
         let inv_z = arena.div(one, z_var);
@@ -794,7 +791,7 @@ fn try_normalized_forward(
                 if !kq.is_integer() || kq.is_negative() {
                     return Ok(None);
                 }
-                let Ok(kk) = u32::try_from(kq.to_integer()) else {
+                let Ok(kk) = u32::try_from(kq.trunc()) else {
                     return Ok(None);
                 };
                 let Some(len) = crate::base::cast::bounded_len(kk, 32u32) else {
@@ -806,7 +803,7 @@ fn try_normalized_forward(
                     terms.push(arena.add(&[top, jj]));
                 }
                 let fact = crate::base::combinatorics::factorial(u64::from(kk));
-                let inv = arena.num_ratio(Ratio::new(BigInt::from(1), fact));
+                let inv = arena.num_ratio(Rational::from_parts(Integer::from(1), fact));
                 terms.push(inv);
                 let p = arena.mul(&terms);
                 out.push(crate::transforms::expand::expand(arena, p));
@@ -878,7 +875,7 @@ fn neg_z_derivative(arena: &mut Arena, x: ExprId, z_var: ExprId) -> ExprId {
 // are in `calculus::transform_util`, shared with the Laplace, Fourier and
 // Mellin transforms.
 
-/// Convert a `Ratio<BigInt>` to an `ExprId`.
+/// Convert a `Rational` to an `ExprId`.
 fn rational_to_expr(arena: &mut Arena, r: &Q) -> ExprId {
     let nid = arena.intern_num(r.clone());
     arena.intern(ExprNode::Num(nid))
@@ -1477,7 +1474,7 @@ fn try_extended_inverse(
                 if let Some(r) = arena.as_num(e)
                     && r.is_integer()
                 {
-                    z_power += i64::try_from(r.to_integer()).map_err(|_| {
+                    z_power += i64::try_from(r.trunc()).map_err(|_| {
                         SymplexError::computation_failed("inverse_z_transform", "power too large")
                     })?;
                     continue;
@@ -1564,7 +1561,7 @@ fn try_extended_inverse(
             // (m − 1)! exactly: up to 0.57 an `i64` product, which wrapped
             // from m = 22 (`z/(z − 1)^22` gave `−n⋯(n − 20)/4249290049419214848`).
             let fact = crate::base::combinatorics::factorial(m - 1);
-            let inv_fact = arena.num_ratio(Ratio::new(BigInt::from(1), fact));
+            let inv_fact = arena.num_ratio(Rational::from_parts(Integer::from(1), fact));
             factors.push(inv_fact);
             factors.push(a_pow);
             arena.mul(&factors)
@@ -1726,7 +1723,7 @@ fn inverse_degree2(
 
     // Check if this is a perfect square: (z − a)² = z² − 2a·z + a²
     // That means p = −2a, q = a², so a = −p/2 and a² should equal q.
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     let candidate_a = -&p / &two;
     let a_sq = &candidate_a * &candidate_a;
 
@@ -1770,7 +1767,7 @@ fn inverse_degree2(
     // For the unit-amplitude case (a=1): z²−2cos(ω)z+1, so p = −2cos(ω), q = 1
 
     // Check discriminant: p² − 4q
-    let four = Ratio::from_integer(BigInt::from(4));
+    let four = Rational::from(4);
     let discriminant = &p * &p - &four * &q;
 
     // Trig form requires complex roots (negative discriminant)

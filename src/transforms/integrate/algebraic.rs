@@ -18,7 +18,7 @@ fn split_poly_and_half_power(
     for &d in dependent {
         if let ExprNode::Pow(base, e) = arena.node(d).clone()
             && let Some(r) = arena.as_num(e).cloned()
-            && *r.denom() == num_bigint::BigInt::from(2)
+            && *r.denom() == 2
         {
             if half.is_some() {
                 return None;
@@ -49,9 +49,9 @@ pub(super) fn try_poly_times_half_power(
     depth: usize,
 ) -> Option<ExprId> {
     let (p, q, q_expr, k) = split_poly_and_half_power(arena, dependent, var)?;
-    let two = Q::from_integer(2.into());
+    let two = Q::from(2);
     let k2 = &k * &two; // odd integer as rational
-    let k2: i64 = k2.to_integer().to_string().parse().ok()?;
+    let k2: i64 = k2.trunc().to_string().parse().ok()?;
     if !matches!(k2, -1 | 1 | 3) {
         return None;
     }
@@ -92,7 +92,7 @@ pub(super) fn try_poly_times_half_power(
             .mul(&q)
             .scale(&two)
             .add(&r_i.mul(&q_prime))
-            .scale(&Q::new(1.into(), 2.into()));
+            .scale(&Q::from_parts(1.into(), 2.into()));
         for (j, row) in rows.iter_mut().enumerate() {
             row[iu] = term.coeff(j);
         }
@@ -157,9 +157,8 @@ pub(super) fn try_symbolic_quadratic_radical(
         if let ExprNode::Pow(b, e) = *arena.node(d)
             && contains_var(arena, b, var_sym)
             && let Some(r) = arena.as_num(e)
-            && *r.denom() == num_bigint::BigInt::from(2)
-            && (*r.numer() == num_bigint::BigInt::from(1)
-                || *r.numer() == num_bigint::BigInt::from(-1))
+            && *r.denom() == 2
+            && (*r.numer() == 1 || *r.numer() == -1)
         {
             if radical.is_some() {
                 return None;
@@ -309,10 +308,10 @@ pub(super) fn try_reciprocal_sqrt_substitution(
             && let Some(r) = arena.as_num(e).cloned()
         {
             if base == var && r.is_integer() && r.is_negative() {
-                n_neg = Some(-r.to_integer().to_string().parse::<i64>().ok()?);
+                n_neg = Some(-r.trunc().to_string().parse::<i64>().ok()?);
                 continue;
             }
-            if *r.denom() == num_bigint::BigInt::from(2) && contains_var(arena, base, var_sym) {
+            if *r.denom() == 2 && contains_var(arena, base, var_sym) {
                 half = Some((base, r));
                 continue;
             }
@@ -321,7 +320,7 @@ pub(super) fn try_reciprocal_sqrt_substitution(
     }
     let n = n_neg?;
     let (q_expr, k) = half?;
-    if k != Q::new((-1).into(), 2.into()) || !(1..=4).contains(&n) {
+    if k != Q::from_parts((-1).into(), 2.into()) || !(1..=4).contains(&n) {
         return None;
     }
     let q = crate::poly::polybridge::expr_to_poly(arena, q_expr, var)?;
@@ -428,7 +427,7 @@ pub(super) fn try_tan_sec_patterns(
         return None;
     }
     let (a_expr, _) = symbolic_linear_coeff_of(arena, g, var, var_sym)?;
-    let two = Q::from_integer(2.into());
+    let two = Q::from(2);
     if n == two {
         // ∫ tan^m sec² = tan^{m+1}/(m+1)
         let m1 = &m + &Q::one();

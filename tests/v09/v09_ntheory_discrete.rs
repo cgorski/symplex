@@ -9,30 +9,25 @@
 //! Where SymPy is too slow or the answer is a mathematical identity
 //! (round trips, brute-force enumeration) the test checks the identity.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use symplex::discrete::*;
 use symplex::ntheory::*;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn b(v: i64) -> BigInt {
-    BigInt::from(v)
+fn b(v: i64) -> Integer {
+    Integer::from(v)
 }
 
-fn bs(v: &[i64]) -> Vec<BigInt> {
-    v.iter().map(|&t| BigInt::from(t)).collect()
+fn bs(v: &[i64]) -> Vec<Integer> {
+    v.iter().map(|&t| Integer::from(t)).collect()
 }
 
-fn q(v: &[i64]) -> Vec<Ratio<BigInt>> {
-    v.iter()
-        .map(|&t| Ratio::from_integer(BigInt::from(t)))
-        .collect()
+fn q(v: &[i64]) -> Vec<Rational> {
+    v.iter().map(|&t| Rational::from(t)).collect()
 }
 
-fn r(p: i64, d: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(d))
+fn r(p: i64, d: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(d)).unwrap()
 }
 
 /// `base^exp mod m` on machine words (`m < 2³²` in these tests).
@@ -50,26 +45,26 @@ fn pow_mod_u64(mut base: u64, mut exp: u64, m: u64) -> u64 {
 }
 
 /// Every `x ∈ [0, m)` with `xⁿ ≡ a (mod m)`, by exhaustive search.
-fn brute_nthroots(a: u64, n: u32, m: u64) -> Vec<BigInt> {
+fn brute_nthroots(a: u64, n: u32, m: u64) -> Vec<Integer> {
     (0..m)
         .filter(|&x| pow_mod_u64(x, u64::from(n), m) == a % m)
-        .map(BigInt::from)
+        .map(Integer::from)
         .collect()
 }
 
 /// Every `x ∈ [0, m)` with `f(x) ≡ 0 (mod m)` (coefficients highest first).
-fn brute_poly_roots(coeffs: &[i64], m: u64) -> Vec<BigInt> {
-    let mb = BigInt::from(m);
+fn brute_poly_roots(coeffs: &[i64], m: u64) -> Vec<Integer> {
+    let mb = Integer::from(m);
     (0..m)
         .filter(|&x| {
-            let xb = BigInt::from(x);
-            let mut acc = BigInt::zero();
+            let xb = Integer::from(x);
+            let mut acc = Integer::zero();
             for &c in coeffs {
-                acc = (acc * &xb + BigInt::from(c)).mod_floor(&mb);
+                acc = (acc * &xb + Integer::from(c)).mod_floor(&mb);
             }
             acc.is_zero()
         })
-        .map(BigInt::from)
+        .map(Integer::from)
         .collect()
 }
 
@@ -119,7 +114,7 @@ fn nthroot_mod_no_solution_and_edge_cases() {
     // sympy: nthroot_mod(1, 16, 17, True) == list(range(1, 17))
     assert_eq!(
         nthroot_mod(1, 16, 17, true),
-        Some((1..17).map(BigInt::from).collect())
+        Some((1..17).map(Integer::from).collect())
     );
     // invalid exponent / modulus
     assert_eq!(nthroot_mod(1, 0, 17, true), None);
@@ -203,14 +198,17 @@ fn nthroot_mod_matches_brute_force_above_the_brute_force_threshold() {
     // Hensel lift above such a prime: p ∤ n, so the roots modulo p² are in
     // bijection with the roots modulo p; each one is verified directly.
     let p = 1051u64;
-    let p2 = BigInt::from(p * p);
+    let p2 = Integer::from(p * p);
     for n in [3u32, 5, 6, 7] {
         let a = pow_mod_u64(7, u64::from(n), p * p);
         let mod_p = brute_nthroots(a, n, p);
         let mod_p2 = nthroot_mod(a, n, p * p, true).unwrap();
         assert_eq!(mod_p2.len(), mod_p.len(), "root count mod {p}² for n = {n}");
         for x in &mod_p2 {
-            assert_eq!(x.modpow(&BigInt::from(n), &p2), BigInt::from(a));
+            assert_eq!(
+                symplex::ntheory::mod_pow(x.clone(), n, p2.clone()),
+                Integer::from(a)
+            );
         }
         assert!(mod_p2.contains(&b(7)));
     }
@@ -267,7 +265,7 @@ fn nthroot_mod_large_prime_uses_sylow_subgroup_logs() {
 #[test]
 fn nthroot_mod_beyond_u64_prime() {
     // p = 2¹²⁷ − 1, p − 1 = 2·3³·7²·19·43·73·127·337·5419·92737·649657·77158673929
-    let p: BigInt = (BigInt::one() << 127) - BigInt::one();
+    let p: Integer = (Integer::one() << 127) - Integer::one();
     // sympy: nthroot_mod(8, 3, p, True) == [2, 78676610129673952743199618487727214611,
     //                                        91464573330795278988487685228156891114]
     let roots = nthroot_mod(8, 3, p.clone(), true).unwrap();
@@ -275,8 +273,8 @@ fn nthroot_mod_beyond_u64_prime() {
         roots,
         vec![
             b(2),
-            BigInt::parse_bytes(b"78676610129673952743199618487727214611", 10).unwrap(),
-            BigInt::parse_bytes(b"91464573330795278988487685228156891114", 10).unwrap(),
+            Integer::from_str_radix("78676610129673952743199618487727214611", 10).unwrap(),
+            Integer::from_str_radix("91464573330795278988487685228156891114", 10).unwrap(),
         ]
     );
     // sympy: nthroot_mod(5**4 % p, 4, p, True) == [5, p − 5]  (gcd(4, p−1) = 2)
@@ -291,7 +289,7 @@ fn nthroot_mod_beyond_u64_prime() {
     assert_eq!(roots.len(), 9);
     assert!(roots.contains(&b(5)));
     for x in &roots {
-        assert_eq!(x.modpow(&b(9), &p), a);
+        assert_eq!(symplex::ntheory::mod_pow(x.clone(), 9, p.clone()), a);
     }
 }
 
@@ -349,7 +347,7 @@ fn is_nthpow_residue_values() {
     // sympy: is_nthpow_residue(5, 3, 1000003) == False
     assert!(!is_nthpow_residue(5, 3, 1_000_003));
     // large composite: 3³ is a cube modulo 998244353·469762049 (sympy: True)
-    let m = BigInt::from(998_244_353u64) * BigInt::from(469_762_049u64);
+    let m = Integer::from(998_244_353u64) * Integer::from(469_762_049u64);
     assert!(is_nthpow_residue(27, 3, m));
     // everything is a residue modulo 1; nothing for m ≤ 0 or n < 0
     assert!(is_nthpow_residue(7, 2, 1));
@@ -484,7 +482,7 @@ fn polynomial_congruence_large_prime_cantor_zassenhaus() {
     assert!(polynomial_congruence(&bs(&[1, 0, 1, 1]), 1_000_003).is_empty());
     assert!(polynomial_congruence(&bs(&[1, 0, 2, 0, -1, 7]), 1_000_003).is_empty());
     // Hensel above a large prime: sympy x**4 - 3*x + 5 mod 1000003**2 == [223795519339, 410804590349]
-    let m = BigInt::from(1_000_003i64) * BigInt::from(1_000_003i64);
+    let m = Integer::from(1_000_003i64) * Integer::from(1_000_003i64);
     assert_eq!(
         polynomial_congruence(&bs(&[1, 0, 0, -3, 5]), m),
         bs(&[223_795_519_339, 410_804_590_349])
@@ -541,7 +539,7 @@ fn multiplicity_values() {
     assert_eq!(multiplicity(1, 5), 0);
     assert_eq!(multiplicity(0, 5), 0);
     // BigInt: 3^100 · 7
-    let n = BigInt::from(3).pow(100) * 7;
+    let n = Integer::from(3).pow(100) * 7;
     assert_eq!(multiplicity(3, n), 100);
 }
 
@@ -582,7 +580,7 @@ fn primorial_values() {
     assert_eq!(primorial(10), b(6_469_693_230));
     // sympy: primorial(20) == 557940830126698960967415390
     assert_eq!(primorial(20).to_string(), "557940830126698960967415390");
-    assert_eq!(primorial(0), BigInt::one());
+    assert_eq!(primorial(0), Integer::one());
     // p_n# = p_{n−1}# · p_n
     for n in 1..30u64 {
         assert_eq!(primorial(n), primorial(n - 1) * prime(n).unwrap());
@@ -659,7 +657,7 @@ fn binomial_coefficients_list_values() {
     );
     // row sums to 2ⁿ and agrees with binomial(n, k)
     let row = binomial_coefficients_list(40);
-    assert_eq!(row.iter().sum::<BigInt>(), BigInt::one() << 40);
+    assert_eq!(row.iter().sum::<Integer>(), Integer::one() << 40);
     for (k, c) in row.iter().enumerate() {
         assert_eq!(*c, binomial(40, k as i64));
     }
@@ -959,7 +957,7 @@ fn convolution_subset_matches_definition() {
     let bb = q(&[1, 4, -2, 6, 3, 0, -5, 2]);
     let c = convolution_subset(&a, &bb);
     for (k, ck) in c.iter().enumerate() {
-        let expected: Ratio<BigInt> = (0..8usize)
+        let expected: Rational = (0..8usize)
             .filter(|&s| s & k == s)
             .map(|s| &a[s] * &bb[k ^ s])
             .sum();
@@ -980,11 +978,11 @@ fn convolution_ex_symbolic_coefficients() {
     // agrees with the exact rational convolution on numbers
     let x = q(&[1, 2, 3]);
     let y = q(&[4, 5, 6]);
-    let xe: Vec<Ex> = x.iter().map(|v| ctx.from_ratio(v.clone())).collect();
-    let ye: Vec<Ex> = y.iter().map(|v| ctx.from_ratio(v.clone())).collect();
+    let xe: Vec<Ex> = x.iter().map(|v| ctx.from_rational(v.clone())).collect();
+    let ye: Vec<Ex> = y.iter().map(|v| ctx.from_rational(v.clone())).collect();
     let ze: Vec<Ex> = convolution(&x, &y)
         .into_iter()
-        .map(|v| ctx.from_ratio(v))
+        .map(|v| ctx.from_rational(v))
         .collect();
     assert_eq!(convolution_ex(&xe, &ye), ze);
     assert!(convolution_ex(&[], &xe).is_empty());
@@ -1083,9 +1081,9 @@ fn intt_values_and_round_trip() {
     let a = bs(&[1, 2, 3, 4]);
     assert_eq!(intt(&ntt(&a, 769).unwrap(), 769).unwrap(), a);
     // round trips at both standard NTT primes and a length-16 input
-    let a: Vec<BigInt> = (0..16).map(|i| b(i * i * 7 - 40)).collect();
+    let a: Vec<Integer> = (0..16).map(|i| b(i * i * 7 - 40)).collect();
     for p in [998_244_353i64, 469_762_049] {
-        let reduced: Vec<BigInt> = a.iter().map(|x| x.mod_floor(&b(p))).collect();
+        let reduced: Vec<Integer> = a.iter().map(|x| x.mod_floor(&b(p))).collect();
         assert_eq!(intt(&ntt(&a, p).unwrap(), p).unwrap(), reduced);
         assert_eq!(ntt(&intt(&a, p).unwrap(), p).unwrap(), reduced);
     }
@@ -1098,20 +1096,20 @@ fn ntt_of_convolution_is_pointwise_product() {
     let a = bs(&[1, 2, 3, 4, 5, 0, 0, 0]);
     let c = bs(&[6, 7, 8, 9, 0, 0, 0, 0]);
     // linear convolution has 5 + 4 − 1 = 8 entries: no wrap-around at length 8
-    let lin: Vec<BigInt> = convolution(&q(&[1, 2, 3, 4, 5]), &q(&[6, 7, 8, 9]))
+    let lin: Vec<Integer> = convolution(&q(&[1, 2, 3, 4, 5]), &q(&[6, 7, 8, 9]))
         .into_iter()
-        .map(|v| v.to_integer().mod_floor(&pb))
+        .map(|v| v.trunc().mod_floor(&pb))
         .collect();
     let ta = ntt(&a, p).unwrap();
     let tc = ntt(&c, p).unwrap();
-    let pointwise: Vec<BigInt> = ta.iter().zip(&tc).map(|(x, y)| (x * y) % &pb).collect();
+    let pointwise: Vec<Integer> = ta.iter().zip(&tc).map(|(x, y)| (x * y) % &pb).collect();
     assert_eq!(ntt(&lin, p).unwrap(), pointwise);
     assert_eq!(intt(&pointwise, p).unwrap(), lin);
     // the same at 7·2²⁶ + 1
     let p2 = 469_762_049i64;
     let ta = ntt(&a, p2).unwrap();
     let tc = ntt(&c, p2).unwrap();
-    let pointwise: Vec<BigInt> = ta.iter().zip(&tc).map(|(x, y)| (x * y) % b(p2)).collect();
+    let pointwise: Vec<Integer> = ta.iter().zip(&tc).map(|(x, y)| (x * y) % b(p2)).collect();
     assert_eq!(intt(&pointwise, p2).unwrap(), lin);
 }
 
@@ -1126,9 +1124,9 @@ fn convolution_ntt_values() {
     let p = 469_762_049i64;
     let x: Vec<i64> = (0..13).map(|i| 1000 * i - 6000).collect();
     let y: Vec<i64> = (0..9).map(|i| i * i + 1).collect();
-    let exact: Vec<BigInt> = convolution(&q(&x), &q(&y))
+    let exact: Vec<Integer> = convolution(&q(&x), &q(&y))
         .into_iter()
-        .map(|v| v.to_integer().mod_floor(&b(p)))
+        .map(|v| v.trunc().mod_floor(&b(p)))
         .collect();
     assert_eq!(convolution_ntt(&bs(&x), &bs(&y), p).unwrap(), exact);
     assert!(convolution_ntt(&[], &bs(&[1]), p).unwrap().is_empty());
@@ -1163,7 +1161,7 @@ fn fwht_values() {
     let a = q(&[3, -1, 4, 1, -5, 9, 2, -6]);
     let t = fwht(&a);
     for (k, tk) in t.iter().enumerate() {
-        let mut expected = Ratio::zero();
+        let mut expected = Rational::zero();
         for (j, aj) in a.iter().enumerate() {
             if (j & k).count_ones() % 2 == 0 {
                 expected += aj;
@@ -1205,7 +1203,7 @@ fn ifwht_values_and_round_trip() {
     );
     assert!(ifwht(&[]).is_empty());
     // round trips
-    let a: Vec<Ratio<BigInt>> = (0..16).map(|i| r(3 * i - 20, i + 1)).collect();
+    let a: Vec<Rational> = (0..16).map(|i| r(3 * i - 20, i + 1)).collect();
     assert_eq!(ifwht(&fwht(&a)), a);
     assert_eq!(fwht(&ifwht(&a)), a);
 }
@@ -1218,7 +1216,7 @@ fn fwht_diagonalises_dyadic_convolution() {
     let bb = q(&[4, 5, 6]);
     let fa = fwht(&a);
     let fb = fwht(&bb);
-    let prod: Vec<Ratio<BigInt>> = fa.iter().zip(&fb).map(|(x, y)| x * y).collect();
+    let prod: Vec<Rational> = fa.iter().zip(&fb).map(|(x, y)| x * y).collect();
     assert_eq!(ifwht(&prod), q(&[32, 13, 18, 27]));
 }
 
@@ -1249,7 +1247,7 @@ fn mobius_transform_values() {
     let a = q(&[3, -1, 4, 1, -5, 9, 2, -6]);
     let t = mobius_transform(&a);
     for (k, tk) in t.iter().enumerate() {
-        let expected: Ratio<BigInt> = (0..8usize)
+        let expected: Rational = (0..8usize)
             .filter(|&s| s & k == s)
             .map(|s| a[s].clone())
             .sum();
@@ -1274,7 +1272,7 @@ fn inverse_mobius_transform_values_and_round_trip() {
         inverse_mobius_transform(&q(&[1, 2, 3, 4, 5, 6, 7, 8])),
         q(&[1, 1, 2, 0, 4, 0, 0, 0])
     );
-    let a: Vec<Ratio<BigInt>> = (0..16).map(|i| r(5 * i - 33, i + 2)).collect();
+    let a: Vec<Rational> = (0..16).map(|i| r(5 * i - 33, i + 2)).collect();
     assert_eq!(inverse_mobius_transform(&mobius_transform(&a)), a);
     assert_eq!(mobius_transform(&inverse_mobius_transform(&a)), a);
 }
@@ -1290,7 +1288,7 @@ fn mobius_transform_superset_values_and_round_trip() {
     let a = q(&[3, -1, 4, 1, -5, 9, 2, -6]);
     let t = mobius_transform_superset(&a);
     for (k, tk) in t.iter().enumerate() {
-        let expected: Ratio<BigInt> = (0..8usize)
+        let expected: Rational = (0..8usize)
             .filter(|&s| s & k == k)
             .map(|s| a[s].clone())
             .sum();

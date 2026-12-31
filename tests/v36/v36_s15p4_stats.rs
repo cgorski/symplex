@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use symplex::errors::Degeneracy;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
 use symplex::prelude::*;
 use symplex::stats::agreement::RatingTable;
 use symplex::stats::anova::{Adjustment, pairwise_t_tests};
@@ -18,6 +18,7 @@ use symplex::stats::regression::{LogitOpts, logit};
 use symplex::stats::reliability::{cronbach_alpha, kr20};
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::Rational;
 
 /// `got` agrees with `want` in its first `n` significant digits (decimal
 /// strings with an optional exponent).
@@ -102,7 +103,7 @@ fn fisher_numeric_route_claims_one_only_for_the_whole_support() {
     assert_eq!(near_one.p_value_exact(), None);
     assert_eq!(near_one.p_value_f64().unwrap(), 1.0);
     let whole = fisher_exact(&ctx, [[3000, 0], [0, 3000]], Alternative::Less).unwrap();
-    assert_eq!(whole.p_value_exact(), Some(Q::from_integer(1.into())));
+    assert_eq!(whole.p_value_exact(), Some(Rational::from(1)));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

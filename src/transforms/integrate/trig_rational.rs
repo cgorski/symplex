@@ -1,6 +1,7 @@
 //! trig rational (part of [`integrate`](super)).
 
 use super::*;
+use crate::num::Integer;
 
 /// Check whether `expr` is a rational function of `sin(var)` and `cos(var)`.
 ///
@@ -467,7 +468,6 @@ pub(super) fn try_trig_rational_substitution(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     let mut trig: Vec<(ExprId, ExprId, ExprId)> = Vec::new();
     for id in crate::base::walk::post_order_ids(arena, expr) {
         let arg = match *arena.node(id) {
@@ -487,8 +487,8 @@ pub(super) fn try_trig_rational_substitution(
         let r = crate::transforms::eval::eval(arena, r);
         ratios.push(arena.as_num(r)?.clone());
     }
-    let mut num_gcd = num_bigint::BigInt::zero();
-    let mut den_lcm = num_bigint::BigInt::one();
+    let mut num_gcd = Integer::zero();
+    let mut den_lcm = Integer::one();
     for r in &ratios {
         num_gcd = num_gcd.gcd(r.numer());
         den_lcm = den_lcm.lcm(r.denom());
@@ -496,7 +496,7 @@ pub(super) fn try_trig_rational_substitution(
     if num_gcd.is_zero() {
         return None;
     }
-    let g = Q::new(num_gcd, den_lcm);
+    let g = Q::from_parts(num_gcd, den_lcm);
     let u = crate::transforms::subs::fresh_symbol(arena, "__tru", &[expr, var]);
     let s = crate::transforms::subs::fresh_symbol(arena, "__trs", &[expr, var]);
     let c = crate::transforms::subs::fresh_symbol(arena, "__trc", &[expr, var]);
@@ -509,7 +509,7 @@ pub(super) fn try_trig_rational_substitution(
         if !k.is_integer() {
             return None;
         }
-        let k = i64::try_from(k.to_integer()).ok()?;
+        let k = i64::try_from(k.trunc()).ok()?;
         if k == 0 || k.abs() > MAX_ANGLE_MULTIPLE {
             return None;
         }
@@ -838,7 +838,7 @@ fn half_angle_radical_in_u(
         if r.is_integer() || !(contains_var_id(arena, base, s) || contains_var_id(arena, base, c)) {
             continue;
         }
-        if *r.denom() != num_bigint::BigInt::from(2) {
+        if *r.denom() != 2 {
             return None;
         }
         let k = i64::try_from(r.numer()).ok()?;

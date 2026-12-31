@@ -213,6 +213,7 @@ impl IdRemap for Transfer<'_> {
 mod tests {
     use super::*;
     use crate::base::arena::Arena;
+    use crate::num::Rational;
     use rustc_hash::FxHashMap;
 
     #[test]
@@ -246,7 +247,7 @@ mod tests {
             ExprNode::Num(nid) => *nid,
             _ => panic!("expected Num"),
         };
-        assert_eq!(*dst.num(nid), num_rational::Ratio::from_integer(2.into()));
+        assert_eq!(*dst.num(nid), Rational::from(2));
     }
 
     #[test]

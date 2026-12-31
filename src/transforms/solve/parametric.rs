@@ -17,11 +17,11 @@
 //!   value of the parameters, so that a list must not hold it; none is no
 //!   proof, and the candidate is judged as before.
 
-use num_complex::Complex64;
-
 use super::*;
 use crate::base::assumptions::{AssumptionCache, Assumptions, Props};
 use crate::base::truth::{SignSet, Truth};
+use crate::num::{Complex64, Integer, Rational};
+use num_traits::Zero as _;
 
 /// [`SolveCx::parameter_cache`] with the real symbols of `e` taken nonzero,
 /// the generic convention (what fails where a parameter is 0 fails on a set
@@ -209,7 +209,7 @@ fn square_root_term(arena: &mut Arena, term: ExprId) -> Option<(ExprId, ExprId)>
         ExprNode::Mul(ch) => ch.to_vec(),
         _ => vec![term],
     };
-    let half = Ratio::new(BigInt::one(), BigInt::from(2));
+    let half = Rational::from_parts(Integer::one(), Integer::from(2));
     let at = factors.iter().position(|&f| match *arena.node(f) {
         ExprNode::Pow(b, e) => {
             arena.as_num(e).is_some_and(|q| *q == half) && !arena.is_symbol_free(b)
@@ -294,28 +294,27 @@ const HALF_TURN_MARGIN: f64 = 1.0 / 64.0;
 impl Angle {
     /// The number of whole turns this angle is, `None` when it is no
     /// multiple of `2π`.
-    fn whole_turns(&self) -> Option<BigInt> {
-        let half = Ratio::new(BigInt::one(), BigInt::from(2));
+    fn whole_turns(&self) -> Option<Integer> {
+        let half = Rational::from_parts(Integer::one(), Integer::from(2));
         let Some(inexact) = self.inexact else {
             let turns = &self.exact * half;
-            return turns.is_integer().then(|| turns.to_integer());
+            return turns.is_integer().then(|| turns.trunc());
         };
-        let turns =
-            (num_traits::ToPrimitive::to_f64(&self.exact)? + inexact / std::f64::consts::PI) / 2.0;
+        let turns = (self.exact.to_f64() + inexact / std::f64::consts::PI) / 2.0;
         let whole = turns.round();
         ((turns - whole).abs() < HALF_TURN_MARGIN)
-            .then(|| num_traits::FromPrimitive::from_f64(whole))
+            .then(|| Integer::from_f64_trunc(whole))
             .flatten()
     }
 
     /// Is this angle (`plus` half turns added) below `2π`, or equal to it
     /// when `closed`?  `false` when it is too close to say.
     fn below_a_turn(&self, plus: &Q, closed: bool) -> bool {
-        let two = Ratio::from_integer(BigInt::from(2));
+        let two = Rational::from(2);
         let exact = &self.exact + plus;
         match self.inexact {
             None => exact < two || (closed && exact == two),
-            Some(inexact) => num_traits::ToPrimitive::to_f64(&exact)
+            Some(inexact) => Some(exact.to_f64())
                 .is_some_and(|e| e + inexact / std::f64::consts::PI + HALF_TURN_MARGIN < 2.0),
         }
     }
@@ -405,9 +404,7 @@ fn log_sum_root_as_given(
             Argument::OnAxis(false) => {}
             Argument::OnAxis(true) => fixed.exact += c,
             Argument::Angle(t) => {
-                let Some(c) = num_traits::ToPrimitive::to_f64(c) else {
-                    return RootFor::Undecided;
-                };
+                let c = c.to_f64();
                 fixed.inexact = Some(fixed.inexact.unwrap_or_default() + c * t);
             }
             Argument::SignUnknown => open.push((c.clone(), f, true)),
@@ -1314,11 +1311,10 @@ fn fast_node(arena: &Arena, node: &ExprNode, z: &[Complex64]) -> Option<Complex6
         ExprNode::Neg(_) => -first,
         ExprNode::Pow(_, e) => {
             let e_value = *z.get(1)?;
-            match arena.as_num(*e).and_then(|q| {
-                q.is_integer()
-                    .then(|| num_traits::ToPrimitive::to_i32(&q.to_integer()))
-                    .flatten()
-            }) {
+            match arena
+                .as_num(*e)
+                .and_then(|q| q.is_integer().then(|| q.trunc().to_i32()).flatten())
+            {
                 Some(n) => first.powi(n),
                 None if first.is_zero() => {
                     if e_value.re > 0.0 {

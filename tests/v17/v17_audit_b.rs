@@ -10,7 +10,7 @@
 
 use symplex::errors::Degeneracy;
 use symplex::linprog::{q, qi};
-use symplex::num_traits::{One, Signed, Zero};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::Rng;
 use symplex::stats::agreement::{
@@ -57,15 +57,15 @@ fn close(actual: f64, expected: f64, tol: f64) {
     );
 }
 
-fn qf(x: &Q) -> f64 {
+fn qf(x: &Rational) -> f64 {
     symplex::stats::data::to_f64(std::slice::from_ref(x))[0]
 }
 
-fn col(x: &[i64]) -> Vec<Vec<Q>> {
+fn col(x: &[i64]) -> Vec<Vec<Rational>> {
     x.iter().map(|&v| vec![qi(v)]).collect()
 }
 
-fn qs(entries: &[(i64, i64)]) -> Vec<Q> {
+fn qs(entries: &[(i64, i64)]) -> Vec<Rational> {
     entries.iter().map(|&(n, d)| q(n, d)).collect()
 }
 
@@ -94,7 +94,7 @@ fn is_invalid<T: std::fmt::Debug>(r: Result<T, SymplexError>) {
 // R1: simple regression, n = 9.
 //   x = [2, 4, 5, 7, 8, 10, 11, 13, 14]; y = [5, 8, 7, 12, 11, 15, 14, 19, 18]
 //   statsmodels: OLS(y, add_constant(x)).fit()
-fn r1() -> (Vec<Q>, Vec<Q>) {
+fn r1() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[2, 4, 5, 7, 8, 10, 11, 13, 14]),
         from_i64(&[5, 8, 7, 12, 11, 15, 14, 19, 18]),
@@ -104,7 +104,7 @@ fn r1() -> (Vec<Q>, Vec<Q>) {
 // R2: two regressors, n = 10.
 //   x1 = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3]; x2 = [2, 7, 1, 8, 2, 8, 1, 8, 2, 8]
 //   y  = [10, 12, 9, 14, 11, 22, 7, 19, 12, 16]
-fn r2() -> (Vec<Vec<Q>>, Vec<Q>) {
+fn r2() -> (Vec<Vec<Rational>>, Vec<Rational>) {
     let x1 = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3];
     let x2 = [2, 7, 1, 8, 2, 8, 1, 8, 2, 8];
     (
@@ -117,7 +117,7 @@ fn r2() -> (Vec<Vec<Q>>, Vec<Q>) {
 }
 
 // R3: WLS on R2 with weights [1, 1, 2, 2, 3, 3, 4, 4, 5, 5].
-fn r3_weights() -> Vec<Q> {
+fn r3_weights() -> Vec<Rational> {
     from_i64(&[1, 1, 2, 2, 3, 3, 4, 4, 5, 5])
 }
 
@@ -168,13 +168,13 @@ fn r1_simple_regression_exact_and_matches_linregress() -> R {
         ])
     );
     // Residuals sum to zero and are orthogonal to x (normal equations).
-    let sum: Q = fit.residuals.iter().fold(Q::zero(), |a, e| a + e);
+    let sum: Rational = fit.residuals.iter().fold(Rational::zero(), |a, e| a + e);
     assert!(sum.is_zero());
-    let dot: Q = fit
+    let dot: Rational = fit
         .residuals
         .iter()
         .zip(&x)
-        .fold(Q::zero(), |a, (e, xi)| a + e * xi);
+        .fold(Rational::zero(), |a, (e, xi)| a + e * xi);
     assert!(dot.is_zero());
     Ok(())
 }
@@ -309,7 +309,7 @@ fn r1_leverage_cooks_durbin_watson_and_hat_matrix() -> R {
             (109, 305)
         ])
     );
-    assert_eq!(lev.iter().fold(Q::zero(), |a, h| a + h), qi(2));
+    assert_eq!(lev.iter().fold(Rational::zero(), |a, h| a + h), qi(2));
     // Fraction Cook's distances; statsmodels cooks_distance[0] = [0.00059823, 0.08233451, 0.20000083,
     //   0.093998, 0.03665883, 0.0455169, 0.14618854, 0.37327764, 0.17295878]
     let cooks = fit.cooks_distance()?;
@@ -345,7 +345,10 @@ fn r1_design_builder_ols_and_simple_regression_are_identical() -> R {
     assert_eq!(d.n_columns(), 1);
     assert_eq!(d.rows(9)?.len(), 9);
     // Zero rows: `rows(0)` is empty, fitting an empty response is rejected.
-    assert_eq!(Design::new().intercept().rows(0)?, Vec::<Vec<Q>>::new());
+    assert_eq!(
+        Design::new().intercept().rows(0)?,
+        Vec::<Vec<Rational>>::new()
+    );
     is_invalid(Design::new().intercept().fit(&[]));
     is_invalid(d.rows(8));
     is_invalid(d.fit(&y[..8]));
@@ -364,10 +367,10 @@ fn r1_correlation_bridges_recover_r_squared_and_slope() -> R {
     let (x, y) = r1();
     let fit = simple_linear_regression(&x, &y)?;
     // r² = 491401/518500 → r = √(491401/518500) = 701/√518500 … as an expression
-    let r = ctx.from_ratio(q(491_401, 518_500)).sqrt();
+    let r = ctx.from_rational(q(491_401, 518_500)).sqrt();
     assert_eq!(
         r_squared_from_correlation(&r).simplify(),
-        ctx.from_ratio(q(491_401, 518_500))
+        ctx.from_rational(q(491_401, 518_500))
     );
     // b = r · s_y / s_x with the population standard deviations: Fraction
     //   s_x² = 1220/81·… — checked numerically: slope 1.1491803278688526
@@ -375,8 +378,8 @@ fn r1_correlation_bridges_recover_r_squared_and_slope() -> R {
     let sd_y = symplex::stats::data::variance(&y, symplex::stats::data::Ddof::Population)?;
     let b = slope_from_correlation(
         &r,
-        &ctx.from_ratio(sd_x).sqrt(),
-        &ctx.from_ratio(sd_y).sqrt(),
+        &ctx.from_rational(sd_x).sqrt(),
+        &ctx.from_rational(sd_y).sqrt(),
     )?;
     close(b.eval_f64()?, qf(&fit.coefficients[1]), 1e-13);
     is_invalid(slope_from_correlation(&r, &ctx.zero(), &ctx.one()));
@@ -473,7 +476,7 @@ fn r2_influence_diagnostics_and_vif() -> R {
     assert_eq!(lev[1], q(4377, 13_316));
     assert_eq!(lev[5], q(34_229, 53_264));
     assert_eq!(lev[9], q(12_557, 53_264));
-    assert_eq!(lev.iter().fold(Q::zero(), |a, h| a + h), qi(3));
+    assert_eq!(lev.iter().fold(Rational::zero(), |a, h| a + h), qi(3));
     // Fraction Cook's: 82440891250907/488781516674025, 129769405425/327396569143, …
     // statsmodels cooks_distance[0] = [0.16866613903873992, 0.3963676399074282, …, 0.00098635425134591, …]
     let cooks = fit.cooks_distance()?;
@@ -491,8 +494,8 @@ fn r2_influence_diagnostics_and_vif() -> R {
     assert_eq!(v, vec![q(538_569, 532_640), q(538_569, 532_640)]);
     close(qf(&v[0]), 1.011_131_345_749_474_2, 1e-14);
     // A lone column has VIF 1; an exact linear combination is rejected.
-    assert_eq!(vif(&col(&[1, 2, 4, 7]))?, vec![Q::one()]);
-    let dup: Vec<Vec<Q>> = x
+    assert_eq!(vif(&col(&[1, 2, 4, 7]))?, vec![Rational::one()]);
+    let dup: Vec<Vec<Rational>> = x
         .iter()
         .map(|r| vec![r[0].clone(), &r[0] * qi(3)])
         .collect();
@@ -570,7 +573,7 @@ fn r3_wls_influence_prediction_and_durbin_watson() -> R {
     assert_eq!(lev[0], q(40_943, 640_579));
     assert_eq!(lev[1], q(90_527, 640_579));
     assert_eq!(lev[9], q(284_215, 640_579));
-    assert_eq!(lev.iter().fold(Q::zero(), |a, h| a + h), qi(3));
+    assert_eq!(lev.iter().fold(Rational::zero(), |a, h| a + h), qi(3));
     close(qf(&lev[0]), 0.063_915_613_843_101_39, 1e-15);
     // Fraction Cook's wᵢeᵢ²hᵢᵢ/(pσ̂²(1−hᵢᵢ)²): 5265250915737281/281004497358943936, …
     // Reference: OLS on the √w-whitened data (what R's cooks.distance does for lm(weights=)):
@@ -623,7 +626,7 @@ fn ols_explicit_constant_column_uses_centred_tss() -> R {
     // statsmodels OLS(y, X): k_constant 1, params [1.7111111111111104, 1.62857142857143],
     //   rsquared 0.846461137646548, centered_tss 54.83333333333333, df_model 1
     let y = from_i64(&[7, 9, 8, 12, 15, 14]);
-    let x: Vec<Vec<Q>> = (1..=6).map(|v| vec![qi(3), qi(v)]).collect();
+    let x: Vec<Vec<Rational>> = (1..=6).map(|v| vec![qi(3), qi(v)]).collect();
     let fit = ols(&y, &x, false)?;
     assert!(fit.has_constant());
     assert_eq!(fit.coefficients, vec![q(77, 45), q(57, 35)]);
@@ -644,7 +647,7 @@ fn ols_full_dummy_set_is_an_implicit_constant() -> R {
     // Fraction: ssr 6, centred tss 60, R² 9/10, adj 13/15, F 27
     // statsmodels: k_constant 1, rsquared 0.9, rsquared_adj 0.8666666666666667, df_model 2, fvalue 27.0
     let y = from_i64(&[4, 5, 6, 7, 9, 8, 12, 10, 11]);
-    let x: Vec<Vec<Q>> = (0..9)
+    let x: Vec<Vec<Rational>> = (0..9)
         .map(|i| (0..3).map(|g| qi(i64::from(i / 3 == g))).collect())
         .collect();
     let fit = ols(&y, &x, false)?;
@@ -735,7 +738,7 @@ fn regression_error_paths_are_documented_errors_not_panics() -> R {
         &y[..2],
     ));
     // Perfectly collinear columns (x2 = 2·x1 + 1) → singular normal equations.
-    let collinear: Vec<Vec<Q>> = x
+    let collinear: Vec<Vec<Rational>> = x
         .iter()
         .map(|r| vec![r[0].clone(), qi(2) * &r[0] + qi(1)])
         .collect();
@@ -760,7 +763,7 @@ fn regression_error_paths_are_documented_errors_not_panics() -> R {
     );
     // WLS: a zero weight, a negative weight, a wrong length.
     let mut w = r3_weights();
-    w[3] = Q::zero();
+    w[3] = Rational::zero();
     is_invalid(wls(&y, &x, &w, true));
     w[3] = qi(-1);
     is_invalid(wls(&y, &x, &w, true));
@@ -1033,7 +1036,7 @@ fn t1_cronbach_alpha_and_alpha_if_deleted_exact() -> R {
         assert!(a < q(815, 872));
     }
     // A missing cell is rejected by `cronbach_alpha` but dropped by `_complete`.
-    let mut rows: Vec<Vec<Option<Q>>> = t.rows().to_vec();
+    let mut rows: Vec<Vec<Option<Rational>>> = t.rows().to_vec();
     rows.push(vec![
         Some(qi(3)),
         None,
@@ -1142,7 +1145,7 @@ fn t1_item_total_correlations_exact_squares() -> R {
         (37_249, 52_320),
     ]);
     for (r, w) in it.iter().zip(&want) {
-        assert_eq!((r * r).simplify(), ctx.from_ratio(w.clone()));
+        assert_eq!((r * r).simplify(), ctx.from_rational(w.clone()));
         assert!(r.eval_f64()? > 0.0);
     }
     // Corrected (item vs rest): r² = [14884/17061, 2209/2860, 891/1444, 1521/2312, 23409/38480];
@@ -1156,7 +1159,7 @@ fn t1_item_total_correlations_exact_squares() -> R {
         (23_409, 38_480),
     ]);
     for (r, w) in cit.iter().zip(&want) {
-        assert_eq!((r * r).simplify(), ctx.from_ratio(w.clone()));
+        assert_eq!((r * r).simplify(), ctx.from_rational(w.clone()));
     }
     close(cit[0].eval_f64()?, 0.934_023_039_728_321_1, 1e-12);
     close(cit[4].eval_f64()?, 0.779_962_816_961_164_9, 1e-12);
@@ -1192,7 +1195,7 @@ fn t1_totals_difficulty_discrimination_and_summary() -> R {
         s[1].corrected_item_total
             .clone()
             .map(|r| (&r * &r).simplify()),
-        Some(ctx.from_ratio(q(2209, 2860)))
+        Some(ctx.from_rational(q(2209, 2860)))
     );
     assert!(s.iter().all(|i| i.item_total.is_some()));
     Ok(())
@@ -1258,7 +1261,7 @@ fn t2_point_biserial_and_lambda2() -> R {
     // scipy pointbiserialr(item 0, totals).statistic = 0.843274042711568; Fraction r² = 32/45
     let r = point_biserial(&ctx, &item0, &totals)?;
     close(r.eval_f64()?, 0.843_274_042_711_568, 1e-12);
-    assert_eq!((&r * &r).simplify(), ctx.from_ratio(q(32, 45)));
+    assert_eq!((&r * &r).simplify(), ctx.from_rational(q(32, 45)));
     assert_eq!(item_total_correlation(&ctx, &t)?[0], r);
     // Fraction: s²_X = 12/7, Σ s²ᵢ = 29/28, k/(k−1) Σᵢ≠ⱼ s²ᵢⱼ = 51/392;
     //   numpy λ₂ = 0.6062396862158766
@@ -1365,7 +1368,7 @@ fn kappa_3x3_confusion_matches_statsmodels() -> R {
     let t = kappa_test_from_confusion(&ctx, &k1, Alternative::TwoSided)?;
     assert_eq!(
         (&t.statistic * &t.statistic).simplify(),
-        ctx.from_ratio(q(21, 40) * q(21, 40) * qi(120))
+        ctx.from_rational(q(21, 40) * q(21, 40) * qi(120))
     );
     close(t.statistic_f64()?, 5.751_086_853_804_245, 1e-12);
     close(t.p_value_f64()?, 8.867_154_378_404_684e-9, 1e-20);
@@ -1373,7 +1376,7 @@ fn kappa_3x3_confusion_matches_statsmodels() -> R {
     close(g.p_value_f64()?, 4.433_577_189_202_342e-9, 1e-20);
     let l = kappa_test_from_confusion(&ctx, &k1, Alternative::Less)?;
     close(l.p_value_f64()?, 1.0 - 4.433_577_189_202_342e-9, 1e-15);
-    assert_eq!(kappa_maximum_from_confusion(&k1)?, Q::one());
+    assert_eq!(kappa_maximum_from_confusion(&k1)?, Rational::one());
     Ok(())
 }
 
@@ -1516,8 +1519,8 @@ fn ordinal_measures_on_all_tied_and_perfectly_ordered_data() -> R {
     is_degenerate(somers_d(&xc, &yv, Dependent::Y), Degeneracy::ZeroVariance);
     is_degenerate(kendall_tau_c(&xc, &yv), Degeneracy::ZeroVariance);
     // With x as the dependent variable the denominator is T_x = 8: D = 0 (scipy returns nan here).
-    assert_eq!(somers_d(&xc, &yv, Dependent::X)?, Q::zero());
-    assert_eq!(somers_d(&xc, &yv, Dependent::Symmetric)?, Q::zero());
+    assert_eq!(somers_d(&xc, &yv, Dependent::X)?, Rational::zero());
+    assert_eq!(somers_d(&xc, &yv, Dependent::Symmetric)?, Rational::zero());
     // Both constant: every pair tied on both.
     is_degenerate(
         somers_d(&xc, &xc, Dependent::Symmetric),
@@ -1552,7 +1555,7 @@ fn contingency_3x3_diagnostics_match_statsmodels_table() -> R {
     assert_eq!(c[0], qs(&[(15_842, 4235), (4, 165), (4096, 1155)]));
     assert_eq!(c[1], qs(&[(12_769, 8855), (147, 230), (6241, 43_470)]));
     assert_eq!(c[2], qs(&[(169, 385), (5, 6), (3721, 1890)]));
-    let total = c.iter().flatten().fold(Q::zero(), |a, v| a + v);
+    let total = c.iter().flatten().fold(Rational::zero(), |a, v| a + v);
     assert_eq!(total, q(1_600_138, 125_235));
     close(qf(&total), 12.777_083_083_802_452, 1e-13);
     // resid_pearson[0][0] = 1.9340972041956555, [2][1] = -0.9128709291752769; squares are the contributions
@@ -1561,7 +1564,7 @@ fn contingency_3x3_diagnostics_match_statsmodels_table() -> R {
     close(r[2][1].eval_f64()?, -0.912_870_929_175_276_9, 1e-12);
     assert_eq!(
         (&r[1][2] * &r[1][2]).simplify(),
-        ctx.from_ratio(q(6241, 43_470))
+        ctx.from_rational(q(6241, 43_470))
     );
     // standardized_resids (adjusted) [0][2] = -2.901564141215233, [1][2] = 0.589993401421159;
     //   Fraction: variance of cell (1, 2) = 1255041/343000, numerator 79/70
@@ -1570,7 +1573,7 @@ fn contingency_3x3_diagnostics_match_statsmodels_table() -> R {
     close(a[1][2].eval_f64()?, 0.589_993_401_421_159, 1e-12);
     assert_eq!(
         (&a[1][2] * &a[1][2]).simplify(),
-        ctx.from_ratio(q(79, 70) * q(79, 70) / q(1_255_041, 343_000))
+        ctx.from_rational(q(79, 70) * q(79, 70) / q(1_255_041, 343_000))
     );
     // A single-row table: expected = observed, adjusted residuals undefined; an empty column errors.
     assert_eq!(
@@ -1594,7 +1597,7 @@ fn pearson_inference_on_new_data_matches_scipy() -> R {
     let r = pearson_test(&ctx, &x, &y, Alternative::TwoSided)?;
     assert_eq!(
         (&r.statistic * &r.statistic).simplify(),
-        ctx.from_ratio(q(1183, 1413))
+        ctx.from_rational(q(1183, 1413))
     );
     close(r.statistic_f64()?, 0.915_000_415_733_588_3, 1e-14);
     close(r.p_value_f64()?, 0.001_439_079_569_732_105, 1e-14);
@@ -1611,7 +1614,7 @@ fn pearson_inference_on_new_data_matches_scipy() -> R {
     );
     let t = pearson_t_statistic(&ctx, &x, &y)?;
     close(t.eval_f64()?, 5.555_256_030_572_965, 1e-12);
-    assert_eq!((&t * &t).simplify(), ctx.from_ratio(q(3549, 115)));
+    assert_eq!((&t * &t).simplify(), ctx.from_rational(q(3549, 115)));
     // pearsonr(x, y).confidence_interval(0.95) = (0.5920982270486052, 0.9847379351580114);
     //   (0.90) = (0.6760551616947962, 0.9798191882801129)
     let ci = pearson_ci(0.915_000_415_733_588_3, 8, 0.95)?;
@@ -1666,7 +1669,7 @@ fn pearson_negative_correlation_and_comparing_two_correlations() -> R {
     assert!(r.statistic_f64()? < 0.0);
     assert_eq!(
         (&r.statistic * &r.statistic).simplify(),
-        ctx.from_ratio(q(235_225, 248_217))
+        ctx.from_rational(q(235_225, 248_217))
     );
     close(r.statistic_f64()?, -0.973_477_632_953_976_5, 1e-14);
     close(r.p_value_f64()?, 4.571_909_632_615_141_5e-5, 1e-17);
@@ -1748,7 +1751,7 @@ fn unb2() -> TwoWayData {
 }
 
 // RM6: six subjects × three conditions.
-fn rm6() -> Vec<Vec<Q>> {
+fn rm6() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[8, 10, 13]),
         from_i64(&[6, 7, 9]),
@@ -1760,7 +1763,7 @@ fn rm6() -> Vec<Vec<Q>> {
 }
 
 // G4: four groups of sizes 5, 4, 6, 4.
-fn g4() -> Vec<Vec<Q>> {
+fn g4() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[12, 15, 11, 14, 13]),
         from_i64(&[18, 16, 20, 17]),
@@ -1955,12 +1958,12 @@ fn unb2_type1_decomposes_the_total_and_agrees_with_one_way_on_cells() -> R {
         t2.total.ss
     );
     // Type I SS_A is the one-way ANOVA between-groups SS on A alone.
-    let by_a: Vec<Vec<Q>> = (0..2)
+    let by_a: Vec<Vec<Rational>> = (0..2)
         .map(|a| d.cells()[a].iter().flatten().cloned().collect())
         .collect();
     assert_eq!(anova_one_way(&ctx, &by_a)?.ss_between, t1.factor_a.ss);
     // The four cells as groups: within = residual, between = SS_A + SS_B|A + SS_AB.
-    let cells: Vec<Vec<Q>> = d.cells().iter().flatten().cloned().collect();
+    let cells: Vec<Vec<Rational>> = d.cells().iter().flatten().cloned().collect();
     let one = anova_one_way(&ctx, &cells)?;
     assert_eq!(one.ss_within, t1.residual.ss);
     assert_eq!(
@@ -2081,7 +2084,7 @@ fn rm_ss_conditions_equals_the_one_way_between_groups_ss() -> R {
     let r = anova_repeated_measures(&ctx, &data)?;
     // The conditions as independent groups: same SS_between (n Σ (ȳⱼ − ȳ)²), different F because
     // the one-way error keeps the subject variation.  scipy f_oneway: F 5.257847533632289
-    let groups: Vec<Vec<Q>> = (0..3)
+    let groups: Vec<Vec<Rational>> = (0..3)
         .map(|j| data.iter().map(|s| s[j].clone()).collect())
         .collect();
     let one = anova_one_way(&ctx, &groups)?;
@@ -2099,8 +2102,8 @@ fn rm_two_conditions_has_unit_epsilon_and_tiny_designs_error() -> R {
     // pingouin epsilon(wide, 'gg') = 1.0, ('hf') = 1.0; rm_anova: SS 8.166667 / 2.333333, F 7.0
     let y = vec![from_i64(&[3, 5]), from_i64(&[4, 8]), from_i64(&[6, 7])];
     let r = anova_repeated_measures(&ctx, &y)?;
-    assert_eq!(r.epsilon_gg, Q::one());
-    assert_eq!(r.epsilon_hf, Some(Q::one()));
+    assert_eq!(r.epsilon_gg, Rational::one());
+    assert_eq!(r.epsilon_hf, Some(Rational::one()));
     assert!(r.mauchly.is_none());
     assert_eq!(r.p_value_gg, r.p_value);
     assert_eq!(r.p_value_hf, Some(r.p_value.clone()));
@@ -2210,15 +2213,15 @@ fn tukey_hsd_four_unequal_groups_matches_scipy() -> R {
     assert_eq!(pairs.len(), 6);
     assert_eq!((pairs[0].i, pairs[0].j), (0, 1));
     assert_eq!(pairs[0].diff, q(-19, 4));
-    assert_eq!(pairs[0].se, ctx.from_ratio(q(83, 160)).sqrt());
+    assert_eq!(pairs[0].se, ctx.from_rational(q(83, 160)).sqrt());
     assert_eq!(
         (&pairs[0].statistic * &pairs[0].statistic).simplify(),
-        ctx.from_ratio(q(3610, 83))
+        ctx.from_rational(q(3610, 83))
     );
     assert_eq!(pairs[5].diff, q(-29, 3));
     assert_eq!(
         (&pairs[5].statistic * &pairs[5].statistic).simplify(),
-        ctx.from_ratio(q(80_736, 415))
+        ctx.from_rational(q(80_736, 415))
     );
     let want = [
         1.555_580_109_212_861_8e-3,
@@ -2277,7 +2280,7 @@ fn tukey_hsd_p_values_are_monotone_in_the_difference_for_equal_sizes() -> R {
     let mut pairs = tukey_hsd(&ctx, &g, 0.95)?;
     // Equal sizes → one common se; sort by |diff| and require strictly decreasing p.
     pairs.sort_by_key(|a| a.diff.abs());
-    let diffs: Vec<Q> = pairs.iter().map(|p| p.diff.abs()).collect();
+    let diffs: Vec<Rational> = pairs.iter().map(|p| p.diff.abs()).collect();
     assert_eq!(diffs, from_i64(&[2, 3, 4, 5, 7, 9]));
     for w in pairs.windows(2) {
         assert!(w[0].p_adj > w[1].p_adj, "{} vs {}", w[0].p_adj, w[1].p_adj);
@@ -2388,12 +2391,12 @@ fn km_s1_life_table_exact() -> R {
     assert_eq!(at_risk, vec![10, 9, 7, 6, 3, 1]);
     assert_eq!(events, vec![1, 1, 1, 2, 1, 1]);
     assert_eq!(censored, vec![0, 1, 0, 0, 0, 0]);
-    let s: Vec<Q> = t.iter().map(|r| r.survival.clone()).collect();
+    let s: Vec<Rational> = t.iter().map(|r| r.survival.clone()).collect();
     assert_eq!(
         s,
         qs(&[(9, 10), (4, 5), (24, 35), (16, 35), (32, 105), (0, 1)])
     );
-    let v: Vec<Q> = t.iter().map(|r| r.variance.clone()).collect();
+    let v: Vec<Rational> = t.iter().map(|r| r.variance.clone()).collect();
     assert_eq!(
         v,
         qs(&[
@@ -2405,7 +2408,7 @@ fn km_s1_life_table_exact() -> R {
             (0, 1)
         ])
     );
-    let h: Vec<Q> = t.iter().map(|r| r.cumulative_hazard.clone()).collect();
+    let h: Vec<Rational> = t.iter().map(|r| r.cumulative_hazard.clone()).collect();
     assert_eq!(
         h,
         qs(&[
@@ -2426,9 +2429,9 @@ fn km_s1_life_table_exact() -> R {
 fn km_s1_product_limit_and_greenwood_recomputed_from_the_table() -> R {
     let km = KaplanMeier::fit(&s1())?;
     // Recompute S and Greenwood's sum from (at_risk, events) row by row.
-    let mut s = Q::one();
-    let mut g = Q::zero();
-    let mut h = Q::zero();
+    let mut s = Rational::one();
+    let mut g = Rational::zero();
+    let mut h = Rational::zero();
     for r in km.table() {
         let (n, d) = (qi(r.at_risk as i64), qi(r.events as i64));
         s *= (&n - &d) / &n;
@@ -2444,14 +2447,14 @@ fn km_s1_product_limit_and_greenwood_recomputed_from_the_table() -> R {
         assert_eq!(km.cumulative_hazard_at(&r.time), h);
     }
     // Between event times the curve is flat; before the first event it is 1 with zero variance.
-    assert_eq!(km.survival_at(&qi(1)), Q::one());
-    assert_eq!(km.variance_at(&q(3, 2)), Q::zero());
-    assert_eq!(km.cumulative_hazard_at(&qi(0)), Q::zero());
+    assert_eq!(km.survival_at(&qi(1)), Rational::one());
+    assert_eq!(km.variance_at(&q(3, 2)), Rational::zero());
+    assert_eq!(km.cumulative_hazard_at(&qi(0)), Rational::zero());
     assert_eq!(km.survival_at(&qi(4)), q(4, 5));
     assert_eq!(km.survival_at(&q(11, 2)), q(24, 35));
     assert_eq!(km.survival_at(&qi(8)), q(16, 35));
     assert_eq!(km.survival_at(&qi(11)), q(32, 105));
-    assert_eq!(km.survival_at(&qi(100)), Q::zero());
+    assert_eq!(km.survival_at(&qi(100)), Rational::zero());
     // The censoring at 3 leaves the risk set after the event at 3: n(5) = 7, not 8.
     assert_eq!(km.table()[2].at_risk, 7);
     Ok(())
@@ -2465,7 +2468,7 @@ fn km_s1_quantiles_restricted_mean_and_intervals() -> R {
     assert_eq!(km.median(), Some(qi(6)));
     assert_eq!(km.quantile(&q(3, 4)), Some(qi(12)));
     assert_eq!(km.quantile(&q(9, 10)), Some(qi(12)));
-    assert_eq!(km.quantile(&Q::one()), Some(qi(12)));
+    assert_eq!(km.quantile(&Rational::one()), Some(qi(12)));
     // Fraction ∫₀^τ S: τ = 10 → 1441/210, τ = 12 → 523/70, τ = 3/2 → 3/2, τ = 6 → 363/70;
     //   beyond the last event the curve is 0, so τ = 20 gives the same 523/70.
     assert_eq!(km.restricted_mean(&qi(10)), q(1441, 210));
@@ -2473,7 +2476,7 @@ fn km_s1_quantiles_restricted_mean_and_intervals() -> R {
     assert_eq!(km.restricted_mean(&q(3, 2)), q(3, 2));
     assert_eq!(km.restricted_mean(&qi(6)), q(363, 70));
     assert_eq!(km.restricted_mean(&qi(20)), q(523, 70));
-    assert_eq!(km.restricted_mean(&Q::zero()), Q::zero());
+    assert_eq!(km.restricted_mean(&Rational::zero()), Rational::zero());
     // At t = 6: S = 16/35, Var = 1184/42875, z = 1.959963984540054:
     //   linear (0.13143976948351332, 0.7828459448022009); log-log (0.1429821627556124, 0.729779106015238)
     let lin = km.confidence_interval(&qi(6), 0.95, CiMethod::Linear)?;
@@ -2496,10 +2499,10 @@ fn km_edge_cases_all_censored_all_events_at_once_and_mixed_times() -> R {
     // All censored: no event, S ≡ 1, no quantile, restricted mean = τ.
     let cens = KaplanMeier::fit(&Observation::from_i64(&[1, 4, 6], &[false; 3]))?;
     assert!(cens.table().is_empty());
-    assert_eq!(cens.survival_at(&qi(10)), Q::one());
-    assert_eq!(cens.variance_at(&qi(10)), Q::zero());
+    assert_eq!(cens.survival_at(&qi(10)), Rational::one());
+    assert_eq!(cens.variance_at(&qi(10)), Rational::zero());
     assert_eq!(cens.median(), None);
-    assert_eq!(cens.quantile(&Q::zero()), None);
+    assert_eq!(cens.quantile(&Rational::zero()), None);
     assert_eq!(cens.restricted_mean(&qi(7)), qi(7));
     // Every subject fails at t = 4: Fraction row (4, 4, 4, 0, S 0, Var 0, H 1)
     let all = KaplanMeier::fit(&Observation::from_i64(&[4, 4, 4, 4], &[true; 4]))?;
@@ -2512,7 +2515,7 @@ fn km_edge_cases_all_censored_all_events_at_once_and_mixed_times() -> R {
             r.variance.clone(),
             r.cumulative_hazard.clone()
         ),
-        (Q::zero(), Q::zero(), Q::one())
+        (Rational::zero(), Rational::zero(), Rational::one())
     );
     assert_eq!(all.median(), Some(qi(4)));
     assert_eq!(all.restricted_mean(&qi(4)), qi(4));
@@ -2554,7 +2557,7 @@ fn km_quantile_uses_a_non_strict_inequality_unlike_statsmodels() -> R {
     assert_eq!(km.survival_at(&qi(2)), q(1, 2));
     assert_eq!(km.median(), Some(qi(2)));
     assert_eq!(km.quantile(&q(1, 4)), Some(qi(1)));
-    assert_eq!(km.quantile(&Q::one()), Some(qi(4)));
+    assert_eq!(km.quantile(&Rational::one()), Some(qi(4)));
     Ok(())
 }
 
@@ -2593,7 +2596,7 @@ fn log_rank_identical_groups_three_groups_and_validation() -> R {
     obs.extend(s1());
     let groups: Vec<usize> = (0..20).map(|i| usize::from(i >= 10)).collect();
     let r = log_rank_test(&ctx, &obs, &groups)?;
-    assert_eq!(r.statistic_exact(), Some(Q::zero()));
+    assert_eq!(r.statistic_exact(), Some(Rational::zero()));
     assert_eq!(r.p_value_f64()?, 1.0);
     // Three groups: S1, the second group above, and [1, 5, 6, 9, 12, 15, 18] / [1,1,1,0,1,1,1]
     // statsmodels survdiff: (4.158554655467686, 0.12502052842873013), df 2
@@ -2637,7 +2640,7 @@ fn exponential_rate_and_mean_event_time_exact() -> R {
     assert_eq!(mean_event_time(&obs)?, q(43, 7));
     // All censored: rate 0 but no mean event time; zero total time is rejected.
     let cens = Observation::from_i64(&[1, 4, 6], &[false; 3]);
-    assert_eq!(exponential_rate(&cens)?, Q::zero());
+    assert_eq!(exponential_rate(&cens)?, Rational::zero());
     is_degenerate(mean_event_time(&cens), Degeneracy::NoEvents);
     is_invalid(exponential_rate(&Observation::from_i64(
         &[0, 0],
@@ -2803,8 +2806,8 @@ fn sprt_rejects_invalid_designs_and_observations() -> R {
     is_invalid(Sprt::bernoulli(&q(1, 2), &q(3, 4), 1.0, 0.1));
     is_invalid(Sprt::bernoulli(&q(1, 2), &q(3, 4), 0.1, 0.0));
     is_invalid(Sprt::bernoulli(&q(1, 2), &q(1, 2), 0.1, 0.2));
-    is_invalid(Sprt::bernoulli(&q(1, 2), &Q::one(), 0.1, 0.2));
-    is_invalid(Sprt::bernoulli(&Q::zero(), &q(1, 2), 0.1, 0.2));
+    is_invalid(Sprt::bernoulli(&q(1, 2), &Rational::one(), 0.1, 0.2));
+    is_invalid(Sprt::bernoulli(&Rational::zero(), &q(1, 2), 0.1, 0.2));
     is_invalid(Sprt::normal_mean(&qi(0), &qi(1), &qi(0), 0.1, 0.2));
     is_invalid(Sprt::normal_mean(&qi(1), &qi(1), &qi(1), 0.1, 0.2));
     is_invalid(operating_characteristic_bernoulli(
@@ -2839,11 +2842,11 @@ fn sprt_rejects_invalid_designs_and_observations() -> R {
     let mut t = Sprt::bernoulli(&q(1, 2), &q(3, 4), 0.1, 0.2)?;
     is_invalid(t.observe(&q(1, 2)));
     assert_eq!(t.observations(), 0);
-    assert_eq!(t.observe(&Q::one())?, Decision::Continue);
-    assert_eq!(t.observe(&Q::zero())?, Decision::Continue);
+    assert_eq!(t.observe(&Rational::one())?, Decision::Continue);
+    assert_eq!(t.observe(&Rational::zero())?, Decision::Continue);
     assert_eq!(
         (t.observations(), t.successes(), t.failures(), t.sum()),
-        (2, 1, 1, &Q::one())
+        (2, 1, 1, &Rational::one())
     );
     Ok(())
 }
@@ -2904,7 +2907,7 @@ fn sprt_normal_mean_llr_is_exact_and_decides() -> R {
     let mut u = Sprt::normal_mean(&qi(0), &qi(1), &qi(2), 0.05, 0.05)?;
     u.update(true);
     u.update(false);
-    assert_eq!(u.sum(), &Q::one());
+    assert_eq!(u.sum(), &Rational::one());
     assert_eq!(u.log_likelihood_ratio(&ctx), ctx.rational(0, 1));
     Ok(())
 }

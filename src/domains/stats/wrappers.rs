@@ -7,8 +7,6 @@
 
 use std::fmt;
 
-use num_traits::Signed;
-
 use crate::api::context::Context;
 use crate::api::expr::{BoolEx, Ex, SetEx};
 use crate::base::errors::SymplexError;
@@ -21,6 +19,7 @@ use super::family::{Distribution, Family, Sampler, TailOrders, family_boilerplat
 use super::monotone_steps::{Inverted, invert_steps};
 use super::sample::Rng;
 use super::support::{Kind, Piece, Support, is_lattice_point, is_neg_inf, is_pos_inf};
+use crate::num::Rational;
 
 fn invalid(reason: impl Into<String>) -> SymplexError {
     SymplexError::invalid_argument("stats", reason)
@@ -1932,12 +1931,12 @@ impl Mixture {
 
     /// No weight is negative, and numeric weights sum to 1.
     fn check_weights(components: &[(Ex, Distribution)]) -> Result<(), SymplexError> {
-        let mut total = num_rational::Ratio::<num_bigint::BigInt>::from_integer(0.into());
+        let mut total = Rational::from(0);
         let mut all_numeric = true;
         for (w, _) in components {
             match w.eval().as_rational() {
                 Some(q) => {
-                    if q < num_rational::Ratio::from_integer(0.into()) {
+                    if q < 0 {
                         return Err(invalid(format!("the weight `{w}` is negative")));
                     }
                     total += q;
@@ -1945,7 +1944,7 @@ impl Mixture {
                 None => all_numeric = false,
             }
         }
-        if all_numeric && total != num_rational::Ratio::from_integer(1.into()) {
+        if all_numeric && total != 1 {
             return Err(invalid(format!("the weights sum to {total}, not 1")));
         }
         Ok(())
@@ -2860,7 +2859,7 @@ fn keys_apart(a: Option<ValueKey>, b: Option<ValueKey>) -> bool {
 /// for `tanh k`) below the doubles with a logarithm the evaluation refuses.
 fn residual_key(image: &Ex, v: f64) -> Option<ValueKey> {
     use crate::api::expr_ops::ToEx;
-    let exact = crate::base::numeric::Q::from_float(v)?.to_ex(&image.context());
+    let exact = crate::base::numeric::Q::from_f64_exact(v)?.to_ex(&image.context());
     value_key(&(image - &exact))
 }
 

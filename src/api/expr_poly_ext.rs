@@ -8,12 +8,6 @@
 //! when the expression is not polynomial in `var` (or when the operation is
 //! undefined, e.g. the discriminant of a constant).
 
-use num_bigint::BigInt;
-use num_complex::Complex64;
-use num_integer::ExtendedGcd;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::expr::{Ex, Expr, Numeric};
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
@@ -22,6 +16,7 @@ use crate::base::interval::Interval;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
+use crate::num::{Complex64, ExtendedGcd, Integer, Rational};
 use crate::poly::Poly;
 use crate::poly::polybridge::{expr_to_poly, poly_to_expr};
 use crate::poly::sturm::SturmChain;
@@ -75,7 +70,7 @@ pub(crate) fn poly_sign_on_interval(f: &Poly, lo: &Endpoint, hi: &Endpoint, stri
 
     // Every real root lies strictly inside (-bound, bound), so the bound
     // can stand in for an infinite endpoint.
-    let bound = crate::poly::sturm::cauchy_bound(f) + Ratio::one();
+    let bound = crate::poly::sturm::cauchy_bound(f) + Rational::one();
     let a = match lo {
         Endpoint::Finite(r) => r.clone(),
         _ => -bound.clone(),
@@ -118,10 +113,10 @@ pub(crate) fn poly_sign_on_interval(f: &Poly, lo: &Endpoint, hi: &Endpoint, stri
         _ => {
             // d + 1 distinct interior points; at most d of them are roots.
             let width = &b - &a;
-            let steps = Ratio::from_integer(BigInt::from(deg as i64 + 2));
+            let steps = Rational::from(deg as i64 + 2);
             let mut s = 0i8;
             for k in 1..=(deg + 1) {
-                let t = &a + &width * Ratio::from_integer(BigInt::from(k as i64)) / &steps;
+                let t = &a + &width * Rational::from(k as i64) / &steps;
                 s = sign_of(&f.eval(&t));
                 if s != 0 {
                     break;
@@ -680,7 +675,7 @@ impl Expr<Numeric> {
             let mut inner = self.inner.write();
             match expr_to_poly(&inner.arena, self.raw_id(), var_id) {
                 Some(f) => {
-                    let lc = f.leading_coeff().cloned().unwrap_or_else(Ratio::zero);
+                    let lc = f.leading_coeff().cloned().unwrap_or_else(Rational::zero);
                     inner.arena.num_ratio(lc)
                 }
                 None => {
@@ -996,7 +991,7 @@ impl Expr<Numeric> {
         let lo_e = endpoint(&inner.arena, lo_id)?;
         let hi_e = endpoint(&inner.arena, hi_id)?;
         let chain = SturmChain::new(&f);
-        let bound = crate::poly::sturm::cauchy_bound(&f) + Ratio::one();
+        let bound = crate::poly::sturm::cauchy_bound(&f) + Rational::one();
         let lo_r = match lo_e {
             Endpoint::Finite(r) => r,
             Endpoint::NegInf => -bound.clone(),
@@ -1057,7 +1052,7 @@ impl Expr<Numeric> {
                 return vec![];
             }
             let chain = SturmChain::new(&f);
-            let width = Ratio::new(BigInt::one(), BigInt::from(1024));
+            let width = Rational::from_parts(Integer::one(), Integer::from(1024));
             chain
                 .isolate_all_real_roots()
                 .into_iter()

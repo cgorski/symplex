@@ -16,14 +16,13 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
-use num_rational::BigRational;
 use symplex::prelude::*;
 use symplex::stats::hypothesis::{Alternative, pearson_test};
 
 use crate::perf_assert::{CpuTimer, cpu_time};
+use symplex::num::{Integer, Rational};
 
-fn big(s: &str) -> BigInt {
+fn big(s: &str) -> Integer {
     s.parse().expect("integer literal")
 }
 
@@ -71,14 +70,14 @@ fn sqrt_of_an_87_bit_integer_is_decomposed_once() {
     let mut trials = Vec::new();
     // n·m for three m: distinct keys, so every build is cold (same cofactor).
     for m in [1u32, 7, 11] {
-        let x = ctx.from_bigint(&n * m);
+        let x = ctx.from_integer(&n * m);
         let (build, root) = timed(|| x.sqrt());
         let (simplify, simplified) = timed(|| root.simplify());
         assert_eq!(simplified, root, "√({m}·n) is already canonical");
         trials.push((build, simplify));
     }
     assert_eq!(
-        format!("{}", ctx.from_bigint(n).sqrt().simplify()),
+        format!("{}", ctx.from_integer(n).sqrt().simplify()),
         "sqrt(78243492961199594876179935)"
     );
     assert!(
@@ -101,8 +100,8 @@ fn an_84_bit_radicand_costs_a_bounded_multiple_of_a_62_bit_one() {
     let ctx = Context::new();
     let pq = big("2199023267911") * big("4398046512107"); // sympy.isprime: both True; 84 bits
     let ab = big("1073741827") * big("2147483659"); // nextprime(2**30) · nextprime(2**31); 62 bits
-    let cold_sqrts = |n: &BigInt, squares: std::ops::Range<u32>| {
-        let xs: Vec<Ex> = squares.map(|m| ctx.from_bigint(n * (m * m))).collect();
+    let cold_sqrts = |n: &Integer, squares: std::ops::Range<u32>| {
+        let xs: Vec<Ex> = squares.map(|m| ctx.from_integer(n * (m * m))).collect();
         timed(|| xs.iter().map(Ex::sqrt).count()).0
     };
     let (t84, t62_block) = interleaved_totals(
@@ -118,12 +117,12 @@ fn an_84_bit_radicand_costs_a_bounded_multiple_of_a_62_bit_one() {
     );
     // sympy.sqrt(4*2199023267911*4398046512107) → 2*sqrt(9671406613478110566098477)
     assert_eq!(
-        format!("{}", ctx.from_bigint(&pq * 4u32).sqrt()),
+        format!("{}", ctx.from_integer(&pq * 4u32).sqrt()),
         "2*sqrt(9671406613478110566098477)"
     );
     // sympy.sqrt(1073741827*2147483659) → sqrt(2305843027467304993)
     assert_eq!(
-        format!("{}", ctx.from_bigint(ab).sqrt()),
+        format!("{}", ctx.from_integer(ab).sqrt()),
         "sqrt(2305843027467304993)"
     );
     assert!(
@@ -141,7 +140,7 @@ fn sqrt_pulls_a_30_bit_square_out_of_an_85_bit_integer() {
     //   → {3: 1, 5: 1, 1048583: 1, 1073741827: 2}, so √N = 1073741827·√15728745.
     // (sympy.sqrt(N) leaves N whole: SymPy's `sqrt` only trial-divides.)
     let n = big("18134008452309089554269105");
-    let x = ctx.from_bigint(n.clone());
+    let x = ctx.from_integer(n.clone());
     assert_eq!(format!("{}", x.sqrt()), "1073741827*sqrt(15728745)");
     assert_eq!(
         format!("{}", x.sqrt().simplify()),
@@ -175,18 +174,14 @@ fn pearson_test_on_large_integers_factors_its_radicand_once() {
         189601890, 139244734, 144094144, 154115592, 81105119, 90153629, 45522501, 8688385,
         267365736, 12952309, 56400124,
     ];
-    let q = |v: &[i64]| -> Vec<BigRational> {
-        v.iter()
-            .map(|&k| BigRational::from_integer(BigInt::from(k)))
-            .collect()
-    };
+    let q = |v: &[i64]| -> Vec<Rational> { v.iter().map(|&k| Rational::from(k)).collect() };
     let (xs, ys) = (q(&x), q(&y));
     let (small_x, small_y) = (
         q(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
         q(&[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]),
     );
     // `times` runs on one fresh thread, each on a fresh context.
-    let run = |x: &[BigRational], y: &[BigRational], times: usize| {
+    let run = |x: &[Rational], y: &[Rational], times: usize| {
         let (x, y) = (x.to_vec(), y.to_vec());
         on_fresh_thread(move || {
             let t = CpuTimer::start();

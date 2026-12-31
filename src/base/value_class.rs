@@ -199,7 +199,6 @@ impl ValueClass {
 /// direction `c` must be a nonzero Gaussian rational (a number, `i`, `q·i`
 /// or a sum of them); any other direction is not known.
 fn directed(arena: &Arena, factors: &[ExprId]) -> ValueClass {
-    use num_traits::{One, Signed, Zero};
     // `re + im·i`: the product of the factors other than `∞`.
     let (mut re, mut im) = (Q::one(), Q::zero());
     let mut infinities = 0usize;
@@ -227,7 +226,6 @@ fn directed(arena: &Arena, factors: &[ExprId]) -> ValueClass {
 /// `(a, b)` when `x = a + b·i` for rationals `a`, `b`: a number, `i`,
 /// `q·i`, or a sum of them.
 fn gaussian_rational(arena: &Arena, x: ExprId) -> Option<GaussianRational> {
-    use num_traits::{One, Zero};
     let term = |t: ExprId| -> Option<(Q, Q)> {
         if let Some(q) = arena.as_num(t) {
             return Some((q.clone(), Q::zero()));

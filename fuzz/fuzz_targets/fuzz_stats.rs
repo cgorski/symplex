@@ -131,12 +131,11 @@ use std::cmp::Ordering;
 use choose::Src;
 use libfuzzer_sys::{Corpus, fuzz_target};
 use symplex::definite::QuadRule;
-use symplex::num_bigint::BigInt;
-use symplex::num_traits::{One, ToPrimitive, Zero};
 use symplex::prelude::*;
 use symplex::stats::numdist;
 use symplex::stats::order::order_statistic;
 use symplex::stats::{Distribution, Kind, Piece, RandomVariable, Support, sum_distribution};
+use symplex::num::{Integer, Rational};
 
 type Check = Result<String, String>;
 
@@ -787,7 +786,7 @@ fn dec(e: &Ex, digits: u32) -> Option<f64> {
 fn sign(e: &Ex) -> Option<Ordering> {
     let v = e.eval();
     if let Some(q) = v.as_rational() {
-        return Some(q.cmp(&Q::zero()));
+        return Some(q.cmp(&Rational::zero()));
     }
     let s = v.eval_decimal(20).ok()?;
     if s.contains('i') {
@@ -813,8 +812,8 @@ fn exact(ctx: &Context, v: f64) -> Ex {
     ctx.from_f64(v).unwrap_or_else(|_| ctx.nan())
 }
 
-fn q_f64(q: &Q) -> f64 {
-    q.to_f64().unwrap_or(f64::NAN)
+fn q_f64(q: &Rational) -> f64 {
+    q.to_f64()
 }
 
 fn is_neg_inf(e: &Ex) -> bool {
@@ -1322,7 +1321,7 @@ impl Weight {
 struct Sum {
     value: f64,
     err: f64,
-    exact: Option<Q>,
+    exact: Option<Rational>,
 }
 
 /// `Σ h(k)·pmf(k)` over the atoms: every atom of a table or of a lattice
@@ -1341,7 +1340,7 @@ fn atoms_sum(
     struct Acc {
         sum: Kahan,
         abs: f64,
-        exact: Option<Q>,
+        exact: Option<Rational>,
     }
     impl Acc {
         fn add(&mut self, t: &Ex) -> Option<()> {
@@ -1366,7 +1365,7 @@ fn atoms_sum(
     let mut acc = Acc {
         sum: Kahan::default(),
         abs: 0.0,
-        exact: Some(Q::zero()),
+        exact: Some(Rational::zero()),
     };
     let term = |k: &Ex| (h(k) * d.density(k)).eval();
     if let Some(values) = support.as_points() {
@@ -2683,28 +2682,28 @@ fn numdist_checks(
 
 // ── Order statistics of finite tables ───────────────────────────────────────
 
-fn binomial_q(n: i64, k: i64) -> Q {
+fn binomial_q(n: i64, k: i64) -> Rational {
     if k < 0 || k > n {
-        return Q::zero();
+        return Rational::zero();
     }
-    let mut acc = BigInt::one();
+    let mut acc = Integer::one();
     for i in 0..k {
-        acc = acc * BigInt::from(n - i) / BigInt::from(i + 1);
+        acc = acc * Integer::from(n - i) / Integer::from(i + 1);
     }
-    Q::from_integer(acc)
+    Rational::from(acc)
 }
 
-fn rat(e: &Ex) -> Option<Q> {
+fn rat(e: &Ex) -> Option<Rational> {
     e.eval().as_rational()
 }
 
 fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
     // The parent and, when its values and masses are rational, its exact table.
-    let (parent, table): (Distribution, Option<Vec<(Q, Q)>>) = match r.below(6) {
+    let (parent, table): (Distribution, Option<Vec<(Rational, Rational)>>) = match r.below(6) {
         0..=2 => {
             let mut dr = Drawn::new(FINITE);
             draw_table(r, ctx, false, &mut dr);
-            let t: Option<Vec<(Q, Q)>> = dr
+            let t: Option<Vec<(Rational, Rational)>> = dr
                 .table
                 .iter()
                 .map(|(v, p)| Some((rat(v)?, rat(p)?)))
@@ -2716,7 +2715,7 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
         }
         3 => {
             let p = draw_param(Role::Prob, r, ctx);
-            let t = rat(&p).map(|q| vec![(Q::zero(), Q::one() - &q), (Q::one(), q)]);
+            let t = rat(&p).map(|q| vec![(Rational::zero(), Rational::one() - &q), (Rational::one(), q)]);
             (Distribution::bernoulli(p), t)
         }
         4 => {
@@ -2725,8 +2724,8 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
             let t = rat(&p).map(|q| {
                 (0..=n)
                     .map(|k| {
-                        let mass = binomial_q(n, k) * pow_q(&q, k) * pow_q(&(Q::one() - &q), n - k);
-                        (Q::from_integer(BigInt::from(k)), mass)
+                        let mass = binomial_q(n, k) * pow_q(&q, k) * pow_q(&(Rational::one() - &q), n - k);
+                        (Rational::from(k), mass)
                     })
                     .collect()
             });
@@ -2739,8 +2738,8 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
                 let t = (a..=a + w)
                     .map(|k| {
                         (
-                            Q::from_integer(BigInt::from(k)),
-                            Q::new(BigInt::one(), BigInt::from(w + 1)),
+                            Rational::from(k),
+                            Rational::new(Integer::one(), Integer::from(w + 1)).unwrap(),
                         )
                     })
                     .collect();
@@ -2754,8 +2753,8 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
                 let t = (1..=s)
                     .map(|k| {
                         (
-                            Q::from_integer(BigInt::from(k)),
-                            Q::new(BigInt::one(), BigInt::from(s)),
+                            Rational::from(k),
+                            Rational::new(Integer::one(), Integer::from(s)).unwrap(),
                         )
                     })
                     .collect();
@@ -2769,7 +2768,7 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
                 let t = (0..=n)
                     .filter_map(|k| {
                         let mass = binomial_q(m, k) * binomial_q(total - m, n - k) / &all;
-                        (!mass.is_zero()).then(|| (Q::from_integer(BigInt::from(k)), mass))
+                        (!mass.is_zero()).then(|| (Rational::from(k), mass))
                     })
                     .collect();
                 (
@@ -2792,7 +2791,7 @@ fn order_case(r: &mut Src, ctx: &Context, desc: &mut String) -> Check {
 /// table, if there is one) against its definition.
 fn order_checks(
     parent: &Distribution,
-    table: Option<Vec<(Q, Q)>>,
+    table: Option<Vec<(Rational, Rational)>>,
     n: usize,
     k: usize,
     ctx: &Context,
@@ -2811,14 +2810,14 @@ fn order_checks(
     let Some(values) = os.support().as_points() else {
         fail!("order: not a table: {os}");
     };
-    let mut total = Some(Q::zero());
+    let mut total = Some(Rational::zero());
     let mut total_f = Kahan::default();
     let mut masses: Vec<(Ex, Ex)> = Vec::new();
     for v in &values {
         let m = os.density(v).eval();
         match m.as_rational() {
             Some(q) => {
-                if q < Q::zero() {
+                if q < Rational::zero() {
                     fail!("order: P(X_({k}) = {v}) = {q} < 0");
                 }
                 total_f.add(q_f64(&q));
@@ -2855,11 +2854,11 @@ fn order_checks(
     let Some(count) = m.checked_pow(n as u32).filter(|&c| c <= 4096 && m > 0) else {
         return Ok("sum ok (no brute force)".into());
     };
-    let mut want = vec![Q::zero(); m];
+    let mut want = vec![Rational::zero(); m];
     let mut digits = vec![0usize; n];
     for idx in 0..count {
         let mut rest = idx;
-        let mut prob = Q::one();
+        let mut prob = Rational::one();
         for slot in digits.iter_mut() {
             *slot = rest % m;
             rest /= m;
@@ -2883,7 +2882,7 @@ fn order_checks(
                             want[j]
                         );
                     }
-                } else if let Some(mm) = differ(&p, &ctx.from_ratio(want[j].clone())) {
+                } else if let Some(mm) = differ(&p, &ctx.from_rational(want[j].clone())) {
                     fail!(
                         "order: P(X_({k}) = {value}) = {p}, enumerating gives {}: {mm}",
                         want[j]
@@ -2902,8 +2901,8 @@ fn order_checks(
     Ok("brute force agrees".into())
 }
 
-fn pow_q(q: &Q, n: i64) -> Q {
-    let mut acc = Q::one();
+fn pow_q(q: &Rational, n: i64) -> Rational {
+    let mut acc = Rational::one();
     for _ in 0..n {
         acc *= q;
     }

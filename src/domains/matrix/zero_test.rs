@@ -1,6 +1,7 @@
 //! Three-valued scalar helpers (shared with matrix_decomp / quaternion) (part of [`matrix`](super)).
 
 use super::*;
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Three-valued scalar helpers (shared with matrix_decomp / quaternion)
@@ -140,7 +141,7 @@ fn rootof_field_residue(e: &Ex) -> Option<crate::poly::dense::Poly> {
         if e.gcd.degree() != Some(0) {
             return None;
         }
-        Some(reduce(e.x.scale(&(Q::from_integer(1.into()) / c))))
+        Some(reduce(e.x.scale(&(Q::from(1) / c))))
     };
     // Pass 2: post-order evaluation in ℚ[t]/(g).
     let mut val: rustc_hash::FxHashMap<ExprId, Poly> = rustc_hash::FxHashMap::default();
@@ -178,22 +179,18 @@ fn rootof_field_residue(e: &Ex) -> Option<crate::poly::dense::Poly> {
                 acc
             }
             ExprNode::Pow(b, x) => {
-                let n = arena.as_num(*x)?.to_integer();
+                let n = arena.as_num(*x)?.trunc();
                 let base = val.get(b)?;
-                let mut base = if n < 0.into() {
-                    invert(base)?
-                } else {
-                    base.clone()
-                };
-                let mut k = num_traits::Signed::abs(&n);
+                let mut base = if n < 0 { invert(base)? } else { base.clone() };
+                let mut k = n.abs();
                 let mut acc = Poly::one();
-                let two = BigInt::from(2);
-                while k > 0.into() {
-                    if (&k % &two) == 1.into() {
+                let two = Integer::from(2);
+                while k > 0 {
+                    if (&k % &two) == 1 {
                         acc = reduce(acc.mul(&base));
                     }
                     k /= &two;
-                    if k > 0.into() {
+                    if k > 0 {
                         base = reduce(base.mul(&base));
                     }
                 }
@@ -248,7 +245,6 @@ pub(crate) fn rational_function_is_zero(e: &Ex) -> Truth {
 /// [`rational_function_is_zero`] for rational functions over ℚ (no
 /// algebraic constants).
 pub(super) fn rational_function_is_zero_q(e: &Ex) -> Truth {
-    use num_traits::Zero;
     let inner = e.inner.read();
     let arena = &inner.arena;
     let syms = crate::base::walk::free_symbols(arena, e.raw_id());
@@ -301,7 +297,6 @@ pub(super) fn rf_numerator_vanishes_on_grid(
     // or a grid that is too large.
     let grid_test = || -> Option<bool> {
         use crate::base::node::{ExprId, ExprNode};
-        use num_traits::Zero;
         let order = crate::base::walk::post_order_ids(arena, root);
         let index: rustc_hash::FxHashMap<ExprId, usize> =
             syms.iter().enumerate().map(|(i, &s)| (s, i)).collect();
@@ -310,7 +305,7 @@ pub(super) fn rf_numerator_vanishes_on_grid(
             if !k.is_integer() {
                 return None;
             }
-            num_traits::ToPrimitive::to_i64(&k.to_integer()).filter(|k| (-64..=64).contains(k))
+            k.trunc().to_i64().filter(|k| (-64..=64).contains(k))
         };
         // Degree bounds (numerator, denominator) per variable.
         let nv = syms.len();
@@ -371,7 +366,7 @@ pub(super) fn rf_numerator_vanishes_on_grid(
             }
         }
         // Every point of {0, …, d₁} × … × {0, …, dₖ}, in mixed radix.
-        let one = Q::from_integer(BigInt::from(1));
+        let one = Q::from(1);
         for p in 0..points {
             let mut rest = p;
             let coords: Vec<Q> = bounds
@@ -379,7 +374,7 @@ pub(super) fn rf_numerator_vanishes_on_grid(
                 .map(|&d| {
                     let c = rest % (d + 1);
                     rest /= d + 1;
-                    Q::from_integer(BigInt::from(c))
+                    Q::from(c)
                 })
                 .collect();
             let mut val: rustc_hash::FxHashMap<ExprId, (Q, Q)> = rustc_hash::FxHashMap::default();
@@ -414,9 +409,9 @@ pub(super) fn rf_numerator_vanishes_on_grid(
                         let (bn, bd) = val.get(b)?;
                         let m = i32::try_from(k.unsigned_abs()).ok()?;
                         if k >= 0 {
-                            (num_traits::Pow::pow(bn, m), num_traits::Pow::pow(bd, m))
+                            (bn.powi(m), bd.powi(m))
                         } else {
-                            (num_traits::Pow::pow(bd, m), num_traits::Pow::pow(bn, m))
+                            (bd.powi(m), bn.powi(m))
                         }
                     }
                     _ => return None,
@@ -449,7 +444,6 @@ pub(super) fn rf_value_at(
     k: u64,
 ) -> Option<Option<Q>> {
     use crate::base::node::{ExprId, ExprNode};
-    use num_traits::Zero;
     let point = |i: usize| rf_sample_point(i, k);
     let index: rustc_hash::FxHashMap<ExprId, usize> =
         syms.iter().enumerate().map(|(i, &s)| (s, i)).collect();
@@ -482,7 +476,7 @@ pub(super) fn rf_value_at(
                 acc
             }
             ExprNode::Mul(ch) => {
-                let mut acc = Q::from_integer(BigInt::from(1));
+                let mut acc = Q::from(1);
                 for c in ch {
                     acc *= val.get(c)?;
                 }
@@ -493,7 +487,7 @@ pub(super) fn rf_value_at(
                 if !n.is_integer() {
                     return None;
                 }
-                let n = num_traits::ToPrimitive::to_i32(&n.to_integer())?;
+                let n = n.trunc().to_i32()?;
                 if !(-64..=64).contains(&n) {
                     return None;
                 }
@@ -501,7 +495,7 @@ pub(super) fn rf_value_at(
                 if n < 0 && b.is_zero() {
                     return Some(None);
                 }
-                num_traits::Pow::pow(b, n)
+                b.powi(n)
             }
             _ => return None,
         };
@@ -523,9 +517,9 @@ pub(crate) fn rf_sample_point(i: usize, k: u64) -> Q {
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         x ^ (x >> 31)
     };
-    let num = BigInt::from(next() >> 23) - BigInt::from(1u64 << 40);
-    let den = BigInt::from((next() >> 24) | 1);
-    Q::new(num, den)
+    let num = Integer::from(next() >> 23) - Integer::from(1u64 << 40);
+    let den = Integer::from((next() >> 24) | 1);
+    Q::from_parts(num, den)
 }
 
 /// Is the numerator of `root = P/Q` (over ℚ in `syms`) the zero
@@ -612,7 +606,7 @@ fn rf_numerator(
                 if !k.is_integer() {
                     return None;
                 }
-                let k = num_traits::ToPrimitive::to_i64(&k.to_integer())?;
+                let k = k.trunc().to_i64()?;
                 let e = u32::try_from(k.unsigned_abs()).ok().filter(|&e| e <= 64)?;
                 let (bn, bd) = val.get(b)?;
                 let (n, d) = if k >= 0 {
@@ -725,7 +719,6 @@ pub(super) fn collect_exponents(e: &Ex, t: &Ex) -> Ex {
 /// `½e^{i} + ½e^{−i}` would otherwise stay `½cos(1) + ½cos(−1) + …`.
 pub(super) fn fix_trig_parity(e: &Ex) -> Ex {
     use crate::base::node::ExprNode;
-    use num_traits::Signed;
     // Pass 1 (read lock): find sin/cos nodes with a negative numeric argument.
     let targets: Vec<(crate::base::node::ExprId, bool, Q)> = {
         let inner = e.inner.read();
@@ -761,7 +754,7 @@ pub(super) fn fix_trig_parity(e: &Ex) -> Ex {
     let map: rustc_hash::FxHashMap<_, Ex> = targets
         .into_iter()
         .map(|(id, is_sin, r)| {
-            let pos = ctx.from_ratio(-r);
+            let pos = ctx.from_rational(-r);
             (id, if is_sin { -pos.sin() } else { pos.cos() })
         })
         .collect();
@@ -814,9 +807,7 @@ pub(super) fn has_parametric_cardano_root(e: &Ex) -> bool {
             continue;
         }
         if let ExprNode::Pow(base, exp) = arena.node(id)
-            && arena
-                .as_num(*exp)
-                .is_some_and(|r| *r.denom() > BigInt::from(2))
+            && arena.as_num(*exp).is_some_and(|r| *r.denom() > 2)
             && arena.as_num(*base).is_none()
         {
             let below = crate::base::walk::post_order_ids(arena, *base);
@@ -847,7 +838,7 @@ pub(crate) fn has_nested_higher_root(e: &Ex) -> bool {
         }
         if let ExprNode::Pow(base, exp) = arena.node(id)
             && let Some(r) = arena.as_num(*exp)
-            && *r.denom() > BigInt::from(2)
+            && *r.denom() > 2
             && arena.as_num(*base).is_none()
         {
             return true;
@@ -919,11 +910,11 @@ pub(crate) fn ex_is_nonnegative(e: &Ex) -> Truth {
 /// structurally instead of needing `simplify()`.
 pub(crate) fn sqrt_rationalized(e: &Ex) -> Ex {
     if let Some(r) = e.as_rational()
-        && r.numer().sign() == num_bigint::Sign::Plus
+        && r.is_positive()
     {
         let ctx = e.context();
-        let p = ctx.from_bigint(r.numer().clone());
-        let q = ctx.from_bigint(r.denom().clone());
+        let p = ctx.from_integer(r.numer().clone());
+        let q = ctx.from_integer(r.denom().clone());
         return &(&p * &q).sqrt() / &q;
     }
     e.sqrt()

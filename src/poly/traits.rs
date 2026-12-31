@@ -21,9 +21,9 @@
 //! - `impl<C: Ring> Poly<C>` — add, mul, derivative, etc.
 //! - `impl<C: Field> Poly<C>` — div_rem, gcd, extended_gcd, etc.
 //!
-//! Implementations are provided for `Ratio<BigInt>` (a field) and for
-//! [`BigInt`] (a Euclidean domain that is not a field), so that
-//! `GenPoly<BigInt>` is the dense form of `ℤ[x]`.
+//! Implementations are provided for `Rational` (a field) and for
+//! [`Integer`] (a Euclidean domain that is not a field), so that
+//! `GenPoly<Integer>` is the dense form of `ℤ[x]`.
 //!
 //! # References
 //!
@@ -32,10 +32,7 @@
 
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Core algebraic hierarchy
@@ -77,7 +74,7 @@ pub trait Ring: Clone + PartialEq + fmt::Debug + Sized {
     /// [`GenPoly::mul`](super::generic::GenPoly::mul) run the schoolbook
     /// product over the ring.  An implementation must return exactly the
     /// schoolbook coefficients (`a.len() + b.len() − 1` of them, before
-    /// trailing zeros are stripped).  `Ratio<BigInt>` multiplies the integer
+    /// trailing zeros are stripped).  `Rational` multiplies the integer
     /// numerators over the two common denominators and reduces each
     /// coefficient once.
     fn poly_mul(a: &[Self], b: &[Self]) -> Option<Vec<Self>> {
@@ -90,7 +87,7 @@ pub trait Ring: Clone + PartialEq + fmt::Debug + Sized {
     /// [`GenPoly::compose`](super::generic::GenPoly::compose) run Horner's
     /// rule over the ring.  An implementation must return exactly Horner's
     /// coefficients (before trailing zeros are stripped).
-    /// `Ratio<BigInt>` runs Horner's rule on the integer numerators and
+    /// `Rational` runs Horner's rule on the integer numerators and
     /// reduces once at the end.
     fn poly_compose(f: &[Self], g: &[Self]) -> Option<Vec<Self>> {
         let _ = (f, g);
@@ -171,7 +168,7 @@ pub trait Field: EuclideanDomain {
     /// [`GenPoly::gcd`](super::generic::GenPoly::gcd) run Euclid's
     /// algorithm over the field.  Because the monic gcd over a field is
     /// unique, an implementation must return exactly what Euclid would.
-    /// `Ratio<BigInt>` routes through the primitive PRS in `ℤ[x]`
+    /// `Rational` routes through the primitive PRS in `ℤ[x]`
     /// (`zpoly::gcd_via_z`).
     fn poly_gcd(a: &[Self], b: &[Self]) -> Option<Vec<Self>> {
         let _ = (a, b);
@@ -184,9 +181,9 @@ pub trait Field: EuclideanDomain {
     /// [`GenPoly::extended_gcd`](super::generic::GenPoly::extended_gcd) run
     /// the extended Euclidean algorithm.  An implementation must return
     /// exactly what Euclid would (the cofactors with `deg x < deg b −
-    /// deg gcd` are unique).  `Ratio<BigInt>` routes through the primitive
+    /// deg gcd` are unique).  `Rational` routes through the primitive
     /// PRS in `ℤ[x]` (`zpoly::extended_gcd_via_z`).
-    fn poly_extended_gcd(a: &[Self], b: &[Self]) -> Option<num_integer::ExtendedGcd<Vec<Self>>> {
+    fn poly_extended_gcd(a: &[Self], b: &[Self]) -> Option<crate::num::ExtendedGcd<Vec<Self>>> {
         let _ = (a, b);
         None
     }
@@ -197,7 +194,7 @@ pub trait Field: EuclideanDomain {
     /// [`GenPoly::resultant`](super::generic::GenPoly::resultant) run
     /// Euclid's algorithm over the field.  The resultant is a single
     /// element, so an implementation must return exactly Euclid's value.
-    /// `Ratio<BigInt>` routes through the subresultant PRS in `ℤ[x]`
+    /// `Rational` routes through the subresultant PRS in `ℤ[x]`
     /// (`zpoly::resultant_via_z`).
     fn poly_resultant(a: &[Self], b: &[Self]) -> Option<Self> {
         let _ = (a, b);
@@ -211,21 +208,21 @@ pub trait Field: EuclideanDomain {
 
 /// Coefficient types that embed the integers.
 ///
-/// Provides conversion between the coefficient type and `BigInt`,
+/// Provides conversion between the coefficient type and `Integer`,
 /// allowing construction of polynomials from integer data.
 pub trait IntegralCoeff: Ring {
     /// Is this element an integer (denominator = 1 for rationals)?
     fn is_integer(&self) -> bool;
 
     /// Extract the integer value, if this element is an integer.
-    fn to_integer(&self) -> Option<BigInt>;
+    fn to_integer(&self) -> Option<Integer>;
 
     /// Embed an integer into this coefficient type.
-    fn from_integer(n: BigInt) -> Self;
+    fn from_integer(n: Integer) -> Self;
 
     /// Convenience: embed a small integer.
     fn from_i64(n: i64) -> Self {
-        Self::from_integer(BigInt::from(n))
+        Self::from_integer(Integer::from(n))
     }
 }
 
@@ -269,28 +266,28 @@ pub trait CoeffDisplay {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Implementations for Ratio<BigInt>
+// Implementations for Rational
 // ═══════════════════════════════════════════════════════════════════════════
 
-impl Ring for Ratio<BigInt> {
+impl Ring for Rational {
     #[inline]
     fn zero() -> Self {
-        <Ratio<BigInt> as Zero>::zero()
+        Rational::zero()
     }
 
     #[inline]
     fn one() -> Self {
-        <Ratio<BigInt> as One>::one()
+        Rational::one()
     }
 
     #[inline]
     fn is_zero(&self) -> bool {
-        Zero::is_zero(self)
+        self.is_zero()
     }
 
     #[inline]
     fn is_one(&self) -> bool {
-        One::is_one(self)
+        self.is_one()
     }
 
     // Integer operands skip the reduction of `num-rational`, which calls
@@ -298,7 +295,7 @@ impl Ring for Ratio<BigInt> {
     // denominator 1 (three times per product): composing two degree-25
     // polynomials with 30-digit integer coefficients took 6.4 s.  Since
     // 0.36 mixed operands go through `modgcd::rat_add` / `rat_mul`
-    // (`numeric::q_add` / `q_mul`, SymPy's `Rational` forms: an integer plus
+    // (the forms of the operators of `Rational`: an integer plus
     // a fraction needs no gcd, a product cross-cancels; the gcds are
     // Lehmer's); dividing a polynomial with 5,000-digit coefficients by
     // `x + n` spent a second in gcds against `1`, Hermite reduction of
@@ -307,24 +304,24 @@ impl Ring for Ratio<BigInt> {
     // fractions.
     #[inline]
     fn add(&self, rhs: &Self) -> Self {
-        if One::is_one(self.denom()) && One::is_one(rhs.denom()) {
-            return Ratio::from_integer(self.numer() + rhs.numer());
+        if self.denom().is_one() && rhs.denom().is_one() {
+            return Rational::from(self.numer() + rhs.numer());
         }
         super::modgcd::rat_add(self, rhs)
     }
 
     #[inline]
     fn sub(&self, rhs: &Self) -> Self {
-        if One::is_one(self.denom()) && One::is_one(rhs.denom()) {
-            return Ratio::from_integer(self.numer() - rhs.numer());
+        if self.denom().is_one() && rhs.denom().is_one() {
+            return Rational::from(self.numer() - rhs.numer());
         }
         super::modgcd::rat_add(self, &-rhs)
     }
 
     #[inline]
     fn mul(&self, rhs: &Self) -> Self {
-        if One::is_one(self.denom()) && One::is_one(rhs.denom()) {
-            return Ratio::from_integer(self.numer() * rhs.numer());
+        if self.denom().is_one() && rhs.denom().is_one() {
+            return Rational::from(self.numer() * rhs.numer());
         }
         super::modgcd::rat_mul(self, rhs)
     }
@@ -369,7 +366,7 @@ impl Ring for Ratio<BigInt> {
         let (gnum, gd) = over_common_denominator(g);
         let n = f.len() - 1;
         let mut h = vec![fnum[n].clone()];
-        let mut gd_pow = <BigInt as One>::one();
+        let mut gd_pow = Integer::one();
         for fi in fnum[..n].iter().rev() {
             gd_pow *= &gd;
             h = integer_convolution(&h, &gnum);
@@ -381,14 +378,14 @@ impl Ring for Ratio<BigInt> {
 }
 
 /// The product of two integer polynomials (ascending, non-empty).
-fn integer_convolution(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
-    let mut out = vec![<BigInt as Zero>::zero(); a.len() + b.len() - 1];
+fn integer_convolution(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
+    let mut out = vec![Integer::zero(); a.len() + b.len() - 1];
     for (i, x) in a.iter().enumerate() {
-        if Zero::is_zero(x) {
+        if x.is_zero() {
             continue;
         }
         for (j, y) in b.iter().enumerate() {
-            if !Zero::is_zero(y) {
+            if !y.is_zero() {
                 out[i + j] += x * y;
             }
         }
@@ -400,42 +397,41 @@ fn integer_convolution(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
 /// shorter: `num-integer`'s binary gcd costs O(bits × words) of the longer
 /// operand even when the other is small (or `1`); a remainder costs
 /// O(words) and leaves two short operands.
-fn gcd_unbalanced(a: &BigInt, b: &BigInt) -> BigInt {
-    use num_traits::Signed;
+fn gcd_unbalanced(a: &Integer, b: &Integer) -> Integer {
     let (long, short) = if a.bits() >= b.bits() { (a, b) } else { (b, a) };
-    if Zero::is_zero(short) {
+    if short.is_zero() {
         return long.abs();
     }
-    if One::is_one(&short.abs()) {
-        return <BigInt as One>::one();
+    if short.abs().is_one() {
+        return Integer::one();
     }
     let r = long % short;
-    if Zero::is_zero(&r) {
+    if r.is_zero() {
         return short.abs();
     }
     super::modgcd::int_gcd(short, &r)
 }
 
 /// `c/den` as a reduced fraction, for `den > 0`.
-fn reduce_over(c: BigInt, den: &BigInt) -> Ratio<BigInt> {
-    if One::is_one(den) {
-        return Ratio::from_integer(c);
+fn reduce_over(c: Integer, den: &Integer) -> Rational {
+    if den.is_one() {
+        return Rational::from(c);
     }
     let g = gcd_unbalanced(&c, den);
-    if One::is_one(&g) {
-        Ratio::new_raw(c, den.clone())
+    if g.is_one() {
+        Rational::new_raw_reduced(c, den.clone())
     } else {
-        Ratio::new_raw(c / &g, den / &g)
+        Rational::new_raw_reduced(c / &g, den / &g)
     }
 }
 
 /// The integer numerators of `c` over the positive least common multiple
 /// of its denominators, and that multiple.
-fn over_common_denominator(c: &[Ratio<BigInt>]) -> (Vec<BigInt>, BigInt) {
-    let mut den = <BigInt as One>::one();
+fn over_common_denominator(c: &[Rational]) -> (Vec<Integer>, Integer) {
+    let mut den = Integer::one();
     for x in c {
         let d = x.denom();
-        if !One::is_one(d) && !Zero::is_zero(&(&den % d)) {
+        if !d.is_one() && !(&den % d).is_zero() {
             let g = gcd_unbalanced(&den, d);
             den = den / g * d;
         }
@@ -443,7 +439,7 @@ fn over_common_denominator(c: &[Ratio<BigInt>]) -> (Vec<BigInt>, BigInt) {
     let nums = c
         .iter()
         .map(|x| {
-            if One::is_one(x.denom()) {
+            if x.denom().is_one() {
                 x.numer() * &den
             } else {
                 x.numer() * (&den / x.denom())
@@ -453,7 +449,7 @@ fn over_common_denominator(c: &[Ratio<BigInt>]) -> (Vec<BigInt>, BigInt) {
     (nums, den)
 }
 
-impl EuclideanDomain for Ratio<BigInt> {
+impl EuclideanDomain for Rational {
     #[inline]
     fn div_rem(&self, other: &Self) -> (Self, Self) {
         // Fields have trivial Euclidean division: quotient = a/b, remainder = 0.
@@ -472,12 +468,12 @@ impl EuclideanDomain for Ratio<BigInt> {
     }
 }
 
-impl Field for Ratio<BigInt> {
+impl Field for Rational {
     /// `self · other⁻¹` through `modgcd::rat_mul` (the same reduced fraction
     /// as `self / other`; an integer divided by `±1` costs no gcd).
     #[inline]
     fn div(&self, other: &Self) -> Self {
-        if Zero::is_zero(other.numer()) {
+        if other.numer().is_zero() {
             return self / other;
         }
         super::modgcd::rat_mul(self, &Field::inv(other))
@@ -486,14 +482,13 @@ impl Field for Ratio<BigInt> {
     /// The reciprocal of a reduced fraction is reduced: no gcd.
     #[inline]
     fn inv(&self) -> Self {
-        use num_traits::Signed;
-        if Zero::is_zero(self.numer()) {
-            return Ratio::new(self.denom().clone(), self.numer().clone());
+        if self.numer().is_zero() {
+            return Rational::from_parts(self.denom().clone(), self.numer().clone());
         }
         if self.numer().is_negative() {
-            Ratio::new_raw(-self.denom(), -self.numer())
+            Rational::new_raw_reduced(-self.denom(), -self.numer())
         } else {
-            Ratio::new_raw(self.denom().clone(), self.numer().clone())
+            Rational::new_raw_reduced(self.denom().clone(), self.numer().clone())
         }
     }
 
@@ -501,7 +496,7 @@ impl Field for Ratio<BigInt> {
         Some(super::zpoly::gcd_via_z(a, b))
     }
 
-    fn poly_extended_gcd(a: &[Self], b: &[Self]) -> Option<num_integer::ExtendedGcd<Vec<Self>>> {
+    fn poly_extended_gcd(a: &[Self], b: &[Self]) -> Option<crate::num::ExtendedGcd<Vec<Self>>> {
         super::zpoly::extended_gcd_via_z(a, b)
     }
 
@@ -510,13 +505,13 @@ impl Field for Ratio<BigInt> {
     }
 }
 
-impl IntegralCoeff for Ratio<BigInt> {
+impl IntegralCoeff for Rational {
     #[inline]
     fn is_integer(&self) -> bool {
-        One::is_one(self.denom())
+        self.denom().is_one()
     }
 
-    fn to_integer(&self) -> Option<BigInt> {
+    fn to_integer(&self) -> Option<Integer> {
         if self.is_integer() {
             Some(self.numer().clone())
         } else {
@@ -525,17 +520,17 @@ impl IntegralCoeff for Ratio<BigInt> {
     }
 
     #[inline]
-    fn from_integer(n: BigInt) -> Self {
-        Ratio::from_integer(n)
+    fn from_integer(n: Integer) -> Self {
+        Rational::from(n)
     }
 }
 
-impl CoeffDisplay for Ratio<BigInt> {
+impl CoeffDisplay for Rational {
     fn fmt_coeff(&self, f: &mut fmt::Formatter<'_>, env: BindingStrength) -> fmt::Result {
-        if One::is_one(self.denom()) {
+        if self.denom().is_one() {
             // Integer: no parens needed unless it's negative in a tight context.
             let n = self.numer();
-            if n.sign() == num_bigint::Sign::Minus && env >= BindingStrength::Sum {
+            if n.is_negative() && env >= BindingStrength::Sum {
                 write!(f, "({})", n)
             } else {
                 write!(f, "{}", n)
@@ -552,28 +547,28 @@ impl CoeffDisplay for Ratio<BigInt> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Implementations for BigInt (ℤ: a Euclidean domain, not a field)
+// Implementations for Integer (ℤ: a Euclidean domain, not a field)
 // ═══════════════════════════════════════════════════════════════════════════
 
-impl Ring for BigInt {
+impl Ring for Integer {
     #[inline]
     fn zero() -> Self {
-        <BigInt as Zero>::zero()
+        Integer::zero()
     }
 
     #[inline]
     fn one() -> Self {
-        <BigInt as One>::one()
+        Integer::one()
     }
 
     #[inline]
     fn is_zero(&self) -> bool {
-        Zero::is_zero(self)
+        self.is_zero()
     }
 
     #[inline]
     fn is_one(&self) -> bool {
-        One::is_one(self)
+        self.is_one()
     }
 
     #[inline]
@@ -597,7 +592,7 @@ impl Ring for BigInt {
     }
 }
 
-impl EuclideanDomain for BigInt {
+impl EuclideanDomain for Integer {
     /// Truncated division (`num_integer::Integer::div_rem`): the quotient
     /// rounds toward zero and the remainder takes the sign of `self`, so
     /// an exact quotient is exact regardless of signs — the convention the
@@ -614,26 +609,26 @@ impl EuclideanDomain for BigInt {
     }
 }
 
-impl IntegralCoeff for BigInt {
+impl IntegralCoeff for Integer {
     #[inline]
     fn is_integer(&self) -> bool {
         true
     }
 
     #[inline]
-    fn to_integer(&self) -> Option<BigInt> {
+    fn to_integer(&self) -> Option<Integer> {
         Some(self.clone())
     }
 
     #[inline]
-    fn from_integer(n: BigInt) -> Self {
+    fn from_integer(n: Integer) -> Self {
         n
     }
 }
 
-impl CoeffDisplay for BigInt {
+impl CoeffDisplay for Integer {
     fn fmt_coeff(&self, f: &mut fmt::Formatter<'_>, env: BindingStrength) -> fmt::Result {
-        if self.sign() == num_bigint::Sign::Minus && env >= BindingStrength::Sum {
+        if self.is_negative() && env >= BindingStrength::Sum {
             write!(f, "({})", self)
         } else {
             write!(f, "{}", self)
@@ -649,15 +644,15 @@ impl CoeffDisplay for BigInt {
 mod tests {
     use super::*;
 
-    type Q = Ratio<BigInt>;
+    type Q = Rational;
 
     fn q(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     /// Schoolbook product with `num-rational` arithmetic (the reference).
     fn schoolbook(a: &[Q], b: &[Q]) -> Vec<Q> {
-        let mut out = vec![Q::from_integer(BigInt::from(0)); a.len() + b.len() - 1];
+        let mut out = vec![Q::from(0); a.len() + b.len() - 1];
         for (i, x) in a.iter().enumerate() {
             for (j, y) in b.iter().enumerate() {
                 out[i + j] = &out[i + j] + x * y;
@@ -850,13 +845,13 @@ mod tests {
 
     #[test]
     fn integral_to_integer() {
-        assert_eq!(IntegralCoeff::to_integer(&q(7, 1)), Some(BigInt::from(7)));
+        assert_eq!(IntegralCoeff::to_integer(&q(7, 1)), Some(Integer::from(7)));
         assert_eq!(IntegralCoeff::to_integer(&q(7, 3)), None);
     }
 
     #[test]
     fn integral_from_integer() {
-        let x = <Q as IntegralCoeff>::from_integer(BigInt::from(42));
+        let x = <Q as IntegralCoeff>::from_integer(Integer::from(42));
         assert_eq!(x, q(42, 1));
     }
 
@@ -935,16 +930,16 @@ mod tests {
         assert!(BindingStrength::Power < BindingStrength::Atom);
     }
 
-    // ── BigInt as a Euclidean domain ────────────────────────────────
+    // ── Integer as a Euclidean domain ────────────────────────────────
 
-    fn z(n: i64) -> BigInt {
-        BigInt::from(n)
+    fn z(n: i64) -> Integer {
+        Integer::from(n)
     }
 
     #[test]
     fn bigint_ring_ops() {
-        assert_eq!(<BigInt as Ring>::zero(), z(0));
-        assert_eq!(<BigInt as Ring>::one(), z(1));
+        assert_eq!(<Integer as Ring>::zero(), z(0));
+        assert_eq!(<Integer as Ring>::one(), z(1));
         assert!(Ring::is_zero(&z(0)) && !Ring::is_zero(&z(3)));
         assert!(Ring::is_one(&z(1)) && !Ring::is_one(&z(-1)));
         assert_eq!(Ring::add(&z(7), &z(-9)), z(-2));
@@ -965,17 +960,17 @@ mod tests {
 
     #[test]
     fn bigint_gcd_is_non_negative() {
-        assert_eq!(<BigInt as EuclideanDomain>::gcd(&z(-12), &z(18)), z(6));
-        assert_eq!(<BigInt as EuclideanDomain>::gcd(&z(-4), &z(0)), z(4));
-        assert_eq!(<BigInt as EuclideanDomain>::gcd(&z(0), &z(0)), z(0));
+        assert_eq!(<Integer as EuclideanDomain>::gcd(&z(-12), &z(18)), z(6));
+        assert_eq!(<Integer as EuclideanDomain>::gcd(&z(-4), &z(0)), z(4));
+        assert_eq!(<Integer as EuclideanDomain>::gcd(&z(0), &z(0)), z(0));
     }
 
     #[test]
     fn bigint_integral_coeff() {
         assert!(IntegralCoeff::is_integer(&z(5)));
         assert_eq!(IntegralCoeff::to_integer(&z(5)), Some(z(5)));
-        assert_eq!(<BigInt as IntegralCoeff>::from_integer(z(9)), z(9));
-        assert_eq!(<BigInt as IntegralCoeff>::from_i64(-4), z(-4));
+        assert_eq!(<Integer as IntegralCoeff>::from_integer(z(9)), z(9));
+        assert_eq!(<Integer as IntegralCoeff>::from_i64(-4), z(-4));
     }
 
     #[test]

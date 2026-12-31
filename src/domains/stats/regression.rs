@@ -64,9 +64,10 @@
 //! use symplex::linprog::q;
 //! use symplex::stats::data::from_i64;
 //! use symplex::stats::regression::ols;
+//! use symplex::num::Rational;
 //!
 //! let ctx = Context::new();
-//! let x: Vec<Vec<Q>> = from_i64(&[1, 2, 3, 4, 5, 6, 7]).into_iter().map(|v| vec![v]).collect();
+//! let x: Vec<Vec<Rational>> = from_i64(&[1, 2, 3, 4, 5, 6, 7]).into_iter().map(|v| vec![v]).collect();
 //! let y = from_i64(&[2, 3, 5, 4, 6, 8, 9]);
 //! // statsmodels: OLS(y, add_constant(x)).fit().params = [0.7142857142857169, 1.1428571428571432]
 //! let fit = ols(&y, &x, true)?;
@@ -76,8 +77,6 @@
 //! assert!((fit.p_values(&ctx)?[1].eval_f64()? - 0.000_492_906_660_572_44).abs() < 1e-12);
 //! # Ok::<(), SymplexError>(())
 //! ```
-
-use num_traits::{One, Signed, Zero};
 
 use super::common::{
     WaldSummary, check_confidence, chi_squared_sf, ex, ex_usize, f_sf, information_cholesky,
@@ -142,9 +141,9 @@ pub(crate) fn sqrt_to_f64(op: &'static str, q: &Q) -> Result<f64, SymplexError> 
         )
     })?;
     let m = if k >= 0 {
-        Q::new(q.numer().clone(), q.denom() << shift)
+        Q::from_parts(q.numer().clone(), q.denom() << shift)
     } else {
-        Q::new(q.numer() << shift, q.denom().clone())
+        Q::from_parts(q.numer() << shift, q.denom().clone())
     };
     let root_m = to_f64(op, &m)?.sqrt();
     let k = i32::try_from(k).map_err(|_| {
@@ -785,7 +784,7 @@ pub fn vif(x: &[Vec<Q>]) -> Result<Vec<Q>, SymplexError> {
                     ),
                 ));
             }
-            Ok((Q::one() - fit.r_squared).recip())
+            Ok((Q::one() - fit.r_squared).inverse())
         })
         .collect()
 }

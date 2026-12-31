@@ -61,6 +61,8 @@ const ALLOWLIST: &[(&str, [usize; 2])] = &[
     ("api/expr_solve_ext.rs", [6, 0]),
     ("base/bigfloat.rs", [0, 1]),
     ("base/dense_f64.rs", [2, 5]),
+    // The elementary functions of `Complex64`, machine evaluation: exact zeros of an `f64` part.
+    ("base/number/complex_functions.rs", [0, 6]),
     ("base/numeric.rs", [0, 1]),
     ("calculus/calculus_util.rs", [1, 3]),
     ("calculus/convergence.rs", [2, 0]),

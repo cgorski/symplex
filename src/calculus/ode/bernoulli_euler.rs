@@ -1,6 +1,7 @@
 //! Bernoulli equations: y' + P(x)·y = Q(x)·y^n  (n ≠ 0, 1) (part of [`ode`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Bernoulli equations: y' + P(x)·y = Q(x)·y^n  (n ≠ 0, 1)
@@ -34,9 +35,7 @@ pub(super) fn try_bernoulli(
         _ => return None,
     };
 
-    use num_traits::Zero;
-
-    let mut dy_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut dy_coeff = Rational::zero();
     let mut p_x_terms: Vec<ExprId> = Vec::new();
     let mut q_x_terms: Vec<(ExprId, Q)> = Vec::new();
 
@@ -72,7 +71,7 @@ pub(super) fn try_bernoulli(
     }
 
     // Normalize by dy_coeff
-    let inv_dy = num_rational::Ratio::<num_bigint::BigInt>::one() / &dy_coeff;
+    let inv_dy = Rational::one() / &dy_coeff;
     let inv_dy_id = ode_ratio_to_expr(arena, &inv_dy);
 
     let p_raw = if p_x_terms.is_empty() {
@@ -111,7 +110,7 @@ pub(super) fn try_bernoulli(
 
     // Substitution: v = y^(1−n)
     // Transformed ODE: v' + (1−n)·P·v = (1−n)·Q
-    let one_minus_n = num_rational::Ratio::<num_bigint::BigInt>::one() - &n_val;
+    let one_minus_n = Rational::one() - &n_val;
     let one_minus_n_id = ode_ratio_to_expr(arena, &one_minus_n);
 
     let new_p = arena.mul(&[one_minus_n_id, p_x]);
@@ -138,12 +137,12 @@ pub(super) fn try_bernoulli(
     // Recover y = v^(1/(1−n)); for an even denominator (`y⁻² = v`) the
     // negative root `−v^(1/(1−n))` is a family too (before 0.30 it was
     // missing: `y′ = y³` with `y(0) = −1` had no solution).
-    let inv_one_minus_n = num_rational::Ratio::<num_bigint::BigInt>::one() / &one_minus_n;
+    let inv_one_minus_n = Rational::one() / &one_minus_n;
     let inv_id = ode_ratio_to_expr(arena, &inv_one_minus_n);
     let solution = arena.pow(v_result.solution, inv_id);
     let solution = crate::transforms::eval::eval(arena, solution);
-    let two = num_bigint::BigInt::from(2);
-    let branches = if inv_one_minus_n.denom() % &two == num_bigint::BigInt::from(0) {
+    let two = Integer::from(2);
+    let branches = if inv_one_minus_n.denom() % &two == 0 {
         let negative = arena.neg(solution);
         vec![crate::transforms::eval::eval(arena, negative)]
     } else if !inv_one_minus_n.is_integer() && inv_one_minus_n.numer().abs().is_one() {
@@ -282,10 +281,9 @@ pub(super) fn try_euler_cauchy(
         _ => return None,
     };
 
-    use num_traits::Zero;
-    let mut a_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut b_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut c_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut a_coeff = Rational::zero();
+    let mut b_coeff = Rational::zero();
+    let mut c_coeff = Rational::zero();
 
     let two_id = arena.int(2);
     let x_sq = arena.pow(var, two_id);
@@ -315,7 +313,7 @@ pub(super) fn try_euler_cauchy(
                 }
             }
             let extra = if other.is_empty() {
-                num_rational::Ratio::<num_bigint::BigInt>::from_integer(1.into())
+                Rational::from(1)
             } else {
                 let e = if other.len() == 1 {
                     other[0]
@@ -350,7 +348,7 @@ pub(super) fn try_euler_cauchy(
     let p = (&b_coeff - &a_coeff) / &a_coeff;
     let q = &c_coeff / &a_coeff;
 
-    let four = num_rational::Ratio::<num_bigint::BigInt>::from_integer(4.into());
+    let four = Rational::from(4);
     let disc = &p * &p - &four * &q;
 
     let c1 = arena.symbol("C1");
@@ -384,7 +382,7 @@ pub(super) fn try_euler_cauchy(
         }
     } else if disc.is_zero() {
         // Repeated root: r = −p/2
-        let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+        let two_r = Rational::from(2);
         let r = -(&p) / &two_r;
         let r_id = ode_ratio_to_expr(arena, &r);
         let x_r = arena.pow(var, r_id);
@@ -399,7 +397,7 @@ pub(super) fn try_euler_cauchy(
         })
     } else {
         // Complex roots α ± βi: α = −p/2, β = √(−disc)/2
-        let two_r = num_rational::Ratio::<num_bigint::BigInt>::from_integer(2.into());
+        let two_r = Rational::from(2);
         let alpha = -(&p) / &two_r;
         let neg_disc = -disc;
         let neg_disc_id = ode_ratio_to_expr(arena, &neg_disc);
@@ -475,10 +473,10 @@ struct EulerOperator {
 /// The signed Stirling numbers of the first kind `s(k, j)`, `j ≤ k`: the
 /// coefficients of `D(D − 1)⋯(D − k + 1) = Σⱼ s(k, j)·Dʲ`.
 fn falling_operator(k: usize) -> Vec<Q> {
-    let mut falling = vec![Q::from_integer(1.into())];
+    let mut falling = vec![Q::from(1)];
     for i in 0..k {
-        let shift = Q::from_integer((i as i64).into());
-        let mut next = vec![Q::from_integer(0.into()); falling.len() + 1];
+        let shift = Q::from(i as i64);
+        let mut next = vec![Q::from(0); falling.len() + 1];
         for (j, v) in falling.iter().enumerate() {
             next[j + 1] += v;
             next[j] -= v * &shift;
@@ -508,7 +506,7 @@ fn euler_operator(
     let ExprNode::Add(children) = arena.node(expr).clone() else {
         return None;
     };
-    let mut a = vec![Q::from_integer(0.into()); order + 1];
+    let mut a = vec![Q::from(0); order + 1];
     let mut forcing = Vec::new();
     for &child in children.iter() {
         if !contains_sym(arena, child, func_sym) {
@@ -533,7 +531,7 @@ fn euler_operator(
                 && b == var
                 && let Some(p) = arena.as_num(e).filter(|p| p.is_integer())
             {
-                x_power += num_traits::ToPrimitive::to_i64(&p.to_integer())?;
+                x_power += p.trunc().to_i64()?;
             } else {
                 return None;
             }
@@ -544,11 +542,11 @@ fn euler_operator(
         }
         a[k] += coeff;
     }
-    if num_traits::Zero::is_zero(&a[order]) {
+    if a[order].is_zero() {
         return None;
     }
     // Σₖ aₖ·D(D − 1)⋯(D − k + 1) as coefficients of Dʲ.
-    let mut cd = vec![Q::from_integer(0.into()); order + 1];
+    let mut cd = vec![Q::from(0); order + 1];
     for (k, ak) in a.iter().enumerate() {
         for (j, v) in falling_operator(k).iter().enumerate() {
             cd[j] += ak * v;
@@ -600,7 +598,7 @@ pub(super) fn euler_ivp_lagrange(
         if j > 0 {
             d = arena.intern(ExprNode::Derivative(d, t));
         }
-        if !num_traits::Zero::is_zero(c) {
+        if !c.is_zero() {
             let c = ode_ratio_to_expr(arena, c);
             parts.push(arena.mul(&[c, d]));
         }
@@ -646,7 +644,7 @@ pub(super) fn euler_ivp_lagrange(
         let x0k = arena.pow(x0, kk);
         let mut acc = vec![arena.mul(&[x0k, v])];
         for (j, s) in falling_operator(k).iter().enumerate().take(k) {
-            if num_traits::Zero::is_zero(s) {
+            if s.is_zero() {
                 continue;
             }
             let c = ode_ratio_to_expr(arena, &-s.clone());
@@ -694,7 +692,7 @@ fn euler_cauchy_by_exp(
         if j > 0 {
             d = arena.intern(ExprNode::Derivative(d, t));
         }
-        if num_traits::Zero::is_zero(c) {
+        if c.is_zero() {
             continue;
         }
         let c_id = ode_ratio_to_expr(arena, c);

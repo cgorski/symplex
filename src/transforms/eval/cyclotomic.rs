@@ -54,16 +54,14 @@
 //! from then on: written `ρ^{1/m}` with complex radicals in `ρ`, it is on
 //! the branch cut and does not evaluate.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, ToPrimitive, Zero};
+use num_integer::Integer as _;
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
 /// The largest `φ(N)` taken: a product in `ℚ(ζ)` costs `φ(N)²` rational
 /// products.
@@ -139,7 +137,7 @@ fn cyclotomic_polynomial(n: i64) -> Option<Vec<Q>> {
 }
 
 fn base_is_zero(x: &[Q]) -> bool {
-    x.iter().all(Zero::is_zero)
+    x.iter().all(Rational::is_zero)
 }
 
 fn elem_is_zero(x: &[Base]) -> bool {
@@ -191,7 +189,7 @@ impl Cyclotomic {
             if v[k].is_zero() {
                 continue;
             }
-            let c = std::mem::replace(&mut v[k], Q::zero());
+            let c = std::mem::take(&mut v[k]);
             for (i, m) in self.modulus[..phi].iter().enumerate() {
                 if !m.is_zero() {
                     v[k - phi + i] -= &c * m;
@@ -296,7 +294,7 @@ impl Tower {
 
     fn is_one(&self, x: &[Base]) -> bool {
         x.first()
-            .is_some_and(|b| b[0].is_one() && b[1..].iter().all(Zero::is_zero))
+            .is_some_and(|b| b[0].is_one() && b[1..].iter().all(Rational::is_zero))
             && x[1..].iter().all(|b| base_is_zero(b))
     }
 
@@ -392,7 +390,7 @@ impl Tower {
                 let c1 = self.mul(&self.pow(u[1], 3, l), r, l);
                 let c2 = self.mul(&self.pow(u[2], 3, l), &r2, l);
                 let c3 = self.mul(&self.mul(&self.mul(u[0], u[1], l), u[2], l), r, l);
-                let three = Q::from_integer(BigInt::from(3));
+                let three = Q::from(3);
                 let sum = elem_add(&elem_add(&c0, &c1), &c2);
                 Some(elem_add(&sum, &elem_neg(&elem_scale(&c3, &three))))
             }
@@ -459,7 +457,10 @@ impl Tower {
         if let Some(&e) = self.zeta_exprs.get(&j) {
             return e;
         }
-        let exp = arena.num_ratio(Ratio::new(BigInt::from(2 * j), BigInt::from(self.field.n)));
+        let exp = arena.num_ratio(Rational::from_parts(
+            Integer::from(2 * j),
+            Integer::from(self.field.n),
+        ));
         let e = arena.pow(arena.neg_one, exp);
         self.zeta_exprs.insert(j, e);
         e
@@ -808,7 +809,7 @@ fn field_order(arena: &Arena, order: &[ExprId]) -> Option<i64> {
             ExprNode::Pow(_, e)
                 if arena
                     .as_num(*e)
-                    .is_some_and(|q| (q.denom() % BigInt::from(3)).is_zero()) =>
+                    .is_some_and(|q| (q.denom() % Integer::from(3)).is_zero()) =>
             {
                 3
             }
@@ -917,7 +918,7 @@ impl Walk {
 
     /// The value of the node `id`, whose children have theirs (or `None`).
     fn value_of(&mut self, arena: &mut Arena, id: ExprId) -> Option<Frac> {
-        let half = Q::new(BigInt::from(1), BigInt::from(2));
+        let half = Q::from_parts(Integer::from(1), Integer::from(2));
         let n = self.tower.field.n;
         let node = arena.node(id).clone();
         let tower = &mut self.tower;
@@ -950,11 +951,11 @@ impl Walk {
             }
             ExprNode::Cos(a) | ExprNode::Sin(a) | ExprNode::Tan(a) => {
                 let q = super::as_pi_multiple(arena, a)?;
-                let k = q * Q::from_integer(BigInt::from(n / 2));
+                let k = q * Q::from(n / 2);
                 if !k.is_integer() {
                     return None;
                 }
-                let k = k.to_integer().to_i64()?;
+                let k = k.trunc().to_i64()?;
                 let f = &tower.field;
                 let cos = elem_scale(&[base_add(&f.zeta(k), &f.zeta(-k))], &half);
                 // sin x = −i·(e^{ix} − e^{−ix})/2, −i = ζ^{3N/4}.
@@ -980,7 +981,7 @@ impl Walk {
             ExprNode::GoldenRatio => {
                 // φ = (1 + √5)/2.
                 let five = arena.int(5);
-                let five_value = tower.frac_of(tower.constant(Q::from_integer(BigInt::from(5)), 0));
+                let five_value = tower.frac_of(tower.constant(Q::from(5), 0));
                 let root = radical(arena, tower, &mut self.roots, five, &five_value, 2)?;
                 let l = tower.level();
                 let one = tower.frac_of(tower.constant(Q::one(), l));
@@ -1072,7 +1073,7 @@ mod tests {
             cyclotomic_polynomial(n)
                 .unwrap()
                 .iter()
-                .map(|c| c.to_integer().to_i64().unwrap())
+                .map(|c| c.trunc().to_i64().unwrap())
                 .collect()
         };
         assert_eq!(p(1), vec![-1, 1]);

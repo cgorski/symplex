@@ -17,9 +17,8 @@
 //!
 //! Reference values cite the SymPy 1.14 call they come from.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::multipoly::{GrevLex, MultiPoly, s_polynomial, try_s_polynomial};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::tree::ExprTree;
 
@@ -273,8 +272,8 @@ fn a_derivative_evaluated_at_a_point_renames_the_pattern_with_its_variable() {
 
 // ── Part B: no panics on caller input ────────────────────────────────
 
-fn q(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn q(n: i64) -> Rational {
+    Rational::from(n)
 }
 
 #[test]

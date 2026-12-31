@@ -5,7 +5,7 @@
 //! GCD, and factorization.
 //!
 //! This complements the existing [`Poly`](super::dense::Poly) type (which
-//! is hardcoded to `Ratio<BigInt>` coefficients) by enabling polynomial
+//! is hardcoded to `Rational` coefficients) by enabling polynomial
 //! arithmetic over richer coefficient fields like `RationalFn` (rational
 //! functions of x).  The same GCD, Hermite reduction, and Rothstein-Trager
 //! algorithms work at any tower level.
@@ -30,11 +30,10 @@
 use std::fmt;
 use std::hash;
 
-use num_integer::ExtendedGcd;
-
 use super::domain::FieldOf;
 use super::modpoly::DensePoly;
 use super::traits::{BindingStrength, CoeffDisplay, EuclideanDomain, Field, IntegralCoeff, Ring};
+use crate::num::{ExtendedGcd, Integer};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // The type
@@ -374,9 +373,9 @@ impl<C: EuclideanDomain> GenPoly<C> {
 // ℤ[θ]: integer content and products reduced modulo an integer
 // ═══════════════════════════════════════════════════════════════════════════
 
-impl GenPoly<num_bigint::BigInt> {
+impl GenPoly<Integer> {
     /// Non-negative gcd of the coefficients (`0` for the zero polynomial).
-    pub fn content(&self) -> num_bigint::BigInt {
+    pub fn content(&self) -> Integer {
         super::zpoly::integer_content(&self.coeffs)
     }
 
@@ -395,13 +394,11 @@ impl GenPoly<num_bigint::BigInt> {
     /// coefficient, the inner step of Hensel lifting and of the
     /// Zassenhaus recombination.
     #[must_use]
-    pub fn mul_mod(&self, rhs: &Self, m: &num_bigint::BigInt) -> Self {
-        use num_integer::Integer;
+    pub fn mul_mod(&self, rhs: &Self, m: &Integer) -> Self {
         if self.is_zero() || rhs.is_zero() {
             return Self::zero();
         }
-        let mut coeffs =
-            vec![<num_bigint::BigInt as Ring>::zero(); self.coeffs.len() + rhs.coeffs.len() - 1];
+        let mut coeffs = vec![<Integer as Ring>::zero(); self.coeffs.len() + rhs.coeffs.len() - 1];
         for (i, a) in self.coeffs.iter().enumerate() {
             if Ring::is_zero(a) {
                 continue;
@@ -627,7 +624,7 @@ impl<C: Field> GenPoly<C> {
     /// `gcd(a, 0) = monic(a)` and `gcd(0, 0) = 0`.
     ///
     /// Coefficient fields may provide a faster route through
-    /// [`Field::poly_gcd`] (`Ratio<BigInt>` uses the primitive PRS in
+    /// [`Field::poly_gcd`] (`Rational` uses the primitive PRS in
     /// `ℤ[x]`); otherwise Euclid's algorithm over the field is run
     /// (`gcd_euclid`).  Both give the same polynomial.
     pub fn gcd(a: &Self, b: &Self) -> Self {
@@ -762,7 +759,7 @@ impl<C: Field> GenPoly<C> {
     /// `a = b = 0`, is returned as is with `x = 1`, `y = 0`.
     ///
     /// Coefficient fields may provide a faster route through
-    /// [`Field::poly_extended_gcd`] (`Ratio<BigInt>` uses the primitive PRS
+    /// [`Field::poly_extended_gcd`] (`Rational` uses the primitive PRS
     /// in `ℤ[x]`); otherwise Euclid runs over the field
     /// (`extended_gcd_euclid`).  Both give the same three polynomials.
     pub fn extended_gcd(a: &Self, b: &Self) -> ExtendedGcd<Self> {
@@ -1136,14 +1133,13 @@ impl<C: Field> super::traits::EuclideanDomain for GenPoly<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
+    use crate::num::Rational;
 
-    type Q = Ratio<BigInt>;
+    type Q = Rational;
     type P = GenPoly<Q>;
 
     fn q(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     fn qz() -> Q {
@@ -1600,22 +1596,22 @@ mod tests {
         assert_eq!(reconstructed, a, "a should equal q*b + r");
     }
 
-    // ── GenPoly<BigInt>: ℤ[θ] ────────────────────────────────────────────────
+    // ── GenPoly<Integer>: ℤ[θ] ────────────────────────────────────────────────
 
-    type Z = GenPoly<BigInt>;
+    type Z = GenPoly<Integer>;
 
     fn zp(cs: &[i64]) -> Z {
-        GenPoly::from_coeffs(cs.iter().map(|&c| BigInt::from(c)).collect())
+        GenPoly::from_coeffs(cs.iter().map(|&c| Integer::from(c)).collect())
     }
 
     #[test]
     fn z_content_and_primitive_part() {
-        assert_eq!(zp(&[6, -9, 12]).content(), BigInt::from(3));
+        assert_eq!(zp(&[6, -9, 12]).content(), Integer::from(3));
         assert_eq!(zp(&[6, -9, 12]).primitive_part(), zp(&[2, -3, 4]));
-        assert_eq!(zp(&[-4, -6]).content(), BigInt::from(2));
+        assert_eq!(zp(&[-4, -6]).content(), Integer::from(2));
         assert_eq!(zp(&[-4, -6]).primitive_part(), zp(&[-2, -3]));
         assert_eq!(zp(&[5, 7]).primitive_part(), zp(&[5, 7]));
-        assert_eq!(Z::zero().content(), BigInt::from(0));
+        assert_eq!(Z::zero().content(), Integer::from(0));
         assert_eq!(Z::zero().primitive_part(), Z::zero());
     }
 
@@ -1636,7 +1632,7 @@ mod tests {
 
     #[test]
     fn z_mul_mod_reduces_into_range() {
-        let m = BigInt::from(7);
+        let m = Integer::from(7);
         // (3θ + 5)(4θ + 6) = 12θ² + 38θ + 30 ≡ 5θ² + 3θ + 2 (mod 7)
         assert_eq!(zp(&[5, 3]).mul_mod(&zp(&[6, 4]), &m), zp(&[2, 3, 5]));
         // Leading coefficient vanishing mod m is stripped.
@@ -1656,18 +1652,16 @@ mod tests {
 
     mod ratfn_tests {
         use super::super::GenPoly;
+        use crate::num::{ExtendedGcd, Integer, Rational};
         use crate::poly::dense::Poly;
         use crate::poly::ratfn::RationalFn;
         use crate::poly::traits::Ring;
-        use num_bigint::BigInt;
-        use num_integer::ExtendedGcd;
-        use num_rational::Ratio;
 
         type RF = RationalFn;
         type RP = GenPoly<RF>;
 
-        fn r(n: i64, d: i64) -> Ratio<BigInt> {
-            Ratio::new(BigInt::from(n), BigInt::from(d))
+        fn r(n: i64, d: i64) -> Rational {
+            Rational::from_parts(Integer::from(n), Integer::from(d))
         }
 
         /// RationalFn from integer.

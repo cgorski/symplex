@@ -30,7 +30,6 @@
 use super::wp::{RM, Wp};
 use crate::base::bigfloat::to_f64;
 use astro_float::{BigFloat, Consts};
-use num_traits::Signed;
 
 use crate::base::bigcomplex::{Complex, c_add, c_mul, c_zero};
 use crate::base::errors::SymplexError;

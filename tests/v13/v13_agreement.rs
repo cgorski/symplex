@@ -8,7 +8,8 @@
 //! Python.  Data sets are named once here and reused across tests.
 
 use symplex::Interval;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::stats::aggregation::*;
 use symplex::stats::agreement::*;
 use symplex::stats::data::{from_i64, to_f64};
@@ -18,7 +19,7 @@ use symplex::stats::estimation::{IntervalMethod, proportion_interval};
 
 /// D1: two raters, 20 items, nominal categories 1..3.
 /// Confusion matrix (statsmodels layout): [[5, 2, 0], [0, 5, 2], [1, 0, 5]].
-fn d1() -> (Vec<Q>, Vec<Q>) {
+fn d1() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 3, 1, 2, 3, 1, 1, 2, 3, 3, 2, 1, 2, 3, 1, 2, 2, 3, 1]),
         from_i64(&[1, 2, 3, 1, 3, 3, 1, 2, 2, 3, 1, 2, 1, 2, 3, 1, 2, 3, 3, 2]),
@@ -27,7 +28,7 @@ fn d1() -> (Vec<Q>, Vec<Q>) {
 
 /// D2: two raters, 15 items, ordinal categories 1..5.
 /// Confusion matrix: [[2,0,0,0,0],[0,2,1,0,0],[0,1,2,1,0],[0,0,1,1,1],[0,0,0,1,2]].
-fn d2() -> (Vec<Q>, Vec<Q>) {
+fn d2() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 3, 4, 5, 3, 2, 4, 5, 1, 3, 3, 2, 4, 5]),
         from_i64(&[1, 3, 3, 4, 4, 2, 2, 5, 5, 1, 3, 4, 2, 3, 5]),
@@ -199,7 +200,7 @@ fn shrout_fleiss() -> RatingTable {
 }
 
 /// A rational as a float, for comparisons against the oracle's float.
-fn f(x: &Q) -> f64 {
+fn f(x: &Rational) -> f64 {
     to_f64(std::slice::from_ref(x))[0]
 }
 
@@ -284,7 +285,7 @@ fn weighted_kappa_linear_quadratic_custom_match_statsmodels() {
     // Custom disagreement weights: 1 off the diagonal except 1/2 for adjacent categories.
     //   W = np.ones((5,5)); W[i,i] = 0; W[i,i+1] = W[i+1,i] = 0.5
     //   cohens_kappa(table, weights=W, return_results=False) = 0.6762589928057554 = 94/139
-    let w: Vec<Vec<Q>> = (0..5usize)
+    let w: Vec<Vec<Rational>> = (0..5usize)
         .map(|i| {
             (0..5usize)
                 .map(|j| match i.abs_diff(j) {
@@ -1448,7 +1449,7 @@ fn label_table_and_rating_table_agree_on_the_same_data() {
     // Krippendorff's α does not.  krippendorff.alpha(reliability_data=R, level_of_measurement='nominal')
     // on the same 5 × 14 matrix (np.nan for the abstention) = 0.6386054421768708 = 751/1176.
     let t = synthetic_ds();
-    let rows: Vec<Vec<Option<Q>>> = t
+    let rows: Vec<Vec<Option<Rational>>> = t
         .rows()
         .iter()
         .map(|r| r.iter().map(|l| l.map(|l| qi(l as i64))).collect())

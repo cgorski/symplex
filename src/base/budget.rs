@@ -160,7 +160,7 @@ use crate::base::errors::SymplexError;
 ///
 /// The deadline is checked at every step (for the simplex: before the
 /// entering column is chosen), the step cap before the step is performed,
-/// and both are shared by the `i64 → i128 → 256-bit → BigInt` attempts of
+/// and both are shared by the `i64 → i128 → 256-bit → Integer` attempts of
 /// one solve: steps begun by an attempt that overflowed its cell type
 /// still count, and the deadline is absolute.  When it runs out,
 /// [`LpProblem::solve`](crate::linprog::LpProblem::solve) returns

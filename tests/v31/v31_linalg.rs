@@ -5,10 +5,10 @@
 
 use std::time::Duration;
 use symplex::decompositions::Qr;
-use symplex::num_complex::Complex64;
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::Complex64;
 
 fn p(ctx: &Context, s: &str) -> Ex {
     ctx.parse(s).unwrap_or_else(|e| panic!("{s}: {e}"))

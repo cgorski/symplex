@@ -44,9 +44,6 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
@@ -56,6 +53,7 @@ use crate::domains::ntheory::factorint_bounded;
 use super::common::invalid;
 use super::data::Q;
 use super::family::{Distribution, sign_of};
+use crate::num::Integer;
 
 /// The unit of an entropy: natural logarithms (nats, `scipy` default) or
 /// base-2 logarithms (bits, shannons).
@@ -102,7 +100,7 @@ pub enum Norm {
 /// `½ ln 2 + ¼ ln 4 + ¼ ln 4` is `3/2 · ln 2`.
 #[derive(Clone, Debug, Default)]
 struct LogSum {
-    terms: BTreeMap<BigInt, Q>,
+    terms: BTreeMap<Integer, Q>,
 }
 
 impl LogSum {
@@ -113,13 +111,13 @@ impl LogSum {
     }
 
     /// Add `c · ln n` for an integer `n > 0`, split over its prime factors.
-    fn add_int(&mut self, c: &Q, n: &BigInt) {
+    fn add_int(&mut self, c: &Q, n: &Integer) {
         if n.is_one() || c.is_zero() {
             return;
         }
         let (factors, cofactor) = factorint_bounded(n, 64);
         for (p, e) in factors {
-            *self.terms.entry(p).or_insert_with(Q::zero) += c * Q::from_integer(BigInt::from(e));
+            *self.terms.entry(p).or_insert_with(Q::zero) += c * Q::from(e);
         }
         if !cofactor.is_one() {
             *self.terms.entry(cofactor).or_insert_with(Q::zero) += c;
@@ -145,7 +143,7 @@ impl LogSum {
     }
 
     /// The non-zero terms.
-    fn nonzero(&self) -> impl Iterator<Item = (&BigInt, &Q)> {
+    fn nonzero(&self) -> impl Iterator<Item = (&Integer, &Q)> {
         self.terms.iter().filter(|(_, c)| !c.is_zero())
     }
 
@@ -154,7 +152,7 @@ impl LogSum {
     }
 
     /// `Some((q, c))` when the sum is a single term `c · ln q`.
-    fn single(&self) -> Option<(&BigInt, &Q)> {
+    fn single(&self) -> Option<(&Integer, &Q)> {
         let mut it = self.nonzero();
         let first = it.next()?;
         it.next().is_none().then_some(first)
@@ -164,7 +162,7 @@ impl LogSum {
     fn to_nats(&self, ctx: &Context) -> Ex {
         let mut acc = ctx.zero();
         for (base, coeff) in self.nonzero() {
-            acc += ctx.from_ratio(coeff.clone()) * ctx.from_bigint(base.clone()).ln();
+            acc += ctx.from_rational(coeff.clone()) * ctx.from_integer(base.clone()).ln();
         }
         acc
     }
@@ -172,14 +170,15 @@ impl LogSum {
     /// The sum in bits: `Σ c_q · log₂ q`, with `q = 2` folding to the
     /// rational `c₂` and every other prime kept as `c_q · ln q / ln 2`.
     fn to_bits(&self, ctx: &Context) -> Ex {
-        let two = BigInt::from(2);
+        let two = Integer::from(2);
         let ln2 = ctx.int(2).ln();
         let mut acc = ctx.zero();
         for (base, coeff) in self.nonzero() {
             if *base == two {
-                acc += ctx.from_ratio(coeff.clone());
+                acc += ctx.from_rational(coeff.clone());
             } else {
-                acc += ctx.from_ratio(coeff.clone()) * ctx.from_bigint(base.clone()).ln() / &ln2;
+                acc +=
+                    ctx.from_rational(coeff.clone()) * ctx.from_integer(base.clone()).ln() / &ln2;
             }
         }
         acc
@@ -214,7 +213,7 @@ fn ratio_of(ctx: &Context, num: &LogSum, den: &LogSum) -> Ex {
     if let (Some((qn, cn)), Some((qd, cd))) = (num.single(), den.single())
         && qn == qd
     {
-        return ctx.from_ratio(cn / cd);
+        return ctx.from_rational(cn / cd);
     }
     (num.to_nats(ctx) / den.to_nats(ctx)).simplify()
 }
@@ -226,7 +225,7 @@ fn geometric_ratio(ctx: &Context, num: &LogSum, a: &LogSum, b: &LogSum) -> Ex {
         && qn == qa
         && qa == qb
     {
-        return (ctx.from_ratio(cn.clone()) / ctx.from_ratio(ca * cb).sqrt()).simplify();
+        return (ctx.from_rational(cn.clone()) / ctx.from_rational(ca * cb).sqrt()).simplify();
     }
     (num.to_nats(ctx) / (a.to_nats(ctx) * b.to_nats(ctx)).sqrt()).simplify()
 }
@@ -367,7 +366,7 @@ pub fn perplexity(ctx: &Context, p: &[Q]) -> Result<Ex, SymplexError> {
     check_vector("perplexity", p, "p")?;
     let mut acc = ctx.one();
     for v in p.iter().filter(|v| v.is_positive()) {
-        let e = ctx.from_ratio(v.clone());
+        let e = ctx.from_rational(v.clone());
         acc *= e.pow(&(-&e));
     }
     Ok(acc.simplify())
@@ -504,7 +503,7 @@ pub fn cross_entropy(ctx: &Context, p: &[Q], q: &[Q], base: Base) -> Result<Ex, 
 pub fn js_divergence(ctx: &Context, p: &[Q], q: &[Q], base: Base) -> Result<Ex, SymplexError> {
     const OP: &str = "js_divergence";
     check_pair(OP, p, q)?;
-    let two = Q::from_integer(2.into());
+    let two = Q::from(2);
     let half = Q::one() / &two;
     let m: Vec<Q> = p.iter().zip(q).map(|(a, b)| (a + b) / &two).collect();
     let js = kl_sum(OP, p, &m, "JS divergence")?
@@ -524,7 +523,7 @@ pub fn total_variation(p: &[Q], q: &[Q]) -> Result<Q, SymplexError> {
         .iter()
         .zip(q)
         .fold(Q::zero(), |acc, (a, b)| acc + (a - b).abs());
-    Ok(sum / Q::from_integer(2.into()))
+    Ok(sum / Q::from(2))
 }
 
 /// The Bhattacharyya coefficient `BC(p, q) = Σ √(pᵢ qᵢ) ∈ [0, 1]`.
@@ -537,7 +536,7 @@ pub fn bhattacharyya_coefficient(ctx: &Context, p: &[Q], q: &[Q]) -> Result<Ex, 
     let mut acc = ctx.zero();
     for (a, b) in p.iter().zip(q) {
         if a.is_positive() && b.is_positive() {
-            acc += ctx.from_ratio(a * b).sqrt();
+            acc += ctx.from_rational(a * b).sqrt();
         }
     }
     Ok(acc.simplify())
@@ -586,7 +585,7 @@ pub fn hellinger(ctx: &Context, p: &[Q], q: &[Q]) -> Result<Ex, SymplexError> {
 ///
 /// let j = joint_from_counts(&[vec![usize::MAX, 1]])?;
 /// // Fraction(2**64 - 1, 2**64), Fraction(1, 2**64)
-/// assert_eq!(j[0][1], "1/18446744073709551616".parse().unwrap());
+/// assert_eq!(j[0][1].to_string(), "1/18446744073709551616");
 /// assert_eq!(&j[0][0] + &j[0][1], q(1, 1));
 /// # Ok::<(), symplex::prelude::SymplexError>(())
 /// ```
@@ -610,18 +609,14 @@ pub fn joint_from_counts(counts: &[Vec<usize>]) -> Result<Vec<Vec<Q>>, SymplexEr
     let total = counts
         .iter()
         .flatten()
-        .fold(BigInt::zero(), |acc, &n| acc + BigInt::from(n));
+        .fold(Integer::zero(), |acc, &n| acc + Integer::from(n));
     if total.is_zero() {
         return Err(invalid(OP, "the count table is all zeros"));
     }
-    let total = Q::from_integer(total);
+    let total = Q::from(total);
     Ok(counts
         .iter()
-        .map(|row| {
-            row.iter()
-                .map(|&n| Q::from_integer(n.into()) / &total)
-                .collect()
-        })
+        .map(|row| row.iter().map(|&n| Q::from(n) / &total).collect())
         .collect())
 }
 
@@ -792,7 +787,7 @@ pub fn normalized_mutual_information(
             "normalised mutual information is undefined: the normalising entropy is zero",
         ));
     }
-    let half = Q::one() / Q::from_integer(2.into());
+    let half = Q::one() / Q::from(2);
     Ok(match norm {
         Norm::Arithmetic => ratio_of(ctx, &i, &hx.clone().plus(&hy).scaled(&half)),
         Norm::Geometric => geometric_ratio(ctx, &i, &hx, &hy),

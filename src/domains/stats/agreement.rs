@@ -50,9 +50,6 @@
 //!   expected agreement 1, …) is undefined and reported as an
 //!   [`SymplexError::InvalidArgument`].
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use super::common::{
     check_confidence, chi_squared_sf_q, ex, ex_usize, invalid, norm_isf, q_to_f64, qi, qu,
 };
@@ -62,6 +59,7 @@ use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::domains::stats::data::{self, Q};
+use crate::num::Integer;
 
 fn sum(values: impl IntoIterator<Item = Q>) -> Q {
     values.into_iter().fold(Q::zero(), |acc, x| acc + x)
@@ -1143,25 +1141,25 @@ pub fn kendall_w(table: &RatingTable) -> Result<Q, SymplexError> {
         return Err(invalid(op, "needs at least two raters"));
     }
     let mut rank_sums = vec![Q::zero(); n];
-    let mut ties = BigInt::zero();
+    let mut ties = Integer::zero();
     for j in 0..m {
         let col: Vec<Q> = x.iter().map(|r| r[j].clone()).collect();
         for (i, r) in data::ranks(&col).into_iter().enumerate() {
             rank_sums[i] += r;
         }
         for t in data::tie_sizes(&col) {
-            let t = BigInt::from(t);
+            let t = Integer::from(t);
             ties += &t * &t * &t - &t;
         }
     }
     let mean = sum(rank_sums.iter().cloned()) / qu(n);
     let s = sum(rank_sums.iter().map(|r| square(&(r - &mean))));
-    let (nb, mb) = (BigInt::from(n), BigInt::from(m));
+    let (nb, mb) = (Integer::from(n), Integer::from(m));
     let denom = &mb * &mb * (&nb * &nb * &nb - &nb) - &mb * ties;
     if denom.is_zero() {
         return Err(invalid(op, "every rater ties all items, W is undefined"));
     }
-    Ok(qi(12) * s / Q::from_integer(denom))
+    Ok(qi(12) * s / Q::from(denom))
 }
 
 // ── κ inference, κ_max and Cochran's Q ───────────────────────────────

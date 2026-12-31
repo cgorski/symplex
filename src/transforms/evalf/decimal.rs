@@ -33,11 +33,9 @@
 //! [`evalf`]: super::evalf
 
 use astro_float::{BigFloat, Sign};
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
 
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 
 /// The exact value `±digits·10^exp` of a decimal number, kept unscaled (see
 /// the module documentation).  Normalized: no trailing zeros in the digits,
@@ -46,7 +44,7 @@ use crate::base::numeric::Q;
 pub(crate) struct Decimal {
     negative: bool,
     /// Positive without trailing zeros; 0 for the value 0.
-    digits: BigInt,
+    digits: Integer,
     exp: i64,
 }
 
@@ -55,7 +53,7 @@ impl Decimal {
     pub(crate) fn zero() -> Decimal {
         Decimal {
             negative: false,
-            digits: BigInt::zero(),
+            digits: Integer::zero(),
             exp: 0,
         }
     }
@@ -78,7 +76,7 @@ impl Decimal {
         if kept == 0 {
             return Some(Decimal::zero());
         }
-        let n = BigInt::from_radix_be(num_bigint::Sign::Plus, &rounded[..kept], 10)?;
+        let n = Integer::from_radix_be(&rounded[..kept], 10)?;
         let exp = i64::from(d.exponent)
             .checked_add(carry)?
             .checked_sub(i64::try_from(kept).ok()?)?;
@@ -130,7 +128,7 @@ impl Decimal {
         if digits.is_empty() {
             return Some(Decimal::zero());
         }
-        let n = BigInt::from_radix_be(num_bigint::Sign::Plus, &digits, 10)?;
+        let n = Integer::from_radix_be(&digits, 10)?;
         let exp = exp
             .checked_sub(i64::try_from(frac_part.len()).ok()?)?
             .checked_add(i64::try_from(zeros).ok()?)?;
@@ -167,9 +165,9 @@ impl Decimal {
     /// Called only for magnitudes at most one apart, where the exponents
     /// differ by at most the difference of the digit counts plus one, so the
     /// scale is small.
-    fn aligned(&self, other: &Decimal) -> Option<[BigInt; 2]> {
+    fn aligned(&self, other: &Decimal) -> Option<[Integer; 2]> {
         let shift = usize::try_from(self.exp.abs_diff(other.exp)).ok()?;
-        let scale = num_traits::pow(BigInt::from(10), shift);
+        let scale = Integer::from(10).pow_u64(shift as u64);
         Some(if self.exp >= other.exp {
             [&self.digits * scale, other.digits.clone()]
         } else {
@@ -187,7 +185,7 @@ impl Decimal {
         match self.aligned(other) {
             Some([a, b]) => {
                 let diff = (&a - &b).abs();
-                diff * num_traits::pow(BigInt::from(10), k) > a
+                diff * Integer::from(10).pow_u64(k as u64) > a
             }
             None => true,
         }
@@ -200,14 +198,11 @@ impl Decimal {
         if self.exp.unsigned_abs() > max_exp {
             return None;
         }
-        let pow = num_traits::pow(
-            BigInt::from(10),
-            usize::try_from(self.exp.unsigned_abs()).ok()?,
-        );
+        let pow = Integer::from(10).pow_u64(self.exp.unsigned_abs());
         let r = if self.exp >= 0 {
-            Ratio::from_integer(&self.digits * pow)
+            Rational::from(&self.digits * pow)
         } else {
-            Ratio::new(self.digits.clone(), pow)
+            Rational::from_parts(self.digits.clone(), pow)
         };
         Some(if self.negative { -r } else { r })
     }
@@ -218,7 +213,7 @@ mod tests {
     use super::*;
 
     fn r(p: i64, q: i64) -> Q {
-        Ratio::new(BigInt::from(p), BigInt::from(q))
+        Rational::from_parts(Integer::from(p), Integer::from(q))
     }
 
     fn lit(s: &str) -> Decimal {

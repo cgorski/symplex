@@ -25,15 +25,14 @@ use super::oracle_common;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use oracle_common::*;
 use serde_json::Value;
+use symplex::num::Rational;
 use symplex::optimize::{RootOpts, brent_root, poly_fit_exact};
 use symplex::poly_ex::Poly;
 use symplex::prelude::*;
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 const KNOWN_BUGS: &[KnownBug] = &[];
 
@@ -453,7 +452,7 @@ fn poly_eval_exact_rational_points() {
                 Ok(w) => w,
                 Err(e) => return Status::SkippedOracle(e),
             };
-            let exs: Vec<Ex> = vals.iter().map(|q| ctx.from_ratio(q.clone())).collect();
+            let exs: Vec<Ex> = vals.iter().map(|q| ctx.from_rational(q.clone())).collect();
             let refs: Vec<&Ex> = exs.iter().collect();
             match p.eval(&refs) {
                 Ok(v) => match v.as_rational() {
@@ -606,7 +605,7 @@ fn eval_exact(ctx: &Context, e: &Ex, subs: &ExactSubs) -> Option<Q> {
     let syms: Vec<Ex> = subs.iter().map(|(k, _)| ctx.symbol(k)).collect();
     let vals: Vec<Ex> = subs
         .iter()
-        .map(|(_, q)| ctx.from_ratio(q.clone()))
+        .map(|(_, q)| ctx.from_rational(q.clone()))
         .collect();
     let pairs: Vec<(&Ex, &Ex)> = syms.iter().zip(&vals).collect();
     e.subs_map(&pairs).eval().as_rational()
@@ -743,7 +742,7 @@ fn optimize_polyfit_exact_least_squares() {
         let x = ctx.symbol("x");
         let ex_pts: Vec<(Ex, Ex)> = pts
             .iter()
-            .map(|(px, py)| (ctx.from_ratio(px.clone()), ctx.from_ratio(py.clone())))
+            .map(|(px, py)| (ctx.from_rational(px.clone()), ctx.from_rational(py.clone())))
             .collect();
         let p = match Ex::poly_fit_points(ctx, &ex_pts, &x, degree) {
             Ok(p) => p,

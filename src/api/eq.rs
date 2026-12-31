@@ -12,7 +12,7 @@
 //! Applying an operation to both sides is written with the ordinary
 //! operators: `&eq + 1`, `&eq * &x`, `-&eq`, `&eq / 2.0`.  The right-hand
 //! operand may be any [`ToEx`] value (integers, `f64` — converted
-//! exactly — `BigInt`, `Ratio`, `Ex`, `&Ex`).  Two equations can also be
+//! exactly — `Integer`, `Ratio`, `Ex`, `&Ex`).  Two equations can also be
 //! combined side-by-side: `&eq1 + &eq2` is `lhs1 + lhs2 = rhs1 + rhs2`.
 //!
 //! ```

@@ -32,15 +32,12 @@
 //! point hits exactly.
 
 use astro_float::{BigFloat, RoundingMode};
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 
 use crate::base::numeric::{bigint_to_bigfloat, ratio_to_bigfloat};
 
 use crate::base::interval::{Interval, IntervalKind};
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 use crate::poly::Poly;
 use crate::poly::zpoly::{integer_scaled, powers, z_primitive};
 
@@ -53,7 +50,7 @@ pub(crate) struct SturmChain {
     p0: Poly,
     /// `p₀` multiplied by a positive integer so that every coefficient is
     /// an integer (ascending degree): the same sign at every point.
-    int_p0: Vec<BigInt>,
+    int_p0: Vec<Integer>,
     /// `int_p0` rounded to [`FILTER_PREC`] bits: the floating-point filter
     /// of [`sign_at`](Self::sign_at).
     float_p0: Vec<BigFloat>,
@@ -141,7 +138,7 @@ impl SturmChain {
                 after_lo: 0,
             });
         }
-        let reflected: Vec<BigInt> = q
+        let reflected: Vec<Integer> = q
             .iter()
             .enumerate()
             .map(|(i, c)| if i % 2 == 1 { -c } else { c.clone() })
@@ -198,12 +195,12 @@ impl SturmChain {
 
     /// The sign of `p₀′` at `x`, exactly.
     fn derivative_sign_at(&self, x: &Q) -> i8 {
-        let d: Vec<BigInt> = self
+        let d: Vec<Integer> = self
             .int_p0
             .iter()
             .enumerate()
             .skip(1)
-            .map(|(i, c)| c * BigInt::from(i))
+            .map(|(i, c)| c * Integer::from(i))
             .collect();
         let (a, b) = numer_denom(x);
         let b_pows = powers(&b, d.len().saturating_sub(1));
@@ -300,7 +297,7 @@ impl SturmChain {
 
     /// Count real roots in the half-open interval `(a, b]` (`0` when
     /// `a ≥ b`).
-    pub fn count_roots_in(&self, a: &Ratio<BigInt>, b: &Ratio<BigInt>) -> usize {
+    pub fn count_roots_in(&self, a: &Rational, b: &Rational) -> usize {
         if a >= b {
             return 0;
         }
@@ -320,7 +317,7 @@ impl SturmChain {
         // that the output comes out sorted left to right.  Each entry
         // carries the index range of the roots in its cell; the isolating
         // cells of `locs` narrow as the bisection points fall into them.
-        let two = Ratio::from_integer(BigInt::from(2));
+        let two = Rational::from(2);
         let mut locs = self.roots.clone();
         let first = self.count_at_most_narrowing(&mut locs, a);
         let end = self.count_at_most_narrowing(&mut locs, b).max(first);
@@ -380,7 +377,7 @@ impl SturmChain {
         if self.p0.degree().unwrap_or(0) == 0 {
             return vec![];
         }
-        let bound = cauchy_bound(&self.p0) + Ratio::from_integer(BigInt::from(1));
+        let bound = cauchy_bound(&self.p0) + Rational::from(1);
         let neg_bound = -bound.clone();
         let depth = self.isolation_depth(&bound);
         let raw = self.isolate_roots_in(&neg_bound, &bound, depth);
@@ -408,7 +405,7 @@ impl SturmChain {
             return 0;
         }
         let n = p.len().saturating_sub(1) as f64;
-        let log2_int = |x: &BigInt| x.bits() as f64;
+        let log2_int = |x: &Integer| x.bits() as f64;
         let max_coeff = p.iter().map(log2_int).fold(0.0, f64::max);
         let norm = max_coeff + 0.5 * (n + 1.0).log2();
         let sep_bits = (n + 2.0) / 2.0 * n.max(1.0).log2() + (n - 1.0).max(0.0) * norm;
@@ -432,7 +429,7 @@ impl SturmChain {
     /// again `(lo, hi]` — or the closed singleton [`Interval::point`] `[r, r]`
     /// when a bisection point lands exactly on the root.
     pub fn refine_interval(&self, iv: &Interval<Q>, max_width: &Q) -> Interval<Q> {
-        let two = Ratio::from_integer(BigInt::from(2));
+        let two = Rational::from(2);
         let mut lo = iv.lower.clone();
         let mut hi = iv.upper.clone();
         let mut kind = iv.kind;
@@ -474,7 +471,7 @@ impl SturmChain {
     }
 
     /// Count distinct real roots in the **closed** interval `[a, b]`.
-    pub fn count_roots_in_closed(&self, a: &Ratio<BigInt>, b: &Ratio<BigInt>) -> usize {
+    pub fn count_roots_in_closed(&self, a: &Rational, b: &Rational) -> usize {
         if a > b {
             return 0;
         }
@@ -521,7 +518,7 @@ struct Cell {
 /// Taylor shift of 16,600-bit coefficients (0.3 s per isolation, called
 /// four times by one sign query).  The roots found, hence every count and
 /// every interval the queries return, are the same.
-fn positive_roots(q: &[BigInt], exact: &mut Vec<RootLoc>, reflect: bool) -> Vec<(Q, Q)> {
+fn positive_roots(q: &[Integer], exact: &mut Vec<RootLoc>, reflect: bool) -> Vec<(Q, Q)> {
     let mut cells: Vec<(Q, Q)> = Vec::new();
     let n = q.len().saturating_sub(1);
     if n == 0 {
@@ -532,7 +529,7 @@ fn positive_roots(q: &[BigInt], exact: &mut Vec<RootLoc>, reflect: bool) -> Vec<
     match sign_variations_at_most_2(q.iter()) {
         0 => return cells,
         1 => {
-            let hi = dyadic(&BigInt::one(), e, 0);
+            let hi = dyadic(&Integer::one(), e, 0);
             cells.push(if reflect {
                 (-hi, Q::zero())
             } else {
@@ -561,7 +558,7 @@ fn positive_roots(q: &[BigInt], exact: &mut Vec<RootLoc>, reflect: bool) -> Vec<
 /// (`s(x)` a positive multiple of `q(lo + width·x)`, with any root at an
 /// end of the piece divided out).
 struct Piece {
-    s: Vec<BigInt>,
+    s: Vec<Integer>,
     lo: Q,
     width: Q,
     /// `Some(b)` for the dyadic piece `(0, 2^b)`.
@@ -571,10 +568,10 @@ struct Piece {
 }
 
 /// The [`Piece`] `(2^a, 2^b)`, or `(0, 2^b)` for `lo_exp = None`.
-fn piece_polynomial(q: &[BigInt], lo_exp: Option<i64>, hi_exp: i64) -> Piece {
+fn piece_polynomial(q: &[Integer], lo_exp: Option<i64>, hi_exp: i64) -> Piece {
     let n = q.len() - 1;
     // `q(2^t x)` with integer coefficients.
-    let scaled = |t: i64| -> Vec<BigInt> {
+    let scaled = |t: i64| -> Vec<Integer> {
         if t >= 0 {
             let t = t.unsigned_abs();
             q.iter()
@@ -589,15 +586,15 @@ fn piece_polynomial(q: &[BigInt], lo_exp: Option<i64>, hi_exp: i64) -> Piece {
                 .collect()
         }
     };
-    let pow2 = |t: i64| dyadic(&BigInt::one(), t, 0);
+    let pow2 = |t: i64| dyadic(&Integer::one(), t, 0);
     let (mut s, lo, width) = match lo_exp {
         None => (scaled(hi_exp), Q::zero(), pow2(hi_exp)),
         Some(a) => {
             // q(2^a(1 + D·x)), D = 2^{b−a} − 1.
             let mut s = scaled(a);
             taylor_shift_1(&mut s);
-            let d = (BigInt::one() << (hi_exp - a).unsigned_abs()) - 1;
-            let mut dp = BigInt::one();
+            let d = (Integer::one() << (hi_exp - a).unsigned_abs()) - 1;
+            let mut dp = Integer::one();
             for c in s.iter_mut().skip(1) {
                 dp *= &d;
                 *c *= &dp;
@@ -607,11 +604,11 @@ fn piece_polynomial(q: &[BigInt], lo_exp: Option<i64>, hi_exp: i64) -> Piece {
         }
     };
     let mut root_at_lo = false;
-    if lo_exp.is_some() && s.first().is_some_and(Zero::is_zero) {
+    if lo_exp.is_some() && s.first().is_some_and(Integer::is_zero) {
         s.remove(0);
         root_at_lo = true;
     }
-    if s.iter().sum::<BigInt>().is_zero() {
+    if s.iter().sum::<Integer>().is_zero() {
         s = div_by_x_minus_1(&s);
     }
     strip_power_of_two(&mut s);
@@ -629,14 +626,14 @@ fn piece_polynomial(q: &[BigInt], lo_exp: Option<i64>, hi_exp: i64) -> Piece {
 /// `reflect` is set).
 fn bisect_piece(piece: &Piece, exact: &mut Vec<RootLoc>, reflect: bool, cells: &mut Vec<(Q, Q)>) {
     // The point `lo + width·c/2^k`.
-    let point = |c: &BigInt, k: u64| -> Q {
+    let point = |c: &Integer, k: u64| -> Q {
         use crate::poly::modgcd::{rat_add, rat_mul};
         match piece.dyadic_exp {
             Some(b) => dyadic(c, b, k),
             None => rat_add(&piece.lo, &rat_mul(&piece.width, &dyadic(c, 0, k))),
         }
     };
-    let emit = |c: &BigInt, k: u64, cells: &mut Vec<(Q, Q)>| {
+    let emit = |c: &Integer, k: u64, cells: &mut Vec<(Q, Q)>| {
         let lo = point(c, k);
         let hi = point(&(c + 1), k);
         if reflect {
@@ -648,7 +645,7 @@ fn bisect_piece(piece: &Piece, exact: &mut Vec<RootLoc>, reflect: bool, cells: &
     if piece.s.len() < 2 {
         return;
     }
-    let mut stack: Vec<(Vec<BigInt>, BigInt, u64)> = vec![(piece.s.clone(), BigInt::zero(), 0)];
+    let mut stack: Vec<(Vec<Integer>, Integer, u64)> = vec![(piece.s.clone(), Integer::zero(), 0)];
     while let Some((s, c, k)) = stack.pop() {
         match descartes_bound(&s) {
             0 => {}
@@ -656,10 +653,10 @@ fn bisect_piece(piece: &Piece, exact: &mut Vec<RootLoc>, reflect: bool, cells: &
             _ => {
                 // Left half: `2^m s(x/2)`; right half: its Taylor shift.
                 let m = s.len() - 1;
-                let mut left: Vec<BigInt> =
+                let mut left: Vec<Integer> =
                     s.iter().enumerate().map(|(i, a)| a << (m - i)).collect();
-                let c2: BigInt = &c << 1u32;
-                let at_mid: BigInt = left.iter().sum();
+                let c2: Integer = &c << 1u32;
+                let at_mid: Integer = left.iter().sum();
                 if at_mid.is_zero() {
                     let r = point(&(&c2 + 1), k + 1);
                     exact.push(RootLoc::Exact(if reflect { -r } else { r }));
@@ -684,7 +681,7 @@ fn bisect_piece(piece: &Piece, exact: &mut Vec<RootLoc>, reflect: bool, cells: &
 /// the points `(i, bits(qᵢ))` (the Newton polygon: the roots of a hull
 /// segment have moduli within a factor polynomial in `n` of `2^m`).  Only
 /// the cost depends on these estimates: every piece is searched exactly.
-fn magnitude_pieces(q: &[BigInt], e: i64) -> Vec<(Option<i64>, i64)> {
+fn magnitude_pieces(q: &[Integer], e: i64) -> Vec<(Option<i64>, i64)> {
     let whole = vec![(None, e)];
     let n = q.len().saturating_sub(1);
     let delta = 2 * n as i64 + 4;
@@ -745,7 +742,7 @@ fn magnitude_pieces(q: &[BigInt], e: i64) -> Vec<(Option<i64>, i64)> {
 /// modulus `< 2^e`: Fujiwara's bound `|z| ≤ 2·maxₖ |a_{n−k}/a_n|^{1/k}`, each
 /// ratio bounded by `2^{bits(a_{n−k}) − bits(a_n) + 1}` and each `k`-th root
 /// rounded up to a power of two.
-fn root_bound_exp(q: &[BigInt]) -> i64 {
+fn root_bound_exp(q: &[Integer]) -> i64 {
     let n = q.len() - 1;
     let bn = i64::try_from(q[n].bits()).unwrap_or(i64::MAX / 4);
     let mut best: Option<i64> = None;
@@ -764,13 +761,13 @@ fn root_bound_exp(q: &[BigInt]) -> i64 {
 }
 
 /// `c · 2^{e−k}` as a rational.
-fn dyadic(c: &BigInt, e: i64, k: u64) -> Q {
+fn dyadic(c: &Integer, e: i64, k: u64) -> Q {
     let k = i64::try_from(k).unwrap_or(i64::MAX / 4);
     let sh = e - k;
     if sh >= 0 {
-        Ratio::from_integer(c << sh.unsigned_abs())
+        Rational::from(c << sh.unsigned_abs())
     } else {
-        Ratio::new(c.clone(), BigInt::one() << sh.unsigned_abs())
+        Rational::from_parts(c.clone(), Integer::one() << sh.unsigned_abs())
     }
 }
 
@@ -779,15 +776,15 @@ fn dyadic(c: &BigInt, e: i64, k: u64) -> Q {
 /// to know is 0, 1 or more).  The Taylor shift runs in place on the
 /// reversed coefficients; after its `i`-th pass the coefficient of `xⁱ` is
 /// final, so the count stops as soon as it reaches 2.
-fn descartes_bound(s: &[BigInt]) -> u8 {
+fn descartes_bound(s: &[Integer]) -> u8 {
     let m = s.len().saturating_sub(1);
     if m == 0 {
         return 0;
     }
-    let mut a: Vec<BigInt> = s.iter().rev().cloned().collect();
+    let mut a: Vec<Integer> = s.iter().rev().cloned().collect();
     let mut variations = 0u8;
     let mut last = 0i8;
-    let mut see = |x: &BigInt, variations: &mut u8| {
+    let mut see = |x: &Integer, variations: &mut u8| {
         let sg = sign_of(x);
         if sg != 0 {
             if last != 0 && sg != last {
@@ -812,7 +809,7 @@ fn descartes_bound(s: &[BigInt]) -> u8 {
 
 /// The sign variations of a coefficient sequence (zeros skipped), capped
 /// at 2.
-fn sign_variations_at_most_2<'a>(coeffs: impl Iterator<Item = &'a BigInt>) -> u8 {
+fn sign_variations_at_most_2<'a>(coeffs: impl Iterator<Item = &'a Integer>) -> u8 {
     let mut variations = 0u8;
     let mut last = 0i8;
     for c in coeffs {
@@ -831,7 +828,7 @@ fn sign_variations_at_most_2<'a>(coeffs: impl Iterator<Item = &'a BigInt>) -> u8
 }
 
 /// `a(x + 1)` in place (ascending coefficients).
-fn taylor_shift_1(a: &mut [BigInt]) {
+fn taylor_shift_1(a: &mut [Integer]) {
     let m = a.len().saturating_sub(1);
     for i in 0..m {
         for j in (i..m).rev() {
@@ -842,12 +839,12 @@ fn taylor_shift_1(a: &mut [BigInt]) {
 }
 
 /// `a / (x − 1)` for `a(1) = 0` (synthetic division; ascending).
-fn div_by_x_minus_1(a: &[BigInt]) -> Vec<BigInt> {
+fn div_by_x_minus_1(a: &[Integer]) -> Vec<Integer> {
     let m = a.len().saturating_sub(1);
     if m == 0 {
         return Vec::new();
     }
-    let mut b = vec![BigInt::zero(); m];
+    let mut b = vec![Integer::zero(); m];
     b[m - 1] = a[m].clone();
     for i in (1..m).rev() {
         b[i - 1] = &a[i] + &b[i];
@@ -856,8 +853,8 @@ fn div_by_x_minus_1(a: &[BigInt]) -> Vec<BigInt> {
 }
 
 /// Divide out the largest power of two dividing every coefficient.
-fn strip_power_of_two(s: &mut [BigInt]) {
-    if let Some(t) = s.iter().filter_map(BigInt::trailing_zeros).min()
+fn strip_power_of_two(s: &mut [Integer]) {
+    if let Some(t) = s.iter().filter_map(Integer::trailing_zeros).min()
         && t > 0
     {
         for c in s.iter_mut() {
@@ -866,12 +863,8 @@ fn strip_power_of_two(s: &mut [BigInt]) {
     }
 }
 
-fn sign_of(x: &BigInt) -> i8 {
-    match x.sign() {
-        num_bigint::Sign::Plus => 1,
-        num_bigint::Sign::Minus => -1,
-        num_bigint::Sign::NoSign => 0,
-    }
+fn sign_of(x: &Integer) -> i8 {
+    x.cmp_zero() as i8
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -886,7 +879,7 @@ fn sign_of(x: &BigInt) -> i8 {
 /// would reduce to a common factor of the same positive degree modulo
 /// `m`.  `false` means "not certified" (then the caller computes the
 /// square-free part exactly).
-fn certified_square_free(ip: &[BigInt]) -> bool {
+fn certified_square_free(ip: &[Integer]) -> bool {
     let n = match ip.iter().rposition(|c| !c.is_zero()) {
         Some(n) => n,
         None => return false,
@@ -895,7 +888,7 @@ fn certified_square_free(ip: &[BigInt]) -> bool {
         return true;
     }
     SQUARE_FREE_PRIMES.iter().any(|&m| {
-        let mb = BigInt::from(m);
+        let mb = Integer::from(m);
         let f: Vec<u64> = ip[..=n]
             .iter()
             .map(|c| c.mod_floor(&mb).to_u64().unwrap_or(0))
@@ -971,7 +964,7 @@ fn coprime_mod(mut a: Vec<u64>, mut b: Vec<u64>, m: u64) -> bool {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// `x = a / b` with `b > 0`.
-fn numer_denom(x: &Ratio<BigInt>) -> (BigInt, BigInt) {
+fn numer_denom(x: &Rational) -> (Integer, Integer) {
     if x.denom().is_negative() {
         (-x.numer(), -x.denom())
     } else {
@@ -983,7 +976,7 @@ fn numer_denom(x: &Ratio<BigInt>) -> (BigInt, BigInt) {
 /// the sign of `b^n · c(a/b) = Σ cᵢ aⁱ b^{n−i}`, by Horner's rule in `ℤ`.
 /// `b_pows[j] = b^j` are precomputed powers (any missing power is computed
 /// on the spot).
-fn int_sign_at(c: &[BigInt], a: &BigInt, b: &BigInt, b_pows: &[BigInt]) -> i8 {
+fn int_sign_at(c: &[Integer], a: &Integer, b: &Integer, b_pows: &[Integer]) -> i8 {
     let Some((lead, rest)) = c.split_last() else {
         return 0;
     };
@@ -1037,8 +1030,8 @@ fn float_sign(c: &[BigFloat], x: &BigFloat) -> Option<i8> {
 
 /// Cauchy root bound: every root `z` of `p` satisfies
 /// `|z| ≤ 1 + maxᵢ |aᵢ / aₙ|`.
-pub(crate) fn cauchy_bound(p: &Poly) -> Ratio<BigInt> {
-    let one = Ratio::from_integer(BigInt::from(1));
+pub(crate) fn cauchy_bound(p: &Poly) -> Rational {
+    let one = Rational::from(1);
     let Some(n) = p.degree() else {
         return one;
     };
@@ -1048,7 +1041,7 @@ pub(crate) fn cauchy_bound(p: &Poly) -> Ratio<BigInt> {
     // max |aᵢ/aₙ| = (max |aᵢ|)/|aₙ|: one division (with Lehmer's gcd)
     // instead of one reduced fraction per coefficient (binary gcds).
     let lc = p.coeff(n).abs();
-    let mut max = Ratio::from_integer(BigInt::from(0));
+    let mut max = Rational::from(0);
     for i in 0..n {
         let a = p.coeff(i).abs();
         if a > max {
@@ -1077,16 +1070,13 @@ fn leading_sign(p: &Poly) -> i8 {
 mod tests {
     use super::*;
     use crate::poly::zpoly::{pseudo_rem_pos, z_sturm_sequence};
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
-    use num_traits::ToPrimitive;
 
-    fn r(n: i64) -> Ratio<BigInt> {
-        Ratio::from_integer(BigInt::from(n))
+    fn r(n: i64) -> Rational {
+        Rational::from(n)
     }
 
     fn q(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     // ── The Sturm-chain implementation of 0.30, the reference ───────────────────────────
@@ -1096,7 +1086,7 @@ mod tests {
     /// the bisections of 0.30 verbatim.
     struct SturmReference {
         p0: Poly,
-        chain: Vec<Vec<BigInt>>,
+        chain: Vec<Vec<Integer>>,
     }
 
     impl SturmReference {
@@ -1307,7 +1297,7 @@ mod tests {
             state ^= state << 17;
             (state % 19) as i64 - 9
         };
-        let mut coeffs: Vec<Ratio<BigInt>> = (0..=degree).map(|_| r(next())).collect();
+        let mut coeffs: Vec<Rational> = (0..=degree).map(|_| r(next())).collect();
         if coeffs[degree].is_zero() {
             coeffs[degree] = r(1);
         }
@@ -1330,17 +1320,17 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let coeffs: Vec<Ratio<BigInt>> = (0..=degree)
+        let coeffs: Vec<Rational> = (0..=degree)
             .map(|_| {
-                let mut c = BigInt::from(0);
+                let mut c = Integer::from(0);
                 for _ in 0..bits.div_ceil(64) {
-                    c = (c << 64) + BigInt::from(word());
+                    c = (c << 64) + Integer::from(word());
                 }
                 c >>= (64 * bits.div_ceil(64) - bits) as usize;
                 if word() % 2 == 0 {
                     c = -c;
                 }
-                Ratio::from_integer(c)
+                Rational::from(c)
             })
             .collect();
         Poly::from_coeffs(coeffs)
@@ -1390,11 +1380,11 @@ mod tests {
         checks += assert_same_as_sturm(&p2, "double root");
         // Clustered roots 2^-30 apart, and huge next to tiny.
         let a = q(1_000_003, 999);
-        let eps = Ratio::new(BigInt::from(1), BigInt::from(1) << 30);
+        let eps = Rational::from_parts(Integer::from(1), Integer::from(1) << 30);
         let cl = &(&linear(&a) * &linear(&(&a + &eps))) * &linear(&(&a - &eps));
         checks += assert_same_as_sturm(&(&cl + &Poly::from_coeffs(vec![q(1, 1 << 20)])), "cluster");
-        let big = Ratio::from_integer(BigInt::from(10).pow(18) + BigInt::from(7));
-        let tiny = Ratio::new(BigInt::from(3), BigInt::from(10).pow(18));
+        let big = Rational::from(Integer::from(10).pow(18) + Integer::from(7));
+        let tiny = Rational::from_parts(Integer::from(3), Integer::from(10).pow(18));
         let ht = &(&linear(&big) * &linear(&tiny)) * &(&linear(&-tiny.clone()) * &linear(&r(2)));
         checks += assert_same_as_sturm(&ht, "huge and tiny");
         // Mignotte: x^n - 2(ax - 1)^2 has two roots within ~a^{-(n+2)/2}.
@@ -1411,8 +1401,8 @@ mod tests {
             let den = big_random_poly(seed + 90, 7, 100);
             let coeffs: Vec<Q> = (0..=7)
                 .map(|i| {
-                    let d = den.coeff(i).numer().abs() + BigInt::from(1);
-                    Ratio::new(num.coeff(i).numer().clone(), d)
+                    let d = den.coeff(i).numer().abs() + Integer::from(1);
+                    Rational::from_parts(num.coeff(i).numer().clone(), d)
                 })
                 .collect();
             checks += assert_same_as_sturm(&Poly::from_coeffs(coeffs), &format!("rat {seed}"));
@@ -1515,7 +1505,10 @@ mod tests {
             assert!(!certified_square_free(&integer_scaled(sq.coeffs())));
         }
         assert!(!certified_square_free(&[]));
-        assert!(certified_square_free(&[BigInt::from(3), BigInt::from(-7)]));
+        assert!(certified_square_free(&[
+            Integer::from(3),
+            Integer::from(-7)
+        ]));
     }
 
     /// `count_real_roots` of a degree-40 polynomial with 41 random 30-digit
@@ -1534,13 +1527,13 @@ mod tests {
                 let d = (state % 10) as u8;
                 s.push(char::from(b'0' + if i == 0 { d % 9 + 1 } else { d }));
             }
-            s.parse::<BigInt>().unwrap_or_default()
+            s.parse::<Integer>().unwrap_or_default()
         };
         let coeffs: Vec<Q> = (0..=40)
             .map(|i| {
                 let n = digits(30);
                 let d = digits(30);
-                Ratio::new(if i % 3 == 1 { -n } else { n }, d)
+                Rational::from_parts(if i % 3 == 1 { -n } else { n }, d)
             })
             .collect();
         let p = Poly::from_coeffs(coeffs);
@@ -1577,7 +1570,7 @@ mod tests {
         for j in k..=n {
             let mut c = r(1);
             for i in 0..j {
-                c *= Ratio::new(BigInt::from(n - i), BigInt::from(i + 1));
+                c *= Rational::from_parts(Integer::from(n - i), Integer::from(i + 1));
             }
             let mut term = Poly::from_coeffs(vec![c]);
             for _ in 0..j {
@@ -1588,7 +1581,10 @@ mod tests {
             }
             acc = &acc + &term;
         }
-        &acc - &Poly::from_coeffs(vec![Ratio::new(BigInt::from(1), BigInt::from(denom))])
+        &acc - &Poly::from_coeffs(vec![Rational::from_parts(
+            Integer::from(1),
+            Integer::from(denom),
+        )])
     }
 
     /// Isolating and refining the roots of the degree-40 tail polynomial
@@ -1603,7 +1599,7 @@ mod tests {
         let chain = SturmChain::new(&f);
         let ivs = chain.isolate_all_real_roots();
         assert_eq!(ivs.len(), 2, "{ivs:?}");
-        let width = Ratio::new(BigInt::from(1), BigInt::from(1024));
+        let width = Rational::from_parts(Integer::from(1), Integer::from(1024));
         let refined: Vec<Interval<Q>> = ivs
             .iter()
             .map(|iv| chain.refine_interval(iv, &width))
@@ -1619,8 +1615,8 @@ mod tests {
         }
         // The root in (0, 1) is the 2.5% Clopper–Pearson lower bound for
         // 12 successes in 40 trials: 0.16562720439… (scipy.stats.beta.ppf).
-        let lo = refined[1].lower.to_f64().unwrap_or(f64::NAN);
-        let hi = refined[1].upper.to_f64().unwrap_or(f64::NAN);
+        let lo = refined[1].lower.to_f64();
+        let hi = refined[1].upper.to_f64();
         assert!(
             lo <= 0.1656272043932356 && 0.1656272043932356 <= hi,
             "[{lo}, {hi}]"
@@ -1633,8 +1629,8 @@ mod tests {
     /// the same roots, counts and intervals as the Sturm reference.
     #[test]
     fn spread_root_magnitudes_match_sturm() {
-        let ten = |k: u32| Ratio::from_integer(BigInt::from(10).pow(k));
-        let two = |k: u32| Ratio::from_integer(BigInt::from(2).pow(k));
+        let ten = |k: u32| Rational::from(Integer::from(10).pow(k));
+        let two = |k: u32| Rational::from(Integer::from(2).pow(k));
         let lin = |a: Q, b: Q| Poly::from_coeffs(vec![-a, b]);
         let factors = [
             lin(-ten(90), r(1)),
@@ -1659,7 +1655,7 @@ mod tests {
     /// magnitude pieces.
     #[test]
     fn huge_coefficient_quartic_isolates_quickly() {
-        let big = |k: u32, c: i64| Ratio::from_integer(BigInt::from(7).pow(k) + BigInt::from(c));
+        let big = |k: u32, c: i64| Rational::from(Integer::from(7).pow(k) + Integer::from(c));
         // x⁴ − a x³ + b x² − c x + d with a, b, c, d ≈ 7^5900 (5,000 digits).
         let p = Poly::from_coeffs(vec![
             big(5900, 5),
@@ -1685,11 +1681,11 @@ mod tests {
     #[test]
     fn filtered_signs_are_exact_at_zeros() {
         // (x − 1/2)(x + 3)(8x − 5)(x² − 2)·(big coefficients)
-        let big = BigInt::from(10).pow(60) + BigInt::from(7);
+        let big = Integer::from(10).pow(60) + Integer::from(7);
         let lin = |a: i64, b: i64| Poly::from_coeffs(vec![r(-a), r(b)]);
         let p = &(&(&lin(1, 2) * &lin(-3, 1)) * &lin(5, 8))
             * &Poly::from_coeffs(vec![r(-2), r(0), r(1)]);
-        let p = p.scale(&Ratio::from_integer(big));
+        let p = p.scale(&Rational::from(big));
         let chain = SturmChain::new(&p);
         for x in [q(1, 2), r(-3), q(5, 8), r(0), q(1, 3)] {
             let v = p.eval(&x);
@@ -1721,12 +1717,12 @@ mod tests {
         let mut p = Poly::from_coeffs(vec![r(1)]);
         let mut roots: Vec<Q> = Vec::new();
         for _ in 0..20 {
-            let a = BigInt::from(next(10_000_000_000)) * BigInt::from(10_000_000_000u64)
-                + BigInt::from(next(10_000_000_000));
+            let a = Integer::from(next(10_000_000_000)) * Integer::from(10_000_000_000u64)
+                + Integer::from(next(10_000_000_000));
             let a = if next(2) == 0 { -a } else { a };
-            let b = BigInt::from(next(10_000_000_000) + 1);
-            roots.push(Ratio::new(a.clone(), b.clone()));
-            p = &p * &Poly::from_coeffs(vec![Ratio::from_integer(-a), Ratio::from_integer(b)]);
+            let b = Integer::from(next(10_000_000_000) + 1);
+            roots.push(Rational::from_parts(a.clone(), b.clone()));
+            p = &p * &Poly::from_coeffs(vec![Rational::from(-a), Rational::from(b)]);
         }
         roots.sort();
         roots.dedup();
@@ -1734,7 +1730,7 @@ mod tests {
         assert_eq!(chain.count_real_roots(), roots.len());
         let ivs = chain.isolate_all_real_roots();
         assert_eq!(ivs.len(), roots.len());
-        let width = Ratio::new(BigInt::from(1), BigInt::from(1024));
+        let width = Rational::from_parts(Integer::from(1), Integer::from(1024));
         for (iv, root) in ivs.iter().zip(&roots) {
             let fine = chain.refine_interval(iv, &width);
             assert!(&fine.upper - &fine.lower <= width, "{fine:?}");
@@ -1772,7 +1768,7 @@ mod tests {
                 "seed {seed}"
             );
         }
-        let half = Ratio::new(BigInt::from(1), BigInt::from(2));
+        let half = Rational::from_parts(Integer::from(1), Integer::from(2));
         let p = Poly::from_coeffs(vec![half.clone(), r(3), half, r(1)]);
         let p2 = &p * &p;
         assert_eq!(SturmChain::new(&p2).p0, euclid_square_free_part(&p2));

@@ -1,8 +1,8 @@
 # Exact Linear Programming
 
-`symplex::linprog` solves linear programs over **ℚ**: a two-phase dense simplex whose data and answers are `Ratio<BigInt>` and whose tableau is kept in integers (see [Performance](#performance)). Pivots follow Dantzig's rule; after twelve consecutive degenerate steps Bland's rule takes over until the next improving step, so it cannot cycle. Optima, shadow prices and infeasibility certificates are exact — there are no tolerances and no "numerically infeasible" verdicts. That is what makes it useful as the engine behind certificate searches (Farkas lemmas, Positivstellensatz-style combinations, Carathéodory decompositions), where a floating-point solver can only say "probably".
+`symplex::linprog` solves linear programs over **ℚ**: a two-phase dense simplex whose data and answers are `Rational` and whose tableau is kept in integers (see [Performance](#performance)). Pivots follow Dantzig's rule; after twelve consecutive degenerate steps Bland's rule takes over until the next improving step, so it cannot cycle. Optima, shadow prices and infeasibility certificates are exact — there are no tolerances and no "numerically infeasible" verdicts. That is what makes it useful as the engine behind certificate searches (Farkas lemmas, Positivstellensatz-style combinations, Carathéodory decompositions), where a floating-point solver can only say "probably".
 
-The module works on plain `Vec<Q>` data (`Q = Ratio<BigInt>`), with two small constructors: `qi(n)` for an integer and `q(n, d)` for `n/d`. `LpSolution::x_ex(&ctx)` converts an optimum back into `Ex` rationals, and [`linprog_matrix`](#matrix-input-linprog_matrix) accepts `Matrix` data directly.
+The module works on plain `Vec<Q>` data (`Q = Rational`), with two small constructors: `qi(n)` for an integer and `q(n, d)` for `n/d`. `LpSolution::x_ex(&ctx)` converts an optimum back into `Ex` rationals, and [`linprog_matrix`](#matrix-input-linprog_matrix) accepts `Matrix` data directly.
 
 ## The builder
 
@@ -10,10 +10,11 @@ The module works on plain `Vec<Q>` data (`Q = Ratio<BigInt>`), with two small co
 
 ```rust
 use symplex::prelude::*;
-use symplex::linprog::{LpProblem, Q, qi};
+use symplex::linprog::{LpProblem, qi};
+use symplex::num::Rational;
 
-/// `Ratio<BigInt>` displays as `3/2`, but `{:?}` on a `Vec<Q>` is verbose — format by hand.
-fn show(v: &[Q]) -> String {
+/// A `Rational` displays as `3/2`; a `Vec` of them has no `Display`.
+fn show(v: &[Rational]) -> String {
     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -71,8 +72,9 @@ fn main() {
 
 ```rust
 # use symplex::Bounds;
-# use symplex::linprog::{LpProblem, Q, qi};
-# fn show(v: &[Q]) -> String {
+# use symplex::linprog::{LpProblem, qi};
+# use symplex::num::Rational;
+# fn show(v: &[Rational]) -> String {
 #     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 # }
 // min x − y  s.t.  x + y ≤ 3,  −2 ≤ x,  0 ≤ y ≤ 1
@@ -106,9 +108,10 @@ When the status is `Optimal`, `duals` holds one **shadow price** `yᵢ` per cons
 All of these are identities you can check with exact arithmetic:
 
 ```rust
-use symplex::linprog::{LpProblem, Q, qi};
+use symplex::linprog::{LpProblem, qi};
+use symplex::num::Rational;
 
-fn show(v: &[Q]) -> String {
+fn show(v: &[Rational]) -> String {
     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -126,12 +129,12 @@ fn main() {
     let sol = p.solve().unwrap();
 
     // Strong duality under x ≥ 0: cᵀx* = yᵀb.
-    let ytb: Q = rows.iter().zip(&sol.duals).map(|((_, b), y)| b * y).sum();
+    let ytb: Rational = rows.iter().zip(&sol.duals).map(|((_, b), y)| b * y).sum();
     println!("cᵀx* = {}   yᵀb = {ytb}", sol.objective.clone().unwrap());   // cᵀx* = 21   yᵀb = 21
 
     // Complementary slackness: only binding rows have a non-zero price.
     for (i, (row, b)) in rows.iter().enumerate() {
-        let slack: Q = row.iter().zip(&sol.x).map(|(a, x)| a * x).sum::<Q>() - b;
+        let slack: Rational = row.iter().zip(&sol.x).map(|(a, x)| a * x).sum::<Rational>() - b;
         println!("row {i}: a·x* − b = {slack:>4},  y = {:>3},  y·slack = {}",
             sol.duals[i], &slack * &sol.duals[i]);
     }
@@ -177,7 +180,6 @@ Under the default bounds `x ≥ 0` the infima are all `0`, so the certificate re
 
 ```rust
 use symplex::linprog::{LpProblem, LpStatus, qi};
-use num_traits::Signed;
 
 fn main() {
     // x + y ≤ 1  and  x + y ≥ 2  cannot both hold.
@@ -204,9 +206,10 @@ In words: adding the first row to `−1` times the second gives `0 ≤ −1`. Th
 `feasible_nonneg(&a_eq, &b_eq)` answers "is there an `x ≥ 0` with `A·x = b`?" — `Ok(Some(x))` with a witness, or `Ok(None)`. It is the query behind most certificate searches and is exact even when the data have denominators like `1/3` and `1/7`.
 
 ```rust
-use symplex::linprog::{Q, feasible_nonneg, q, qi};
+use symplex::linprog::{feasible_nonneg, q, qi};
+use symplex::num::Rational;
 
-fn show(v: &[Q]) -> String {
+fn show(v: &[Rational]) -> String {
     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -218,7 +221,7 @@ fn main() {
         Some(mu) => {
             println!("μ = {}", show(&mu));                               // μ = (0, 7/3, 5/3)
             for (row, rhs) in a.iter().zip(&b) {
-                let lhs: Q = row.iter().zip(&mu).map(|(c, m)| c * m).sum();
+                let lhs: Rational = row.iter().zip(&mu).map(|(c, m)| c * m).sum();
                 assert_eq!(&lhs, rhs);
             }
             println!("A·μ = b exactly");
@@ -233,7 +236,7 @@ fn main() {
     // Columns are the generators, so build the rows by transposing.
     let cols = [[qi(1), qi(0), qi(1)], [qi(0), qi(1), qi(1)], [qi(1), qi(1), qi(0)]];
     let target = [qi(2), qi(3), qi(3)];
-    let rows: Vec<Vec<Q>> = (0..3).map(|i| cols.iter().map(|c| c[i].clone()).collect()).collect();
+    let rows: Vec<Vec<Rational>> = (0..3).map(|i| cols.iter().map(|c| c[i].clone()).collect()).collect();
     println!("{:?}", feasible_nonneg(&rows, &target).unwrap().map(|v| show(&v)));   // Some("(1, 2, 1)")
 }
 ```
@@ -241,9 +244,10 @@ fn main() {
 Note the orientation: `feasible_nonneg` takes **rows** of `A`. When your generators are naturally columns — a list of vectors, or polynomials laid out by `Poly::coefficient_matrix` — use `nonneg_combination(&vectors, &target)` instead, which asks the cone-membership question directly. Both have a certified form: `feasible_nonneg_certified` and `nonneg_combination` return a `Feasibility`, whose `Infeasible { farkas }` variant carries the separating vector `y` (`y·vⱼ ≥ 0` for every generator, `y·target < 0`), so there is no need to re-pose the system as an `LpProblem` to obtain the proof of impossibility.
 
 ```rust
-use symplex::linprog::{Feasibility, Q, nonneg_combination, qi};
+use symplex::linprog::{Feasibility, nonneg_combination, qi};
+use symplex::num::Rational;
 
-fn show(v: &[Q]) -> String {
+fn show(v: &[Rational]) -> String {
     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -267,8 +271,9 @@ fn main() {
 `linprog(c, a_ub, b_ub, a_eq, b_eq, bounds)` minimises `cᵀx` subject to `A_ub·x ≤ b_ub`, `A_eq·x = b_eq` and per-variable bounds (a `&[Bounds<Q>]`, one per variable; empty means `x ≥ 0`). Constraints are numbered `≤` rows first, then `=` rows — that is the order of `duals` and `farkas`.
 
 ```rust
-# use symplex::linprog::{Q, linprog, qi};
-# fn show(v: &[Q]) -> String {
+# use symplex::linprog::{linprog, qi};
+# use symplex::num::Rational;
+# fn show(v: &[Rational]) -> String {
 #     format!("({})", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 # }
 // min −x − y   s.t.  x + 2y ≤ 4,  3x + y ≤ 6,  x, y ≥ 0
@@ -348,7 +353,7 @@ Cut *scoring* — hundreds of candidate planes per tree node, each needing the v
 
 ## Performance
 
-The tableau uses **integer pivoting**: each constraint row is scaled once to clear its denominators, and every pivot then follows Bareiss's fraction-free rule, so all entries stay integers sharing one common denominator (the current pivot, `±det B`). Nothing in the inner loop computes a gcd; the ratio test and every sign test are integer comparisons. Results are identical to the rational tableau — same pivots, same optimum, same duals — because the same Dantzig/Bland choices are made on the same rational values, only represented differently. The integers live in `i64` cells first; the first value that does not fit restarts the solve on `i128`, then on 256-bit, then on `BigInt` cells, with the same pivot path in every width.
+The tableau uses **integer pivoting**: each constraint row is scaled once to clear its denominators, and every pivot then follows Bareiss's fraction-free rule, so all entries stay integers sharing one common denominator (the current pivot, `±det B`). Nothing in the inner loop computes a gcd; the ratio test and every sign test are integer comparisons. Results are identical to the rational tableau — same pivots, same optimum, same duals — because the same Dantzig/Bland choices are made on the same rational values, only represented differently. The integers live in `i64` cells first; the first value that does not fit restarts the solve on `i128`, then on 256-bit, then on `Integer` cells, with the same pivot path in every width.
 
 Each pivot is `O(m·n)` integer operations. For a sense of scale, the random dense instances of `benches/exact_matrix.rs` (`cargo bench --bench exact_matrix -- linprog`) took 0.08 ms for 10 rows × 25 variables, 2.8 ms for 20 × 50 and 73 ms for 40 × 100 in a release build on the x86-64 machine this page was last checked on; the growth is steep because the integers grow with the problem. Beyond a few hundred rows, or when the data are floating-point measurements to begin with, an exact solver is still the wrong tool — the numerical routines in [Numerical Optimisation](./numerical-optimization.md) or an external LP library are. The pivot count is capped at `10 000 + 50·(m + n)`; exceeding it is reported as `ComputationFailed`, though Bland's rule makes that a theoretical rather than a practical concern.
 

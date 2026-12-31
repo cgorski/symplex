@@ -39,6 +39,7 @@ use serde_json::Value;
 use symplex::prelude::*;
 
 use crate::perf_assert::{cpu_time, scaled};
+use symplex::num::Integer;
 
 pub const TOLERANCE: f64 = 1e-6;
 /// Wall-clock budget per fixture before `SYMPLEX_TEST_TIME_SCALE` (each
@@ -692,7 +693,7 @@ pub fn compare_complex_multisets(got: Vec<Complex64>, want: Vec<Complex64>, tol:
 }
 
 /// Read a big integer from a decimal string.
-pub fn bigint(s: &str) -> num_bigint::BigInt {
-    s.parse::<num_bigint::BigInt>()
+pub fn bigint(s: &str) -> Integer {
+    s.parse::<Integer>()
         .unwrap_or_else(|e| panic!("bad integer {s:?}: {e}"))
 }

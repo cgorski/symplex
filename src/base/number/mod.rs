@@ -2,18 +2,14 @@
 //! integer; [`Rational`], a fraction of two of them in lowest terms;
 //! [`Decimal`], an exact decimal number; [`Complex64`], a pair of `f64`.
 //!
-//! They exist so that no type of another crate has to stand in a signature:
-//! the integers and fractions of the library are `num_bigint::BigInt` and
-//! `num_rational::Ratio<BigInt>`, both of crates still at version 0.4.
+//! They are the numbers of the whole crate, so that no type of another crate
+//! has to stand in a signature.  Until 0.65 those were `num_bigint::BigInt`
+//! and `num_rational::Ratio<BigInt>`, of crates still at version 0.4.
 //! [`Integer`] wraps the same big-integer backend privately and forwards to
 //! it.  [`Rational`] is code of this crate: two `Integer`s and the
-//! gcd-saving sums and products of the hot paths (`numeric::q_add`,
-//! `q_mul`), behind the operators.  [`Decimal`] is the public form of
+//! gcd-saving sums and products of the hot paths (`base/numeric.rs`), behind the operators.  [`Decimal`] is the public form of
 //! `evalf`'s internal decimal.  Everything is property-tested against the
 //! types it replaces (`tests/proptests/proptest_number_types.rs`).
-//!
-//! **Status (0.61, package N1):** the types are complete; nothing else in
-//! the crate uses them yet (package N2 converts it).
 //!
 //! # What is the same as the old types, and what is not
 //!
@@ -23,7 +19,9 @@
 //! | representation of a rational | lowest terms, positive denominator, unless built with `new_raw` | always: no unchecked public constructor |
 //! | `Hash` of a rational | the partial quotients of the continued fraction (equal for unreduced forms) | the two parts; equal values still hash alike, the hash *values* differ |
 //! | zero denominator | `Ratio::new(1, 0)` panics | [`Rational::new`] returns `Err` |
-//! | reciprocal, negative power of zero | panic | [`Rational::recip`], [`Rational::pow`] return `None` |
+//! | reciprocal, negative power of zero | panic | [`Rational::recip`], [`Rational::checked_pow`] return `None`; [`Rational::pow`] takes a `u32` |
+//! | roots | `sqrt`, `nth_root` panic where there is none | [`Integer::sqrt`], [`Integer::nth_root`] return `None` |
+//! | `==`, `<` with a primitive integer, or between the two | not there | by value: `n == 3`, `0 < q`, `q == n` |
 //! | division by zero with `/` | panics inside the foreign crate | panics in the backend's integer division |
 //! | `floor`, `ceil`, `round`, `trunc` | a `Ratio` with denominator 1 | an [`Integer`] |
 //! | `to_integer` | truncates | `Some` only for an integer; [`Rational::trunc`] truncates |
@@ -40,8 +38,11 @@
 //! whose four parts fit an `i64` run in `i128` arithmetic with word gcds
 //! and never enter the backend.
 
+mod compare;
 mod complex64;
+mod complex_functions;
 mod decimal;
+mod gcd;
 mod integer;
 mod ops;
 mod rational;

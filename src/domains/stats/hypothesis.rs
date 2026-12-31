@@ -8,7 +8,7 @@
 //! [`super::estimation`]; descriptive measures of association in
 //! [`super::data`]; analysis of variance in [`super::anova`].
 //!
-//! The tests take exact observations ([`Q`], `Ratio<BigInt>`, see
+//! The tests take exact observations ([`Q`], `Rational`, see
 //! [`super::data`]) and follow one principle: **exact where possible,
 //! honest where not**.
 //!
@@ -61,9 +61,6 @@
 use std::cmp::Ordering;
 use std::f64::consts::LN_10;
 
-use num_bigint::BigInt;
-use num_traits::{One, Pow, Signed, ToPrimitive, Zero};
-
 use super::common::{
     check_alpha, check_confidence, check_finite, check_sample, check_unit_open, chi_squared_sf,
     chi_squared_sf_q, ex, invalid, norm_cdf, norm_isf, norm_sf, q_to_f64, qi, qu,
@@ -85,12 +82,12 @@ use crate::output::codegen::numeric_rt::lgamma;
 // Small helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn factorial_big(n: usize) -> BigInt {
-    (1..=n).fold(BigInt::one(), |acc, k| acc * BigInt::from(k))
+fn factorial_big(n: usize) -> Integer {
+    (1..=n).fold(Integer::one(), |acc, k| acc * Integer::from(k))
 }
 
-fn sum_big(v: &[BigInt]) -> BigInt {
-    v.iter().fold(BigInt::zero(), |acc, x| acc + x)
+fn sum_big(v: &[Integer]) -> Integer {
+    v.iter().fold(Integer::zero(), |acc, x| acc + x)
 }
 
 fn square(x: &Q) -> Q {
@@ -248,22 +245,22 @@ fn rational_decimal(q: &Q, digits: u32) -> Option<String> {
         return None;
     }
     let (num, den) = (q.numer(), q.denom());
-    let ten = BigInt::from(10);
+    let ten = Integer::from(10);
     // A lower bound on k = ⌈−log₁₀ q⌉ from the bit lengths (q > 2^(bn − bd − 1)),
     // then up to the first k with q·10^k ≥ 1.
     let gap = den.bits().saturating_sub(num.bits() + 1);
     let mut k = ((gap as f64) * std::f64::consts::LOG10_2).floor() as u64;
     k = k.saturating_sub(1);
-    let mut scaled = num * Pow::pow(&ten, k);
+    let mut scaled = num * ten.pow_u64(k);
     while scaled < *den {
         scaled *= &ten;
         k += 1;
     }
-    let top = Pow::pow(&ten, digits - 1);
-    let (mut kept, rest) = num_integer::Integer::div_rem(&(scaled * &top), den);
+    let top = ten.pow(digits - 1);
+    let (mut kept, rest) = (scaled * &top).div_rem(den);
     match (rest * 2u32).cmp(den) {
         Ordering::Greater => kept += 1u32,
-        Ordering::Equal if num_integer::Integer::is_odd(&kept) => kept += 1u32,
+        Ordering::Equal if kept.is_odd() => kept += 1u32,
         _ => {}
     }
     let mut exponent = -i64::try_from(k).ok()?;
@@ -327,12 +324,12 @@ fn p_value_f64_of(p: &Ex) -> Result<f64, SymplexError> {
 /// with `q·2ˢ ∈ (½, 2)`, so neither underflows.
 fn ln_of_rational(q: &Q) -> f64 {
     let (num, den) = (q.numer(), q.denom());
-    if *q > Q::new_raw(BigInt::one(), BigInt::from(2)) {
-        return q_to_f64(&Q::new_raw(num - den, den.clone())).ln_1p();
+    if *q > Q::new_raw_reduced(Integer::one(), Integer::from(2)) {
+        return q_to_f64(&Q::new_raw_reduced(num - den, den.clone())).ln_1p();
     }
     let shift = den.bits().saturating_sub(num.bits());
-    let scaled = Q::new_raw(num << shift, den.clone());
-    q_to_f64(&scaled).ln() - shift as f64 * std::f64::consts::LN_2
+    // (Not reduced: only its value is read.)
+    Q::quotient_to_f64(&(num << shift), den).ln() - shift as f64 * std::f64::consts::LN_2
 }
 
 /// `log10 p = ln p / ln 10`, with `ln p` from [`p_value_ln_of`].
@@ -386,6 +383,7 @@ macro_rules! p_value_accessors {
         }
     };
 }
+use crate::num::{Integer, Rational};
 pub(crate) use p_value_accessors;
 
 /// The outcome of a test: an exact statistic, an exact p-value expression
@@ -680,10 +678,10 @@ fn zero_variance(op: &'static str, reason: &str) -> SymplexError {
 /// one by one: `binomial_test(0, 5000, ½)` took minutes.)
 struct BinomialExact {
     n: usize,
-    a: BigInt,
-    b: BigInt,
-    c: BigInt,
-    total: BigInt,
+    a: Integer,
+    b: Integer,
+    c: Integer,
+    total: Integer,
 }
 
 impl BinomialExact {
@@ -692,7 +690,7 @@ impl BinomialExact {
         let a = p0.numer().clone();
         let c = p0.denom().clone();
         let b = &c - &a;
-        let total = Pow::pow(&c, n);
+        let total = c.pow_u64(n as u64);
         Self { n, a, b, c, total }
     }
 
@@ -700,29 +698,29 @@ impl BinomialExact {
     /// `gcd(sum, c)` is divided out until none is left — a remainder by the
     /// small `c` per step, where [`Q::new`]'s full `gcd` of two
     /// `n log₂ c`-bit integers took seconds at `n = 20 000`.
-    fn ratio(&self, sum: BigInt) -> Q {
+    fn ratio(&self, sum: Integer) -> Q {
         if sum.is_zero() {
             return Q::zero();
         }
         let (mut sum, mut total) = (sum, self.total.clone());
         loop {
-            let g = num_integer::Integer::gcd(&(&sum % &self.c), &self.c);
-            let g = num_integer::Integer::gcd(&(&total % &g), &g);
+            let g = (&sum % &self.c).gcd(&self.c);
+            let g = (&total % &g).gcd(&g);
             if g.is_one() {
                 break;
             }
             sum /= &g;
             total /= &g;
         }
-        Q::new_raw(sum, total)
+        Q::new_raw_reduced(sum, total)
     }
 
     /// `Σ_{i ≤ upto} w(i)` and, with `stop_at`, `w(stop_at)`: the weights
     /// up to `max(upto, stop_at)`.
-    fn walk(&self, upto: Option<usize>, stop_at: Option<usize>) -> (BigInt, BigInt) {
+    fn walk(&self, upto: Option<usize>, stop_at: Option<usize>) -> (Integer, Integer) {
         let last = upto.max(stop_at).unwrap_or(0).min(self.n);
-        let mut sum = BigInt::zero();
-        let mut at = BigInt::zero();
+        let mut sum = Integer::zero();
+        let mut at = Integer::zero();
         if self.b.is_zero() {
             // p₀ = 1: all the mass (cⁿ = 1) sits at n.
             if upto == Some(self.n) {
@@ -733,7 +731,7 @@ impl BinomialExact {
             }
             return (sum, at);
         }
-        let mut w = Pow::pow(&self.b, self.n);
+        let mut w = self.b.pow_u64(self.n as u64);
         for i in 0..=last {
             if upto.is_some_and(|u| i <= u) {
                 sum += &w;
@@ -742,29 +740,29 @@ impl BinomialExact {
                 at = w.clone();
             }
             if i < last {
-                w = w * BigInt::from(self.n - i) * &self.a / (BigInt::from(i + 1) * &self.b);
+                w = w * Integer::from(self.n - i) * &self.a / (Integer::from(i + 1) * &self.b);
             }
         }
         (sum, at)
     }
 
     /// `Σ_{i : w(i) ≤ bound} w(i)`, one full pass.
-    fn sum_at_most(&self, bound: &BigInt) -> BigInt {
+    fn sum_at_most(&self, bound: &Integer) -> Integer {
         if self.b.is_zero() {
             return if self.total <= *bound {
                 self.total.clone()
             } else {
-                BigInt::zero()
+                Integer::zero()
             };
         }
-        let mut sum = BigInt::zero();
-        let mut w = Pow::pow(&self.b, self.n);
+        let mut sum = Integer::zero();
+        let mut w = self.b.pow_u64(self.n as u64);
         for i in 0..=self.n {
             if w <= *bound {
                 sum += &w;
             }
             if i < self.n {
-                w = w * BigInt::from(self.n - i) * &self.a / (BigInt::from(i + 1) * &self.b);
+                w = w * Integer::from(self.n - i) * &self.a / (Integer::from(i + 1) * &self.b);
             }
         }
         sum
@@ -805,7 +803,7 @@ impl BinomialExact {
 /// is exact.  They rarely differ, but then visibly: for `k = 198, n = 950,
 /// p₀ = ¼`, `P(X = 278)` exceeds `P(X = 198)` by a relative `2.97·10⁻⁸`, so
 /// symplex gives `p = 0.0027180105491057661`, scipy `0.0030516140249515723`
-/// (which includes `x = 278`).  Cost: one pass of `BigInt` additions over
+/// (which includes `x = 278`).  Cost: one pass of `Integer` additions over
 /// the `n + 1` outcomes, whose weights have about `n·log₂ c` bits for `p₀ =
 /// a/c`, so it grows as `n²`: milliseconds at `n = 5000`, about two
 /// seconds (debug build) at `n = 20 000` with `p₀ = 3/20`.
@@ -859,8 +857,8 @@ pub fn binomial_test(
 /// thousand times faster than adding reduced `Q`s at 2 000 points.
 struct HypergeomExact {
     lo: usize,
-    weights: Vec<BigInt>,
-    total: BigInt,
+    weights: Vec<Integer>,
+    total: Integer,
 }
 
 impl HypergeomExact {
@@ -869,27 +867,27 @@ impl HypergeomExact {
     fn new(n1: usize, n2: usize, n: usize) -> Self {
         let lo = n.saturating_sub(n2);
         let hi = n.min(n1);
-        let total = data::binomial_q(n1 + n2, n).to_integer();
-        let mut w = (data::binomial_q(n1, lo) * data::binomial_q(n2, n - lo)).to_integer();
+        let total = data::binomial_q(n1 + n2, n).trunc();
+        let mut w = (data::binomial_q(n1, lo) * data::binomial_q(n2, n - lo)).trunc();
         let mut weights = Vec::with_capacity(hi - lo + 1);
         for x in lo..hi {
             weights.push(w.clone());
-            w = w * BigInt::from(n1 - x) * BigInt::from(n - x)
-                / (BigInt::from(x + 1) * BigInt::from(n2 + x + 1 - n));
+            w = w * Integer::from(n1 - x) * Integer::from(n - x)
+                / (Integer::from(x + 1) * Integer::from(n2 + x + 1 - n));
         }
         weights.push(w);
         Self { lo, weights, total }
     }
 
     /// `P(X ∈ {x : keep(x − lo, w(x))})`, an exact rational.
-    fn mass_where(&self, keep: impl Fn(usize, &BigInt) -> bool) -> Q {
+    fn mass_where(&self, keep: impl Fn(usize, &Integer) -> bool) -> Q {
         let sum = self
             .weights
             .iter()
             .enumerate()
             .filter(|(i, w)| keep(*i, w))
-            .fold(BigInt::zero(), |acc, (_, w)| acc + w);
-        Q::new(sum, self.total.clone())
+            .fold(Integer::zero(), |acc, (_, w)| acc + w);
+        Q::from_parts(sum, self.total.clone())
     }
 
     /// `P(X ≤ a)`, `P(X ≥ a)`, or the two-sided total mass of the outcomes
@@ -908,7 +906,7 @@ impl HypergeomExact {
 }
 
 /// Support size (number of possible values of the top-left cell given the
-/// margins) above which [`fisher_exact`] leaves the exact `BigInt`
+/// margins) above which [`fisher_exact`] leaves the exact `Integer`
 /// enumeration for its numeric route.
 pub const FISHER_EXACT_NUMERIC_THRESHOLD: usize = 2_000;
 
@@ -1311,7 +1309,7 @@ fn numeric_p_value(ctx: &Context, p: NumericP) -> Result<Ex, SymplexError> {
 ///
 /// **Exact below the threshold, numeric above.**  While the support of
 /// `a` has at most [`FISHER_EXACT_NUMERIC_THRESHOLD`] (2 000) points the
-/// p-value is an exact rational from `BigInt` binomials.  Above it — cells
+/// p-value is an exact rational from `Integer` binomials.  Above it — cells
 /// in the `10⁴`–`10¹¹` range — the p-value is numeric: the pmf is walked
 /// from its mode with the exact ratio `f(x+1)/f(x)`, each tail summed
 /// outwards from its inner end, agreeing with scipy to `1e-9` relative or
@@ -1438,7 +1436,7 @@ pub fn mcnemar_test(
     }
     if exact {
         let k = b.min(c);
-        let half = Q::new(BigInt::one(), BigInt::from(2));
+        let half = Q::from_parts(Integer::one(), Integer::from(2));
         let p = (BinomialExact::new(n, &half).cdf(k) * qi(2)).min(Q::one());
         return Ok(result(
             ctx,
@@ -1499,7 +1497,7 @@ pub fn sign_test(
     if pos + neg == 0 {
         return Err(invalid(OP, "every observation equals the null median"));
     }
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     let inner = binomial_test(ctx, pos, pos + neg, &half, alt)?;
     let m = (qu(pos) - qu(neg)) / qi(2);
     Ok(TestResult {
@@ -1566,7 +1564,7 @@ fn check_table(op: &'static str, table: &[Vec<Q>]) -> Result<(usize, usize), Sym
     if table.iter().any(|row| row.len() != c) {
         return Err(invalid(op, "the table is not rectangular"));
     }
-    if table.iter().flatten().any(Signed::is_negative) {
+    if table.iter().flatten().any(Rational::is_negative) {
         return Err(invalid(op, "counts must be non-negative"));
     }
     Ok((r, c))
@@ -1598,7 +1596,7 @@ struct Expected {
 fn expected_of(op: &'static str, table: &[Vec<Q>]) -> Result<Expected, SymplexError> {
     check_table(op, table)?;
     let (rows, cols, total) = margins(table);
-    if rows.iter().any(Zero::is_zero) || cols.iter().any(Zero::is_zero) {
+    if rows.iter().any(Rational::is_zero) || cols.iter().any(Rational::is_zero) {
         return Err(invalid(
             op,
             "a row or a column of the table is empty, so an expected count is zero",
@@ -1815,7 +1813,7 @@ pub fn chi_square_independence(
     let expected = expected_of(OP, table)?.cells;
     let df = (r - 1) * (c - 1);
     let shift = if correction && df == 1 {
-        Q::new(BigInt::one(), BigInt::from(2))
+        Q::from_parts(Integer::one(), Integer::from(2))
     } else {
         Q::zero()
     };
@@ -1863,7 +1861,7 @@ pub fn chi_square_goodness_of_fit(
     if k < 2 {
         return Err(invalid(OP, "at least two categories are needed"));
     }
-    if observed.iter().any(Signed::is_negative) {
+    if observed.iter().any(Rational::is_negative) {
         return Err(invalid(OP, "observed counts must be non-negative"));
     }
     let expected: Vec<Q> = match expected {
@@ -2324,7 +2322,7 @@ pub fn t_test_one_sample(
 /// let r = t_test_two_sample(&ctx, &x, &y, false, Alternative::TwoSided)?;
 /// assert!((r.statistic_f64()? - -5.529_270_507_777_645).abs() < 1e-12);
 /// assert!((r.p_value_f64()? - 0.001_793_879_912_454_281_1).abs() < 1e-12);
-/// assert_eq!(r.df, Some(ctx.from_ratio(q(3_527_433_605, 624_240_481))));
+/// assert_eq!(r.df, Some(ctx.from_rational(q(3_527_433_605, 624_240_481))));
 /// // A single observation against a sample: scipy ttest_ind([5], [1, 2, 3])
 /// //   → statistic 2.598076211353316 (= 3√3/2), pvalue 0.12168993434632014
 /// let r = t_test_two_sample(&ctx, &from_i64(&[5]), &from_i64(&[1, 2, 3]), true, Alternative::TwoSided)?;
@@ -2369,7 +2367,7 @@ pub fn t_test_two_sample(
         }
         let df = qu(n1 + n2 - 2);
         let pooled = (ss1 + ss2) / &df;
-        let var = pooled * (qu(n1).recip() + qu(n2).recip());
+        let var = pooled * (qu(n1).inverse() + qu(n2).inverse());
         Ok(student_result(ctx, &df, &RootRatio { num, var }, alt))
     } else {
         let (v1, v2) = (
@@ -2524,7 +2522,7 @@ pub fn z_test_two_proportions(
     }
     let stat = RootRatio {
         num: qu(k1) / qu(n1) - qu(k2) / qu(n2),
-        var: &pooled * (Q::one() - &pooled) * (qu(n1).recip() + qu(n2).recip()),
+        var: &pooled * (Q::one() - &pooled) * (qu(n1).inverse() + qu(n2).inverse()),
     };
     Ok(normal_result(ctx, &stat, alt))
 }
@@ -2617,7 +2615,7 @@ pub fn pearson_t_statistic(ctx: &Context, x: &[Q], y: &[Q]) -> Result<Ex, Symple
 /// let y = from_i64(&[2, 1, 4, 3, 7, 8, 5, 6, 10, 9]);
 /// // scipy: pearsonr(x, y) → statistic 0.866666666666666 (= 13/15), pvalue 0.001173538180155
 /// let r = pearson_test(&ctx, &x, &y, Alternative::TwoSided)?;
-/// assert_eq!(r.statistic, ctx.from_ratio(q(13, 15)));
+/// assert_eq!(r.statistic, ctx.from_rational(q(13, 15)));
 /// assert_eq!(r.df, Some(ctx.int(8)));
 /// assert!((r.p_value_f64()? - 0.001_173_538_180_155).abs() < 1e-12);
 /// # Ok::<(), SymplexError>(())
@@ -2777,10 +2775,10 @@ fn pronic(n: usize) -> Q {
 /// arrangements of `m` and `n` distinct values: the coefficients of the
 /// Gaussian binomial `[m+n choose m]_q = Π_{i=1}^{m} (1 − q^{n+i})/(1 − q^i)`.
 /// `None` when `mn + 1` does not fit in `usize`.
-fn mann_whitney_frequencies(m: usize, n: usize) -> Option<Vec<BigInt>> {
+fn mann_whitney_frequencies(m: usize, n: usize) -> Option<Vec<Integer>> {
     let size = m.checked_mul(n)?.checked_add(1)?;
-    let mut c = vec![BigInt::zero(); size];
-    c[0] = BigInt::one();
+    let mut c = vec![Integer::zero(); size];
+    c[0] = Integer::one();
     for i in 1..=m {
         let shift = n + i;
         for t in (shift..size).rev() {
@@ -2798,10 +2796,10 @@ fn mann_whitney_frequencies(m: usize, n: usize) -> Option<Vec<BigInt>> {
 /// Frequencies of `T⁺ = s`, `s = 0..=n(n+1)/2`, over the `2ⁿ` equally likely
 /// sign patterns of the ranks `1..=n` (the number of subsets with sum `s`).
 /// `None` when `n(n+1)/2 + 1` does not fit in `usize`.
-fn signed_rank_frequencies(n: usize) -> Option<Vec<BigInt>> {
+fn signed_rank_frequencies(n: usize) -> Option<Vec<Integer>> {
     let size = n.checked_mul(n + 1)?.checked_div(2)?.checked_add(1)?;
-    let mut c = vec![BigInt::zero(); size];
-    c[0] = BigInt::one();
+    let mut c = vec![Integer::zero(); size];
+    c[0] = Integer::one();
     for k in 1..=n {
         for s in (k..size).rev() {
             let (lo, hi) = c.split_at_mut(s);
@@ -2862,12 +2860,12 @@ fn doubled_rank_groups(values: &[Q]) -> Vec<TieGroup> {
 }
 
 /// `C(t, c)` for `c = 0..=k`, exactly.
-fn binomial_row(t: usize, k: usize) -> Vec<BigInt> {
+fn binomial_row(t: usize, k: usize) -> Vec<Integer> {
     let mut row = Vec::with_capacity(k + 1);
-    let mut c = BigInt::one();
+    let mut c = Integer::one();
     row.push(c.clone());
     for i in 1..=k.min(t) {
-        c = c * BigInt::from(t + 1 - i) / BigInt::from(i);
+        c = c * Integer::from(t + 1 - i) / Integer::from(i);
         row.push(c.clone());
     }
     row
@@ -2890,7 +2888,7 @@ fn doubled_rank_table_size(groups: &[TieGroup]) -> Option<usize> {
 /// This is the exact conditional (permutation) distribution of the
 /// Mann–Whitney statistic given the ties (`U = R − m(m+1)/2`).  `None`
 /// beyond [`EXACT_TIES_MAX_WORK`] / [`EXACT_TIES_MAX_CELLS`].
-fn tied_rank_sum_frequencies(groups: &[TieGroup], m: usize) -> Option<Vec<BigInt>> {
+fn tied_rank_sum_frequencies(groups: &[TieGroup], m: usize) -> Option<Vec<Integer>> {
     let size = doubled_rank_table_size(groups)?;
     let cells = size.checked_mul(m.checked_add(1)?)?;
     let choices = groups.iter().map(|g| g.size.min(m)).sum::<usize>();
@@ -2898,8 +2896,8 @@ fn tied_rank_sum_frequencies(groups: &[TieGroup], m: usize) -> Option<Vec<BigInt
     if cells > EXACT_TIES_MAX_CELLS || work > EXACT_TIES_MAX_WORK {
         return None;
     }
-    let mut table = vec![vec![BigInt::zero(); size]; m + 1];
-    table[0][0] = BigInt::one();
+    let mut table = vec![vec![Integer::zero(); size]; m + 1];
+    table[0][0] = Integer::one();
     for &TieGroup {
         size: t,
         doubled_rank: r2,
@@ -2932,14 +2930,14 @@ fn tied_rank_sum_frequencies(groups: &[TieGroup], m: usize) -> Option<Vec<BigInt
 /// group's `t` tied ranks positive adds `c·2r` in `C(t, c)` ways.  The
 /// exact conditional distribution of the signed-rank statistic given the
 /// ties.  `None` beyond the budget.
-fn tied_signed_rank_frequencies(groups: &[TieGroup]) -> Option<Vec<BigInt>> {
+fn tied_signed_rank_frequencies(groups: &[TieGroup]) -> Option<Vec<Integer>> {
     let size = doubled_rank_table_size(groups)?;
     let n = groups.iter().map(|g| g.size).sum::<usize>();
     if size > EXACT_TIES_MAX_CELLS || n.checked_mul(size)? > EXACT_TIES_MAX_WORK {
         return None;
     }
-    let mut table = vec![BigInt::zero(); size];
-    table[0] = BigInt::one();
+    let mut table = vec![Integer::zero(); size];
+    table[0] = Integer::one();
     let mut reach = 0;
     for &TieGroup {
         size: t,
@@ -2951,7 +2949,7 @@ fn tied_signed_rank_frequencies(groups: &[TieGroup]) -> Option<Vec<BigInt>> {
         budget::check_call(t as u64 * reach as u64 / 128, "rank test").ok()?;
         // Descending `s`: `table[s − c·2r]` (`c ≥ 1`) is not yet updated.
         for s in (r2..=reach).rev() {
-            let mut add = BigInt::zero();
+            let mut add = Integer::zero();
             for c in 1..=t.min(s / r2) {
                 let from = &table[s - c * r2];
                 if !from.is_zero() {
@@ -2978,9 +2976,9 @@ fn exact_tail_p_value(le: Q, ge: Q, alt: Alternative) -> Q {
 
 /// Mahonian numbers `M(n, k)`, `k = 0..=cmax`: permutations of `n` with `k`
 /// inversions (Kendall, "Rank Correlation Methods", ch. 5).
-fn inversion_counts(n: usize, cmax: usize) -> Vec<BigInt> {
-    let mut c = vec![BigInt::zero(); cmax + 1];
-    c[0] = BigInt::one();
+fn inversion_counts(n: usize, cmax: usize) -> Vec<Integer> {
+    let mut c = vec![Integer::zero(); cmax + 1];
+    c[0] = Integer::one();
     for j in 2..=n {
         // In place: prefix sums S(k) = Σ_{t ≤ k} M(j − 1, t), then
         // M(j, k) = S(k) − S(k − j), descending so that S(k − j) is intact.
@@ -2997,17 +2995,17 @@ fn inversion_counts(n: usize, cmax: usize) -> Vec<BigInt> {
 }
 
 /// `Σ_{k ≤ upto} freq[k] / total`.
-fn cdf_of(freq: &[BigInt], total: &BigInt, upto: usize) -> Q {
+fn cdf_of(freq: &[Integer], total: &Integer, upto: usize) -> Q {
     let upto = upto.min(freq.len().saturating_sub(1));
-    Q::new(sum_big(&freq[..=upto]), total.clone())
+    Q::from_parts(sum_big(&freq[..=upto]), total.clone())
 }
 
 /// `Σ_{k ≥ from} freq[k] / total`.
-fn sf_of(freq: &[BigInt], total: &BigInt, from: usize) -> Q {
+fn sf_of(freq: &[Integer], total: &Integer, from: usize) -> Q {
     if from >= freq.len() {
         return Q::zero();
     }
-    Q::new(sum_big(&freq[from..]), total.clone())
+    Q::from_parts(sum_big(&freq[from..]), total.clone())
 }
 
 fn rank_statistic_to_index(op: &'static str, v: &Q) -> Result<usize, SymplexError> {
@@ -3017,7 +3015,7 @@ fn rank_statistic_to_index(op: &'static str, v: &Q) -> Result<usize, SymplexErro
             "the exact distribution needs an integer statistic",
         ));
     }
-    v.to_integer()
+    v.trunc()
         .to_usize()
         .ok_or_else(|| invalid(op, "the statistic is too large"))
 }
@@ -3026,7 +3024,7 @@ fn rank_statistic_to_index(op: &'static str, v: &Q) -> Result<usize, SymplexErro
 /// move `num` half a unit towards zero in the direction of the
 /// alternative (`sign(num)` two-sided, `+1` greater, `−1` less).
 fn continuity_shift(num: &Q, alt: Alternative) -> Q {
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     match alt {
         Alternative::Greater => num - half,
         Alternative::Less => num + half,
@@ -3211,7 +3209,7 @@ pub fn wilcoxon_signed_rank(
     if n == 0 {
         return Err(zero_variance(OP, "every difference is zero"));
     }
-    let abs: Vec<Q> = d.iter().map(Signed::abs).collect();
+    let abs: Vec<Q> = d.iter().map(Rational::abs).collect();
     let ranks = data::ranks(&abs);
     let (mut r_plus, mut r_minus) = (Q::zero(), Q::zero());
     for (v, r) in d.iter().zip(&ranks) {
@@ -3235,7 +3233,7 @@ pub fn wilcoxon_signed_rank(
                         .ok_or_else(|| exact_ties_too_large(OP))
                 })?;
                 let k = rank_statistic_to_index(OP, &(&r_plus * qi(2)))?;
-                let total = BigInt::one() << n;
+                let total = Integer::one() << n;
                 let (le, ge) = (cdf_of(&freq, &total, k), sf_of(&freq, &total, k));
                 return Ok(result(
                     ctx,
@@ -3247,7 +3245,7 @@ pub fn wilcoxon_signed_rank(
             }
             let k = rank_statistic_to_index(OP, &r_plus)?;
             let freq = signed_rank_frequencies(n).ok_or_else(|| exact_table_too_large(OP))?;
-            let total = BigInt::one() << n;
+            let total = Integer::one() << n;
             let (cdf, sf) = (cdf_of(&freq, &total, k), sf_of(&freq, &total, k));
             let p = match alt {
                 Alternative::Less => cdf,
@@ -3417,7 +3415,7 @@ pub fn friedman(ctx: &Context, blocks: &[Vec<Q>]) -> Result<TestResult, SymplexE
 /// let y = from_i64(&[2, 1, 4, 3, 7, 8, 5, 6]);
 /// // scipy: spearmanr(x, y) → statistic 0.7619047619047621 (= 16/21), pvalue 0.028004939153071815
 /// let r = spearman_test(&ctx, &x, &y, Alternative::TwoSided)?;
-/// assert_eq!(r.statistic, ctx.from_ratio(q(16, 21)));
+/// assert_eq!(r.statistic, ctx.from_rational(q(16, 21)));
 /// assert!((r.p_value_f64()? - 0.028_004_939_153_071_815).abs() < 1e-12);
 /// # Ok::<(), SymplexError>(())
 /// ```
@@ -3500,7 +3498,7 @@ pub fn spearman_test(
 /// let y = from_i64(&[2, 1, 4, 3, 7, 8, 5, 6]);
 /// // scipy: kendalltau(x, y, method='exact') → statistic 0.5714285714285714 (= 4/7), pvalue 0.06101190476190476 (= 41/672)
 /// let r = kendall_test(&ctx, &x, &y, Alternative::TwoSided, true)?;
-/// assert_eq!(r.statistic, ctx.from_ratio(q(4, 7)));
+/// assert_eq!(r.statistic, ctx.from_rational(q(4, 7)));
 /// assert_eq!(r.p_value_exact(), Some(q(41, 672)));
 /// # Ok::<(), SymplexError>(())
 /// ```
@@ -3583,8 +3581,8 @@ pub fn kendall_test(
     let cmin = c.min(tot - c);
     let freq = inversion_counts(n, cmin);
     let total = factorial_big(n);
-    let left = Q::new(sum_big(&freq), total.clone());
-    let at = Q::new(freq[cmin].clone(), total);
+    let left = Q::from_parts(sum_big(&freq), total.clone());
+    let at = Q::from_parts(freq[cmin].clone(), total);
     let p = match alt {
         Alternative::TwoSided => (left * qi(2)).min(Q::one()),
         Alternative::Greater | Alternative::Less => {

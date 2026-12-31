@@ -38,6 +38,8 @@ mod guide_exact_lp {}
 mod guide_integer_lattices {}
 #[doc = include_str!("../book/src/guide/matrices.md")]
 mod guide_matrices {}
+#[doc = include_str!("../book/src/guide/numbers.md")]
+mod guide_numbers {}
 #[doc = include_str!("../book/src/guide/number-theory.md")]
 mod guide_number_theory {}
 #[doc = include_str!("../book/src/guide/numerical-optimization.md")]

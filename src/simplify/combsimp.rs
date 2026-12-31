@@ -11,9 +11,7 @@ use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::ToPrimitive;
+use crate::num::Rational;
 use rustc_hash::FxHashMap;
 
 /// Apply combinatorial simplification rules bottom-up.
@@ -65,7 +63,7 @@ struct FactorialTerm {
 /// - `Pow(Factorial(n), -1) * Pow(Factorial(k), -1) * Factorial(m)`
 ///   where `n + k = m` → replace with `Binomial(m, n)`
 fn simplify_factorial_mul(arena: &mut Arena, original: ExprId, children: &[ExprId]) -> ExprId {
-    let neg_one = Ratio::from_integer(BigInt::from(-1));
+    let neg_one = Rational::from(-1);
 
     // Collect factorial terms that appear in the numerator and denominator.
     let mut numer_facts: Vec<FactorialTerm> = Vec::new();
@@ -147,7 +145,7 @@ fn simplify_factorial_mul(arena: &mut Arena, original: ExprId, children: &[ExprI
                 if !val.is_integer() {
                     continue;
                 }
-                let k: Option<i64> = val.to_integer().to_i64();
+                let k: Option<i64> = val.trunc().to_i64();
                 let k = match k {
                     Some(k) => k,
                     None => continue,

@@ -21,10 +21,6 @@ use std::cell::Cell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use super::generic::GenPoly;
@@ -35,8 +31,9 @@ use super::traits::{EuclideanDomain, Field, Ring};
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 type MPoly = MultiPoly<GrevLex>;
 
 /// Largest number of terms of any polynomial built from an expression.
@@ -46,15 +43,15 @@ const MAX_TERMS: usize = 20_000;
 const MAX_DEGREE: u32 = 400;
 
 fn qzero() -> Q {
-    <Q as Zero>::zero()
+    Q::zero()
 }
 
 fn qone() -> Q {
-    <Q as One>::one()
+    Q::one()
 }
 
-fn bigint_one() -> BigInt {
-    <BigInt as One>::one()
+fn bigint_one() -> Integer {
+    Integer::one()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -151,7 +148,7 @@ pub(crate) enum PFrac<P: ParamPolicy = Exact> {
 
 /// `a/g` for a divisor `g` of `a` (`None` if it does not divide).
 fn div_mp(a: &MPoly, g: &MPoly) -> Option<MPoly> {
-    if g.as_constant().is_some_and(|c| One::is_one(&c)) {
+    if g.as_constant().is_some_and(|c| c.is_one()) {
         return Some(a.clone());
     }
     a.div_exact(g)
@@ -191,15 +188,15 @@ impl<P: ParamPolicy> PFrac<P> {
         let (mut num, mut den) = (num, den);
         let (lcm, dz) = den.clear_denominators();
         let content = dz.integer_content();
-        let mut lambda = if Zero::is_zero(&content) {
-            Q::from_integer(lcm)
+        let mut lambda = if content.is_zero() {
+            Q::from(lcm)
         } else {
-            Q::new(lcm, content)
+            Q::from_parts(lcm, content)
         };
-        if den.leading_coeff().is_some_and(Signed::is_negative) {
+        if den.leading_coeff().is_some_and(Rational::is_negative) {
             lambda = -lambda;
         }
-        if !One::is_one(&lambda) {
+        if !lambda.is_one() {
             num = num.scale(&lambda);
             den = den.scale(&lambda);
         }
@@ -257,7 +254,7 @@ impl<P: ParamPolicy> PFrac<P> {
 
     /// `k·self` for a rational `k` (no gcd needed).
     pub(crate) fn scale_q(&self, k: &Q) -> Self {
-        if Zero::is_zero(k) {
+        if k.is_zero() {
             return PFrac::Const(qzero());
         }
         match self {
@@ -351,7 +348,7 @@ impl<P: ParamPolicy> Ring for PFrac<P> {
     /// polynomial normalises to zero and every loop ends.  The result is
     /// discarded at the next budget check.
     fn is_zero(&self) -> bool {
-        P::abandoned() || matches!(self, PFrac::Const(q) if Zero::is_zero(q))
+        P::abandoned() || matches!(self, PFrac::Const(q) if q.is_zero())
     }
 
     fn add(&self, rhs: &Self) -> Self {
@@ -397,8 +394,8 @@ impl<P: ParamPolicy> Field for PFrac<P> {
     /// The inverse; that of zero is zero (see [`Field::div`]).
     fn inv(&self) -> Self {
         match self {
-            PFrac::Const(q) if Zero::is_zero(q) => PFrac::Const(qzero()),
-            PFrac::Const(q) => PFrac::Const(q.recip()),
+            PFrac::Const(q) if q.is_zero() => PFrac::Const(qzero()),
+            PFrac::Const(q) => PFrac::Const(q.inverse()),
             PFrac::Frac(f) => PFrac::finish(f.1.clone(), f.0.clone()),
         }
     }
@@ -532,7 +529,7 @@ pub(crate) fn to_multipoly(arena: &Arena, expr: ExprId, vars: &[ExprId]) -> Opti
                 if !k.is_integer() || k.is_negative() {
                     return None;
                 }
-                let n: u32 = k.to_integer().try_into().ok()?;
+                let n: u32 = k.trunc().try_into().ok()?;
                 let b = cache.get(base)?;
                 let bd = b.total_degree().unwrap_or(0);
                 if n > MAX_DEGREE || bd.checked_mul(n)? > MAX_DEGREE {
@@ -613,8 +610,8 @@ pub(crate) fn ppoly_over_common_denominator(f: &PPoly, nv: usize) -> Option<Poly
         *e.first_mut()? = u32::try_from(k).ok()?;
         num = num.add(&n.try_mul(&m)?.try_mul_monomial(&qone(), &e)?);
     }
-    if !One::is_one(&l) {
-        let lq = Q::from_integer(l);
+    if !l.is_one() {
+        let lq = Q::from(l);
         num = num.scale(&lq);
         c = c.scale(&lq);
     }
@@ -629,16 +626,16 @@ pub(crate) fn ppoly_over_common_denominator(f: &PPoly, nv: usize) -> Option<Poly
 fn normalize_pair(p: &MPoly, q: &MPoly) -> PolyFraction {
     let (dp, pz) = p.clear_denominators();
     let (dq, qz) = q.clear_denominators();
-    let mut p = pz.scale(&Q::from_integer(dq));
-    let mut q = qz.scale(&Q::from_integer(dp));
+    let mut p = pz.scale(&Q::from(dq));
+    let mut q = qz.scale(&Q::from(dp));
     let c = p.integer_content().gcd(&q.integer_content());
-    if !Zero::is_zero(&c) && !One::is_one(&c) {
-        let inv = Ratio::new(bigint_one(), c);
+    if !c.is_zero() && !c.is_one() {
+        let inv = Rational::from_parts(bigint_one(), c);
         p = p.scale(&inv);
         q = q.scale(&inv);
     }
     let lex: MultiPoly<Lex> = q.convert_order();
-    if lex.leading_coeff().is_some_and(Signed::is_negative) {
+    if lex.leading_coeff().is_some_and(Rational::is_negative) {
         p = p.neg();
         q = q.neg();
     }
@@ -656,7 +653,7 @@ pub(crate) fn factored_expr(arena: &mut Arena, p: &MPoly, vars: &[ExprId]) -> Ex
         return multipoly_to_expr(arena, p, vars);
     }
     let mut parts: Vec<ExprId> = Vec::with_capacity(factors.len() + 1);
-    if !One::is_one(&content) {
+    if !content.is_one() {
         parts.push(arena.num_ratio(content));
     }
     for (f, m) in &factors {
@@ -974,7 +971,7 @@ impl ParamAlgField {
                     }
                     ExprNode::Neg(inner) => cache.get(&inner)?.neg(),
                     ExprNode::Pow(base, e) if arena.as_num(e).is_some_and(|q| q.is_integer()) => {
-                        let k = arena.as_num(e)?.to_integer();
+                        let k = arena.as_num(e)?.trunc();
                         let b = cache.get(&base)?.clone();
                         let n = usize::try_from(k.abs()).ok()?;
                         let deg = b.degree().unwrap_or(0);
@@ -1050,7 +1047,7 @@ impl ParamAlgField {
                 .map(|row| {
                     let mut acc = MPoly::zero(nv);
                     for (q, n) in row.iter().zip(&numers) {
-                        if !Zero::is_zero(q) {
+                        if !q.is_zero() {
                             acc = acc.add(&n.scale(q));
                         }
                     }
@@ -1061,10 +1058,10 @@ impl ParamAlgField {
         };
         // Integer coefficients without a common factor, and a denominator
         // whose lexicographically leading coefficient is positive.
-        let mut scale = Q::from_integer(c.clear_denominators().0);
+        let mut scale = Q::from(c.clear_denominators().0);
         for n in &coords {
             if !n.is_zero() {
-                scale = Q::from_integer(scale.numer().lcm(&n.clear_denominators().0));
+                scale = Q::from(scale.numer().lcm(&n.clear_denominators().0));
             }
         }
         let mut g = c.scale(&scale).integer_content();
@@ -1073,11 +1070,11 @@ impl ParamAlgField {
                 g = g.gcd(&n.scale(&scale).integer_content());
             }
         }
-        if !Zero::is_zero(&g) {
-            scale /= Q::from_integer(g);
+        if !g.is_zero() {
+            scale /= Q::from(g);
         }
         let lex: MultiPoly<Lex> = c.convert_order();
-        if lex.leading_coeff().is_some_and(Signed::is_negative) {
+        if lex.leading_coeff().is_some_and(Rational::is_negative) {
             scale = -scale;
         }
         let c = c.scale(&scale);
@@ -1131,7 +1128,7 @@ fn inadmissible(arena: &Arena, expr: ExprId) -> bool {
             | ExprNode::NaN => true,
             ExprNode::Pow(base, e) => {
                 crate::base::canon::holds_zero_power(arena, base)
-                    && arena.as_num(e).is_some_and(num_traits::Signed::is_negative)
+                    && arena.as_num(e).is_some_and(Rational::is_negative)
             }
             _ => false,
         })
@@ -1191,7 +1188,7 @@ fn cancel_params(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<ExprId>
         // Common integer content only.
         let (_, pz) = p.clear_denominators();
         let (_, qz) = q.clear_denominators();
-        if One::is_one(&pz.integer_content().gcd(&qz.integer_content())) {
+        if pz.integer_content().gcd(&qz.integer_content()).is_one() {
             return None;
         }
         (p.clone(), q.clone())
@@ -1238,7 +1235,7 @@ fn cancel_algebraic(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Expr
     if q2
         .leading_coeff()
         .and_then(AlgNum::as_rational)
-        .is_some_and(Signed::is_negative)
+        .is_some_and(Rational::is_negative)
     {
         scale = -scale;
     }
@@ -1271,7 +1268,7 @@ mod tests {
         let g = PFrac::<Exact>::finish(one.clone(), a.add(&one));
         let s = Ring::add(&f, &g);
         let PolyFraction { numer: n, denom: d } = s.parts(2);
-        assert_eq!(n, a.scale(&Q::from_integer(BigInt::from(2))));
+        assert_eq!(n, a.scale(&Q::from(2)));
         assert_eq!(d, a.mul(&a).sub(&one));
         // (a − 1)·1/(a − 1) = 1
         let h = Ring::mul(&f, &PFrac::from_poly(&a.sub(&one)));

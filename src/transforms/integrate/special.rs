@@ -3,6 +3,7 @@
 use super::*;
 use crate::base::truth::SignSet;
 use crate::base::value_class::ValueClass;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Special function integration table
@@ -62,11 +63,11 @@ const MAX_SPECIAL_ORDER: i64 = 12;
 /// product with a negative numeric factor?
 fn has_negative_sign(arena: &Arena, e: ExprId) -> bool {
     match arena.node(e) {
-        ExprNode::Num(_) => arena.as_num(e).is_some_and(Signed::is_negative),
+        ExprNode::Num(_) => arena.as_num(e).is_some_and(Rational::is_negative),
         ExprNode::Neg(_) => true,
         ExprNode::Mul(children) => children
             .iter()
-            .any(|&c| arena.as_num(c).is_some_and(Signed::is_negative)),
+            .any(|&c| arena.as_num(c).is_some_and(Rational::is_negative)),
         _ => false,
     }
 }
@@ -745,8 +746,7 @@ pub(super) fn try_incomplete_gamma(
     // A numeric `s` that is a positive integer (an elementary answer) or a
     // half-integer (`erf`) is the other routes'.
     if let Some(sv) = arena.as_num(s)
-        && ((sv.is_integer() && sv.is_positive())
-            || *(sv * Q::from_integer(2.into())).denom() == num_bigint::BigInt::from(1))
+        && ((sv.is_integer() && sv.is_positive()) || *(sv * Q::from(2)).denom() == 1)
     {
         return None;
     }
@@ -963,7 +963,7 @@ pub(super) fn try_special_product_as_exponentials(
         let (base, power) = match arena.node(d) {
             ExprNode::Pow(b, e) => match arena.as_num(*e).and_then(|q| {
                 (q.is_integer() && q.is_positive())
-                    .then(|| num_traits::ToPrimitive::to_i64(q.numer()))
+                    .then(|| q.numer().to_i64())
                     .flatten()
             }) {
                 Some(k) => (*b, k),
@@ -1245,7 +1245,7 @@ fn linear_power_parts(
     let k = arena
         .as_num(e)
         .filter(|q| q.is_integer() && q.is_negative())?;
-    let k = i64::try_from(-k.to_integer()).ok()?;
+    let k = i64::try_from(-k.trunc()).ok()?;
     let (gamma, delta) = symbolic_linear_coeff_of(arena, ell, var, var_sym)?;
     Some((ell, k, gamma, delta))
 }
@@ -1295,7 +1295,7 @@ fn rational_degree_bound(arena: &Arena, e: ExprId, var: ExprId) -> Option<u64> {
                 ExprNode::Neg(c) => deg.get(c).copied().unwrap_or(0),
                 ExprNode::Pow(b, k) => {
                     let k = arena.as_num(*k).filter(|q| q.is_integer())?;
-                    let k = u64::try_from(k.to_integer().magnitude()).ok()?;
+                    let k = u64::try_from(k.trunc().magnitude()).ok()?;
                     deg.get(b).copied().unwrap_or(0).checked_mul(k)?
                 }
                 _ => 0,
@@ -1474,7 +1474,7 @@ fn reduce_special_poles(
     let n = closure.len();
     let mut boundary = vec![Poly::zero(); n];
     for m in (2..=k).rev() {
-        let m1 = Q::from_integer((m - 1).into());
+        let m1 = Q::from(m - 1);
         let b: Vec<Poly> = numer
             .iter()
             .map(|nj| (&nj.rem(g) * &inv).scale(&(-Q::one() / &m1)).rem(g))
@@ -1491,7 +1491,7 @@ fn reduce_special_poles(
             let mut cross = b[j].derivative();
             for (i, &(_, p, s)) in closure.iter().enumerate() {
                 if p == j {
-                    let si = alpha * Q::from_integer(s.into());
+                    let si = alpha * Q::from(s);
                     cross = &cross + &b[i].scale(&si);
                 }
             }
@@ -1724,7 +1724,7 @@ pub(super) fn try_inverse_log_power(
     let n = arena
         .as_num(exp)
         .filter(|q| q.is_integer() && q.is_negative())?;
-    let n = i64::try_from(-n.to_integer()).ok()?;
+    let n = i64::try_from(-n.trunc()).ok()?;
     if n > MAX_SPECIAL_ORDER {
         return None;
     }
@@ -1956,7 +1956,7 @@ pub(super) fn poly_coeffs_in(
                 let e = arena
                     .as_num(e)
                     .filter(|q| q.is_integer() && !q.is_negative())?;
-                usize::try_from(e.to_integer()).ok()?
+                usize::try_from(e.trunc()).ok()?
             };
             (c, n)
         };
@@ -2160,7 +2160,7 @@ pub(super) fn try_dilog_integral(
             let (alpha, k) = monomial_parts(arena, monomial, var, var_sym)?;
             arena.as_num(k)?;
             let beta = arena.add(&free);
-            let positive = arena.as_num(beta).is_some_and(Signed::is_positive)
+            let positive = arena.as_num(beta).is_some_and(Rational::is_positive)
                 || Truth::from(crate::base::assumptions::AssumptionCache::new().query(
                     arena,
                     beta,
@@ -2641,7 +2641,7 @@ pub(super) fn expand_polynomial_product(
                     let k = arena
                         .as_num(*n)
                         .filter(|q| q.is_integer() && !q.is_negative())?;
-                    let k = u32::try_from(k.to_integer()).ok()?;
+                    let k = u32::try_from(k.trunc()).ok()?;
                     if matches!(arena.node(*b), ExprNode::Add(_)) && k >= 2 {
                         has_power_of_sum = true;
                     }

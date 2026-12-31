@@ -14,20 +14,20 @@ use symplex::factor_zassenhaus::modpoly::{DivRem, ExtendedGcd, Fp64, PolyIn, Rin
 use symplex::factor_zassenhaus::traits::{EuclideanDomain, IntegralCoeff, Ring};
 use symplex::factor_zassenhaus::{GenPoly, Poly, factor_mod_p, factor_zassenhaus_with_content};
 use symplex::ntheory::polynomial_congruence;
-use symplex::num_bigint::{BigInt, BigUint};
-use symplex::num_rational::Ratio;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 use crate::perf_assert::cpu_time;
+use symplex::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-type Z = GenPoly<BigInt>;
+type Z = GenPoly<Integer>;
 
-fn z(n: i64) -> BigInt {
-    BigInt::from(n)
+fn z(n: i64) -> Integer {
+    Integer::from(n)
 }
 
 fn zp(c: &[i64]) -> Z {
@@ -35,14 +35,14 @@ fn zp(c: &[i64]) -> Z {
 }
 
 fn poly(coeffs: &[i64]) -> Poly {
-    Poly::from_coeffs(coeffs.iter().map(|&c| Ratio::from_integer(z(c))).collect())
+    Poly::from_coeffs(coeffs.iter().map(|&c| Rational::from(z(c))).collect())
 }
 
 fn fp(p: u64, c: &[u64]) -> PolyIn<Fp64> {
     PolyIn::over_prime(p, c.to_vec())
 }
 
-fn bs(v: &[i64]) -> Vec<BigInt> {
+fn bs(v: &[i64]) -> Vec<Integer> {
     v.iter().map(|&x| z(x)).collect()
 }
 
@@ -86,8 +86,8 @@ fn describe(f: &Poly) -> String {
 
 #[test]
 fn bigint_implements_the_coefficient_traits() {
-    assert_eq!(<BigInt as Ring>::zero(), z(0));
-    assert_eq!(<BigInt as Ring>::one(), z(1));
+    assert_eq!(<Integer as Ring>::zero(), z(0));
+    assert_eq!(<Integer as Ring>::one(), z(1));
     assert_eq!(Ring::add(&z(7), &z(-9)), z(-2));
     assert_eq!(Ring::sub(&z(7), &z(-9)), z(16));
     assert_eq!(Ring::mul(&z(7), &z(-9)), z(-63));
@@ -96,8 +96,8 @@ fn bigint_implements_the_coefficient_traits() {
     // the dividend — so an exact quotient is exact regardless of signs.
     assert_eq!(EuclideanDomain::div_rem(&z(-7), &z(2)), (z(-3), z(-1)));
     assert_eq!(EuclideanDomain::div_rem(&z(-6), &z(-3)), (z(2), z(0)));
-    assert_eq!(<BigInt as EuclideanDomain>::gcd(&z(-12), &z(18)), z(6));
-    assert_eq!(<BigInt as IntegralCoeff>::from_i64(-4), z(-4));
+    assert_eq!(<Integer as EuclideanDomain>::gcd(&z(-12), &z(18)), z(6));
+    assert_eq!(<Integer as IntegralCoeff>::from_i64(-4), z(-4));
     assert_eq!(IntegralCoeff::to_integer(&z(5)), Some(z(5)));
 }
 
@@ -248,7 +248,7 @@ fn polyin_powmod_against_sympy() {
         &[25, 51, 64, 76, 31]
     );
     assert_eq!(
-        fp(101, &[2, 1]).powmod_big(&BigUint::from(50u32), &f),
+        fp(101, &[2, 1]).powmod_big(&Integer::from(50), &f),
         fp(101, &[2, 1]).powmod(50, &f)
     );
     assert_eq!(x.powmod(0, &f).coeffs(), &[1]);
@@ -489,13 +489,7 @@ fn factorisation_of_x105_minus_1_has_the_famous_minus_two() {
         .iter()
         .find(|(g, _)| g.degree() == Some(48))
         .expect("Φ₁₀₅");
-    assert!(
-        phi105
-            .0
-            .coeffs()
-            .iter()
-            .any(|c| *c == Ratio::from_integer(z(-2)))
-    );
+    assert!(phi105.0.coeffs().iter().any(|c| *c == z(-2)));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -540,7 +534,7 @@ fn polynomial_congruence_general_case_unchanged() {
     );
     // Hensel above a large prime:
     // sympy: polynomial_congruence(x**4 - 3*x + 5, 1000003**2) == [223795519339, 410804590349]
-    let m = BigInt::from(1_000_003i64) * BigInt::from(1_000_003i64);
+    let m = Integer::from(1_000_003i64) * Integer::from(1_000_003i64);
     assert_eq!(
         polynomial_congruence(&bs(&[1, 0, 0, -3, 5]), m),
         bs(&[223_795_519_339, 410_804_590_349])

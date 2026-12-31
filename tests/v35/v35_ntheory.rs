@@ -4,25 +4,22 @@
 //! of `sympy.functions.combinatorial.numbers`, `evalf(20)`), or — where
 //! SymPy hangs or raises — a check by substitution or a classical identity.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::BigRational;
-use num_traits::{One, Signed, Zero};
 use symplex::combinatorics as cb;
 use symplex::diophantine as dp;
 use symplex::ntheory as nt;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn b(v: i64) -> BigInt {
-    BigInt::from(v)
+fn b(v: i64) -> Integer {
+    Integer::from(v)
 }
 
-fn big(s: &str) -> BigInt {
+fn big(s: &str) -> Integer {
     s.parse().unwrap()
 }
 
-fn pow2(k: usize) -> BigInt {
-    BigInt::one() << k
+fn pow2(k: usize) -> Integer {
+    Integer::one() << k
 }
 
 /// `x² ≡ a` modulo a high prime power has its roots in residue classes,
@@ -63,10 +60,10 @@ fn square_roots_modulo_high_prime_powers() {
 /// by substitution, and nothing smaller squares to them.
 #[test]
 fn sqrt_mod_returns_the_smallest_root() {
-    let odd_primes_below = |bound: u32| -> BigInt {
+    let odd_primes_below = |bound: u32| -> Integer {
         (3..bound)
             .filter(|&p| (2..p).all(|d| p % d != 0))
-            .map(BigInt::from)
+            .map(Integer::from)
             .product()
     };
     assert_eq!(nt::sqrt_mod(4, odd_primes_below(84)), Some(b(2)));
@@ -101,7 +98,7 @@ fn nth_roots_modulo_prime_powers() {
 /// sorted starting [0, 1, 14336, 14337, 28673, 95743].
 #[test]
 fn polynomial_congruences_with_root_classes() {
-    let c = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| b(t)).collect() };
+    let c = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| b(t)).collect() };
     let roots = nt::try_polynomial_congruence(&c(&[1, -6, 9]), 1024).unwrap();
     assert_eq!(roots.len(), 32);
     assert_eq!(roots[..3], [b(3), b(35), b(67)]);
@@ -126,7 +123,7 @@ fn polynomial_congruences_with_root_classes() {
 fn discrete_log_with_a_base_sharing_a_factor_with_the_modulus() {
     let n = b(107_546_929_490);
     let target = b(96_896_453_306);
-    assert_eq!(b(4).modpow(&b(86), &n), target);
+    assert_eq!(symplex::ntheory::mod_pow(4, 86, n.clone()), target);
     assert_eq!(nt::discrete_log(4, target, n.clone()), Some(b(86)));
     // 3 is odd: 4ˣ is even for x ≥ 1 and 1 for x = 0.
     assert_eq!(nt::discrete_log(4, 3, n), None);
@@ -248,15 +245,15 @@ fn continued_fraction_reduce_periodic_of_a_long_period() {
 /// against the term-by-term sum.
 #[test]
 fn harmonic_bernoulli_and_euler_numbers() {
-    let q = |n: &str, d: &str| BigRational::new(big(n), big(d));
+    let q = |n: &str, d: &str| Rational::new(big(n), big(d)).unwrap();
     assert_eq!(nt::harmonic(30), Some(q("9304682830147", "2329089562800")));
-    let sum: BigRational = (1..=700)
-        .map(|k| BigRational::new(b(1), b(k)))
-        .fold(BigRational::zero(), |acc, t| acc + t);
+    let sum: Rational = (1..=700)
+        .map(|k| Rational::new(b(1), b(k)).unwrap())
+        .fold(Rational::zero(), |acc, t| acc + t);
     assert_eq!(nt::harmonic(700), Some(sum));
     assert_eq!(nt::harmonic((1i64 << 18) + 1), None);
     assert_eq!(nt::bernoulli(30_002), None);
-    assert_eq!(nt::bernoulli(4097), Some(BigRational::zero()));
+    assert_eq!(nt::bernoulli(4097), Some(Rational::zero()));
     assert_eq!(nt::euler_number(30_002), None);
     assert_eq!(nt::euler_number(4097), Some(b(0)));
     // SymPy 1.14: bernoulli(60), euler(20).
@@ -296,9 +293,9 @@ fn binomials_with_negative_n_or_large_k() {
     let k = pow2(64);
     assert_eq!(cb::binomial(-1, k.clone()), b(1));
     assert_eq!(cb::binomial(-1, &k + 1u32), b(-1));
-    let want: BigInt = -((&k + 2u32) * (&k + 3u32) / 2u32);
+    let want: Integer = -((&k + 2u32) * (&k + 3u32) / 2u32);
     assert_eq!(cb::binomial(-3, &k + 1u32), want);
-    let mut running = BigInt::one();
+    let mut running = Integer::one();
     for i in 0..5000i64 {
         running = running * b(10000 - i) / b(i + 1);
     }
@@ -323,7 +320,7 @@ fn binomials_with_negative_n_or_large_k() {
 #[test]
 fn combinatorial_numbers_without_quadratic_recurrences() {
     let m61 = pow2(61) - 1;
-    let print = |v: BigInt| (v.bits(), v.mod_floor(&m61), v.is_negative());
+    let print = |v: Integer| (v.bits(), v.mod_floor(&m61), v.is_negative());
     let s2 = cb::stirling2(20000, 7).unwrap();
     assert_eq!(print(s2), (56135, b(2_181_878_950_271_146_808), false));
     let d = cb::derangements(20000).unwrap();
@@ -332,9 +329,9 @@ fn combinatorial_numbers_without_quadratic_recurrences() {
     assert_eq!(print(s1), (256_901, b(2_107_693_851_366_449_484), true));
     let s1 = cb::stirling1(1000, 1).unwrap();
     assert_eq!(print(s1), (8520, b(1_524_544_406_649_127_209), true));
-    let big_n = BigInt::from(u64::MAX) + 2u32;
+    let big_n = Integer::from(u64::MAX) + 2u32;
     assert_eq!(
-        cb::multinomial(big_n, &[BigInt::from(u64::MAX), b(2)]),
+        cb::multinomial(big_n, &[Integer::from(u64::MAX), b(2)]),
         None
     );
     assert_eq!(cb::multinomial(1u64 << 40, &[1u64 << 39, 1u64 << 39]), None);

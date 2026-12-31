@@ -4,9 +4,8 @@
 //! `eulernum`), scipy 1.18 for the entropies, SymPy 1.14 for `euler(s)`,
 //! or a closed form.
 
-use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive};
 use symplex::ntheory as nt;
+use symplex::num::Integer;
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 
@@ -40,14 +39,11 @@ fn assert_digits(got: &str, want: &str, digits: usize) {
     let (gd, ge) = digits_of(got);
     let (wd, we) = digits_of(want);
     assert_eq!(ge, we, "{got} vs {want}: exponent");
-    let g: BigInt = format!("{gd:0<digits$}").parse().unwrap();
-    let w: BigInt = wd[..digits + 1].parse().unwrap();
-    let w: BigInt = (w + 5) / 10;
-    let gap: BigInt = g - w;
-    assert!(
-        gap.abs() <= BigInt::from(1),
-        "{got} vs {want} at {digits} digits"
-    );
+    let g: Integer = format!("{gd:0<digits$}").parse().unwrap();
+    let w: Integer = wd[..digits + 1].parse().unwrap();
+    let w: Integer = (w + 5) / 10;
+    let gap: Integer = g - w;
+    assert!(gap.abs() <= 1, "{got} vs {want} at {digits} digits");
 }
 
 /// The entropy of a Poisson law is the infinite sum `−Σ p(k)·ln p(k)` of a
@@ -264,7 +260,7 @@ fn zeta_next_to_a_trivial_zero() {
 #[test]
 fn bernoulli_and_euler_numbers_beyond_4096() {
     let b = nt::bernoulli(4098).unwrap();
-    assert_eq!(b.denom(), &BigInt::from(235_339_986u64));
+    assert_eq!(b.denom(), &Integer::from(235_339_986u64));
     let s = b.numer().to_string();
     assert_eq!(s.len(), 9765);
     assert!(s.starts_with("32967867009440868396"));
@@ -275,7 +271,7 @@ fn bernoulli_and_euler_numbers_beyond_4096() {
     assert_eq!(s.len(), 12224);
     assert!(s.starts_with("15563945854957606391"));
     assert!(s.ends_with("95790152543853424641"));
-    assert_eq!(nt::euler_number(4099), Some(BigInt::from(0)));
+    assert_eq!(nt::euler_number(4099), Some(Integer::from(0)));
     // The work bound moved, it did not go away.
     assert_eq!(nt::bernoulli(30_002), None);
     assert_eq!(nt::euler_number(30_002), None);

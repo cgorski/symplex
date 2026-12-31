@@ -10,27 +10,25 @@ use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::truth::Truth;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Compute binomial coefficient C(n, k) using BigInt to avoid overflow.
-fn binom(n: u64, k: u64) -> BigInt {
+/// Compute binomial coefficient C(n, k) using Integer to avoid overflow.
+fn binom(n: u64, k: u64) -> Integer {
     if k > n {
-        return BigInt::zero();
+        return Integer::zero();
     }
     if k == 0 || k == n {
-        return BigInt::one();
+        return Integer::one();
     }
     // Use the smaller of k and n-k for efficiency
     let k = k.min(n - k);
-    let mut result = BigInt::one();
+    let mut result = Integer::one();
     for i in 0..k {
-        result = result * BigInt::from(n - i) / BigInt::from(i + 1);
+        result = result * Integer::from(n - i) / Integer::from(i + 1);
     }
     result
 }
@@ -43,7 +41,7 @@ fn contains_var(arena: &Arena, expr: ExprId, var_sym: SymbolId) -> bool {
     crate::base::walk::has_free_symbol(arena, expr, var_sym)
 }
 
-/// Try to extract a [`Ratio<BigInt>`] as an `i64`.
+/// Try to extract a [`Rational`] as an `i64`.
 ///
 /// Returns `Some(n)` when the expression is a numeric literal whose value
 /// is an integer that fits in `i64`.
@@ -52,7 +50,7 @@ fn as_i64(arena: &Arena, id: ExprId) -> Option<i64> {
     if !r.is_integer() {
         return None;
     }
-    let big = r.to_integer();
+    let big = r.trunc();
     i64::try_from(&big).ok()
 }
 
@@ -173,14 +171,14 @@ pub(crate) fn linearize_sin_cos(arena: &mut Arena, u: ExprId, m: u32, n: u32) ->
     if m + n > MAX_LINEARIZE_DEGREE {
         return None;
     }
-    let half = Ratio::new(BigInt::one(), BigInt::from(2));
+    let half = Rational::from_parts(Integer::one(), Integer::from(2));
     // k ↦ (αₖ, βₖ); β₀ is always 0.
-    let mut terms: BTreeMap<u32, (Ratio<BigInt>, Ratio<BigInt>)> = BTreeMap::new();
-    terms.insert(0, (Ratio::one(), Ratio::zero()));
-    let zero = || (Ratio::<BigInt>::zero(), Ratio::<BigInt>::zero());
+    let mut terms: BTreeMap<u32, (Rational, Rational)> = BTreeMap::new();
+    terms.insert(0, (Rational::one(), Rational::zero()));
+    let zero = || (Rational::zero(), Rational::zero());
     for step in 0..m + n {
         let by_sin = step < m;
-        let mut next: BTreeMap<u32, (Ratio<BigInt>, Ratio<BigInt>)> = BTreeMap::new();
+        let mut next: BTreeMap<u32, (Rational, Rational)> = BTreeMap::new();
         for (k, (a, b)) in terms {
             let (ah, bh) = (&a * &half, &b * &half);
             if by_sin {
@@ -606,11 +604,11 @@ fn odd_power_substitution(arena: &mut Arena, k: i64, e: i64, u: ExprId, negate: 
         let term = if power == 0 {
             let abs_u = arena.abs(u);
             let ln = arena.ln(abs_u);
-            let coeff = arena.intern_num(Ratio::from_integer(c));
+            let coeff = arena.intern_num(Rational::from(c));
             let coeff = arena.intern(ExprNode::Num(coeff));
             arena.mul(&[coeff, ln])
         } else {
-            let ratio = Ratio::new(c, BigInt::from(power));
+            let ratio = Rational::from_parts(c, Integer::from(power));
             let coeff = arena.intern_num(ratio);
             let coeff = arena.intern(ExprNode::Num(coeff));
             let pow_id = arena.int(power);
@@ -639,7 +637,7 @@ fn even_power_expansion(
             c = -c;
         }
         let integral = single(arena, e + 2 * j, var);
-        let coeff = arena.intern_num(Ratio::from_integer(c));
+        let coeff = arena.intern_num(Rational::from(c));
         let coeff = arena.intern(ExprNode::Num(coeff));
         terms.push(arena.mul(&[coeff, integral]));
     }
@@ -653,21 +651,21 @@ fn even_power_expansion(
 /// is `ln|sin x| − ln|cos x|`.
 fn both_negative_powers(arena: &mut Arena, m: i64, n: i64, var: ExprId) -> ExprId {
     use std::collections::BTreeMap;
-    let mut open: BTreeMap<(i64, i64), BigInt> = BTreeMap::new();
-    let mut done: BTreeMap<(i64, i64), BigInt> = BTreeMap::new();
-    open.insert((m, n), BigInt::one());
+    let mut open: BTreeMap<(i64, i64), Integer> = BTreeMap::new();
+    let mut done: BTreeMap<(i64, i64), Integer> = BTreeMap::new();
+    open.insert((m, n), Integer::one());
     while let Some(((a, b), c)) = open.pop_first() {
         if a >= 0 || b >= 0 {
-            *done.entry((a, b)).or_insert_with(BigInt::zero) += c;
+            *done.entry((a, b)).or_insert_with(Integer::zero) += c;
             continue;
         }
-        *open.entry((a + 2, b)).or_insert_with(BigInt::zero) += &c;
-        *open.entry((a, b + 2)).or_insert_with(BigInt::zero) += c;
+        *open.entry((a + 2, b)).or_insert_with(Integer::zero) += &c;
+        *open.entry((a, b + 2)).or_insert_with(Integer::zero) += c;
     }
     let mut terms: Vec<ExprId> = Vec::new();
     for ((a, b), c) in done {
         let integral = sin_cos_integrate(arena, a, b, var);
-        let coeff = arena.intern_num(Ratio::from_integer(c));
+        let coeff = arena.intern_num(Rational::from(c));
         let coeff = arena.intern(ExprNode::Num(coeff));
         terms.push(arena.mul(&[coeff, integral]));
     }
@@ -2216,6 +2214,7 @@ fn free_symbols_meet(arena: &Arena, c: ExprId, w: ExprId) -> bool {
 mod tests {
     use super::*;
     use crate::base::arena::Arena;
+    use crate::num::Complex64;
 
     /// `G(+∞) − G(−∞)` of `g` (in `t`), printed; `None` when undecided.
     fn jump_of(g: &str) -> Option<String> {
@@ -2294,7 +2293,7 @@ mod tests {
 
     /// `J` of a `RootSum` in `t` over `p` (in `s`) with body `ln(t − s)/q(s)`,
     /// evaluated.
-    fn root_sum_jump(p: &str, q: &str) -> num_complex::Complex64 {
+    fn root_sum_jump(p: &str, q: &str) -> Complex64 {
         let ctx = crate::api::context::Context::new();
         let p = ctx.parse(p).unwrap().id();
         let q = ctx.parse(q).unwrap().id();
@@ -2813,15 +2812,15 @@ mod tests {
 
     #[test]
     fn binom_values() {
-        assert_eq!(binom(0, 0), BigInt::from(1));
-        assert_eq!(binom(1, 0), BigInt::from(1));
-        assert_eq!(binom(1, 1), BigInt::from(1));
-        assert_eq!(binom(4, 2), BigInt::from(6));
-        assert_eq!(binom(5, 0), BigInt::from(1));
-        assert_eq!(binom(5, 5), BigInt::from(1));
-        assert_eq!(binom(5, 3), BigInt::from(10));
-        assert_eq!(binom(6, 3), BigInt::from(20));
-        assert_eq!(binom(3, 5), BigInt::from(0)); // k > n
+        assert_eq!(binom(0, 0), Integer::from(1));
+        assert_eq!(binom(1, 0), Integer::from(1));
+        assert_eq!(binom(1, 1), Integer::from(1));
+        assert_eq!(binom(4, 2), Integer::from(6));
+        assert_eq!(binom(5, 0), Integer::from(1));
+        assert_eq!(binom(5, 5), Integer::from(1));
+        assert_eq!(binom(5, 3), Integer::from(10));
+        assert_eq!(binom(6, 3), Integer::from(20));
+        assert_eq!(binom(3, 5), Integer::from(0)); // k > n
     }
 
     #[test]

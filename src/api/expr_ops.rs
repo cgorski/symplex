@@ -9,7 +9,7 @@
 //! | `Display` | Infix pretty form (`x^2 + 1`). |
 //! | `Debug` | `Ex(<display>)` (or `BoolEx(…)` / `SetEx(…)`). |
 //! | `+ - * /` | `Ex ⊕ Ex`, with every combination of owned / borrowed operands. |
-//! | `+ - * /` with scalars | Right-hand side: any [`Scalar`] (`i32`, `i64`, `i128`, `u32`, `u64`, `f64`, `BigInt`, `Ratio<BigInt>`). Left-hand side: `i64`, `f64`, `BigInt`, `Ratio<BigInt>`. Floats are converted *exactly* (see below). |
+//! | `+ - * /` with scalars | Right-hand side: any [`Scalar`] (`i32`, `i64`, `i128`, `u32`, `u64`, `f64`, `Integer`, `Rational`). Left-hand side: `i64`, `f64`, `Integer`, `Rational`. Floats are converted *exactly* (see below). |
 //! | `+= -= *= /=` | `Ex` with `Ex`, `&Ex`, and any [`Scalar`]. |
 //! | unary `-` | On `Ex` and `&Ex`. |
 //! | `Sum` / `Product` | For `Ex` (panics on an empty iterator — there is no context to build `0`/`1` in) and for `Option<Ex>` (`None` on empty). Prefer [`Context::sum`] / [`Context::product`]. |
@@ -47,10 +47,6 @@ use std::hash;
 use std::ops;
 use std::sync::Arc;
 
-use num_bigint::BigInt;
-use num_complex::Complex64;
-use num_rational::Ratio;
-use num_traits::{ToPrimitive, Zero};
 use smallvec::SmallVec;
 
 use crate::api::context::Context;
@@ -62,6 +58,7 @@ use crate::base::numeric;
 use crate::base::numeric::Q;
 use crate::base::rng::SplitMix64;
 use crate::base::truth::Truth;
+use crate::num::{Complex64, Integer, Rational};
 use crate::output::display::fmt_expr;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -171,7 +168,7 @@ mod private {
 
 /// Rust numeric types accepted as the right-hand operand of `+ - * /`
 /// (and `+= -= *= /=`) on [`Ex`]: `i32`, `i64`, `i128`, `u32`, `u64`,
-/// `f64`, [`BigInt`], [`Ratio<BigInt>`].
+/// `f64`, [`Integer`], [`Rational`].
 ///
 /// The operator impls are generic over this trait (`impl<T: Scalar> Add<T>
 /// for Ex`) rather than repeated per type so that an unsuffixed literal
@@ -179,8 +176,8 @@ mod private {
 /// inference keeps working.  This trait is sealed; every implementor also
 /// implements [`ToEx`].
 ///
-/// On the **left** of an operator only `i64`, `f64`, `BigInt` and
-/// `Ratio<BigInt>` are accepted (`2 * &x`, `0.5 * &x`); a wider set there
+/// On the **left** of an operator only `i64`, `f64`, `Integer` and
+/// `Rational` are accepted (`2 * &x`, `0.5 * &x`); a wider set there
 /// would make `2 * &x` ambiguous.  Write `&x * n` for other integer types.
 #[diagnostic::on_unimplemented(
     message = "an expression has no operator with `{Self}`",
@@ -211,29 +208,17 @@ impl_scalar!(i32, |v, arena| arena.int(i64::from(v)));
 impl_scalar!(u32, |v, arena| arena.int(i64::from(v)));
 impl_scalar!(u64, |v, arena| match i64::try_from(v) {
     Ok(n) => arena.int(n),
-    Err(_) => arena.big_int(BigInt::from(v)),
+    Err(_) => arena.big_int(Integer::from(v)),
 });
 impl_scalar!(i128, |v, arena| match i64::try_from(v) {
     Ok(n) => arena.int(n),
-    Err(_) => arena.big_int(BigInt::from(v)),
+    Err(_) => arena.big_int(Integer::from(v)),
 });
 impl_scalar!(f64, |v, arena| f64_to_id(arena, v));
-impl_scalar!(BigInt, |v, arena| arena.big_int(v));
+impl_scalar!(Integer, |v, arena| arena.big_int(v));
 impl_scalar!(Q, |v, arena| ratio_to_id(arena, v));
 
-/// Intern a rational, handling the (pathological) zero denominator that
-/// `Ratio::new_raw` can produce without panicking.
 fn ratio_to_id(arena: &mut Arena, r: Q) -> ExprId {
-    if r.denom().is_zero() {
-        return if r.numer().is_zero() {
-            arena.nan()
-        } else {
-            arena.complex_infinity()
-        };
-    }
-    // `Ratio::new` reduces and normalises the sign, so raw (unreduced)
-    // inputs intern to the same node as their canonical form.
-    let r = Ratio::new(r.numer().clone(), r.denom().clone());
     let nid = arena.intern_num(r);
     arena.intern(ExprNode::Num(nid))
 }
@@ -259,7 +244,7 @@ fn f64_to_id(arena: &mut Arena, v: f64) -> ExprId {
 ///
 /// Implemented for every [`Scalar`] (`i32`, `i64`, `i128`, `u32`, `u64`,
 /// `f64` with exact dyadic conversion — see [`Context::from_f64`] —
-/// [`BigInt`], [`Ratio<BigInt>`]) and for `Ex` / `&Ex` themselves
+/// [`Integer`], [`Rational`]) and for `Ex` / `&Ex` themselves
 /// (identity, with a cross-context check).  This is the bound used by APIs
 /// that accept "a number or an expression", such as
 /// [`Ex::eval_f64_with`](crate::expr::Ex::eval_f64_with) and the arithmetic
@@ -658,7 +643,7 @@ macro_rules! impl_scalar_lhs_ops {
 
 impl_scalar_lhs_ops!(i64);
 impl_scalar_lhs_ops!(f64);
-impl_scalar_lhs_ops!(BigInt);
+impl_scalar_lhs_ops!(Integer);
 impl_scalar_lhs_ops!(Q);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -926,7 +911,7 @@ impl Context {
                 format!("no rational approximation for {v}"),
             )
         })?;
-        Ok(self.from_ratio(r))
+        Ok(self.from_rational(r))
     }
 
     /// The "nice" rational for a float: [`from_f64_approx`](Self::from_f64_approx)
@@ -956,64 +941,38 @@ impl Context {
 
     // ── Exact integers and rationals ───────────────────────────────────
 
-    /// Create an integer expression from a [`BigInt`].
+    /// Create an integer expression from an [`Integer`] or any primitive
+    /// integer.
     ///
     /// ```
+    /// use symplex::num::Integer;
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
     ///
     /// let ctx = Context::new();
-    /// let big = BigInt::parse_bytes(b"123456789012345678901234567890", 10).unwrap();
-    /// assert_eq!(format!("{}", ctx.from_bigint(big)), "123456789012345678901234567890");
+    /// let big: Integer = "123456789012345678901234567890".parse().unwrap();
+    /// assert_eq!(ctx.from_integer(&big).to_string(), "123456789012345678901234567890");
+    /// assert_eq!(ctx.from_integer(u64::MAX).to_string(), "18446744073709551615");
+    /// assert_eq!(ctx.from_integer(i128::MIN).to_string(), "-170141183460469231731687303715884105728");
     /// ```
-    pub fn from_bigint(&self, n: BigInt) -> Ex {
-        let id = self.inner.write().arena.big_int(n);
+    pub fn from_integer(&self, n: impl Into<Integer>) -> Ex {
+        let id = self.inner.write().arena.big_int(n.into());
         ctx_wrap(self, id)
     }
 
-    /// Create a rational expression from a [`Ratio<BigInt>`].
-    ///
-    /// The value is stored in lowest terms.  A ratio with a zero
-    /// denominator (only constructible via `Ratio::new_raw`) maps to
-    /// `zoo` (complex infinity), or `nan` for `0/0`, instead of panicking.
+    /// Create a rational expression from a [`Rational`], an [`Integer`] or
+    /// any primitive integer.
     ///
     /// ```
-    /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
-    ///
-    /// let ctx = Context::new();
-    /// let r = Ratio::new(BigInt::from(6), BigInt::from(-4));
-    /// assert_eq!(format!("{}", ctx.from_ratio(r)), "-3/2");
-    /// ```
-    pub fn from_ratio(&self, r: Q) -> Ex {
-        let id = ratio_to_id(&mut self.inner.write().arena, r);
-        ctx_wrap(self, id)
-    }
-
-    /// Create an integer expression from an `i128`.
-    ///
-    /// ```
+    /// use symplex::num::Rational;
     /// use symplex::prelude::*;
     ///
     /// let ctx = Context::new();
-    /// assert_eq!(format!("{}", ctx.from_i128(i128::MIN)), "-170141183460469231731687303715884105728");
+    /// let r = Rational::new(6, -4).unwrap();
+    /// assert_eq!(ctx.from_rational(&r).to_string(), "-3/2");
+    /// assert_eq!(ctx.from_rational(r), ctx.rational(-3, 2));
     /// ```
-    pub fn from_i128(&self, n: i128) -> Ex {
-        let id = n.scalar_to_id(&mut self.inner.write().arena);
-        ctx_wrap(self, id)
-    }
-
-    /// Create an integer expression from a `u64`.
-    ///
-    /// ```
-    /// use symplex::prelude::*;
-    ///
-    /// let ctx = Context::new();
-    /// assert_eq!(format!("{}", ctx.from_u64(u64::MAX)), "18446744073709551615");
-    /// ```
-    pub fn from_u64(&self, n: u64) -> Ex {
-        let id = n.scalar_to_id(&mut self.inner.write().arena);
+    pub fn from_rational(&self, r: impl Into<Rational>) -> Ex {
+        let id = ratio_to_id(&mut self.inner.write().arena, r.into());
         ctx_wrap(self, id)
     }
 
@@ -1045,19 +1004,19 @@ impl Context {
             Some((n, d)) => (n.trim(), Some(d.trim())),
             None => (s, None),
         };
-        let numer: BigInt = num_s
+        let numer: Integer = num_s
             .parse()
             .map_err(|e| bad(format!("invalid numerator {num_s:?}: {e}")))?;
-        let denom: BigInt = match den_s {
+        let denom: Integer = match den_s {
             Some(d) => d
                 .parse()
                 .map_err(|e| bad(format!("invalid denominator {d:?}: {e}")))?,
-            None => BigInt::from(1),
+            None => Integer::from(1),
         };
         if denom.is_zero() {
             return Err(bad("denominator is zero".to_string()));
         }
-        Ok(self.from_ratio(Ratio::new(numer, denom)))
+        Ok(self.from_rational(Rational::from_parts(numer, denom)))
     }
 
     /// Parse a decimal literal **exactly**: `"0.1"` → `1/10`, `"2.5e3"` →
@@ -1107,7 +1066,7 @@ impl Context {
         // the point: bounded by the literal itself.
         let cap = MAX_LITERAL_EXPONENT.saturating_add(u64::try_from(s.len()).unwrap_or(u64::MAX));
         let r = d.to_ratio(cap).ok_or_else(bad)?;
-        Ok(self.from_ratio(r))
+        Ok(self.from_rational(r))
     }
 
     // ── Composite construction ─────────────────────────────────────────
@@ -1503,12 +1462,11 @@ impl Ex {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
-    /// use num_rational::Ratio;
+    /// use symplex::num::{Integer, Rational};
     ///
     /// let ctx = Context::new();
     /// let r = ctx.rational(6, 4).as_rational().unwrap();
-    /// assert_eq!(r, Ratio::new(BigInt::from(3), BigInt::from(2)));
+    /// assert_eq!(r, Rational::new(3, 2).unwrap());
     /// assert!(ctx.pi().as_rational().is_none());
     /// assert!((&ctx.int(2).sqrt() * &ctx.int(2).sqrt()).eval().as_rational().is_some());
     /// ```
@@ -1518,46 +1476,22 @@ impl Ex {
         inner.arena.as_num(self.raw_id()).cloned()
     }
 
-    /// Numerator and denominator (lowest terms, denominator positive) if this
-    /// expression is a rational literal — SymPy's `Rational.p` / `.q`.
-    ///
-    /// Unlike [`as_numer_denom`](Self::as_numer_denom), which decomposes
-    /// *any* expression symbolically, this returns plain integers and only
-    /// for numbers.  Call [`eval`](Self::eval) first to fold constant
-    /// arithmetic such as `1/3 + 1/6`.
-    ///
-    /// ```
-    /// use symplex::prelude::*;
-    /// use symplex::num_bigint::BigInt;
-    ///
-    /// let ctx = Context::new();
-    /// let (p, q) = ctx.rational(6, -4).as_ratio_parts().unwrap();
-    /// assert_eq!((p, q), (BigInt::from(-3), BigInt::from(2)));
-    /// assert_eq!(ctx.int(7).as_ratio_parts(), Some((BigInt::from(7), BigInt::from(1))));
-    /// assert!(ctx.symbol("x").as_ratio_parts().is_none());
-    /// ```
-    #[must_use]
-    pub fn as_ratio_parts(&self) -> Option<(BigInt, BigInt)> {
-        let r = self.as_rational()?;
-        let (n, d) = r.into_raw();
-        Some((n, d))
-    }
-
     /// Numerator and denominator as machine integers, if this expression is a
     /// rational literal whose parts fit in `i128`.
     ///
     /// The convenient form for comparing with literals or feeding other
-    /// exact-arithmetic code without touching `BigInt`:
+    /// exact-arithmetic code without touching `Integer`:
     ///
     /// ```
     /// use symplex::prelude::*;
+    /// use symplex::num::Integer;
     ///
     /// let ctx = Context::new();
     /// assert_eq!(ctx.rational(3, 31).as_ratio_i128(), Some((3, 31)));
     /// assert_eq!((ctx.rational(1, 3) + ctx.rational(1, 6)).as_ratio_i128(), Some((1, 2)));
     /// assert_eq!(ctx.int(-4).as_ratio_i128(), Some((-4, 1)));
-    /// // Too large for i128 → None (use `as_ratio_parts`).
-    /// assert!(ctx.from_bigint(symplex::num_bigint::BigInt::from(2).pow(200)).as_ratio_i128().is_none());
+    /// // Too large for i128 → None (use `as_rational`).
+    /// assert!(ctx.from_integer(Integer::from(2).pow(200)).as_ratio_i128().is_none());
     /// ```
     #[must_use]
     pub fn as_ratio_i128(&self) -> Option<(i128, i128)> {
@@ -1569,14 +1503,14 @@ impl Ex {
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use num_bigint::BigInt;
+    /// use symplex::num::Integer;
     ///
     /// let ctx = Context::new();
-    /// assert_eq!(ctx.int(-7).as_bigint(), Some(BigInt::from(-7)));
-    /// assert_eq!(ctx.rational(1, 2).as_bigint(), None);
+    /// assert_eq!(ctx.int(-7).as_integer(), Some(Integer::from(-7)));
+    /// assert_eq!(ctx.rational(1, 2).as_integer(), None);
     /// ```
     #[must_use]
-    pub fn as_bigint(&self) -> Option<BigInt> {
+    pub fn as_integer(&self) -> Option<Integer> {
         let inner = self.inner.read();
         let r = inner.arena.as_num(self.raw_id())?;
         r.is_integer().then(|| r.numer().clone())
@@ -1589,12 +1523,12 @@ impl Ex {
     ///
     /// let ctx = Context::new();
     /// assert_eq!(ctx.int(42).as_i64(), Some(42));
-    /// assert_eq!(ctx.from_u64(u64::MAX).as_i64(), None);
+    /// assert_eq!(ctx.from_integer(u64::MAX).as_i64(), None);
     /// assert_eq!(ctx.symbol("n").as_i64(), None);
     /// ```
     #[must_use]
     pub fn as_i64(&self) -> Option<i64> {
-        self.as_bigint()?.to_i64()
+        self.as_integer()?.to_i64()
     }
 
     // ── Comparison ─────────────────────────────────────────────────────
@@ -1681,7 +1615,7 @@ impl Ex {
             let inner = d.inner.read();
             match inner.arena.node(d.raw_id()) {
                 ExprNode::Num(nid) => {
-                    let zero = Ratio::zero();
+                    let zero = Rational::zero();
                     by_difference = Some(inner.arena.num(*nid).cmp(&zero));
                 }
                 ExprNode::Infinity => by_difference = Some(Ordering::Greater),
@@ -2018,7 +1952,7 @@ mod tests {
     fn bigint_and_ratio_operands() {
         let (_ctx, x) = ctx_x();
         let _ctx = &_ctx;
-        let big = BigInt::from(10).pow(30);
+        let big = Integer::from(10).pow(30);
         assert_eq!(
             format!("{}", &x * big.clone()),
             "1000000000000000000000000000000*x"
@@ -2027,7 +1961,7 @@ mod tests {
             format!("{}", big - &x),
             "-x + 1000000000000000000000000000000"
         );
-        let r = Ratio::new(BigInt::from(2), BigInt::from(6));
+        let r = Rational::from_parts(Integer::from(2), Integer::from(6));
         assert_eq!(format!("{}", &x + r.clone()), "x + 1/3");
         assert_eq!(r / &x, &_ctx.rational(1, 3) / &x);
     }
@@ -2170,35 +2104,24 @@ mod tests {
     #[test]
     fn from_bigint_ratio_i128_u64() {
         let ctx = Context::new();
-        assert_eq!(format!("{}", ctx.from_bigint(BigInt::from(-5))), "-5");
+        assert_eq!(format!("{}", ctx.from_integer(Integer::from(-5))), "-5");
         assert_eq!(
             format!(
                 "{}",
-                ctx.from_ratio(Ratio::new(BigInt::from(-10), BigInt::from(4)))
+                ctx.from_rational(Rational::from_parts(Integer::from(-10), Integer::from(4)))
             ),
             "-5/2"
         );
-        assert_eq!(format!("{}", ctx.from_i128(7)), "7");
+        assert_eq!(format!("{}", ctx.from_integer(7)), "7");
         assert_eq!(
-            format!("{}", ctx.from_i128(i128::MAX)),
+            format!("{}", ctx.from_integer(i128::MAX)),
             "170141183460469231731687303715884105727"
         );
-        assert_eq!(format!("{}", ctx.from_u64(0)), "0");
-        assert_eq!(ctx.from_u64(9), ctx.int(9));
+        assert_eq!(format!("{}", ctx.from_integer(0)), "0");
+        assert_eq!(ctx.from_integer(9), ctx.int(9));
         // Same value ⇒ same node (hash-consing through the new entry points).
         assert_eq!(ctx.from_f64(0.5).unwrap(), ctx.rational(1, 2));
-        assert_eq!(ctx.from_bigint(BigInt::from(3)), ctx.int(3));
-    }
-
-    #[test]
-    fn from_ratio_raw_zero_denominator_does_not_panic() {
-        let ctx = Context::new();
-        let zoo = ctx.from_ratio(Ratio::new_raw(BigInt::from(1), BigInt::zero()));
-        assert_eq!(zoo, ctx.complex_infinity());
-        let nan = ctx.from_ratio(Ratio::new_raw(BigInt::zero(), BigInt::zero()));
-        assert_eq!(nan, ctx.nan());
-        let unreduced = ctx.from_ratio(Ratio::new_raw(BigInt::from(4), BigInt::from(-8)));
-        assert_eq!(unreduced, ctx.rational(-1, 2));
+        assert_eq!(ctx.from_integer(Integer::from(3)), ctx.int(3));
     }
 
     #[test]
@@ -2317,9 +2240,9 @@ mod tests {
         assert_eq!(0.25f64.to_ex(&ctx), ctx.rational(1, 4));
         assert_eq!(f64::INFINITY.to_ex(&ctx), ctx.infinity());
         assert_eq!(f64::NAN.to_ex(&ctx), ctx.nan());
-        assert_eq!(BigInt::from(9).to_ex(&ctx), ctx.int(9));
+        assert_eq!(Integer::from(9).to_ex(&ctx), ctx.int(9));
         assert_eq!(
-            Ratio::new(BigInt::from(1), BigInt::from(3)).to_ex(&ctx),
+            Rational::from_parts(Integer::from(1), Integer::from(3)).to_ex(&ctx),
             ctx.rational(1, 3)
         );
         let x = ctx.symbol("x");
@@ -2343,12 +2266,12 @@ mod tests {
         let ctx = Context::new();
         assert_eq!(
             ctx.rational(-3, 6).as_rational(),
-            Some(Ratio::new(BigInt::from(-1), BigInt::from(2)))
+            Some(Rational::from_parts(Integer::from(-1), Integer::from(2)))
         );
-        assert_eq!(ctx.int(5).as_bigint(), Some(BigInt::from(5)));
-        assert_eq!(ctx.rational(1, 2).as_bigint(), None);
+        assert_eq!(ctx.int(5).as_integer(), Some(Integer::from(5)));
+        assert_eq!(ctx.rational(1, 2).as_integer(), None);
         assert_eq!(ctx.int(-5).as_i64(), Some(-5));
-        assert_eq!(ctx.from_i128(i128::MAX).as_i64(), None);
+        assert_eq!(ctx.from_integer(i128::MAX).as_i64(), None);
         assert_eq!(ctx.pi().as_i64(), None);
         assert_eq!(ctx.symbol("x").as_rational(), None);
     }
@@ -2505,9 +2428,9 @@ mod tests {
     fn decimal_str_large_exponent() {
         let ctx = Context::new();
         let r = ctx.decimal_str("1e30").unwrap().as_rational().unwrap();
-        assert_eq!(*r.numer(), BigInt::from(10).pow(30));
+        assert_eq!(*r.numer(), Integer::from(10).pow(30));
         let r = ctx.decimal_str("1e-30").unwrap().as_rational().unwrap();
-        assert_eq!(*r.denom(), BigInt::from(10).pow(30));
+        assert_eq!(*r.denom(), Integer::from(10).pow(30));
         assert!(ctx.decimal_str("1e10000").is_ok());
         // Beyond the parser's exponent range: refused, not formed.
         assert!(ctx.decimal_str("1e10001").is_err());

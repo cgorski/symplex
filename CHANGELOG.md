@@ -8,6 +8,55 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+The library has its own number types in every signature: `symplex::num::Integer` and
+`Rational` in the place of `num_bigint::BigInt` and `num_rational::Ratio<BigInt>`.  A program
+needs no other crate for its numbers and no trait imports, compares a number with a
+literal, and is no longer bound to the version of a crate that symplex happens to use.
+No result changes; sums and products of small fractions take less than a twentieth of the time.
+
+### Breaking
+
+- **`BigInt` is `Integer`, `Ratio<BigInt>` and `BigRational` are `Rational`, in every function,
+  field and trait.**  `symplex::{num_bigint, num_rational, num_traits, num_integer,
+  num_complex}` are gone.  What to do: `python3 scripts/codemod/codemod.py numbers DIR` shows
+  what it would rewrite in a program and lists what it leaves to you; `--apply` writes.  The
+  page [Numbers](book/src/guide/numbers.md) has the old and the new forms side by side, and
+  the way in and out for a program that uses `num-bigint` itself (bytes or text).
+- **A fraction with a zero denominator does not exist.**  `Rational::new(a, b)` is a `Result`;
+  before, `Ratio::new(1, 0)` panicked and `Ratio::new_raw(1, 0)` went into an expression as
+  `zoo`.  `q(1, 3)` is the short form for literals, now in `symplex::num` as well.
+- **`to_f64()` of a number is an `f64`, `recip()` an `Option`, `floor()`, `ceil()`, `round()`,
+  `trunc()` an `Integer`; `{:?}` prints `3/2`.**  Before: an `Option` that was never `None`, a
+  panic for zero, a fraction with denominator 1, `Ratio { numer: 3, denom: 2 }`.
+- **`Rational::pow` takes a `u32` and returns a `Rational`; `checked_pow` takes an `i32` and is
+  `None` for a negative power of zero.**  Before (`symplex::num`, since 0.61): `pow(i32)` was an
+  `Option`, so that `x.pow(2)` had to be unwrapped.
+- **One name for numbers into and out of an expression.**  `ctx.from_integer(n)` for
+  `from_bigint`, `from_u64` and `from_i128`, `ctx.from_rational(q)` for `from_ratio`,
+  `e.as_integer()` for `as_bigint`; they take a reference, too.  `e.as_ratio_parts()` is gone:
+  `e.as_rational()` has `numer()` and `denom()`.
+- **`Matrix::from_rational_rows`, `Matrix::from_integer_rows` and `to_integer_rows`** for
+  `from_ratio`, `from_bigint` and `to_bigint_rows`; `to_rational_rows` stays.
+- **`prelude::Complex64` is `symplex::num::Complex64`,** no longer `num_complex`'s.  It has the
+  elementary functions; `Complex64::i()` is the constant `Complex64::I`, `powu` is `powi`, `inv()`
+  is `1.0 / z`.
+- **`lll` and `lll_with_transform` take their parameter as `&Rational`** (was `Rational64`), and the constant
+  `LLL_DEFAULT_DELTA` is gone: `lll_default()`.
+
+### Added
+
+- **`==` and `<` between `Integer`, `Rational` and every primitive integer,** on either side:
+  `n == 3`, `0 < q`, `q == n`.  The other side of it: the compiler does not take the type of the
+  right side from the left one any more; `n == text.parse().unwrap()` has to say
+  `text.parse::<Integer>()`, and `n == 0.into()` is `n == 0`.
+- `Integer`: `sqrt` and `nth_root` (`None` where there is no real root), `is_power_of_two`,
+  `trailing_zeros`, `<<`, `>>`, `to_i8` … `to_u128`.
+- `Complex64`: `exp`, `ln`, `sqrt`, `powi`, `powf`, `powc`, `from_polar`, the circular and
+  hyperbolic functions and their inverses, with the values of `num-complex`.
+- `From<&Integer>` for `Integer` and `Rational`, `From<&Rational>` for `Rational`: a function
+  that takes `impl Into<Integer>` takes `&n`.
+- A page of the book, [Numbers](book/src/guide/numbers.md).
+
 ## [0.65.0] - 2026-12-31
 
 One module for physical quantities.  `symplex::quantities` is connected to the rest of

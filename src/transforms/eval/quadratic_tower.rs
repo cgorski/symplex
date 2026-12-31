@@ -1,6 +1,7 @@
 //! Exact zero test in a tower of real quadratic extensions (part of [`eval`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ── Exact zero test in a tower of real quadratic extensions ─────────────────
 //
@@ -43,7 +44,7 @@ fn tower_sub(x: &[Q], y: &[Q]) -> Vec<Q> {
 }
 
 fn tower_is_zero(x: &[Q]) -> bool {
-    x.iter().all(Zero::is_zero)
+    x.iter().all(Rational::is_zero)
 }
 
 /// `x` as an element of level `k ≥` its own (zero coordinates for the new
@@ -59,8 +60,8 @@ fn rational_sqrt(q: &Q) -> Option<Q> {
     if q.is_negative() {
         return None;
     }
-    let (n, d) = (q.numer().sqrt(), q.denom().sqrt());
-    (&n * &n == *q.numer() && &d * &d == *q.denom()).then(|| Ratio::new(n, d))
+    let (n, d) = (q.numer().floor_sqrt(), q.denom().floor_sqrt());
+    (&n * &n == *q.numer() && &d * &d == *q.denom()).then(|| Rational::from_parts(n, d))
 }
 
 impl SqrtTower {
@@ -94,7 +95,7 @@ impl SqrtTower {
     /// `None` when a norm on the way is 0.
     fn inverse(&self, x: &[Q], k: usize) -> Option<Vec<Q>> {
         if k == 0 {
-            return (!x[0].is_zero()).then(|| vec![x[0].recip()]);
+            return (!x[0].is_zero()).then(|| vec![x[0].inverse()]);
         }
         let h = 1 << (k - 1);
         let (x0, x1) = x.split_at(h);
@@ -163,7 +164,10 @@ impl SqrtTower {
                 &self.mul(&b_sq, &self.radicands[k - 1], k - 1),
             );
             let s = self.sqrt(&norm, k - 1)?;
-            let half = tower_pad(&[Ratio::new(BigInt::from(1), BigInt::from(2))], k - 1);
+            let half = tower_pad(
+                &[Rational::from_parts(Integer::from(1), Integer::from(2))],
+                k - 1,
+            );
             for c_sq in [tower_add(a, &s), tower_sub(a, &s)] {
                 let c_sq = self.mul(&c_sq, &half, k - 1);
                 let Some(c) = self.sqrt(&c_sq, k - 1) else {
@@ -210,7 +214,7 @@ pub(super) fn sqrt_tower_is_zero(arena: &mut Arena, d: ExprId) -> bool {
     if order.len() > 400
         || !order.iter().any(|&id| {
             matches!(arena.node(id), ExprNode::Pow(_, e)
-                if arena.as_num(*e).is_some_and(|q| *q.denom() == BigInt::from(2)))
+                if arena.as_num(*e).is_some_and(|q| *q.denom() == 2))
         })
     {
         return false;
@@ -334,7 +338,10 @@ pub(super) fn sqrt_tower_is_zero(arena: &mut Arena, d: ExprId) -> bool {
                     None => return false,
                 };
                 if matches!(node, ExprNode::GoldenRatio) {
-                    let h = tower_pad(&[Ratio::new(BigInt::from(1), BigInt::from(2))], k);
+                    let h = tower_pad(
+                        &[Rational::from_parts(Integer::from(1), Integer::from(2))],
+                        k,
+                    );
                     tower.mul(&tower_add(&powered, &tower_pad(&[Q::one()], k)), &h, k)
                 } else {
                     powered
@@ -353,14 +360,14 @@ pub(super) fn eval_log_gamma(arena: &mut Arena, inner: ExprId) -> Option<ExprId>
     if !r.is_integer() || !r.is_positive() {
         return None;
     }
-    let n: u64 = r.to_integer().try_into().ok()?;
+    let n: u64 = r.trunc().try_into().ok()?;
     // (n-1)!, within the digit guard (beyond it `ln Γ(n)` stays symbolic).
     if beyond_digit_guard(arena, log10_factorial_lower((n - 1) as f64)) {
         return None;
     }
-    let fact = Ratio::from_integer(crate::base::combinatorics::factorial(n - 1));
+    let fact = Rational::from(crate::base::combinatorics::factorial(n - 1));
     // ln(1) = 0 — handle n=1 and n=2 where (n-1)! = 1
-    if fact == Ratio::<BigInt>::one() {
+    if fact == Rational::one() {
         return Some(arena.zero);
     }
     let fact_id = guarded_num(arena, fact)?;
@@ -616,7 +623,7 @@ fn lambert_fixed_point(arena: &mut Arena, x: ExprId, branch: LambertRealBranch) 
         let Some(ln_m) = arena
             .as_num(m)
             .filter(|q| q.is_positive() && !q.is_one())
-            .and_then(|q| Some(q.to_f64()?.ln()))
+            .map(|q| q.to_f64().ln())
             .filter(|l| l.is_finite() && *l != 0.0)
         else {
             continue;
@@ -665,7 +672,7 @@ fn small_rational_near(x: f64, max_den: i64) -> Option<Q> {
     (1..=max_den).find_map(|q| {
         let p = (x * q as f64).round();
         ((p / q as f64 - x).abs() <= 1e-10 * x.abs().max(1.0))
-            .then(|| Q::new(BigInt::from(p as i64), BigInt::from(q)))
+            .then(|| Q::from_parts(Integer::from(p as i64), Integer::from(q)))
     })
 }
 
@@ -714,23 +721,23 @@ fn lambert_visible_fixed_point(
             if c != q {
                 return None;
             }
-            let w_plus_one = (&c + Q::from_integer(BigInt::from(1))).cmp(&Q::zero());
+            let w_plus_one = (&c + Q::from(1)).cmp(&Q::zero());
             on_branch(w_plus_one).then(|| arena.num_ratio(c))
         }
         // t·p^t·ln p, w = t·ln p
         ExprNode::Ln(p_id) => {
             let p = arena.as_num(p_id)?.clone();
-            if !p.is_integer() || p <= Q::from_integer(BigInt::from(1)) {
+            if !p.is_integer() || p <= 1 {
                 return None;
             }
-            let base = p.to_integer();
-            let ln_p = base.to_f64()?.ln();
+            let base = p.trunc();
+            let ln_p = base.to_f64().ln();
             // `q = t·p^t`: for `t > 0` the numerator of `q` has the bits of
             // `p^t`, for `t < 0` its denominator does; the powers stop once
             // they outgrow them.
             for negative in [false, true] {
                 let limit = if negative { q.denom() } else { q.numer() }.bits() + 8;
-                let mut power = BigInt::from(1);
+                let mut power = Integer::from(1);
                 for t_abs in 1i32..=64 {
                     power *= &base;
                     if power.bits() > limit {
@@ -738,9 +745,9 @@ fn lambert_visible_fixed_point(
                     }
                     let t = if negative { -t_abs } else { t_abs };
                     let candidate = if negative {
-                        Q::new(BigInt::from(t), power.clone())
+                        Q::from_parts(Integer::from(t), power.clone())
                     } else {
-                        Q::from_integer(BigInt::from(t) * &power)
+                        Q::from(Integer::from(t) * &power)
                     };
                     if candidate != q {
                         continue;
@@ -787,7 +794,7 @@ pub(super) fn eval_lambertw_call(arena: &mut Arena, args: &[ExprId]) -> Option<E
         tracing::debug!("eval: LambertW(0, k) = -oo for k != 0");
         return Some(arena.neg_infinity);
     }
-    if kq != Q::from_integer(BigInt::from(-1)) {
+    if kq != -1 {
         return None;
     }
     // W₋₁(−1/e) = −1.
@@ -851,16 +858,16 @@ pub(super) fn eval_beta(arena: &mut Arena, a: ExprId, b: ExprId) -> Option<ExprI
     if !ra.is_integer() || !ra.is_positive() || !rb.is_integer() || !rb.is_positive() {
         return beta_by_gamma(arena, &ra, &rb);
     }
-    let a_int = ra.to_integer();
-    let b_int = rb.to_integer();
-    let n = &a_int + &b_int - BigInt::one();
-    let j = (&a_int - BigInt::one()).min(b_int.clone());
-    let (nf, jf) = (n.to_f64()?, j.to_f64()?);
+    let a_int = ra.trunc();
+    let b_int = rb.trunc();
+    let n = &a_int + &b_int - Integer::one();
+    let j = (&a_int - Integer::one()).min(b_int.clone());
+    let (nf, jf) = (n.to_f64(), j.to_f64());
     if jf >= 1.0 && beyond_digit_guard(arena, jf * (nf / jf).log10()) {
         return None;
     }
     let c = crate::base::combinatorics::binomial(n, j);
-    guarded_num(arena, Ratio::new(BigInt::one(), c * b_int))
+    guarded_num(arena, Rational::from_parts(Integer::one(), c * b_int))
 }
 
 /// `ln(a)/ln(b)` in a product, `a` and `b` positive rationals other than 1
@@ -907,10 +914,9 @@ pub(super) fn eval_log_quotient(arena: &mut Arena, factors: &[ExprId]) -> Option
 /// The rational `k = p/q` (`q ≤ 64`) with `a = b^k` for positive rationals
 /// `a`, `b ≠ 1`, checked exactly (`a^q = b^p`).
 fn rational_log(a: &Q, b: &Q) -> Option<Q> {
-    use num_traits::Pow;
     let lg = |q: &Q| -> Option<f64> {
-        let n = q.numer().to_f64()?.ln();
-        let d = q.denom().to_f64()?.ln();
+        let n = q.numer().to_f64().ln();
+        let d = q.denom().to_f64().ln();
         Some(n - d)
     };
     let estimate = lg(a)? / lg(b)?;
@@ -930,10 +936,10 @@ fn rational_log(a: &Q, b: &Q) -> Option<Q> {
         } else {
             (b.denom(), b.numer())
         };
-        let lhs: BigInt = Pow::pow(a.numer(), q) * Pow::pow(bd, e);
-        let rhs: BigInt = Pow::pow(bn, e) * Pow::pow(a.denom(), q);
+        let lhs: Integer = a.numer().pow(q) * bd.pow(e);
+        let rhs: Integer = bn.pow(e) * a.denom().pow(q);
         if lhs == rhs {
-            return Some(Q::new(BigInt::from(p), BigInt::from(q)));
+            return Some(Q::from_parts(Integer::from(p), Integer::from(q)));
         }
     }
     None
@@ -1018,7 +1024,7 @@ pub(super) fn integer_part_of_constant(
     } else {
         // Within a digit of an integer: that integer if the difference is 0.
         let n = value.round();
-        let n_id = arena.num_ratio(n.clone());
+        let n_id = arena.num_ratio(Rational::from(n.clone()));
         let diff = arena.sub(x, n_id);
         if exact_zero_test(arena, diff) != Some(true) {
             return None;
@@ -1031,10 +1037,10 @@ pub(super) fn integer_part_of_constant(
             if m.len() >= INTEGER_PART_MEMO_ENTRIES {
                 m.clear();
             }
-            m.insert(key, n.clone());
+            m.insert(key, Rational::from(n.clone()));
         });
     }
-    Some(arena.num_ratio(n))
+    Some(arena.num_ratio(Rational::from(n)))
 }
 
 thread_local! {
@@ -1056,14 +1062,11 @@ const INTEGER_PART_MEMO_ENTRIES: usize = 256;
 /// was split and parsed.)
 fn decimal_value_and_ulp(d: &crate::transforms::evalf::Decimal) -> Option<(Q, Q)> {
     let shift = d.exponent();
-    let p = num_traits::pow(
-        BigInt::from(10),
-        usize::try_from(shift.unsigned_abs()).ok()?,
-    );
+    let p = Integer::from(10).pow_u64(shift.unsigned_abs());
     let ulp = if shift >= 0 {
-        Q::from_integer(p)
+        Q::from(p)
     } else {
-        Q::new(BigInt::one(), p)
+        Q::from_parts(Integer::one(), p)
     };
     Some((d.to_ratio(shift.unsigned_abs())?, ulp))
 }
@@ -1194,20 +1197,20 @@ pub(super) fn eval_binomial(arena: &mut Arena, n: ExprId, k: ExprId) -> Option<E
     // 35/8`).  Before 0.37 only `0 ≤ k`, `0 ≤ n` integers folded, and
     // `binomial(−1, 3)` was not even evaluable numerically.
     if !nr.is_integer() || nr.is_negative() {
-        let k_u64: u64 = kr.to_integer().try_into().ok()?;
+        let k_u64: u64 = kr.trunc().try_into().ok()?;
         let falling = exact_factorial_power(arena, &nr, k_u64, -1)?;
         let falling = arena.as_num(falling)?.clone();
         let k_digits = log10_factorial_lower(k_u64 as f64);
         if beyond_digit_guard(arena, k_digits) {
             return None;
         }
-        let mut fact = BigInt::one();
+        let mut fact = Integer::one();
         for i in 2..=k_u64 {
-            fact *= BigInt::from(i);
+            fact *= Integer::from(i);
         }
-        return guarded_num(arena, falling / Ratio::from_integer(fact));
+        return guarded_num(arena, falling / Rational::from(fact));
     }
-    let (n_big, k_big) = (nr.to_integer(), kr.to_integer());
+    let (n_big, k_big) = (nr.trunc(), kr.trunc());
     if k_big > n_big {
         // 0 ≤ n < k (SymPy: `binomial(1, 2) == 0`).
         return Some(arena.zero);
@@ -1217,7 +1220,7 @@ pub(super) fn eval_binomial(arena: &mut Arena, n: ExprId, k: ExprId) -> Option<E
     // `binomial(10²⁰, 2)` stayed unevaluated.)
     let j_big = (&n_big - &k_big).min(k_big.clone());
     let j: u64 = j_big.try_into().ok()?;
-    let n_f = n_big.to_f64().unwrap_or(f64::INFINITY);
+    let n_f = n_big.to_f64();
     if j >= 1 && beyond_digit_guard(arena, j as f64 * (n_f / j as f64).log10()) {
         return None;
     }
@@ -1225,12 +1228,12 @@ pub(super) fn eval_binomial(arena: &mut Arena, n: ExprId, k: ExprId) -> Option<E
         (Ok(n_u64), Ok(k_u64)) => crate::base::combinatorics::binomial(n_u64, k_u64),
         _ => {
             // n(n − 1)⋯(n − j + 1)/j!
-            let mut numer = BigInt::one();
+            let mut numer = Integer::one();
             for i in 0..j {
-                numer *= &n_big - BigInt::from(i);
+                numer *= &n_big - Integer::from(i);
             }
             numer / crate::base::combinatorics::factorial(j)
         }
     };
-    guarded_num(arena, Ratio::from_integer(result))
+    guarded_num(arena, Rational::from(result))
 }

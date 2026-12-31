@@ -5,7 +5,7 @@
 //! definition `z^(p/q) = exp((p/q)·Log z)` with `Log` the principal
 //! logarithm (`−π < Im Log z ≤ π`).
 
-use symplex::num_complex::Complex64;
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 fn parse(ctx: &Context, s: &str) -> Ex {

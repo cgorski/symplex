@@ -6,11 +6,11 @@
 
 use std::time::Duration;
 
-use symplex::num_complex::Complex64;
 use symplex::polysys::solve_system_ex;
 use symplex::prelude::*;
 
 use crate::perf_assert::{CpuTimer, assert_fast};
+use symplex::num::{Complex64, Rational};
 
 fn parse(ctx: &Context, s: &str) -> Ex {
     ctx.parse(s).unwrap()
@@ -125,7 +125,6 @@ fn polynomial_systems_with_algebraic_fibres_are_solved_completely() {
 #[test]
 fn rational_system_solutions_satisfy_every_equation() {
     use symplex::multipoly::{GrevLex, MultiPoly};
-    use symplex::num_rational::Ratio;
     let x: MultiPoly<GrevLex> = MultiPoly::var(2, 0);
     let y: MultiPoly<GrevLex> = MultiPoly::var(2, 1);
     let one = MultiPoly::from_int(2, 1);
@@ -136,7 +135,7 @@ fn rational_system_solutions_satisfy_every_equation() {
     ];
     let mut sols = symplex::polysys::solve_polynomial_system(&system).unwrap();
     sols.sort();
-    let q = |n: i64| Ratio::from_integer(n.into());
+    let q = |n: i64| Rational::from(n);
     assert_eq!(
         sols,
         vec![vec![q(-1), q(1)], vec![q(1), q(-1)], vec![q(1), q(1)]]

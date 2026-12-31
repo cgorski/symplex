@@ -162,8 +162,6 @@ use super::ball::CBall;
 use super::wp::{Guard, RM, Wp};
 use crate::base::bigfloat;
 use astro_float::{BigFloat, Consts};
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::debug;
 
@@ -176,7 +174,7 @@ use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
-use num_traits::{One, Zero};
+use crate::num::{Integer, Rational};
 
 /// Bits by which the tolerance at working precision `p` is wider than
 /// `2⁻ᵖ` (relative to `Σ|w f|`): `evalf`'s first precision carries about 60
@@ -537,7 +535,6 @@ impl<'a> Integrand<'a> {
     /// an order is not compared.  At most [`MAX_PAIRS`] pairs (beyond, the
     /// first ones).
     fn close_orders(&self) -> Vec<Close> {
-        use num_traits::Signed;
         let one = Q::one();
         let depends: FxHashSet<ExprId> = self.dependent.iter().copied().collect();
         let mut orders: FxHashMap<ExprId, Option<Q>> = FxHashMap::default();
@@ -981,8 +978,8 @@ pub(crate) fn nonzero_on(
     arena: &Arena,
     body: ExprId,
     var: ExprId,
-    lo: &Ratio<BigInt>,
-    hi: &Ratio<BigInt>,
+    lo: &Rational,
+    hi: &Rational,
 ) -> bool {
     /// The working precision of the evaluation.
     const PREC: usize = 128;
@@ -992,7 +989,7 @@ pub(crate) fn nonzero_on(
     let Ok(mut cc) = Consts::new() else {
         return false;
     };
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     let centre = (lo + hi) / &two;
     let Some(half) = crate::base::numeric::ratio_to_f64(&((hi - lo) / &two)) else {
         return false;
@@ -1036,7 +1033,7 @@ fn internal(what: &str) -> SymplexError {
 #[derive(Clone, Debug)]
 pub(super) enum End {
     /// An exact rational.
-    Rational(Ratio<BigInt>),
+    Rational(Rational),
     /// An exact binary number (a split point chosen by the bisection).
     Float(BigFloat),
     /// A real constant expression, evaluated at the precision a node needs.
@@ -2797,14 +2794,13 @@ impl<'a> Quad<'a> {
         scale: i32,
         cc: &mut Consts,
     ) -> Result<End, SymplexError> {
-        use num_traits::Signed;
         if scale != 0 {
             let bits = scale.unsigned_abs() as usize;
-            let power = BigInt::one() << bits;
+            let power = Integer::one() << bits;
             let step = if scale > 0 {
-                Ratio::from_integer(power)
+                Rational::from(power)
             } else {
-                Ratio::new(BigInt::one(), power)
+                Rational::from_parts(Integer::one(), power)
             };
             if let End::Rational(q) = e {
                 return Ok(End::Rational(if up { q + step } else { q - step }));
@@ -2821,7 +2817,7 @@ impl<'a> Quad<'a> {
             }));
         }
         if let End::Rational(q) = e {
-            let one = Ratio::from_integer(BigInt::from(1));
+            let one = Rational::from(1);
             let step = if q.abs() > one { q.abs() } else { one };
             return Ok(End::Rational(if up { q + step } else { q - step }));
         }
@@ -2844,7 +2840,7 @@ impl<'a> Quad<'a> {
     /// a binary number near it.
     fn midpoint(&mut self, a: &End, b: &End, cc: &mut Consts) -> Result<End, SymplexError> {
         if let (End::Rational(x), End::Rational(y)) = (a, b) {
-            return Ok(End::Rational((x + y) / BigInt::from(2)));
+            return Ok(End::Rational((x + y) / Integer::from(2)));
         }
         let p = self.pe + NODE_GUARD;
         let (av, _) = self.end_value(a, &mut Wp::new(p, cc))?;
@@ -3058,7 +3054,7 @@ pub(super) fn pieces(
     let [low, high] = scales;
     let mut cuts = points;
     if lo.is_none() && hi.is_none() && cuts.is_empty() {
-        cuts.push(End::Rational(Ratio::from_integer(BigInt::from(0))));
+        cuts.push(End::Rational(Rational::from(0)));
     }
     let mut out = Vec::with_capacity(cuts.len() + 1);
     let mut left = lo;
@@ -3073,7 +3069,7 @@ pub(super) fn pieces(
         (Some(a), Some(b)) => Piece::Finite(a, b),
         (Some(a), None) => Piece::Upper(a, high),
         (None, Some(b)) => Piece::Lower(b, low),
-        (None, None) => Piece::Upper(End::Rational(Ratio::from_integer(BigInt::from(0))), high),
+        (None, None) => Piece::Upper(End::Rational(Rational::from(0)), high),
     });
     out
 }
@@ -3526,7 +3522,7 @@ mod tests {
     /// `pieces` splits at the interior points and the whole line at 0.
     #[test]
     fn pieces_split_the_range() {
-        let zero = || End::Rational(Ratio::from_integer(BigInt::from(0)));
+        let zero = || End::Rational(Rational::from(0));
         let p = pieces(None, None, Vec::new(), [0, 0]);
         assert!(matches!(
             &p[..],
@@ -3538,7 +3534,7 @@ mod tests {
         let p = pieces(
             Some(zero()),
             None,
-            vec![End::Rational(Ratio::from_integer(BigInt::from(1)))],
+            vec![End::Rational(Rational::from(1))],
             [0, 5],
         );
         assert!(matches!(&p[..], [Piece::Finite(..), Piece::Upper(_, 5)]));

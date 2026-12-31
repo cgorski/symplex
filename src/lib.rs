@@ -1,6 +1,6 @@
 //! **symplex** — symbolic mathematics for Rust.
 //!
-//! Expressions are exact (`Ratio<BigInt>` arithmetic, hash-consed in a
+//! Expressions are exact (`Rational` arithmetic, hash-consed in a
 //! [`Context`](prelude::Context) arena) and the library can differentiate,
 //! integrate (indefinite, definite, improper, numeric), sum, take limits and
 //! series, solve equations, systems, ODEs and recurrences, simplify with a
@@ -38,7 +38,7 @@
 //!    answers found since the last one.
 //!
 //! 3. **One representation per concept.** One number type in expressions
-//!    (`Ratio<BigInt>`; there is no floating-point node), one assumption
+//!    (`Rational`; there is no floating-point node), one assumption
 //!    system, one error type ([`SymplexError`](prelude::SymplexError)).
 //!
 //! 4. **Thread-safe from day one.** Expression handles are `Send + Sync`.
@@ -143,19 +143,6 @@ pub(crate) mod transforms;
 mod doctests;
 
 // ── Public re-exports (backwards-compatible crate-root paths) ──────────
-
-// The exact-arithmetic crates whose types appear in the public API
-// (`Ratio<BigInt>` from `as_rational`, `linprog::Q`, `poly_fit_exact`,
-// `Matrix::from_ratio`, …).  Re-exported so a downstream crate can name and
-// manipulate those values without adding — and version-matching — the crates
-// itself: `symplex::num_rational::Ratio`, `symplex::num_bigint::BigInt`,
-// `symplex::num_traits::{Zero, One, Signed}`, `symplex::num_integer::Integer`,
-// `symplex::num_complex::Complex64` (from `eval_complex64`, `nroots`).
-pub use num_bigint;
-pub use num_complex;
-pub use num_integer;
-pub use num_rational;
-pub use num_traits;
 
 // base
 /// Assumption system for symbolic variables.
@@ -324,10 +311,11 @@ pub use symplex_macros::{dim, eq, expr, matrix, rule};
 /// | [`Integer`](num::Integer) | an integer | `+ - * / %`, exact; `/` rounds toward zero |
 /// | [`Rational`](num::Rational) | a fraction in lowest terms | `+ - * /`, exact |
 /// | [`Decimal`](num::Decimal) | `±coefficient · 10^exponent` | none: a number to read, print, compare and convert |
-/// | [`Complex64`](num::Complex64) | two `f64` | `+ - * /`, rounded |
+/// | [`Complex64`](num::Complex64) | two `f64` | `+ - * /` and the elementary functions, rounded |
 ///
-/// The operators of the first two accept every primitive integer on either
-/// side.  `/` and `%` by zero panic, as for Rust's integers, and each has a
+/// The operators and the comparisons of the first two accept every primitive
+/// integer on either side.  [`q`](num::q) and [`qi`](num::qi) are short for a
+/// fraction of two literals, `q(1, 3)`, and for an integer as a fraction.  `/` and `%` by zero panic, as for Rust's integers, and each has a
 /// `checked_` method that returns `None`.  The three exact types parse what
 /// they print, and serialize as that text.
 ///
@@ -335,15 +323,21 @@ pub use symplex_macros::{dim, eq, expr, matrix, rule};
 /// [`RationalParts`](num::RationalParts) are the named results of methods that
 /// return more than one number.
 ///
-/// These types are new in 0.61 and nothing else in the library takes or
-/// returns them yet; until it does, exchange integers with
-/// `num_bigint::BigInt` through
-/// [`to_signed_bytes_le`](num::Integer::to_signed_bytes_le).
+/// They are the numbers of the whole library: every function that takes or
+/// returns an exact number uses them, and so does an expression inside.
+/// Numbers of another big-integer crate come in and go out as bytes, by
+/// [`from_signed_bytes_le`](num::Integer::from_signed_bytes_le) and
+/// [`to_signed_bytes_le`](num::Integer::to_signed_bytes_le), or as text.
 ///
 /// # Examples
 ///
 /// ```
-/// use symplex::num::{Decimal, Integer, Rational};
+/// use symplex::num::{q, Decimal, Integer, Rational};
+///
+/// let n: Integer = "123456789012345678901234567890".parse().unwrap();
+/// assert!(n > 0 && &n % 10 == 0);
+/// assert_eq!(q(1, 3) + q(1, 6), q(1, 2));
+/// assert_eq!(q(6, 3), 2);
 ///
 /// // The tenth harmonic number, exactly and to 12 digits.
 /// let h: Rational = (1..=10).map(|k| 1 / Rational::from(k)).sum();
@@ -355,6 +349,7 @@ pub mod num {
     pub use crate::base::number::{
         Complex64, Decimal, DivRem, ExtendedGcd, Integer, Rational, RationalParts,
     };
+    pub use crate::base::numeric::{q, qi};
 }
 
 // ── Macro support (hidden internals used by generated code) ────────────
@@ -425,11 +420,11 @@ pub mod prelude {
     pub use crate::domains::quaternion::Quaternion;
     pub use crate::domains::robotics::EulerConvention;
     pub use crate::domains::vector::CoordinateSystem;
+    pub use crate::num::Complex64;
     pub use crate::output::codegen::{CodegenOptions, MathBackend, Precision};
     pub use crate::output::lambdify::{CompiledFn, CompiledFnVec};
     pub use crate::poly::multipoly::{MonomialOrder, MultiPoly};
     pub use crate::transforms::expand::ExpandOpts;
-    pub use num_complex::Complex64;
     pub use symplex_macros::{dim, eq, expr, matrix, rule};
 
     // NOTE: `vars!`, `syms!`, and `sym!` are `#[macro_export]` macros and

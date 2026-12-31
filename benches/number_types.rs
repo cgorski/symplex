@@ -425,6 +425,15 @@ fn bench_integer(c: &mut Criterion) {
         pair!("cmp", |a, b| a.cmp(b));
         pair!("hash", |a, b| fx_hash(a) ^ fx_hash(b));
         pair!("add_owned", |a, b| a.clone() + b);
+        // A primitive on either side: the backend's own forms, not a number built first.
+        pair!("add_scalar", |a, _b| a + 7);
+        pair!("mul_scalar", |a, _b| a * 7);
+        pair!("div_scalar", |a, _b| a / 2);
+        pair!("rem_scalar", |a, _b| a % 10_u64);
+        pair!("scalar_sub", |a, _b| 1 - a);
+        pair!("shl", |a, _b| a << 3);
+        pair!("shr", |a, _b| a >> 3);
+        pair!("sqrt_of_square", |a, _b| (a * a).sqrt());
     }
     group.finish();
 }

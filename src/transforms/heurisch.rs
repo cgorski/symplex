@@ -32,6 +32,7 @@
 //! - If verification fails the function returns `None` and the caller
 //!   leaves the integral unevaluated.
 
+use num_traits::ToPrimitive as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
@@ -397,8 +398,7 @@ fn compute_degree_bound(arena: &Arena, components: &[ExprId], var_sym: SymbolId)
                 {
                     // A degree beyond `usize` is beyond any bound (up to
                     // 0.57 one beyond `i64` was read as 1 from its decimal).
-                    let d = num_traits::ToPrimitive::to_usize(r.to_integer().magnitude())
-                        .unwrap_or(usize::MAX);
+                    let d = r.trunc().magnitude().to_usize().unwrap_or(usize::MAX);
                     max_poly_degree = max_poly_degree.max(d);
                 }
                 if contains_var(arena, exp, var_sym) {
@@ -559,7 +559,7 @@ fn eval_node_f64(arena: &Arena, id: ExprId, cache: &FxHashMap<ExprId, f64>) -> f
             // numerator and denominator were printed and parsed: `inf/inf`
             // (NaN) for a rational with both beyond `10³⁰⁸`.
             let r = arena.num(nid);
-            crate::base::numeric::ratio_to_f64(r).unwrap_or(if num_traits::Signed::is_negative(r) {
+            crate::base::numeric::ratio_to_f64(r).unwrap_or(if r.is_negative() {
                 f64::NEG_INFINITY
             } else {
                 f64::INFINITY

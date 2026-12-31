@@ -5,16 +5,16 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
 use symplex::certificates::{BudgetHit, SosOpts, SosOutcome, prove_sos};
 use symplex::discrete::{convolution_ntt, intt, ntt};
 use symplex::prelude::*;
 use symplex::syms;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-fn b(v: &[i64]) -> Vec<BigInt> {
-    v.iter().map(|&t| BigInt::from(t)).collect()
+fn b(v: &[i64]) -> Vec<Integer> {
+    v.iter().map(|&t| Integer::from(t)).collect()
 }
 
 /// A time limit is measured from the *start* of `prove_sos`: a goal whose
@@ -71,7 +71,7 @@ fn ntt_plan_matches_sympy_including_negative_entries() {
     );
     // SymPy: ntt([7], prime=17) == [7]
     assert_eq!(ntt(&b(&[7]), 17).unwrap(), b(&[7]));
-    assert_eq!(ntt(&[], 17).unwrap(), Vec::<BigInt>::new());
+    assert_eq!(ntt(&[], 17).unwrap(), Vec::<Integer>::new());
     // SymPy: convolution_ntt([1, -2, 3], [4, 5], prime=998244353) == [4, 998244350, 2, 15]
     assert_eq!(
         convolution_ntt(&b(&[1, -2, 3]), &b(&[4, 5]), 998_244_353).unwrap(),
@@ -87,7 +87,7 @@ fn convolution_ntt_validates_the_prime_even_for_an_empty_input() {
     assert!(ntt(&[], 6).is_err());
     assert_eq!(
         convolution_ntt(&[], &b(&[1, 2]), 7).unwrap(),
-        Vec::<BigInt>::new()
+        Vec::<Integer>::new()
     );
 }
 
@@ -132,7 +132,7 @@ fn sos_unknown_without_a_budget_hit_says_so() {
 fn q_alias_and_constructors_are_reachable_from_every_documented_path() {
     use symplex::linprog::{Q as LinprogQ, q, qi};
     let a: LinprogQ = q(2, 4);
-    let b: Q = qi(1) / qi(2);
+    let b: Rational = qi(1) / qi(2);
     assert_eq!(a, b);
     let c: symplex::numeric::Q = symplex::numeric::q(1, 2);
     assert_eq!(a, c);

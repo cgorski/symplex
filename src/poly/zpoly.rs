@@ -1,6 +1,6 @@
 //! Integer-scaled working forms for polynomials over ℚ.
 //!
-//! Every `Ratio<BigInt>` operation reduces its fraction with an integer
+//! Every `Rational` operation reduces its fraction with an integer
 //! gcd.  Algorithms that perform many operations per output coefficient
 //! (polynomial products, powers, evaluation, the Euclidean remainder
 //! sequence) are much faster when they first multiply through by the
@@ -36,12 +36,8 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use super::multipoly::{Monomial, MonomialOrd, MultiPoly};
+use crate::num::{Integer, Rational};
 
 /// Number of term products from which [`ZPoly::mul`] accumulates in a
 /// hash map instead of the ordered map.
@@ -60,8 +56,8 @@ struct SmallFactors {
 
 /// Positive least common multiple of the denominators of `coeffs` (`1`
 /// when there are none).
-pub(crate) fn denominator_lcm<'a>(coeffs: impl IntoIterator<Item = &'a Ratio<BigInt>>) -> BigInt {
-    coeffs.into_iter().fold(BigInt::one(), |acc, c| {
+pub(crate) fn denominator_lcm<'a>(coeffs: impl IntoIterator<Item = &'a Rational>) -> Integer {
+    coeffs.into_iter().fold(Integer::one(), |acc, c| {
         if c.denom().is_one() || (&acc % c.denom()).is_zero() {
             acc
         } else {
@@ -75,14 +71,14 @@ pub(crate) fn denominator_lcm<'a>(coeffs: impl IntoIterator<Item = &'a Ratio<Big
 /// ([`modgcd::content`](super::modgcd::content)); `num-integer`'s binary
 /// gcd is quadratic with a large constant (two 5,000-digit coefficients:
 /// milliseconds each).
-pub(crate) fn integer_content<'a>(xs: impl IntoIterator<Item = &'a BigInt>) -> BigInt {
+pub(crate) fn integer_content<'a>(xs: impl IntoIterator<Item = &'a Integer>) -> Integer {
     super::modgcd::content(xs)
 }
 
 /// The numerator of `c` over the common denominator `den` (a multiple of
 /// `denom(c)`): `c · den`.
 #[inline]
-fn scaled_numer(c: &Ratio<BigInt>, den: &BigInt) -> BigInt {
+fn scaled_numer(c: &Rational, den: &Integer) -> Integer {
     if c.denom().is_one() {
         c.numer() * den
     } else {
@@ -93,21 +89,21 @@ fn scaled_numer(c: &Ratio<BigInt>, den: &BigInt) -> BigInt {
 /// `coeffs` scaled by the (positive) least common multiple of their
 /// denominators: integer coefficients in the same order, the same sign as
 /// the input at every point.
-pub(crate) fn integer_scaled(coeffs: &[Ratio<BigInt>]) -> Vec<BigInt> {
+pub(crate) fn integer_scaled(coeffs: &[Rational]) -> Vec<Integer> {
     let lcm = denominator_lcm(coeffs);
     coeffs.iter().map(|c| scaled_numer(c, &lcm)).collect()
 }
 
 /// Drop trailing zero coefficients.
-pub(crate) fn z_normalize(c: &mut Vec<BigInt>) {
-    while c.last().is_some_and(Zero::is_zero) {
+pub(crate) fn z_normalize(c: &mut Vec<Integer>) {
+    while c.last().is_some_and(Integer::is_zero) {
         c.pop();
     }
 }
 
 /// `c / gcd(coefficients)` with the gcd taken positive: the unique
 /// primitive integer polynomial that is a positive multiple of `c`.
-pub(crate) fn z_primitive(c: &[BigInt]) -> Vec<BigInt> {
+pub(crate) fn z_primitive(c: &[Integer]) -> Vec<Integer> {
     let g = integer_content(c);
     if g.is_zero() || g.is_one() {
         return c.to_vec();
@@ -117,21 +113,21 @@ pub(crate) fn z_primitive(c: &[BigInt]) -> Vec<BigInt> {
 
 /// `base^exp` of a reduced rational, reduced (no gcd is needed: powers of
 /// coprime integers stay coprime).
-pub(crate) fn pow_ratio(base: &Ratio<BigInt>, exp: u32) -> Ratio<BigInt> {
+pub(crate) fn pow_ratio(base: &Rational, exp: u32) -> Rational {
     if base.is_zero() {
         return if exp == 0 {
-            Ratio::one()
+            Rational::one()
         } else {
-            Ratio::zero()
+            Rational::zero()
         };
     }
-    Ratio::new_raw(base.numer().pow(exp), base.denom().pow(exp))
+    Rational::new_raw_reduced(base.numer().pow(exp), base.denom().pow(exp))
 }
 
 /// `[1, b, b², …, b^n]`.
-pub(crate) fn powers(b: &BigInt, n: usize) -> Vec<BigInt> {
+pub(crate) fn powers(b: &Integer, n: usize) -> Vec<Integer> {
     let mut out = Vec::with_capacity(n + 1);
-    let mut acc = BigInt::one();
+    let mut acc = Integer::one();
     for _ in 0..=n {
         out.push(acc.clone());
         acc *= b;
@@ -148,7 +144,7 @@ pub(crate) fn powers(b: &BigInt, n: usize) -> Vec<BigInt> {
 /// so its sign agrees with `rem(a, b)` everywhere (the Sturm chain relies
 /// on that).  `b` must be non-zero.  Returns `a` itself when
 /// `deg a < deg b`.
-pub(crate) fn pseudo_rem_pos(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+pub(crate) fn pseudo_rem_pos(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     let mut r = a.to_vec();
     z_normalize(&mut r);
     let Some(lc_b) = b.last() else {
@@ -202,12 +198,12 @@ const MODULAR_GCD_MIN_BITS: u64 = 2048;
 /// proves such inputs coprime.  Small inputs (degrees times coefficient
 /// sizes below [`MODULAR_GCD_MIN_BITS`]) keep the remainder sequence, which
 /// is cheaper there.  The gcd is the same polynomial.
-pub(crate) fn z_gcd(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+pub(crate) fn z_gcd(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     let mut a = a.to_vec();
     let mut b = b.to_vec();
     z_normalize(&mut a);
     z_normalize(&mut b);
-    let max_bits = a.iter().chain(&b).map(BigInt::bits).max().unwrap_or(0);
+    let max_bits = a.iter().chain(&b).map(Integer::bits).max().unwrap_or(0);
     let size = (a.len() + b.len()) as u64 * max_bits;
     if !a.is_empty()
         && !b.is_empty()
@@ -240,10 +236,10 @@ pub(crate) fn z_gcd(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
         }
     };
     if last.len() == 1 {
-        return vec![BigInt::one()];
+        return vec![Integer::one()];
     }
     let mut g = z_primitive(&last);
-    if g.last().is_some_and(Signed::is_negative) {
+    if g.last().is_some_and(Integer::is_negative) {
         for c in &mut g {
             *c = -std::mem::take(c);
         }
@@ -254,7 +250,7 @@ pub(crate) fn z_gcd(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
 /// `lc(g)^{deg f − deg g + 1}·f mod g` in `ℤ[x]` (ascending, normalised;
 /// `f` itself when `deg f < deg g`), without division.  `g` must be
 /// non-zero and normalised.
-fn z_prem(f: &[BigInt], g: &[BigInt]) -> Vec<BigInt> {
+fn z_prem(f: &[Integer], g: &[Integer]) -> Vec<Integer> {
     let mut r = f.to_vec();
     z_normalize(&mut r);
     let Some(lc_g) = g.last() else {
@@ -290,7 +286,7 @@ fn z_prem(f: &[BigInt], g: &[BigInt]) -> Vec<BigInt> {
 
 /// `p / b` coefficient by coefficient; `None` unless every division is
 /// exact.
-fn z_div_exact_scalar(p: &[BigInt], b: &BigInt) -> Option<Vec<BigInt>> {
+fn z_div_exact_scalar(p: &[Integer], b: &Integer) -> Option<Vec<Integer>> {
     if b.is_one() {
         return Some(p.to_vec());
     }
@@ -306,7 +302,7 @@ fn z_div_exact_scalar(p: &[BigInt], b: &BigInt) -> Option<Vec<BigInt>> {
 /// exact divisor `b_j` it was obtained with: `R_{j+1} = prem(R_{j−1},
 /// R_j)/b_j` (`+1` for the first two members, which are the inputs).
 pub(crate) struct ZPrsMember {
-    pub(crate) poly: Vec<BigInt>,
+    pub(crate) poly: Vec<Integer>,
     /// Read by the Sturm sequence (`z_sturm_sequence`, test-only since
     /// root isolation moved to the Descartes method).
     #[cfg_attr(not(test), allow(dead_code))]
@@ -328,7 +324,7 @@ pub(crate) struct ZPrs {
 /// size of the subresultants (determinants in the inputs' coefficients).
 /// `None` if a division is not exact, which the theory rules out, or an
 /// input is zero.
-pub(crate) fn z_subresultant_prs(f: &[BigInt], g: &[BigInt]) -> Option<ZPrs> {
+pub(crate) fn z_subresultant_prs(f: &[Integer], g: &[Integer]) -> Option<ZPrs> {
     let (mut f, mut g) = (f.to_vec(), g.to_vec());
     z_normalize(&mut f);
     z_normalize(&mut g);
@@ -398,9 +394,9 @@ pub(crate) fn z_subresultant_prs(f: &[BigInt], g: &[BigInt]) -> Option<ZPrs> {
 /// Real-root isolation used this chain until 0.30 (it is now the Descartes
 /// method, `sturm.rs`); kept as the reference its tests replay.
 #[cfg(test)]
-pub(crate) fn z_sturm_sequence(p0: &[BigInt], p1: &[BigInt]) -> Option<Vec<Vec<BigInt>>> {
+pub(crate) fn z_sturm_sequence(p0: &[Integer], p1: &[Integer]) -> Option<Vec<Vec<Integer>>> {
     let prs = z_subresultant_prs(p0, p1)?;
-    let mut out: Vec<Vec<BigInt>> = Vec::with_capacity(prs.members.len());
+    let mut out: Vec<Vec<Integer>> = Vec::with_capacity(prs.members.len());
     let mut signs: Vec<i8> = Vec::with_capacity(prs.members.len());
     for (j, member) in prs.members.into_iter().enumerate() {
         let s = if j < 2 {
@@ -409,7 +405,7 @@ pub(crate) fn z_sturm_sequence(p0: &[BigInt], p1: &[BigInt]) -> Option<Vec<Vec<B
             let prev = &out[j - 1];
             let d = out[j - 2].len() - prev.len();
             // lc(R_{j−1}): `out[j − 1]` is `s_{j−1}·R_{j−1}`.
-            let stored: i8 = if prev.last().is_some_and(Signed::is_negative) {
+            let stored: i8 = if prev.last().is_some_and(Integer::is_negative) {
                 -1
             } else {
                 1
@@ -439,13 +435,13 @@ pub(crate) fn z_sturm_sequence(p0: &[BigInt], p1: &[BigInt]) -> Option<Vec<Vec<B
 /// conventions `gcd(a, 0) = monic(a)` and `gcd(0, 0) = 0` (the empty
 /// vector) — computed through the primitive PRS in `ℤ\[x\]` (see the module
 /// note).
-pub(crate) fn gcd_via_z(a: &[Ratio<BigInt>], b: &[Ratio<BigInt>]) -> Vec<Ratio<BigInt>> {
+pub(crate) fn gcd_via_z(a: &[Rational], b: &[Rational]) -> Vec<Rational> {
     let g = z_gcd(&integer_scaled(a), &integer_scaled(b));
     let Some(lc) = g.last() else {
         return Vec::new();
     };
     if lc.is_one() {
-        g.into_iter().map(Ratio::from_integer).collect()
+        g.into_iter().map(Rational::from).collect()
     } else {
         g.iter()
             .map(|c| super::modgcd::ratio_reduced(c.clone(), lc.clone()))
@@ -460,15 +456,15 @@ pub(crate) fn gcd_via_z(a: &[Ratio<BigInt>], b: &[Ratio<BigInt>]) -> Vec<Ratio<B
 /// Pseudo-division in `ℤ[x]`: `(q, r, l)` with `l·a = q·b + r`,
 /// `deg r < deg b`, and `l = lc(b)^k` for the `k` reduction steps taken
 /// (at most `deg a − deg b + 1`).  `b` must be non-zero and normalised.
-fn pseudo_divmod(a: &[BigInt], b: &[BigInt]) -> (Vec<BigInt>, Vec<BigInt>, BigInt) {
+fn pseudo_divmod(a: &[Integer], b: &[Integer]) -> (Vec<Integer>, Vec<Integer>, Integer) {
     let mut r = a.to_vec();
     z_normalize(&mut r);
-    let mut l = BigInt::one();
+    let mut l = Integer::one();
     let Some(lc_b) = b.last() else {
         return (Vec::new(), r, l);
     };
     let m = b.len() - 1;
-    let mut q = vec![BigInt::zero(); r.len().saturating_sub(m)];
+    let mut q = vec![Integer::zero(); r.len().saturating_sub(m)];
     while r.len() > m {
         // q ← lc_b·q + r_k·x^s,  r ← lc_b·r − r_k·x^s·b   (kills the x^k term)
         let k = r.len() - 1;
@@ -493,11 +489,11 @@ fn pseudo_divmod(a: &[BigInt], b: &[BigInt]) -> (Vec<BigInt>, Vec<BigInt>, BigIn
 }
 
 /// `a·b` in `ℤ[x]` (ascending, normalised).
-fn z_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+fn z_mul(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     if a.is_empty() || b.is_empty() {
         return Vec::new();
     }
-    let mut out = vec![BigInt::zero(); a.len() + b.len() - 1];
+    let mut out = vec![Integer::zero(); a.len() + b.len() - 1];
     for (i, ai) in a.iter().enumerate() {
         if ai.is_zero() {
             continue;
@@ -511,8 +507,8 @@ fn z_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
 }
 
 /// `u·a − v·b` in `ℤ[x]` for integer scalars `u`, `v` (normalised).
-fn z_lin(u: &BigInt, a: &[BigInt], v: &BigInt, b: &[BigInt]) -> Vec<BigInt> {
-    let mut out = vec![BigInt::zero(); a.len().max(b.len())];
+fn z_lin(u: &Integer, a: &[Integer], v: &Integer, b: &[Integer]) -> Vec<Integer> {
+    let mut out = vec![Integer::zero(); a.len().max(b.len())];
     for (o, ai) in out.iter_mut().zip(a) {
         *o += u * ai;
     }
@@ -527,10 +523,10 @@ fn z_lin(u: &BigInt, a: &[BigInt], v: &BigInt, b: &[BigInt]) -> Vec<BigInt> {
 /// `r` the (primitive) remainder and the cofactors `s/d`, `t/d` held over
 /// one common denominator in lowest terms.
 struct ExtRow {
-    r: Vec<BigInt>,
-    s: Vec<BigInt>,
-    t: Vec<BigInt>,
-    d: BigInt,
+    r: Vec<Integer>,
+    s: Vec<Integer>,
+    t: Vec<Integer>,
+    d: Integer,
 }
 
 /// The monic `gcd(a, b)` over ℚ with its Bézout cofactors `x·a + y·b = gcd`
@@ -548,9 +544,9 @@ struct ExtRow {
 /// reduction per coefficient operation — Euclid over ℚ on degree-12 inputs
 /// with 40-digit coefficients took 4 s.
 pub(crate) fn extended_gcd_via_z(
-    a: &[Ratio<BigInt>],
-    b: &[Ratio<BigInt>],
-) -> Option<num_integer::ExtendedGcd<Vec<Ratio<BigInt>>>> {
+    a: &[Rational],
+    b: &[Rational],
+) -> Option<crate::num::ExtendedGcd<Vec<Rational>>> {
     let mut side_a = (integer_scaled(a), denominator_lcm(a));
     let mut side_b = (integer_scaled(b), denominator_lcm(b));
     z_normalize(&mut side_a.0);
@@ -566,10 +562,10 @@ pub(crate) fn extended_gcd_via_z(
             .take(side_b.0.len())
             .map(|c| crate::poly::traits::Field::div(c, lc))
             .collect();
-        return Some(num_integer::ExtendedGcd {
+        return Some(crate::num::ExtendedGcd {
             gcd,
             x: Vec::new(),
-            y: vec![lc.recip()],
+            y: vec![lc.inverse()],
         });
     }
     // Euclid's first step on deg a < deg b is the swap itself.
@@ -582,15 +578,15 @@ pub(crate) fn extended_gcd_via_z(
 
     let mut prev = ExtRow {
         r: za,
-        s: vec![BigInt::one()],
+        s: vec![Integer::one()],
         t: Vec::new(),
-        d: BigInt::one(),
+        d: Integer::one(),
     };
     let mut curr = ExtRow {
         r: zb,
         s: Vec::new(),
-        t: vec![BigInt::one()],
-        d: BigInt::one(),
+        t: vec![Integer::one()],
+        d: Integer::one(),
     };
     loop {
         let (q, rem, l) = pseudo_divmod(&prev.r, &curr.r);
@@ -606,7 +602,7 @@ pub(crate) fn extended_gcd_via_z(
         let mut t = z_lin(&ld, &prev.t, &prev.d, &qt);
         let mut d = &prev.d * &curr.d;
         let c = integer_content(&rem);
-        let r: Vec<BigInt> = rem.iter().map(|x| x / &c).collect();
+        let r: Vec<Integer> = rem.iter().map(|x| x / &c).collect();
         d *= &c;
         let g = integer_content(s.iter().chain(t.iter()).chain(std::iter::once(&d)));
         if !g.is_one() && !g.is_zero() {
@@ -624,12 +620,12 @@ pub(crate) fn extended_gcd_via_z(
     // are s·scale_a/(d·lc), t·scale_b/(d·lc).
     let lc = curr.r.last()?.clone();
     let den = &curr.d * &lc;
-    let over = |v: &[BigInt], scale: &BigInt| -> Vec<Ratio<BigInt>> {
+    let over = |v: &[Integer], scale: &Integer| -> Vec<Rational> {
         v.iter()
             .map(|c| super::modgcd::ratio_reduced(c * scale, den.clone()))
             .collect()
     };
-    let gcd: Vec<Ratio<BigInt>> = curr
+    let gcd: Vec<Rational> = curr
         .r
         .iter()
         .map(|c| super::modgcd::ratio_reduced(c.clone(), lc.clone()))
@@ -641,7 +637,7 @@ pub(crate) fn extended_gcd_via_z(
     } else {
         (cof_a, cof_b)
     };
-    Some(num_integer::ExtendedGcd { gcd, x, y })
+    Some(crate::num::ExtendedGcd { gcd, x, y })
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -654,17 +650,17 @@ pub(crate) fn extended_gcd_via_z(
 /// result is reduced once when converted back to a
 /// [`MultiPoly`].  Terms are keyed by the same monomial order `O`.
 pub(crate) struct ZPoly<O: MonomialOrd> {
-    den: BigInt,
-    terms: BTreeMap<Monomial<O>, BigInt>,
+    den: Integer,
+    terms: BTreeMap<Monomial<O>, Integer>,
 }
 
 impl<O: MonomialOrd> ZPoly<O> {
     /// The constant `1` in `nv` variables.
     pub(crate) fn one(nv: usize) -> Self {
         let mut terms = BTreeMap::new();
-        terms.insert(Monomial::one(nv), BigInt::one());
+        terms.insert(Monomial::one(nv), Integer::one());
         ZPoly {
-            den: BigInt::one(),
+            den: Integer::one(),
             terms,
         }
     }
@@ -689,15 +685,15 @@ impl<O: MonomialOrd> ZPoly<O> {
     /// Back to reduced rational coefficients (one reduction per term).
     pub(crate) fn into_multipoly(self, nv: usize) -> MultiPoly<O> {
         let den = self.den;
-        let terms: BTreeMap<Monomial<O>, Ratio<BigInt>> = if den.is_one() {
+        let terms: BTreeMap<Monomial<O>, Rational> = if den.is_one() {
             self.terms
                 .into_iter()
-                .map(|(e, n)| (e, Ratio::from_integer(n)))
+                .map(|(e, n)| (e, Rational::from(n)))
                 .collect()
         } else {
             self.terms
                 .into_iter()
-                .map(|(e, n)| (e, Ratio::new(n, den.clone())))
+                .map(|(e, n)| (e, Rational::from_parts(n, den.clone())))
                 .collect()
         };
         MultiPoly::from_term_map(nv, terms)
@@ -709,11 +705,11 @@ impl<O: MonomialOrd> ZPoly<O> {
     /// end: inserting each of the `m·n` term products into the ordered map
     /// costs `log` comparisons apiece (half the time of a product in four
     /// variables).  When every coefficient sum provably fits, it
-    /// accumulates in `i128` instead of allocating a `BigInt` per term
+    /// accumulates in `i128` instead of allocating an `Integer` per term
     /// product.  The sums are exact either way, so the result is the same.
     pub(crate) fn mul(&self, other: &Self) -> Option<Self> {
         let pairs = self.terms.len().saturating_mul(other.terms.len());
-        let mut terms: BTreeMap<Monomial<O>, BigInt> = if pairs < HASHED_PRODUCT_MIN {
+        let mut terms: BTreeMap<Monomial<O>, Integer> = if pairs < HASHED_PRODUCT_MIN {
             let mut terms = BTreeMap::new();
             for (ea, na) in &self.terms {
                 for (eb, nb) in &other.terms {
@@ -742,10 +738,10 @@ impl<O: MonomialOrd> ZPoly<O> {
             }
             acc.into_iter()
                 .filter(|(_, n)| *n != 0)
-                .map(|(e, n)| (e, BigInt::from(n)))
+                .map(|(e, n)| (e, Integer::from(n)))
                 .collect()
         } else {
-            let mut acc: rustc_hash::FxHashMap<Monomial<O>, BigInt> =
+            let mut acc: rustc_hash::FxHashMap<Monomial<O>, Integer> =
                 rustc_hash::FxHashMap::default();
             for (ea, na) in &self.terms {
                 for (eb, nb) in &other.terms {
@@ -765,12 +761,8 @@ impl<O: MonomialOrd> ZPoly<O> {
     /// the product is a sum of at most `min(m, n)` products of them whose
     /// total stays below `2¹²⁶` in magnitude; `None` otherwise.
     fn small_coefficients(&self, other: &Self) -> Option<SmallFactors> {
-        let narrow = |p: &Self| -> Option<Vec<i64>> {
-            p.terms
-                .values()
-                .map(num_traits::ToPrimitive::to_i64)
-                .collect()
-        };
+        let narrow =
+            |p: &Self| -> Option<Vec<i64>> { p.terms.values().map(Integer::to_i64).collect() };
         let (lhs, rhs) = (narrow(self)?, narrow(other)?);
         let bits = |v: &[i64]| -> u32 {
             v.iter()
@@ -817,7 +809,7 @@ impl<O: MonomialOrd> ZPoly<O> {
     /// variable `i`.  Only the powers of the exponents that occur are
     /// formed ([`SparsePowers`]); the caller bounds their size
     /// (`MultiPoly::eval`).
-    pub(crate) fn eval(&self, vals: &[Ratio<BigInt>]) -> Ratio<BigInt> {
+    pub(crate) fn eval(&self, vals: &[Rational]) -> Rational {
         let degs = self.degree_list(vals.len());
         // Per variable: the exponents `e` present (for the numerators) and
         // the complements `d − e`, with `d` itself (for the denominators).
@@ -844,7 +836,7 @@ impl<O: MonomialOrd> ZPoly<O> {
                 })
             })
             .collect();
-        let mut sum = BigInt::zero();
+        let mut sum = Integer::zero();
         for (e, n) in &self.terms {
             let mut t = n.clone();
             for (i, &ei) in e.exponents().iter().enumerate() {
@@ -873,7 +865,7 @@ impl<O: MonomialOrd> ZPoly<O> {
         // quadratic in the larger number even when the other is 1 (5.7 s
         // for the 1.6 million bits of `3^(10⁶)`).
         if den.is_one() {
-            return Ratio::from_integer(sum);
+            return Rational::from(sum);
         }
         if den.is_negative() {
             sum = -sum;
@@ -881,9 +873,9 @@ impl<O: MonomialOrd> ZPoly<O> {
         }
         let g = den.gcd(&sum.mod_floor(&den));
         if g.is_zero() || g.is_one() {
-            return Ratio::new_raw(sum, den);
+            return Rational::new_raw_reduced(sum, den);
         }
-        Ratio::new_raw(sum / &g, den / g)
+        Rational::new_raw_reduced(sum / &g, den / g)
     }
 }
 
@@ -893,24 +885,24 @@ impl<O: MonomialOrd> ZPoly<O> {
 /// `x = 3` asked for 10⁶ integers of 100 KB on average (the process was
 /// killed at 32 GB), `x^(2³¹) + 1` at `x = 1` for a 68 GB vector.
 struct SparsePowers<'a> {
-    base: &'a BigInt,
+    base: &'a Integer,
     /// Ascending, without repetition, and the power of each.
     exps: Vec<u32>,
-    pows: Vec<BigInt>,
+    pows: Vec<Integer>,
 }
 
 impl<'a> SparsePowers<'a> {
-    fn new(base: &'a BigInt, mut exps: Vec<u32>) -> Self {
+    fn new(base: &'a Integer, mut exps: Vec<u32>) -> Self {
         exps.sort_unstable();
         exps.dedup();
         let mut pows = Vec::with_capacity(exps.len());
-        let mut acc = BigInt::one();
+        let mut acc = Integer::one();
         let mut last = 0u32;
         for &e in &exps {
             match e - last {
                 0 => {}
                 1 => acc *= base,
-                gap => acc *= num_traits::Pow::pow(base, gap),
+                gap => acc *= base.pow(gap),
             }
             last = e;
             pows.push(acc.clone());
@@ -920,10 +912,10 @@ impl<'a> SparsePowers<'a> {
 
     /// `t ← t · base^e` (`e` is one of the exponents given to `new`; any
     /// other is formed on the spot).
-    fn mul_into(&self, t: &mut BigInt, e: u32) {
+    fn mul_into(&self, t: &mut Integer, e: u32) {
         match self.exps.binary_search(&e) {
             Ok(k) => *t *= &self.pows[k],
-            Err(_) => *t *= num_traits::Pow::pow(self.base, e),
+            Err(_) => *t *= self.base.pow(e),
         }
     }
 }
@@ -935,13 +927,13 @@ impl<'a> SparsePowers<'a> {
 /// A polynomial in `x` over `ℤ[t]`: entry `k` is the coefficient of `x^k`,
 /// itself a dense polynomial in `t` (ascending, normalised, empty for 0).
 /// The outer vector is normalised too (empty for the zero polynomial).
-pub(crate) type ZtxPoly = Vec<Vec<BigInt>>;
+pub(crate) type ZtxPoly = Vec<Vec<Integer>>;
 
-fn zt_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
+fn zt_mul(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
     if a.is_empty() || b.is_empty() {
         return Vec::new();
     }
-    let mut out = vec![BigInt::zero(); a.len() + b.len() - 1];
+    let mut out = vec![Integer::zero(); a.len() + b.len() - 1];
     for (i, ai) in a.iter().enumerate() {
         if ai.is_zero() {
             continue;
@@ -954,25 +946,25 @@ fn zt_mul(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
     out
 }
 
-fn zt_sub(a: &[BigInt], b: &[BigInt]) -> Vec<BigInt> {
-    let mut out: Vec<BigInt> = (0..a.len().max(b.len()))
+fn zt_sub(a: &[Integer], b: &[Integer]) -> Vec<Integer> {
+    let mut out: Vec<Integer> = (0..a.len().max(b.len()))
         .map(|i| match (a.get(i), b.get(i)) {
             (Some(x), Some(y)) => x - y,
             (Some(x), None) => x.clone(),
             (None, Some(y)) => -y,
-            (None, None) => BigInt::zero(),
+            (None, None) => Integer::zero(),
         })
         .collect();
     z_normalize(&mut out);
     out
 }
 
-fn zt_neg(a: &[BigInt]) -> Vec<BigInt> {
+fn zt_neg(a: &[Integer]) -> Vec<Integer> {
     a.iter().map(|c| -c).collect()
 }
 
-fn zt_pow(a: &[BigInt], mut n: usize) -> Vec<BigInt> {
-    let mut acc = vec![BigInt::one()];
+fn zt_pow(a: &[Integer], mut n: usize) -> Vec<Integer> {
+    let mut acc = vec![Integer::one()];
     let mut base = a.to_vec();
     while n > 0 {
         if n & 1 == 1 {
@@ -988,7 +980,7 @@ fn zt_pow(a: &[BigInt], mut n: usize) -> Vec<BigInt> {
 
 /// `a / b` in `ℤ[t]` when `b` divides `a` exactly; `None` when it does not
 /// or `b` is zero.
-fn zt_div_exact(a: &[BigInt], b: &[BigInt]) -> Option<Vec<BigInt>> {
+fn zt_div_exact(a: &[Integer], b: &[Integer]) -> Option<Vec<Integer>> {
     let lc_b = b.last()?;
     if a.is_empty() {
         return Some(Vec::new());
@@ -998,7 +990,7 @@ fn zt_div_exact(a: &[BigInt], b: &[BigInt]) -> Option<Vec<BigInt>> {
         return None;
     }
     let mut r = a.to_vec();
-    let mut q = vec![BigInt::zero(); a.len() - m];
+    let mut q = vec![Integer::zero(); a.len() - m];
     for k in (m..a.len()).rev() {
         let rk = std::mem::take(&mut r[k]);
         if rk.is_zero() {
@@ -1027,7 +1019,7 @@ fn ztx_normalize(p: &mut ZtxPoly) {
 }
 
 /// `c · p` for `c ∈ ℤ[t]`.
-fn ztx_scale(p: &ZtxPoly, c: &[BigInt]) -> ZtxPoly {
+fn ztx_scale(p: &ZtxPoly, c: &[Integer]) -> ZtxPoly {
     let mut out: ZtxPoly = p.iter().map(|pk| zt_mul(pk, c)).collect();
     ztx_normalize(&mut out);
     out
@@ -1035,7 +1027,7 @@ fn ztx_scale(p: &ZtxPoly, c: &[BigInt]) -> ZtxPoly {
 
 /// `p / c` coefficient by coefficient, when `c ∈ ℤ[t]` divides every
 /// coefficient exactly.
-fn ztx_div_exact(p: &ZtxPoly, c: &[BigInt]) -> Option<ZtxPoly> {
+fn ztx_div_exact(p: &ZtxPoly, c: &[Integer]) -> Option<ZtxPoly> {
     p.iter().map(|pk| zt_div_exact(pk, c)).collect()
 }
 
@@ -1080,7 +1072,7 @@ pub(crate) struct Subresultants {
     pub(crate) members: BTreeMap<usize, ZtxPoly>,
     /// `res_x(f, g) ∈ ℤ[t]` (empty when it is zero: `f` and `g` have a
     /// common factor of positive degree in `x`).
-    pub(crate) resultant: Vec<BigInt>,
+    pub(crate) resultant: Vec<Integer>,
 }
 
 /// The subresultant polynomial remainder sequence of `f` and `g` in
@@ -1157,11 +1149,11 @@ pub(crate) fn ztx_subresultant_prs(f: &ZtxPoly, g: &ZtxPoly) -> Option<Subresult
 /// over ℚ reduces a fraction by an integer gcd at every operation, 0.3 s
 /// per resultant of two degree-36 polynomials in a debug build.  `None`
 /// outside the degree precondition.
-pub(crate) fn resultant_via_z(a: &[Ratio<BigInt>], b: &[Ratio<BigInt>]) -> Option<Ratio<BigInt>> {
+pub(crate) fn resultant_via_z(a: &[Rational], b: &[Rational]) -> Option<Rational> {
     if b.len() < 2 || a.len() < b.len() || a.last()?.is_zero() || b.last()?.is_zero() {
         return None;
     }
-    let scale = |p: &[Ratio<BigInt>]| -> (BigInt, ZtxPoly) {
+    let scale = |p: &[Rational]| -> (Integer, ZtxPoly) {
         let den = denominator_lcm(p);
         let z = p
             .iter()
@@ -1181,7 +1173,7 @@ pub(crate) fn resultant_via_z(a: &[Ratio<BigInt>], b: &[Ratio<BigInt>]) -> Optio
         .unwrap_or_default();
     let (m, n) = (a.len() - 1, b.len() - 1);
     let unscale = la.pow(u32::try_from(n).ok()?) * lb.pow(u32::try_from(m).ok()?);
-    Some(Ratio::new(res, unscale))
+    Some(Rational::from_parts(res, unscale))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1193,8 +1185,8 @@ mod tests {
     use super::*;
     use crate::poly::multipoly::GrevLex;
 
-    fn r(n: i64, d: i64) -> Ratio<BigInt> {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+    fn r(n: i64, d: i64) -> Rational {
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     /// The fast extended gcd must return exactly Euclid's `(gcd, x, y)` —
@@ -1205,7 +1197,7 @@ mod tests {
     fn extended_gcd_via_z_matches_euclid() {
         use crate::base::rng::SplitMix64;
         use crate::poly::dense::Poly;
-        let p = |c: &[Ratio<BigInt>]| Poly::from_coeffs(c.to_vec());
+        let p = |c: &[Rational]| Poly::from_coeffs(c.to_vec());
         let check = |a: &Poly, b: &Poly| {
             let fast = Poly::extended_gcd(a, b);
             let slow = Poly::extended_gcd_euclid(a, b);
@@ -1236,13 +1228,13 @@ mod tests {
         }
         let mut rng = SplitMix64::new(20260922);
         let mut rand_poly = |deg: usize, big: bool| -> Poly {
-            let coeffs: Vec<Ratio<BigInt>> = (0..=deg)
+            let coeffs: Vec<Rational> = (0..=deg)
                 .map(|_| {
                     let n = (rng.next_u64() % 41) as i64 - 20;
                     let d = (rng.next_u64() % 5) as i64 + 1;
                     let mut v = r(n, d);
                     if big {
-                        v *= Ratio::from_integer(BigInt::from(10u32).pow(30));
+                        v *= Rational::from(Integer::from(10u32).pow(30));
                     }
                     v
                 })
@@ -1267,8 +1259,8 @@ mod tests {
     /// The degree drop 4 → 2 takes the abnormal branch.
     #[test]
     fn ztx_subresultant_prs_matches_sympy() {
-        let z = |v: &[i64]| -> Vec<BigInt> {
-            let mut c: Vec<BigInt> = v.iter().map(|&k| BigInt::from(k)).collect();
+        let z = |v: &[i64]| -> Vec<Integer> {
+            let mut c: Vec<Integer> = v.iter().map(|&k| Integer::from(k)).collect();
             z_normalize(&mut c);
             c
         };
@@ -1296,14 +1288,14 @@ mod tests {
     fn resultant_via_z_matches_euclid() {
         use crate::base::rng::SplitMix64;
         use crate::poly::dense::Poly;
-        fn euclid(a: &Poly, b: &Poly) -> Ratio<BigInt> {
+        fn euclid(a: &Poly, b: &Poly) -> Rational {
             let (m, n) = (a.degree().unwrap(), b.degree().unwrap());
             if n == 0 {
                 return pow_ratio(&b.coeff(0), m as u32);
             }
             let rem = a.rem(b);
             if rem.is_zero() {
-                return Ratio::zero();
+                return Rational::zero();
             }
             let s = rem.degree().unwrap();
             let sign = if (m * n) % 2 == 0 { r(1, 1) } else { r(-1, 1) };
@@ -1314,7 +1306,7 @@ mod tests {
         assert_eq!(resultant_via_z(&a, &b), Some(r(-47418733, 84375)));
         let mut rng = SplitMix64::new(20260924);
         let mut rand_poly = |deg: usize| -> Poly {
-            let mut coeffs: Vec<Ratio<BigInt>> = (0..deg)
+            let mut coeffs: Vec<Rational> = (0..deg)
                 .map(|_| {
                     r(
                         (rng.next_u64() % 41) as i64 - 20,
@@ -1344,37 +1336,37 @@ mod tests {
     #[test]
     fn denominator_lcm_and_integer_scaled() {
         let c = [r(1, 2), r(3, 4), r(5, 1), r(-1, 6)];
-        assert_eq!(denominator_lcm(&c), BigInt::from(12));
+        assert_eq!(denominator_lcm(&c), Integer::from(12));
         assert_eq!(
             integer_scaled(&c),
             vec![
-                BigInt::from(6),
-                BigInt::from(9),
-                BigInt::from(60),
-                BigInt::from(-2)
+                Integer::from(6),
+                Integer::from(9),
+                Integer::from(60),
+                Integer::from(-2)
             ]
         );
-        assert_eq!(denominator_lcm(&[]), BigInt::one());
+        assert_eq!(denominator_lcm(&[]), Integer::one());
         assert!(integer_scaled(&[]).is_empty());
     }
 
     #[test]
     fn content_and_primitive() {
-        let c = [BigInt::from(6), BigInt::from(-9), BigInt::from(15)];
-        assert_eq!(integer_content(&c), BigInt::from(3));
+        let c = [Integer::from(6), Integer::from(-9), Integer::from(15)];
+        assert_eq!(integer_content(&c), Integer::from(3));
         assert_eq!(
             z_primitive(&c),
-            vec![BigInt::from(2), BigInt::from(-3), BigInt::from(5)]
+            vec![Integer::from(2), Integer::from(-3), Integer::from(5)]
         );
-        assert_eq!(integer_content(&[]), BigInt::zero());
-        assert_eq!(integer_content(&[BigInt::zero()]), BigInt::zero());
+        assert_eq!(integer_content(&[]), Integer::zero());
+        assert_eq!(integer_content(&[Integer::zero()]), Integer::zero());
     }
 
     #[test]
     fn pow_ratio_matches_repeated_product() {
         for (n, d) in [(2i64, 3i64), (-5, 7), (0, 1), (4, 1), (-1, 1)] {
             let b = r(n, d);
-            let mut acc = Ratio::one();
+            let mut acc = Rational::one();
             for e in 0..6u32 {
                 assert_eq!(pow_ratio(&b, e), acc, "({n}/{d})^{e}");
                 acc *= &b;
@@ -1384,18 +1376,18 @@ mod tests {
 
     #[test]
     fn powers_table() {
-        let p = powers(&BigInt::from(3), 4);
+        let p = powers(&Integer::from(3), 4);
         assert_eq!(
             p,
             vec![
-                BigInt::from(1),
-                BigInt::from(3),
-                BigInt::from(9),
-                BigInt::from(27),
-                BigInt::from(81)
+                Integer::from(1),
+                Integer::from(3),
+                Integer::from(9),
+                Integer::from(27),
+                Integer::from(81)
             ]
         );
-        assert_eq!(powers(&BigInt::from(7), 0), vec![BigInt::one()]);
+        assert_eq!(powers(&Integer::from(7), 0), vec![Integer::one()]);
     }
 
     #[test]
@@ -1420,7 +1412,7 @@ mod tests {
         let y: MultiPoly<GrevLex> = MultiPoly::var(2, 1);
         let f = x.scale(&r(1, 2)).add(&y.scale(&r(2, 3)));
         let z = ZPoly::from_multipoly(&f);
-        assert_eq!(z.den, BigInt::from(6));
+        assert_eq!(z.den, Integer::from(6));
         assert_eq!(z.clone_into_multipoly(2), f);
         let sq = ZPoly::from_multipoly(&f)
             .mul(&ZPoly::from_multipoly(&f))

@@ -12,9 +12,7 @@ use crate::base::numeric::Q;
 use crate::base::walk;
 use crate::simplify::simplify_engine::count_ops;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::One;
+use crate::num::{Integer, Rational};
 use rustc_hash::FxHashMap;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -128,7 +126,7 @@ fn has_sin_or_cos(arena: &Arena, expr: ExprId) -> bool {
 fn is_integer_val(arena: &Arena, id: ExprId, val: i64) -> bool {
     arena
         .as_num(id)
-        .is_some_and(|r| r.is_integer() && *r == Ratio::from_integer(BigInt::from(val)))
+        .is_some_and(|r| r.is_integer() && *r == val)
 }
 
 /// Extract the base argument `x` from `2*x` (i.e. `Mul([2, x])`).
@@ -325,8 +323,8 @@ fn tr5i(arena: &mut Arena, expr: ExprId) -> ExprId {
     walk_transform(arena, expr, |arena, id| {
         let node = arena.node(id).clone();
         if let ExprNode::Add(ref children) = node {
-            let half_pos = Ratio::new(BigInt::from(1), BigInt::from(2));
-            let half_neg = Ratio::new(BigInt::from(-1), BigInt::from(2));
+            let half_pos = Rational::from_parts(Integer::from(1), Integer::from(2));
+            let half_neg = Rational::from_parts(Integer::from(-1), Integer::from(2));
 
             // Find constant 1/2 term and cos(2x) terms with ±1/2 coefficient
             let mut const_half_idx: Option<usize> = None;
@@ -464,9 +462,9 @@ fn tr9(arena: &mut Arena, expr: ExprId) -> ExprId {
 
             for (idx, &child) in children.iter().enumerate() {
                 let (coeff, term) = arena.as_coeff_term(child);
-                let sign = if coeff == Ratio::one() {
+                let sign = if coeff == Rational::one() {
                     1i8
-                } else if coeff == -Ratio::<BigInt>::one() {
+                } else if coeff == -Rational::one() {
                     -1i8
                 } else {
                     continue;
@@ -859,7 +857,7 @@ pub(crate) fn tr14(arena: &mut Arena, expr: ExprId) -> ExprId {
             if let Some((one_idx, ref one_coeff)) = one_entry {
                 for &(cos_idx, arg, ref cos_coeff) in &cos_entries {
                     // cos(x) - 1: cos_coeff=1, one_coeff=-1
-                    if *cos_coeff == Ratio::one() && *one_coeff == -Ratio::<BigInt>::one() {
+                    if *cos_coeff == Rational::one() && *one_coeff == -Rational::one() {
                         let half = arena.rational(1, 2);
                         let half_x = arena.mul(&[half, arg]);
                         let sin_half = arena.sin(half_x);
@@ -873,7 +871,7 @@ pub(crate) fn tr14(arena: &mut Arena, expr: ExprId) -> ExprId {
                     }
 
                     // cos(x) + 1: cos_coeff=1, one_coeff=1
-                    if *cos_coeff == Ratio::one() && *one_coeff == Ratio::one() {
+                    if *cos_coeff == Rational::one() && *one_coeff == Rational::one() {
                         let half = arena.rational(1, 2);
                         let half_x = arena.mul(&[half, arg]);
                         let cos_half = arena.cos(half_x);
@@ -994,7 +992,7 @@ pub(crate) fn tr_power(arena: &mut Arena, expr: ExprId) -> ExprId {
             if !n_ratio.is_integer() {
                 return None;
             }
-            let n: i64 = n_ratio.to_integer().try_into().ok()?;
+            let n: i64 = n_ratio.trunc().try_into().ok()?;
             if !(3..=12).contains(&n) {
                 return None;
             }
@@ -1015,7 +1013,7 @@ pub(crate) fn tr_power(arena: &mut Arena, expr: ExprId) -> ExprId {
 /// - Even n: `sin^n(x) = (1/2^n) * [C(n,n/2) + 2·Σ (-1)^(n/2-k)·C(n,k)·cos((n-2k)x)]`
 /// - Odd n:  `sin^n(x) = (1/2^n) * [2·Σ (-1)^((n-1)/2-k)·C(n,k)·sin((n-2k)x)]`
 pub(crate) fn linearize_sin_power(arena: &mut Arena, arg: ExprId, n: u32) -> ExprId {
-    let denom = arena.big_int(BigInt::one() << n);
+    let denom = arena.big_int(Integer::one() << n);
     let mut terms: Vec<ExprId> = Vec::new();
 
     if n.is_multiple_of(2) {
@@ -1062,7 +1060,7 @@ pub(crate) fn linearize_sin_power(arena: &mut Arena, arg: ExprId, n: u32) -> Exp
 /// - Even n: `cos^n(x) = (1/2^n) * [C(n,n/2) + 2·Σ C(n,k)·cos((n-2k)x)]`
 /// - Odd n:  `cos^n(x) = (1/2^n) * [2·Σ C(n,k)·cos((n-2k)x)]`
 pub(crate) fn linearize_cos_power(arena: &mut Arena, arg: ExprId, n: u32) -> ExprId {
-    let denom = arena.big_int(BigInt::one() << n);
+    let denom = arena.big_int(Integer::one() << n);
     let mut terms: Vec<ExprId> = Vec::new();
 
     if n.is_multiple_of(2) {
@@ -1096,7 +1094,7 @@ pub(crate) fn linearize_cos_power(arena: &mut Arena, arg: ExprId, n: u32) -> Exp
 
 /// The binomial coefficient `C(n, k)` (`0` for `k > n`), exact for every
 /// `n`: the shared [`combinatorics::binomial`](crate::base::combinatorics::binomial).
-pub(crate) fn binomial_coeff(n: u32, k: u32) -> BigInt {
+pub(crate) fn binomial_coeff(n: u32, k: u32) -> Integer {
     crate::base::combinatorics::binomial(n, k)
 }
 
@@ -1115,7 +1113,7 @@ fn pyth_sub_sin2(arena: &mut Arena, cx: &mut FuCx, expr: ExprId) -> ExprId {
             && let ExprNode::Sin(inner) = arena.node(base).clone()
             && let Some(n_ratio) = arena.as_num(exp).cloned()
             && n_ratio.is_integer()
-            && let Ok(n) = TryInto::<i64>::try_into(n_ratio.to_integer())
+            && let Ok(n) = TryInto::<i64>::try_into(n_ratio.trunc())
             && n >= 2
             && n % 2 == 0
         {
@@ -1142,7 +1140,7 @@ fn pyth_sub_cos2(arena: &mut Arena, cx: &mut FuCx, expr: ExprId) -> ExprId {
             && let ExprNode::Cos(inner) = arena.node(base).clone()
             && let Some(n_ratio) = arena.as_num(exp).cloned()
             && n_ratio.is_integer()
-            && let Ok(n) = TryInto::<i64>::try_into(n_ratio.to_integer())
+            && let Ok(n) = TryInto::<i64>::try_into(n_ratio.trunc())
             && n >= 2
             && n % 2 == 0
         {
@@ -1400,7 +1398,7 @@ pub(crate) fn hyperbolic_degree(arena: &Arena, expr: ExprId) -> usize {
                 let k = arena
                     .as_num(*e)
                     .filter(|r| r.is_integer())
-                    .and_then(|r| TryInto::<i64>::try_into(r.to_integer()).ok())
+                    .and_then(|r| TryInto::<i64>::try_into(r.trunc()).ok())
                     .map_or(1, |k| {
                         usize::try_from(k.unsigned_abs()).unwrap_or(usize::MAX)
                     });
@@ -1553,7 +1551,7 @@ fn tanh_pythagorean_sub(arena: &mut Arena, expr: ExprId) -> ExprId {
             && let Some(n) = arena
                 .as_num(exp)
                 .filter(|r| r.is_integer())
-                .and_then(|r| TryInto::<i64>::try_into(r.to_integer()).ok())
+                .and_then(|r| TryInto::<i64>::try_into(r.trunc()).ok())
             && (2..=12).contains(&n)
             && n % 2 == 0
         {

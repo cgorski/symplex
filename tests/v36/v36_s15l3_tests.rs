@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use symplex::linprog::{q, qi};
 use symplex::prelude::*;
-use symplex::stats::data::{Q, from_i64};
+use symplex::stats::data::from_i64;
 use symplex::stats::estimation::{
     CLOPPER_PEARSON_EXACT_MAX_TRIALS, IntervalMethod, confidence_interval_mean,
     proportion_interval_exact,
@@ -19,6 +19,7 @@ use symplex::stats::estimation::{
 use symplex::stats::hypothesis::*;
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::{Integer, Rational};
 
 fn rel_close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol * b.abs()
@@ -362,10 +363,10 @@ fn t_interval_at_extreme_confidence() {
 fn binomial_far_tail_is_exact() {
     let ctx = Context::new();
     let r = binomial_test(&ctx, 0, 2000, &q(1, 2), Alternative::Less).unwrap();
-    let two = num_bigint::BigInt::from(2);
+    let two = Integer::from(2);
     assert_eq!(
         r.p_value_exact(),
-        Some(Q::new(1.into(), num_traits::Pow::pow(&two, 2000u32)))
+        Some(Rational::new(1, two.pow(2000u32)).unwrap())
     );
     assert_eq!(r.p_value_f64().unwrap(), 0.0);
     assert!((r.p_value_log10().unwrap() + 602.059_991_327_962_4).abs() < 1e-10);

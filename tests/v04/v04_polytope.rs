@@ -2,9 +2,9 @@
 //! half-spaces (vertices, volume, containment, cutting) and the bridge to
 //! the certificate search.
 
-use num_traits::{Signed, Zero};
 use symplex::certificates::{PolyhedronOpts, prove_nonnegative_on_polyhedron};
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::polytope::{HalfSpace, Polytope, Split};
 use symplex::prelude::*;
 
@@ -232,7 +232,7 @@ fn parametric_polytope_exact_route_matches_the_symbolic_route() {
         for value in [qi(0), qi(3), qi(-2), q(7, 3), q(-5, 4), qi(1000)] {
             let fast = family.at(&value).unwrap();
             // Symbolic route: substitute, expand, read coefficients.
-            let jv = ctx.from_ratio(value.clone());
+            let jv = ctx.from_rational(value.clone());
             let slow = Polytope::from_exprs(
                 &hyps
                     .iter()
@@ -283,7 +283,7 @@ fn full_dimensionality_and_interior_points() {
     for _ in 0..40 {
         let mut poly = cube.clone();
         for _ in 0..3 {
-            let a: Vec<Q> = (0..3).map(|_| qi(lcg.range(-3, 4))).collect();
+            let a: Vec<Rational> = (0..3).map(|_| qi(lcg.range(-3, 4))).collect();
             poly = poly.with_halfspace(&a, q(lcg.range(-4, 5), 2));
         }
         assert_eq!(
@@ -353,7 +353,7 @@ impl Lcg {
 // `Polytope::clip`: incremental cutting of the cached vertex structure
 // ───────────────────────────────────────────────────────────────────────────
 
-fn sorted_dedup(pts: &[Vec<Q>]) -> Vec<Vec<Q>> {
+fn sorted_dedup(pts: &[Vec<Rational>]) -> Vec<Vec<Rational>> {
     let mut v = pts.to_vec();
     v.sort();
     v.dedup();
@@ -378,7 +378,7 @@ fn unit_cube(n: usize) -> Polytope {
 /// a half-integer constant.
 fn random_halfspace(lcg: &mut Lcg, n: usize) -> HalfSpace {
     loop {
-        let coeffs: Vec<Q> = (0..n).map(|_| qi(lcg.range(-3, 4))).collect();
+        let coeffs: Vec<Rational> = (0..n).map(|_| qi(lcg.range(-3, 4))).collect();
         if coeffs.iter().any(|c| !c.is_zero()) {
             return HalfSpace {
                 coeffs,
@@ -429,7 +429,7 @@ fn check_clip(cell: &Polytope, h: &HalfSpace, next: &HalfSpace, stats: &mut Clip
     assert_eq!(clip.pos.len(), pos_set.len(), "duplicate in pos: {clip:?}");
     assert_eq!(clip.neg.len(), neg_set.len(), "duplicate in neg: {clip:?}");
     let on_set = sorted_dedup(&clip.on);
-    let both: Vec<Vec<Q>> = pos_set
+    let both: Vec<Vec<Rational>> = pos_set
         .iter()
         .filter(|v| neg_set.contains(v))
         .cloned()
@@ -538,12 +538,12 @@ fn random_cells_clip(n: usize, cells: usize, cuts: usize, seed: u64) -> ClipStat
             cell = cell.with_halfspace(&g.coeffs, g.constant.clone());
         }
         let verts = cell.vertices().unwrap();
-        let through = |h: &mut HalfSpace, p: &[Q]| {
+        let through = |h: &mut HalfSpace, p: &[Rational]| {
             h.constant = -h
                 .coeffs
                 .iter()
                 .zip(p)
-                .fold(Q::zero(), |acc, (a, x)| acc + a * x);
+                .fold(Rational::zero(), |acc, (a, x)| acc + a * x);
         };
         for _ in 0..cuts {
             let mut h = random_halfspace(&mut lcg, n);
@@ -563,7 +563,7 @@ fn random_cells_clip(n: usize, cells: usize, cuts: usize, seed: u64) -> ClipStat
                 }
                 // Through a random point of the cube's interior (quarter grid).
                 4 => {
-                    let p: Vec<Q> = (0..n).map(|_| q(lcg.range(1, 4), 4)).collect();
+                    let p: Vec<Rational> = (0..n).map(|_| q(lcg.range(1, 4), 4)).collect();
                     through(&mut h, &p);
                 }
                 _ => {}
@@ -647,7 +647,7 @@ fn clip_handles_degenerate_vertices_exactly() {
             .iter()
             .all(|(_, t)| t.len() == 8)
     );
-    let hs = |c: &[i64], k: Q| HalfSpace {
+    let hs = |c: &[i64], k: Rational| HalfSpace {
         coeffs: c.iter().map(|&a| qi(a)).collect(),
         constant: k,
     };
@@ -756,7 +756,7 @@ fn clip_on_lower_dimensional_and_duplicate_descriptions() {
 #[test]
 fn clip_trivial_cuts_edges_and_errors() {
     let square = unit_cube(2);
-    let all: Vec<Vec<Q>> = sorted_dedup(&square.vertices().unwrap());
+    let all: Vec<Vec<Rational>> = sorted_dedup(&square.vertices().unwrap());
     // 0·x + 1 ≥ 0 is all of space: pos = everything, neg = nothing.
     let clip = square
         .clip(&HalfSpace {

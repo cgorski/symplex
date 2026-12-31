@@ -97,6 +97,7 @@
 //! from the uniform expansions, are estimates.
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Hankel P/Q series for Bessel asymptotic expansion
@@ -988,8 +989,8 @@ fn arb_bessel_y_classic(
 /// denominator 1 — a binary gcd that takes a step per bit of the numerator,
 /// `O(n²)` words for `n!`: before 0.34 `polygamma(1755, 1/10)` spent 5 s
 /// in it in the fuzz build, `bessely(5000, 1)` 17 s.  The same value.
-pub(super) fn factorial_exact(n: usize) -> Ratio<BigInt> {
-    Ratio::from_integer(crate::base::combinatorics::factorial(n as u64))
+pub(super) fn factorial_exact(n: usize) -> Rational {
+    Rational::from(crate::base::combinatorics::factorial(n as u64))
 }
 
 /// The coefficients `f_k = (n−k−1)!/k!`, `k = 0 … n−1`, of the finite sums of
@@ -1003,7 +1004,7 @@ pub(super) struct NeumannCoefficients {
     n: usize,
     k: usize,
     /// `(n−k−1)!/k!` in the integer phase, the denominator in the other.
-    value: BigInt,
+    value: Integer,
 }
 
 impl NeumannCoefficients {
@@ -1017,21 +1018,24 @@ impl NeumannCoefficients {
         let (n, k) = (self.n, self.k);
         self.k += 1;
         if k > 0 {
-            let (a, b) = (BigInt::from((n - k) as u64), BigInt::from(k as u64));
+            let (a, b) = (Integer::from((n - k) as u64), Integer::from(k as u64));
             if 2 * k < n {
                 // (n−k)!/(k−1)! ÷ ((n−k)·k): exact.
                 self.value = &self.value / (a * b);
             } else if 2 * k < n + 2 {
                 // The first unit fraction: 1/k (n = 2k), 1/((k−1)·k) (n = 2k−1).
-                self.value = (n - k..=k).map(|j| BigInt::from(j as u64)).product();
+                self.value = (n - k..=k).map(|j| Integer::from(j as u64)).product();
             } else {
                 self.value = &self.value * a * b;
             }
         }
         if 2 * k < n {
-            ratio_to_bigfloat(&Ratio::from_integer(self.value.clone()), wp)
+            ratio_to_bigfloat(&Rational::from(self.value.clone()), wp)
         } else {
-            ratio_to_bigfloat(&Ratio::new_raw(BigInt::from(1), self.value.clone()), wp)
+            ratio_to_bigfloat(
+                &Rational::new_raw_reduced(Integer::from(1), self.value.clone()),
+                wp,
+            )
         }
     }
 }

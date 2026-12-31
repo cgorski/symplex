@@ -23,14 +23,11 @@
 //! - M. Petkovsek, H. Wilf, D. Zeilberger, *A = B*, A K Peters, 1996,
 //!   Chapter 5.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 use crate::poly::Poly;
 use crate::poly::polybridge;
 use crate::simplify::combsimp;
@@ -68,7 +65,7 @@ pub(crate) fn poly_shift(p: &Poly, n: i64) -> Poly {
         None => return Poly::zero(),
     };
 
-    let shift_poly = Poly::from_coeffs(vec![Ratio::from_integer(BigInt::from(n)), Ratio::one()]);
+    let shift_poly = Poly::from_coeffs(vec![Rational::from(n), Rational::one()]);
 
     let coeffs = p.coeffs();
     let mut result = Poly::constant(coeffs[deg].clone());
@@ -84,23 +81,23 @@ pub(crate) fn poly_shift(p: &Poly, n: i64) -> Poly {
 
 /// Cauchy bound `1 + maxᵢ |aᵢ / aₙ|` on the modulus of every (complex) root of
 /// `p`, rounded up to an integer.  Returns `0` for constants.
-fn root_modulus_bound(p: &Poly) -> Option<BigInt> {
+fn root_modulus_bound(p: &Poly) -> Option<Integer> {
     let deg = p.degree()?;
     if deg == 0 {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     let lc = p.leading_coeff()?.abs();
     if lc.is_zero() {
         return None;
     }
-    let mut max_ratio = Ratio::<BigInt>::zero();
+    let mut max_ratio = Rational::zero();
     for i in 0..deg {
         let ratio = p.coeff(i).abs() / &lc;
         if ratio > max_ratio {
             max_ratio = ratio;
         }
     }
-    Some((Ratio::<BigInt>::one() + max_ratio).ceil().to_integer())
+    Some((Rational::one() + max_ratio).ceil())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -224,7 +221,7 @@ fn solve_rational_system(mat: &mut [Vec<Q>], nrows: usize, ncols: usize) -> Opti
 
         // Scale so the pivot is 1.
         let scale = mat[pivot_row][col].clone();
-        let scale_inv = Ratio::one() / &scale;
+        let scale_inv = Rational::one() / &scale;
         for j in col..=ncols {
             let v = &mat[pivot_row][j] * &scale_inv;
             mat[pivot_row][j] = v;
@@ -257,7 +254,7 @@ fn solve_rational_system(mat: &mut [Vec<Q>], nrows: usize, ncols: usize) -> Opti
     }
 
     // Extract solution (free variables default to zero).
-    let mut solution = vec![Ratio::zero(); ncols];
+    let mut solution = vec![Rational::zero(); ncols];
     for &(pr, col) in &pivot_cols {
         solution[col] = mat[pr][ncols].clone();
     }
@@ -300,15 +297,15 @@ pub(crate) fn gosper_certificate(a: &Poly, b: &Poly, c: &Poly) -> Option<Poly> {
     let nrows = total_deg + 1;
     let ncols = d + 1;
 
-    let mut mat = vec![vec![Ratio::<BigInt>::zero(); ncols + 1]; nrows];
+    let mut mat = vec![vec![Rational::zero(); ncols + 1]; nrows];
 
     // For each basis monomial u_j · k^j:
     //   column j = coefficients of a(k)·(k+1)^j − b_{-1}(k)·k^j
     for j in 0..ncols {
-        let kp1_j = poly_shift(&Poly::monomial(Ratio::one(), j), 1); // (k+1)^j
+        let kp1_j = poly_shift(&Poly::monomial(Rational::one(), j), 1); // (k+1)^j
         let a_term = a * &kp1_j;
 
-        let kj = Poly::monomial(Ratio::one(), j);
+        let kj = Poly::monomial(Rational::one(), j);
         let b_term = &b_m1 * &kj;
 
         let col_poly = &a_term - &b_term;
@@ -356,12 +353,12 @@ fn compute_degree_bound(
 
     // Check whether the leading coefficients of a and b(k-1) coincide.
     let lc_a = if a.is_zero() {
-        Ratio::zero()
+        Rational::zero()
     } else {
         a.coeff(deg_a)
     };
     let lc_b = if b_m1.is_zero() {
-        Ratio::zero()
+        Rational::zero()
     } else {
         b_m1.coeff(deg_bm)
     };
@@ -378,7 +375,7 @@ fn compute_degree_bound(
             let next_b = b_m1.coeff(n - 1);
             let d0 = (&next_b - &next_a) / &lc_a;
             if d0.is_integer() && !d0.is_negative() {
-                let d0 = d0.to_integer().to_usize()?;
+                let d0 = d0.trunc().to_usize()?;
                 d = d.max(d0);
             }
         }
@@ -515,7 +512,7 @@ pub(crate) fn hypergeometric_ratio(
             if let Some(r) = arena.as_num(exp) {
                 let r = r.clone();
                 if r.is_integer() {
-                    let n_val: i64 = r.to_integer().to_i64()?;
+                    let n_val: i64 = r.trunc().to_i64()?;
                     if n_val != 0 && n_val.abs() <= 20 {
                         // (base(k))^n: ratio = (base(k+1)/base(k))^n; for
                         // negative n the two parts swap.
@@ -614,7 +611,7 @@ fn int_slope_in(arena: &mut Arena, e: ExprId, k: ExprId) -> Option<i64> {
                 if !r.is_integer() {
                     return None;
                 }
-                slope = r.to_integer().to_i64()?;
+                slope = r.trunc().to_i64()?;
             }
             _ => return None,
         }
@@ -738,18 +735,18 @@ pub(crate) fn split_polynomial_factor(arena: &mut Arena, f: ExprId, k: ExprId) -
         if let ExprNode::Binomial(top, m) = *arena.node(fac)
             && let Some(mr) = arena.as_num(m)
             && mr.is_integer()
-            && let Some(mi) = num_traits::ToPrimitive::to_i64(&mr.to_integer())
+            && let Some(mi) = mr.trunc().to_i64()
             && (0..=MAX_BINOMIAL_POLY_DEGREE).contains(&mi)
             && let Some(t) = polybridge::expr_to_poly(arena, top, k)
         {
             // C(t, m) = t(t − 1)⋯(t − m + 1)/m!
             let mut p = Poly::from_int(1);
-            let mut fact = BigInt::from(1);
+            let mut fact = Integer::from(1);
             for i in 0..mi {
                 p = &p * &(&t - &Poly::from_int(i));
-                fact *= BigInt::from(i + 1);
+                fact *= Integer::from(i + 1);
             }
-            poly = &poly * &p.scale(&Ratio::new(BigInt::from(1), fact));
+            poly = &poly * &p.scale(&Rational::from_parts(Integer::from(1), fact));
             continue;
         }
         rest.push(fac);
@@ -768,11 +765,11 @@ pub(crate) fn split_polynomial_factor(arena: &mut Arena, f: ExprId, k: ExprId) -
 fn factorial_power(arena: &mut Arena, fac: ExprId) -> Option<(ExprId, i64)> {
     let (base, exp) = match arena.node(fac).clone() {
         ExprNode::Pow(b, e) => (b, arena.as_num(e).cloned()?),
-        _ => (fac, Ratio::from_integer(BigInt::from(1))),
+        _ => (fac, Rational::from(1)),
     };
-    let sign = if exp == Ratio::from_integer(BigInt::from(1)) {
+    let sign = if exp == 1 {
         1
-    } else if exp == Ratio::from_integer(BigInt::from(-1)) {
+    } else if exp == -1 {
         -1
     } else {
         return None;
@@ -826,7 +823,7 @@ fn take_factorial_ratios(
             if !d.is_integer() {
                 continue;
             }
-            let Some(di) = num_traits::ToPrimitive::to_i64(&d.to_integer()) else {
+            let Some(di) = d.trunc().to_i64() else {
                 continue;
             };
             if !(1..=MAX_BINOMIAL_POLY_DEGREE).contains(&di) {
@@ -946,11 +943,9 @@ pub(crate) fn gosper_sum(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
 
     fn r(n: i64) -> Q {
-        Ratio::from_integer(BigInt::from(n))
+        Rational::from(n)
     }
 
     fn display(arena: &Arena, id: ExprId) -> String {
@@ -1033,22 +1028,25 @@ mod tests {
     fn root_bound_linear() {
         // h − 3: root 3 ≤ 1 + 3
         let p = Poly::from_coeffs(vec![r(-3), r(1)]);
-        assert_eq!(root_modulus_bound(&p), Some(BigInt::from(4)));
+        assert_eq!(root_modulus_bound(&p), Some(Integer::from(4)));
     }
 
     #[test]
     fn root_bound_quadratic_with_scaling() {
         // 2h² − 6h + 4 = 2(h−1)(h−2): 1 + max(3, 2) = 4 ≥ 2
         let p = Poly::from_coeffs(vec![r(4), r(-6), r(2)]);
-        assert_eq!(root_modulus_bound(&p), Some(BigInt::from(4)));
+        assert_eq!(root_modulus_bound(&p), Some(Integer::from(4)));
     }
 
     #[test]
     fn root_bound_constant_and_zero() {
-        assert_eq!(root_modulus_bound(&Poly::from_int(7)), Some(BigInt::zero()));
+        assert_eq!(
+            root_modulus_bound(&Poly::from_int(7)),
+            Some(Integer::zero())
+        );
         assert_eq!(root_modulus_bound(&Poly::zero()), None);
         // h: only root is 0 ≤ 1
-        assert_eq!(root_modulus_bound(&Poly::x()), Some(BigInt::from(1)));
+        assert_eq!(root_modulus_bound(&Poly::x()), Some(Integer::from(1)));
     }
 
     #[test]
@@ -1439,9 +1437,9 @@ mod tests {
         assert_eq!(
             x,
             Poly::from_coeffs(vec![
-                Ratio::new(BigInt::from(1), BigInt::from(3)),
-                Ratio::new(BigInt::from(4), BigInt::from(9)),
-                Ratio::new(BigInt::from(-2), BigInt::from(9))
+                Rational::from_parts(Integer::from(1), Integer::from(3)),
+                Rational::from_parts(Integer::from(4), Integer::from(9)),
+                Rational::from_parts(Integer::from(-2), Integer::from(9))
             ])
         );
         let lhs = &(&a * &poly_shift(&x, 1)) - &(&poly_shift(&b, -1) * &x);

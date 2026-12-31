@@ -66,7 +66,7 @@ pub(super) fn try_biquadratic_rational(
         let deg = q.degree().unwrap_or(0);
         let mut coeffs: Vec<Q> = vec![Q::zero(); deg + 2];
         for (k, c) in coeffs.iter_mut().enumerate().skip(1) {
-            *c = q.coeff(k - 1) / Q::from_integer(k.into());
+            *c = q.coeff(k - 1) / Q::from(k);
         }
         let antiderivative = Poly::from_coeffs(coeffs);
         crate::poly::polybridge::poly_to_expr(arena, &antiderivative, var)
@@ -83,7 +83,7 @@ pub(super) fn try_biquadratic_rational(
         arena.num_ratio(numer.coeff(2) / &lead),
         arena.num_ratio(numer.coeff(3) / &lead),
     ];
-    let disc = &p * &p - Q::from_integer(4.into()) * &q;
+    let disc = &p * &p - Q::from(4) * &q;
     let quadratics: SmallVec<[(ExprId, ExprId, ExprId, ExprId); 2]> = if disc.is_negative() {
         tracing::debug!(p = %p, q = %q, "integrate: biquadratic denominator, x² ± a·x + c");
         biquadratic_conjugate_quadratics(arena, &p, &q, &n_ids)

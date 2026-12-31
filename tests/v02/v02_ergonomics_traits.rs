@@ -4,13 +4,12 @@
 //! `Sum` / `Product` (including the empty-iterator contract), `Debug`,
 //! and the `ToEx` trait.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::eq::ToEx;
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn r(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn r(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 // ── f64 operands (exact) ───────────────────────────────────────────────
@@ -81,18 +80,18 @@ fn typed_integer_operands() {
     assert_eq!(&x + 5u64, &x + 5);
     assert_eq!(&x + 5i64, &x + 5);
     assert_eq!(&x + 5i128, &x + 5);
-    assert_eq!(&x * u64::MAX, &x * &ctx.from_u64(u64::MAX));
-    assert_eq!(&x * i128::MIN, &x * &ctx.from_i128(i128::MIN));
+    assert_eq!(&x * u64::MAX, &x * &ctx.from_integer(u64::MAX));
+    assert_eq!(&x * i128::MIN, &x * &ctx.from_integer(i128::MIN));
 }
 
 #[test]
 fn bigint_and_ratio_operands_both_sides() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let big = BigInt::from(10).pow(25);
-    assert_eq!(&x + big.clone(), &x + &ctx.from_bigint(big.clone()));
-    assert_eq!(big.clone() * &x, &ctx.from_bigint(big.clone()) * &x);
-    assert_eq!(big.clone() - x.clone(), &ctx.from_bigint(big) - &x);
+    let big = Integer::from(10).pow(25);
+    assert_eq!(&x + big.clone(), &x + &ctx.from_integer(big.clone()));
+    assert_eq!(big.clone() * &x, &ctx.from_integer(big.clone()) * &x);
+    assert_eq!(big.clone() - x.clone(), &ctx.from_integer(big) - &x);
     assert_eq!(&x * r(1, 3), &x / 3);
     assert_eq!(r(1, 3) / &x, &ctx.rational(1, 3) / &x);
     assert_eq!(r(5, 1) + &x, &x + 5);
@@ -256,7 +255,7 @@ fn to_ex_for_scalars() {
     assert_eq!(3_u64.to_ex(&ctx), ctx.int(3));
     assert_eq!(3_i128.to_ex(&ctx), ctx.int(3));
     assert_eq!(0.75_f64.to_ex(&ctx), ctx.rational(3, 4));
-    assert_eq!(BigInt::from(3).to_ex(&ctx), ctx.int(3));
+    assert_eq!(Integer::from(3).to_ex(&ctx), ctx.int(3));
     assert_eq!(r(3, 4).to_ex(&ctx), ctx.rational(3, 4));
 }
 
@@ -315,10 +314,10 @@ fn to_ex_cross_context_panics() {
 fn as_rational_as_bigint_as_i64() {
     let ctx = Context::new();
     assert_eq!(ctx.rational(-4, 6).as_rational(), Some(r(-2, 3)));
-    assert_eq!(ctx.rational(-4, 6).as_bigint(), None);
-    assert_eq!(ctx.int(9).as_bigint(), Some(BigInt::from(9)));
+    assert_eq!(ctx.rational(-4, 6).as_integer(), None);
+    assert_eq!(ctx.int(9).as_integer(), Some(Integer::from(9)));
     assert_eq!(ctx.int(9).as_i64(), Some(9));
-    assert_eq!(ctx.from_u64(u64::MAX).as_i64(), None);
+    assert_eq!(ctx.from_integer(u64::MAX).as_i64(), None);
     assert_eq!(ctx.symbol("x").as_rational(), None);
     assert_eq!(ctx.pi().as_rational(), None);
     assert_eq!((&ctx.int(6) / 3).as_i64(), Some(2));

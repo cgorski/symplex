@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::base::func::LibFn;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Known-value table
@@ -86,7 +87,7 @@ fn is_nonnegative(arena: &mut Arena, e: ExprId) -> bool {
 /// `c·x^r` with an `x`-free `c` and a rational `r > 0`: is `t` of that form?
 fn is_monomial_in_x(arena: &Arena, t: ExprId, x: ExprId) -> bool {
     let positive_power = |e: ExprId| match *arena.node(e) {
-        ExprNode::Pow(b, r) => b == x && arena.as_num(r).is_some_and(Signed::is_positive),
+        ExprNode::Pow(b, r) => b == x && arena.as_num(r).is_some_and(Rational::is_positive),
         _ => e == x,
     };
     let factors: &[ExprId] = match arena.node(t) {
@@ -152,7 +153,7 @@ fn sum_nonnegative_between(arena: &mut Arena, e: ExprId, x: ExprId, span: Span) 
     else {
         return false;
     };
-    let middle = (&lo + &hi) / Ratio::from_integer(BigInt::from(2));
+    let middle = (&lo + &hi) / Rational::from(2);
     let at_end = usize::from(p.eval(&hi).is_zero());
     p.eval(&middle).is_positive()
         && crate::poly::sturm::SturmChain::new(&p).count_roots_in(&lo, &hi) == at_end
@@ -260,7 +261,7 @@ fn real_on(arena: &mut Arena, e: ExprId, x: ExprId, span: Span) -> bool {
 }
 
 pub(super) fn is_even_integer(q: &Q) -> bool {
-    q.is_integer() && (q.numer() % BigInt::from(2)).is_zero()
+    q.is_integer() && (q.numer() % Integer::from(2)).is_zero()
 }
 
 /// Split `f` into an `x`-free coefficient and `x`-dependent factors, whose
@@ -333,7 +334,7 @@ pub(super) fn factorize(
                         };
                         let mn = &m * &n;
                         let same = n.is_integer()
-                            || (m > -Ratio::one() && m <= Ratio::one())
+                            || (m > -Rational::one() && m <= Rational::one())
                             || (is_even_integer(&m)
                                 && is_even_integer(&mn)
                                 && real_on(arena, inner_base, x, span))
@@ -408,7 +409,7 @@ fn as_trig_power(arena: &Arena, e: ExprId) -> Option<(Trig, ExprId, Q)> {
     let (inner, n) = if let ExprNode::Pow(base, exp) = arena.node(e) {
         (*base, arena.as_num(*exp)?.clone())
     } else {
-        (e, Ratio::one())
+        (e, Rational::one())
     };
     match arena.node(inner) {
         ExprNode::Sin(arg) => Some((Trig::Sin, *arg, n)),
@@ -436,7 +437,7 @@ fn as_ln_power(arena: &Arena, e: ExprId) -> Option<(ExprId, Q)> {
     let (inner, n) = if let ExprNode::Pow(base, exp) = arena.node(e) {
         (*base, arena.as_num(*exp)?.clone())
     } else {
-        (e, Ratio::one())
+        (e, Rational::one())
     };
     match arena.node(inner) {
         ExprNode::Ln(arg) => Some((*arg, n)),
@@ -450,36 +451,36 @@ pub(super) fn gamma_exact(arena: &mut Arena, r: &Q) -> Option<ExprId> {
         if !r.is_positive() {
             return None;
         }
-        let n = r.to_integer().to_u64()?;
+        let n = r.trunc().to_u64()?;
         if n > 170 {
             return None;
         }
-        let mut acc = BigInt::one();
+        let mut acc = Integer::one();
         for k in 2..n {
-            acc *= BigInt::from(k);
+            acc *= Integer::from(k);
         }
         return Some(arena.big_int(acc));
     }
-    let two = BigInt::from(2);
+    let two = Integer::from(2);
     if *r.denom() == two {
         // Γ(k + ½) = (2k)!/(4^k k!) √π  for k ≥ 0; use recurrence downwards.
         let twice = r.numer().clone(); // odd
-        let k2 = (&twice - BigInt::one()) / &two; // r = k2 + 1/2
+        let k2 = (&twice - Integer::one()) / &two; // r = k2 + 1/2
         let k = k2.to_i64()?;
         if k.abs() > 200 {
             return None;
         }
         // Compute rational factor c with Γ(k + ½) = c √π.
-        let mut c = Ratio::one();
+        let mut c = Rational::one();
         if k >= 0 {
             for j in 0..k {
                 // Γ(j + 3/2) = (j + 1/2) Γ(j + 1/2)
-                c *= Ratio::new(BigInt::from(2 * j + 1), two.clone());
+                c *= Rational::from_parts(Integer::from(2 * j + 1), two.clone());
             }
         } else {
             for j in 0..(-k) {
                 // Γ(−j − 1/2) = Γ(−j + 1/2) / (−j − 1/2)
-                c /= Ratio::new(BigInt::from(-2 * j - 1), two.clone());
+                c /= Rational::from_parts(Integer::from(-2 * j - 1), two.clone());
             }
         }
         let c_id = {
@@ -511,7 +512,7 @@ fn beta_of(arena: &mut Arena, p: ExprId, q: ExprId) -> Option<ExprId> {
         if !rp.is_positive() || !rq.is_positive() {
             return None;
         }
-        if &rp + &rq == Ratio::one() {
+        if &rp + &rq == Rational::one() {
             let pi = arena.pi();
             let pp = arena.mul(&[p, pi]);
             let s = arena.sin(pp);
@@ -537,14 +538,14 @@ pub(super) fn zeta_even(arena: &mut Arena, two_k: u32) -> Option<ExprId> {
     let k = two_k / 2;
     let b = crate::base::bernoulli::bernoulli(two_k as usize);
     // ζ(2k) = (−1)^{k+1} B_{2k} (2π)^{2k} / (2 (2k)!)
-    let mut fact = BigInt::one();
+    let mut fact = Integer::one();
     for j in 2..=two_k {
-        fact *= BigInt::from(j);
+        fact *= Integer::from(j);
     }
     let sign = if k % 2 == 1 { 1 } else { -1 };
-    let two_pow = BigInt::from(2).pow(two_k);
-    let coeff = b * Ratio::from_integer(two_pow) * Ratio::from_integer(BigInt::from(sign))
-        / Ratio::from_integer(fact * BigInt::from(2));
+    let two_pow = Integer::from(2).pow(two_k);
+    let coeff = b * Rational::from(two_pow) * Rational::from(sign)
+        / Rational::from(fact * Integer::from(2));
     let c_id = {
         let nid = arena.intern_num(coeff);
         arena.intern(ExprNode::Num(nid))
@@ -750,7 +751,7 @@ impl Shape {
     /// `(base, m)` of one factor `base^{−m}` with a number `m > 0`.
     fn take_reciprocal(&mut self, arena: &Arena) -> Option<(ExprId, Q)> {
         let is_reciprocal =
-            |&(_, e): &(ExprId, ExprId)| arena.as_num(e).is_some_and(Signed::is_negative);
+            |&(_, e): &(ExprId, ExprId)| arena.as_num(e).is_some_and(Rational::is_negative);
         let k = self.powers.iter().position(is_reciprocal)?;
         let (base, e) = self.powers.remove(k);
         Some((base, -as_ratio(arena, e)?))
@@ -847,7 +848,7 @@ fn entry_exp_linear(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId
         let a_pow = arena.pow(a, neg_p1);
         return Some(arena.mul(&[e_c0, g, a_pow]));
     };
-    if n != Ratio::one() {
+    if n != Rational::one() {
         return None;
     }
     let bcoef = pure_linear_coeff(arena, targ, x)?;
@@ -905,7 +906,7 @@ fn entry_exp_gaussian(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<Expr
         let a_pow = arena.pow(a, neg_s);
         return Some(arena.mul(&[e_c0, half, g, a_pow]));
     };
-    if !arena.is_zero_structural(p) || kind != Trig::Cos || n != Ratio::one() {
+    if !arena.is_zero_structural(p) || kind != Trig::Cos || n != Rational::one() {
         return None;
     }
     let bcoef = pure_linear_coeff(arena, targ, x)?;
@@ -926,7 +927,7 @@ fn entry_fresnel(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId> {
     let x = at.x;
     let (kind, targ, n) = s.trig.pop()?;
     s.used_up()?;
-    if n != Ratio::one() {
+    if n != Rational::one() {
         return None;
     }
     let [c0, c1, c2] = quadratic_coeffs(arena, targ, x)?;
@@ -964,10 +965,10 @@ fn entry_trig_over_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<E
     if !is_real(arena, bcoef) {
         return None;
     }
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     let pi = arena.pi();
     let half = arena.rational(1, 2);
-    if kind == Trig::Sin && n == Ratio::one() && p == arena.neg_one() {
+    if kind == Trig::Sin && n == Rational::one() && p == arena.neg_one() {
         let sg = arena.sign(bcoef);
         return Some(arena.mul(&[half, pi, sg]));
     }
@@ -975,7 +976,7 @@ fn entry_trig_over_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<E
         let ab = arena.abs(bcoef);
         return Some(arena.mul(&[half, pi, ab]));
     }
-    if n != Ratio::one() || !is_positive(arena, bcoef) {
+    if n != Rational::one() || !is_positive(arena, bcoef) {
         return None;
     }
     let pr = as_ratio(arena, p)?;
@@ -983,7 +984,7 @@ fn entry_trig_over_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<E
         return None;
     }
     let lower = if kind == Trig::Sin { -2 } else { -1 };
-    if pr <= Ratio::from_integer(BigInt::from(lower)) || pr >= Ratio::zero() {
+    if pr <= lower || pr >= Rational::zero() {
         return None;
     }
     let p1 = plus_one(arena, p);
@@ -1018,7 +1019,7 @@ fn entry_bessel_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<Expr
     let pr = as_ratio(arena, p)?;
     let b = pure_linear_coeff(arena, arg, at.x)?;
     let one = Q::one();
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     if !is_positive(arena, b) || pr <= -(&nu + &one) || pr >= half {
         return None;
     }
@@ -1046,14 +1047,14 @@ fn entry_algebraic_beta(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<Ex
         return None;
     }
     let pr = as_ratio(arena, p)?;
-    let s_val = (pr + Ratio::one()) / n.clone();
+    let s_val = (pr + Rational::one()) / n.clone();
     if !s_val.is_positive() || s_val >= m {
         return None;
     }
     let s_id = ratio_expr(arena, &s_val);
     let m_minus_s = ratio_expr(arena, &(m.clone() - s_val.clone()));
     let beta = beta_of(arena, s_id, m_minus_s)?;
-    let inv_n = ratio_expr(arena, &(Ratio::one() / n));
+    let inv_n = ratio_expr(arena, &(Rational::one() / n));
     let k_exp = ratio_expr(arena, &(s_val.clone() - m));
     let k_pow = arena.pow(k, k_exp);
     let c_exp = ratio_expr(arena, &(-s_val));
@@ -1069,15 +1070,15 @@ fn entry_trig_over_quadratic(arena: &mut Arena, s: &mut Shape, at: Site) -> Opti
     let (kind, targ, tn) = s.trig.pop()?;
     let p = s.take_x_pow(arena);
     s.used_up()?;
-    if m != Ratio::one() {
+    if m != Rational::one() {
         return None;
     }
     let (k, c, n) = as_binomial_in_x(arena, base, x, at.span)?;
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     if n != two || !is_positive(arena, k) || !is_positive(arena, c) {
         return None;
     }
-    if tn != Ratio::one() {
+    if tn != Rational::one() {
         return None;
     }
     let bcoef = pure_linear_coeff(arena, targ, x)?;
@@ -1110,11 +1111,11 @@ fn entry_ln_over_quadratic(arena: &mut Arena, s: &mut Shape, at: Site) -> Option
     let (larg, ln_n) = s.ln.pop()?;
     let (base, m) = s.take_reciprocal(arena)?;
     s.used_up()?;
-    if larg != x || ln_n != Ratio::one() || m != Ratio::one() {
+    if larg != x || ln_n != Rational::one() || m != Rational::one() {
         return None;
     }
     let (k, c, n) = as_binomial_in_x(arena, base, x, at.span)?;
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     if n != two || !is_positive(arena, k) || !is_positive(arena, c) {
         return None;
     }
@@ -1136,7 +1137,7 @@ fn entry_bose_fermi(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId
     let (base, m) = s.take_reciprocal(arena)?;
     let p = s.take_x_pow(arena);
     s.used_up()?;
-    if m != Ratio::one() {
+    if m != Rational::one() {
         return None;
     }
     let terms: Vec<ExprId> = match arena.node(base).clone() {
@@ -1156,9 +1157,9 @@ fn entry_bose_fermi(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId
     }
     let (arg, kterm) = (exp_arg?, const_term?);
     let kr = as_ratio(arena, kterm)?;
-    let fermi = if kr == Ratio::one() {
+    let fermi = if kr == Rational::one() {
         true
-    } else if kr == -Ratio::one() {
+    } else if kr == -Rational::one() {
         false
     } else {
         return None;
@@ -1171,16 +1172,16 @@ fn entry_bose_fermi(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId
     if !sr.is_integer() || !sr.is_positive() {
         return None;
     }
-    let s_int = sr.to_integer().to_u32()?;
+    let s_int = sr.trunc().to_u32()?;
     let zeta = zeta_even(arena, s_int + 1)?;
-    let g = gamma_exact(arena, &(sr + Ratio::one()))?;
+    let g = gamma_exact(arena, &(sr + Rational::one()))?;
     let p1 = plus_one(arena, p);
     let neg_s1 = arena.neg(p1);
     let a_pow = arena.pow(alpha, neg_s1);
     let mut parts = vec![g, zeta, a_pow];
     if fermi {
-        let two_pow = Ratio::new(BigInt::one(), BigInt::from(2).pow(s_int));
-        let factor = ratio_expr(arena, &(Ratio::one() - two_pow));
+        let two_pow = Rational::from_parts(Integer::one(), Integer::from(2).pow(s_int));
+        let factor = ratio_expr(arena, &(Rational::one() - two_pow));
         parts.push(factor);
     }
     Some(arena.mul(&parts))
@@ -1194,14 +1195,14 @@ fn entry_hyperbolic_recip(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<
     let second = s.hyp_recip.pop();
     let p = s.take_x_pow(arena);
     s.used_up()?;
-    if m != Ratio::one() {
+    if m != Rational::one() {
         return None;
     }
     let mut alpha = pure_linear_coeff(arena, harg, x)?;
     let mut scale = arena.one();
     if let Some((second_is_cosh, arg, m)) = second {
         // sinh u·cosh u = sinh(2u)/2
-        if arg != harg || second_is_cosh == is_cosh || m != Ratio::one() {
+        if arg != harg || second_is_cosh == is_cosh || m != Rational::one() {
             return None;
         }
         is_cosh = false;
@@ -1279,16 +1280,16 @@ fn entry_log_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId>
     if larg != at.x || !n.is_integer() || !n.is_positive() || !is_positive(arena, p_plus_1) {
         return None;
     }
-    let ni = n.to_integer().to_u32()?;
+    let ni = n.trunc().to_u32()?;
     if ni > 40 {
         return None;
     }
-    let mut fact = BigInt::one();
+    let mut fact = Integer::one();
     for j in 2..=ni {
-        fact *= BigInt::from(j);
+        fact *= Integer::from(j);
     }
     let sign = if ni % 2 == 0 { 1 } else { -1 };
-    let c = ratio_expr(arena, &Ratio::from_integer(fact * BigInt::from(sign)));
+    let c = ratio_expr(arena, &Rational::from(fact * Integer::from(sign)));
     let neg_n1 = arena.int(-(ni as i64) - 1);
     let denom = arena.pow(p_plus_1, neg_n1);
     Some(arena.mul(&[c, denom]))
@@ -1316,7 +1317,10 @@ fn entry_beta(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId> {
     if !is_positive(arena, q_plus_1) || !is_positive(arena, p_plus_1) {
         return None;
     }
-    let inv_n = ratio_expr(arena, &Ratio::new(BigInt::one(), BigInt::from(n)));
+    let inv_n = ratio_expr(
+        arena,
+        &Rational::from_parts(Integer::one(), Integer::from(n)),
+    );
     let s_arg = arena.mul(&[inv_n, p_plus_1]);
     let s_arg = safe_eval(arena, s_arg);
     let b = beta_of(arena, s_arg, q_plus_1)?;
@@ -1330,13 +1334,13 @@ fn entry_dilogarithm(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprI
     let (larg, n) = s.ln.pop()?;
     // The denominator is either a reciprocal factor or a bare x⁻¹.
     let base = match s.take_reciprocal(arena) {
-        Some((base, m)) if m == Ratio::one() => base,
+        Some((base, m)) if m == Rational::one() => base,
         Some(_) => return None,
         None if s.take_x_pow(arena) == arena.neg_one() => x,
         None => return None,
     };
     s.used_up()?;
-    if n != Ratio::one() {
+    if n != Rational::one() {
         return None;
     }
     // Classify the log argument: x, 1−x, 1+x.
@@ -1441,11 +1445,11 @@ fn entry_dilogarithm(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprI
 }
 
 /// Double factorial `n!!` (with `(−1)!! = 0!! = 1`).
-fn double_factorial(n: i64) -> BigInt {
-    let mut acc = BigInt::one();
+fn double_factorial(n: i64) -> Integer {
+    let mut acc = Integer::one();
     let mut k = n;
     while k > 1 {
-        acc *= BigInt::from(k);
+        acc *= Integer::from(k);
         k -= 2;
     }
     acc
@@ -1455,14 +1459,14 @@ fn double_factorial(n: i64) -> BigInt {
 /// for non-negative integers; `½ B((m+1)/2, (n+1)/2)` otherwise (m, n > −1).
 fn wallis(arena: &mut Arena, m: &Q, n: &Q) -> Option<ExprId> {
     if m.is_integer() && n.is_integer() && !m.is_negative() && !n.is_negative() {
-        let mi = m.to_integer().to_i64()?;
-        let ni = n.to_integer().to_i64()?;
+        let mi = m.trunc().to_i64()?;
+        let ni = n.trunc().to_i64()?;
         if mi + ni > 400 {
             return None;
         }
         let num = double_factorial(mi - 1) * double_factorial(ni - 1);
         let den = double_factorial(mi + ni);
-        let r = Ratio::new(num, den);
+        let r = Rational::from_parts(num, den);
         let r_id = ratio_expr(arena, &r);
         if mi % 2 == 0 && ni % 2 == 0 {
             let half = arena.rational(1, 2);
@@ -1471,8 +1475,8 @@ fn wallis(arena: &mut Arena, m: &Q, n: &Q) -> Option<ExprId> {
         }
         return Some(r_id);
     }
-    let one = Ratio::one();
-    let two = Ratio::from_integer(BigInt::from(2));
+    let one = Rational::one();
+    let two = Rational::from(2);
     let mp = (m + &one) / &two;
     let np = (n + &one) / &two;
     if !mp.is_positive() || !np.is_positive() {
@@ -1503,13 +1507,13 @@ fn entry_trig_powers(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprI
         let k = pure_linear_coeff(arena, arg, x)?;
         let k = as_ratio(arena, k)?;
         k.is_integer()
-            .then(|| k.to_integer().to_i64())
+            .then(|| k.trunc().to_i64())
             .flatten()
             .filter(|&k| k != 0)?
     };
     // sin^m·cos^n without the moduli: they decide the sign.
     let exponents = |factors: &[(Trig, ExprId, Q)]| {
-        let (mut m, mut n) = (Ratio::zero(), Ratio::zero());
+        let (mut m, mut n) = (Rational::zero(), Rational::zero());
         for (kind, _, r) in factors {
             match kind {
                 Trig::Sin => m += r,
@@ -1521,7 +1525,7 @@ fn entry_trig_powers(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprI
     let (m, n) = exponents(&trig);
     let (m_abs, n_abs) = exponents(&moduli);
     let (m_all, n_all) = (&m + m_abs, &n + n_abs);
-    let neg_one = -Ratio::one();
+    let neg_one = -Rational::one();
     if m_all <= neg_one || n_all <= neg_one {
         return None;
     }
@@ -1534,7 +1538,7 @@ fn entry_trig_powers(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprI
         let c = ratio_expr(arena, &c);
         Some(arena.mul(&[c, w]))
     };
-    let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+    let q = |n: i64, d: i64| Rational::from_parts(Integer::from(n), Integer::from(d));
     match iv {
         IntervalShape::ZeroHalfPi if k == 1 => wallis(arena, &m_all, &n_all),
         IntervalShape::ZeroPi => {
@@ -1577,7 +1581,7 @@ fn entry_orthogonality(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<Exp
     let (k2, a2, n2) = s.trig.pop()?;
     let (k1, a1, n1) = s.trig.pop()?;
     s.used_up()?;
-    if n1 != Ratio::one() || n2 != Ratio::one() {
+    if n1 != Rational::one() || n2 != Rational::one() {
         return None;
     }
     let m1 = pure_linear_coeff(arena, a1, x)?;
@@ -1587,7 +1591,7 @@ fn entry_orthogonality(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<Exp
     if !m1.is_integer() || !m2.is_integer() {
         return None;
     }
-    let (mi, ni) = (m1.to_integer().to_i64()?, m2.to_integer().to_i64()?);
+    let (mi, ni) = (m1.trunc().to_i64()?, m2.trunc().to_i64()?);
     if mi == 0 || ni == 0 {
         return None;
     }
@@ -1627,7 +1631,7 @@ fn entry_orthogonality(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<Exp
             if (sm + cn) % 2 == 0 {
                 return Some(arena.zero());
             }
-            let r = Ratio::new(BigInt::from(2 * sm), BigInt::from(sm * sm - cn * cn));
+            let r = Rational::from_parts(Integer::from(2 * sm), Integer::from(sm * sm - cn * cn));
             Some(ratio_expr(arena, &r))
         }
         _ => None,
@@ -1664,7 +1668,7 @@ fn entry_recip_trig_binomial(arena: &mut Arena, s: &mut Shape, at: Site) -> Opti
             return None;
         }
         let (kind, arg, n) = as_trig_power(arena, d[0])?;
-        if arg != x || n != Ratio::one() {
+        if arg != x || n != Rational::one() {
             return None;
         }
         let bc = if coeff.is_empty() {
@@ -1692,14 +1696,14 @@ fn entry_recip_trig_binomial(arena: &mut Arena, s: &mut Shape, at: Site) -> Opti
         IntervalShape::ZeroPi if kind == Trig::Cos => false,
         _ => return None,
     };
-    if m == Ratio::one() {
+    if m == Rational::one() {
         // 2π/√(a²−b²)   (π/√(a²−b²) on [0, π] for cos)
         let root = arena.sqrt(disc);
         let c = if full { arena.int(2) } else { arena.one() };
         let num = arena.mul(&[c, pi]);
         return Some(arena.div(num, root));
     }
-    if m == Ratio::from_integer(BigInt::from(2)) {
+    if m == 2 {
         // 2π a/(a²−b²)^{3/2}
         let e = arena.rational(-3, 2);
         let pw = arena.pow(disc, e);

@@ -20,8 +20,8 @@
 //!
 //! | Coefficients | Domain | Element |
 //! |---|---|---|
-//! | `ℚ` | [`QQ`] | `Ratio<BigInt>` (its `ℤ[x]` fast paths are the domain's hooks) |
-//! | `ℤ` (a ring: only `±1` is invertible) | [`ZZ`] | `BigInt` |
+//! | `ℚ` | [`QQ`] | `Rational` (its `ℤ[x]` fast paths are the domain's hooks) |
+//! | `ℤ` (a ring: only `±1` is invertible) | [`ZZ`] | `Integer` |
 //! | `𝔽ₚ`, `p < 2⁶³` decided at run time | [`Fp64`](super::modpoly::Fp64) | `u64` |
 //! | `ℚ(i)` | [`GaussQQ`] | [`GaussQ`] |
 //! | any element-level [`Field`] (`ℚ(params)`, `ℚ(α)`, …) | [`FieldOf<C>`] | `C` |
@@ -44,13 +44,9 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use num_bigint::BigInt;
-use num_integer::ExtendedGcd;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use super::traits::{EuclideanDomain, Field, Ring};
 use crate::base::numeric::Q;
+use crate::num::{ExtendedGcd, Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // The trait
@@ -66,13 +62,12 @@ use crate::base::numeric::Q;
 ///
 /// ```
 /// use symplex::factor_zassenhaus::domain::{CoeffDomain, QQ, ZZ};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-/// assert_eq!(QQ.inv(&half), Some(Ratio::from_integer(BigInt::from(2))));
-/// assert_eq!(ZZ.inv(&BigInt::from(2)), None);
-/// assert_eq!(ZZ.inv(&BigInt::from(-1)), Some(BigInt::from(-1)));
+/// let half = Rational::new(1, 2).unwrap();
+/// assert_eq!(QQ.inv(&half), Some(Rational::from(2)));
+/// assert_eq!(ZZ.inv(&Integer::from(2)), None);
+/// assert_eq!(ZZ.inv(&Integer::from(-1)), Some(Integer::from(-1)));
 /// ```
 pub trait CoeffDomain: Clone + fmt::Debug {
     /// Element representation.
@@ -136,12 +131,12 @@ pub trait CoeffDomain: Clone + fmt::Debug {
 // ℚ and ℤ
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// The rational numbers, elements `Ratio<BigInt>`.
+/// The rational numbers, elements `Rational`.
 ///
 /// The arithmetic is that of the element-level [`Ring`]/[`Field`] impls of
-/// `Ratio<BigInt>` (no gcd for integer operands, Lehmer gcds), and the
+/// `Rational` (no gcd for integer operands, Lehmer gcds), and the
 /// hooks route products, gcds, extended gcds and resultants through
-/// `ℤ[x]` as `GenPoly<Ratio<BigInt>>` does, so the two give the same
+/// `ℤ[x]` as `GenPoly<Rational>` does, so the two give the same
 /// polynomials.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct QQ;
@@ -151,23 +146,23 @@ impl CoeffDomain for QQ {
 
     #[inline]
     fn zero(&self) -> Q {
-        <Q as Zero>::zero()
+        Q::zero()
     }
     #[inline]
     fn one(&self) -> Q {
-        <Q as One>::one()
+        Q::one()
     }
     #[inline]
     fn embed_u64(&self, n: u64) -> Q {
-        Q::from_integer(BigInt::from(n))
+        Q::from(n)
     }
     #[inline]
     fn is_zero(&self, a: &Q) -> bool {
-        Zero::is_zero(a)
+        a.is_zero()
     }
     #[inline]
     fn is_one(&self, a: &Q) -> bool {
-        One::is_one(a)
+        a.is_one()
     }
     #[inline]
     fn add(&self, a: &Q, b: &Q) -> Q {
@@ -187,7 +182,7 @@ impl CoeffDomain for QQ {
     }
     #[inline]
     fn inv(&self, a: &Q) -> Option<Q> {
-        (!Zero::is_zero(a)).then(|| Field::inv(a))
+        (!a.is_zero()).then(|| Field::inv(a))
     }
     fn dense_mul(&self, a: &[Q], b: &[Q]) -> Option<Vec<Q>> {
         <Q as Ring>::poly_mul(a, b)
@@ -203,52 +198,52 @@ impl CoeffDomain for QQ {
     }
 }
 
-/// The integers, elements `BigInt`: a ring, whose only units are `±1`.
+/// The integers, elements `Integer`: a ring, whose only units are `±1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ZZ;
 
 impl CoeffDomain for ZZ {
-    type El = BigInt;
+    type El = Integer;
 
     #[inline]
-    fn zero(&self) -> BigInt {
-        <BigInt as Zero>::zero()
+    fn zero(&self) -> Integer {
+        Integer::zero()
     }
     #[inline]
-    fn one(&self) -> BigInt {
-        <BigInt as One>::one()
+    fn one(&self) -> Integer {
+        Integer::one()
     }
     #[inline]
-    fn embed_u64(&self, n: u64) -> BigInt {
-        BigInt::from(n)
+    fn embed_u64(&self, n: u64) -> Integer {
+        Integer::from(n)
     }
     #[inline]
-    fn is_zero(&self, a: &BigInt) -> bool {
-        Zero::is_zero(a)
+    fn is_zero(&self, a: &Integer) -> bool {
+        a.is_zero()
     }
     #[inline]
-    fn is_one(&self, a: &BigInt) -> bool {
-        One::is_one(a)
+    fn is_one(&self, a: &Integer) -> bool {
+        a.is_one()
     }
     #[inline]
-    fn add(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    fn add(&self, a: &Integer, b: &Integer) -> Integer {
         a + b
     }
     #[inline]
-    fn sub(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    fn sub(&self, a: &Integer, b: &Integer) -> Integer {
         a - b
     }
     #[inline]
-    fn mul(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    fn mul(&self, a: &Integer, b: &Integer) -> Integer {
         a * b
     }
     #[inline]
-    fn neg(&self, a: &BigInt) -> BigInt {
+    fn neg(&self, a: &Integer) -> Integer {
         -a
     }
     #[inline]
-    fn inv(&self, a: &BigInt) -> Option<BigInt> {
-        One::is_one(&a.abs()).then(|| a.clone())
+    fn inv(&self, a: &Integer) -> Option<Integer> {
+        a.abs().is_one().then(|| a.clone())
     }
 }
 
@@ -365,10 +360,9 @@ impl<C: Field> CoeffDomain for FieldOf<C> {
 ///
 /// ```
 /// use symplex::factor_zassenhaus::domain::{CoeffDomain, GaussQ, GaussQQ};
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |n: i64| Ratio::from_integer(BigInt::from(n));
+/// let q = |n: i64| Rational::from(n);
 /// let z = GaussQ { re: q(1), im: q(1) };
 /// // (1 + i)⁻¹ = 1/2 − i/2
 /// let w = GaussQQ.inv(&z).unwrap();
@@ -385,23 +379,20 @@ pub struct GaussQ {
 impl GaussQ {
     /// The real number `re`.
     pub fn real(re: Q) -> GaussQ {
-        GaussQ {
-            re,
-            im: <Q as Zero>::zero(),
-        }
+        GaussQ { re, im: Q::zero() }
     }
 
     /// The imaginary unit `i`.
     pub fn i() -> GaussQ {
         GaussQ {
-            re: <Q as Zero>::zero(),
-            im: <Q as One>::one(),
+            re: Q::zero(),
+            im: Q::one(),
         }
     }
 
     /// Is this `0`?
     pub fn is_zero(&self) -> bool {
-        Zero::is_zero(&self.re) && Zero::is_zero(&self.im)
+        self.re.is_zero() && self.im.is_zero()
     }
 
     /// `self + o`.
@@ -425,7 +416,7 @@ impl GaussQ {
     /// `self · o` (one rational product for two real operands).
     #[must_use]
     pub fn mul(&self, o: &GaussQ) -> GaussQ {
-        if Zero::is_zero(&self.im) && Zero::is_zero(&o.im) {
+        if self.im.is_zero() && o.im.is_zero() {
             return GaussQ::real(&self.re * &o.re);
         }
         GaussQ {
@@ -448,8 +439,8 @@ impl GaussQ {
         if self.is_zero() {
             return None;
         }
-        if Zero::is_zero(&self.im) {
-            return Some(GaussQ::real(self.re.recip()));
+        if self.im.is_zero() {
+            return Some(GaussQ::real(self.re.inverse()));
         }
         let n = &self.re * &self.re + &self.im * &self.im;
         Some(GaussQ {
@@ -461,10 +452,10 @@ impl GaussQ {
 
 impl Ring for GaussQ {
     fn zero() -> Self {
-        GaussQ::real(<Q as Zero>::zero())
+        GaussQ::real(Q::zero())
     }
     fn one() -> Self {
-        GaussQ::real(<Q as One>::one())
+        GaussQ::real(Q::one())
     }
     fn is_zero(&self) -> bool {
         GaussQ::is_zero(self)
@@ -515,13 +506,13 @@ impl CoeffDomain for GaussQQ {
         <GaussQ as Ring>::one()
     }
     fn embed_u64(&self, n: u64) -> GaussQ {
-        GaussQ::real(Ratio::from_integer(BigInt::from(n)))
+        GaussQ::real(Rational::from(n))
     }
     fn is_zero(&self, a: &GaussQ) -> bool {
         a.is_zero()
     }
     fn is_one(&self, a: &GaussQ) -> bool {
-        Zero::is_zero(&a.im) && One::is_one(&a.re)
+        a.im.is_zero() && a.re.is_one()
     }
     fn add(&self, a: &GaussQ, b: &GaussQ) -> GaussQ {
         a.add(b)

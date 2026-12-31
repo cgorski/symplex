@@ -19,10 +19,11 @@
 //!
 //! Reference values cite the SymPy 1.14 / mpmath 1.3 call they come from.
 
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
 /// `e` evaluated at `x = p/q` (and `y` at `2`, when given).
-fn at(e: &Ex, x: &Ex, p: i64, q: i64) -> num_complex::Complex64 {
+fn at(e: &Ex, x: &Ex, p: i64, q: i64) -> Complex64 {
     let ctx = e.context();
     e.subs(x, &ctx.rational(p, q)).eval_complex64().unwrap()
 }

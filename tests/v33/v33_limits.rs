@@ -1,8 +1,9 @@
 //! Limits where a complex argument meets a branch cut.
 
+use symplex::num::Complex64;
 use symplex::prelude::*;
 
-fn c64(e: &Ex) -> num_complex::Complex64 {
+fn c64(e: &Ex) -> Complex64 {
     e.eval_complex64().unwrap()
 }
 

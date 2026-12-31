@@ -10,9 +10,6 @@ use std::num::FpCategory;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One as _, Pow as _, Zero as _};
 use rustc_hash::FxHashMap;
 
 use super::any::{AnyQuantity, AnyUnit, Label};
@@ -27,6 +24,7 @@ use crate::api::expr::Ex;
 use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
 use crate::base::numeric::ratio_to_f64;
+use crate::num::{Integer, Rational};
 
 /// The longest text that is read, in bytes: room for a number of 1,000
 /// digits, and for a unit of eight parts under any names.
@@ -793,11 +791,11 @@ impl Number {
         self.digits.bytes().all(|b| b == b'0' || b == b'.')
     }
 
-    fn exact(&self) -> Result<Ratio<BigInt>, SymplexError> {
+    fn exact(&self) -> Result<Rational, SymplexError> {
         let (whole, part) = self.digits.split_once('.').unwrap_or((&self.digits, ""));
-        let all: BigInt = format!("0{whole}{part}").parse().unwrap_or_default();
+        let all: Integer = format!("0{whole}{part}").parse().unwrap_or_default();
         if all.is_zero() {
-            return Ok(Ratio::zero());
+            return Ok(Rational::zero());
         }
         if self.exponent.abs() > MAX_EXPONENT {
             return Err(SymplexError::invalid_argument(
@@ -806,16 +804,16 @@ impl Number {
             ));
         }
         let places = i64::try_from(part.len()).unwrap_or(i64::MAX);
-        let value = Ratio::from(all) * power_of_ten(self.exponent - places);
+        let value = Rational::from(all) * power_of_ten(self.exponent - places);
         Ok(match &self.below {
             // Not zero: checked where it was read.
             Some(below) => {
                 value
-                    / Ratio::from(
+                    / Rational::from(
                         below
-                            .parse::<BigInt>()
+                            .parse::<Integer>()
                             .unwrap_or_default()
-                            .max(BigInt::one()),
+                            .max(Integer::one()),
                     )
             }
             None => value,
@@ -845,12 +843,12 @@ fn in_range(value: f64, is_zero: bool) -> Result<f64, SymplexError> {
     ))
 }
 
-fn power_of_ten(e: i64) -> Ratio<BigInt> {
-    let size = BigInt::from(10).pow(u32::try_from(e.unsigned_abs()).unwrap_or(u32::MAX));
+fn power_of_ten(e: i64) -> Rational {
+    let size = Integer::from(10).pow(u32::try_from(e.unsigned_abs()).unwrap_or(u32::MAX));
     if e < 0 {
-        Ratio::from(size).recip()
+        Rational::from(size).inverse()
     } else {
-        Ratio::from(size)
+        Rational::from(size)
     }
 }
 
@@ -887,14 +885,14 @@ struct Reading {
 
 impl Reading {
     /// A single number and a unit, or the sum counted in the smallest unit.
-    fn total(&self) -> Result<(Option<Ratio<BigInt>>, &AnyUnit), SymplexError> {
+    fn total(&self) -> Result<(Option<Rational>, &AnyUnit), SymplexError> {
         let nothing = || SymplexError::invalid_argument(READ, "the text is empty");
         let (_, last) = self.parts.last().ok_or_else(nothing)?;
         if self.parts.len() == 1 {
             return Ok((None, last));
         }
         let smallest = last.single().as_ref().map(size);
-        let mut sum = Ratio::zero();
+        let mut sum = Rational::zero();
         for (number, unit) in &self.parts {
             let many = match (unit.single().as_ref().map(size), &smallest) {
                 (Some(size), Some(smallest)) => size / smallest,
@@ -986,17 +984,17 @@ impl Reading {
         let number = match (total, self.parts.first()) {
             (Some(total), _) => total,
             (None, Some((number, _))) => number.exact()?,
-            (None, None) => Ratio::zero(),
+            (None, None) => Rational::zero(),
         };
         let number = if self.negative { -number } else { number };
         let unit = Self::unit_for(unit, target);
-        Ok(AnyQuantity::new(ctx.from_ratio(number), &unit))
+        Ok(AnyQuantity::new(ctx.from_rational(number), &unit))
     }
 }
 
 /// The factor of one named unit, without its power of π.
-fn size(part: &Part) -> Ratio<BigInt> {
-    Ratio::new(part.num.into(), part.den.into()) * power_of_ten(part.ten.into())
+fn size(part: &Part) -> Rational {
+    Rational::from_parts(part.num.into(), part.den.into()) * power_of_ten(part.ten.into())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

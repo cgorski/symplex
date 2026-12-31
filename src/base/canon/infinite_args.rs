@@ -1,6 +1,7 @@
 //! Library functions at infinite arguments (part of [`canon`](super)).
 
 use super::*;
+use crate::num::Integer;
 
 // ── Library functions at infinite arguments ────────────────────────────────────────────
 
@@ -99,15 +100,14 @@ fn directed(turns: u8) -> Folded {
 }
 
 /// `n mod 4`, the quarter turns of `iⁿ`.
-fn quarter_turns(n: &BigInt) -> u8 {
-    use num_integer::Integer;
-    n.mod_floor(&BigInt::from(4)).to_u8().unwrap_or(0)
+fn quarter_turns(n: &Integer) -> u8 {
+    n.mod_floor(&Integer::from(4)).to_u8().unwrap_or(0)
 }
 
 /// The value at `iᵗ·∞` of a polynomial of degree `degree` whose leading
 /// coefficient is negative (`negative`) or positive: `±i^{t·degree}·∞`,
 /// and `±1` for degree 0 (every constant [`at_infinity`] meets is `±1`).
-pub(super) fn polynomial_at_infinity(degree: &BigInt, negative: bool, t: u8) -> Folded {
+pub(super) fn polynomial_at_infinity(degree: &Integer, negative: bool, t: u8) -> Folded {
     if degree.is_zero() {
         return Folded::int(if negative { -1 } else { 1 });
     }
@@ -118,19 +118,17 @@ pub(super) fn polynomial_at_infinity(degree: &BigInt, negative: bool, t: u8) -> 
 /// Is `Γ(x) < 0` for a rational `x` that is not a pole?  For `x ∈ (−k, 1 −
 /// k)` the sign is `(−1)ᵏ`.
 pub(super) fn gamma_is_negative(x: &Q) -> bool {
-    use num_integer::Integer;
-    x.is_negative() && (-x).ceil().to_integer().is_odd()
+    x.is_negative() && (-x).ceil().is_odd()
 }
 
 /// Is the rising factorial `(a)ₙ = a(a + 1)⋯(a + n − 1)` negative, for a
 /// rational `a` none of whose factors is 0?  An odd count `min(n, ⌈−a⌉)`
 /// of negative factors.
-fn rising_is_negative(a: &Q, n: &BigInt) -> bool {
-    use num_integer::Integer;
+fn rising_is_negative(a: &Q, n: &Integer) -> bool {
     if !a.is_negative() {
         return false;
     }
-    let count = (-a).ceil().to_integer().min(n.clone());
+    let count = (-a).ceil().min(n.clone());
     count.is_odd()
 }
 
@@ -151,13 +149,12 @@ fn rising_is_negative(a: &Q, n: &BigInt) -> bool {
 /// `laguerre(−1/2, 0, −10⁶)` = 5.6·10⁻⁴.
 fn classical_at_infinity(f: crate::base::libfn::LibFn, nu: &Q, t: u8) -> AtInfinity {
     use crate::base::libfn::LibFn;
-    use num_integer::Integer;
     if nu.is_integer() {
-        let n = nu.to_integer();
+        let n = nu.trunc();
         let polynomial = match f {
             LibFn::Legendre if n.is_negative() => (-&n - 1, false),
             LibFn::ChebyshevT => (n.abs(), false),
-            LibFn::ChebyshevU if n == BigInt::from(-1) => {
+            LibFn::ChebyshevU if n == -1 => {
                 return AtInfinity::Value(Folded::int(0));
             }
             LibFn::ChebyshevU if n.is_negative() => (-&n - 2, true),
@@ -181,7 +178,7 @@ fn classical_at_infinity(f: crate::base::libfn::LibFn, nu: &Q, t: u8) -> AtInfin
         return AtInfinity::Value(polynomial_at_infinity(&polynomial.0, polynomial.1, t));
     }
     let negative = nu.is_negative();
-    let minus_half = Q::new(BigInt::from(-1), BigInt::from(2));
+    let minus_half = Q::from_parts(Integer::from(-1), Integer::from(2));
     let infinite = |negative_direction: bool| {
         AtInfinity::Value(if negative_direction {
             Folded::NegInfinity
@@ -191,9 +188,7 @@ fn classical_at_infinity(f: crate::base::libfn::LibFn, nu: &Q, t: u8) -> AtInfin
     };
     match f {
         LibFn::Legendre if *nu == minus_half => AtInfinity::Value(Folded::int(0)),
-        LibFn::ChebyshevU if negative && *nu > Q::from_integer(BigInt::from(-2)) => {
-            AtInfinity::Value(Folded::int(0))
-        }
+        LibFn::ChebyshevU if negative && *nu > -2 => AtInfinity::Value(Folded::int(0)),
         LibFn::Hermite => match t {
             2 => infinite(gamma_is_negative(&-nu)),
             _ if negative => AtInfinity::Value(Folded::int(0)),
@@ -216,7 +211,7 @@ fn classical_at_infinity(f: crate::base::libfn::LibFn, nu: &Q, t: u8) -> AtInfin
 /// `Pₙ^{(a,b)}(x) = Σ_ℓ (n + a + b + 1)_ℓ (a + ℓ + 1)_{n−ℓ}/(ℓ!(n − ℓ)!)
 /// ((x − 1)/2)^ℓ` (DLMF 18.5.7), for a degree small enough to expand.
 fn jacobi_coefficients(n: usize, a: &Q, b: &Q) -> Vec<Q> {
-    let int = |k: usize| Q::from_integer(BigInt::from(k));
+    let int = |k: usize| Q::from(k);
     let c = int(n) + a + b + Q::one();
     let mut coefficients = vec![Q::zero(); n + 1];
     let mut factorials = vec![Q::one(); n + 1];
@@ -232,7 +227,7 @@ fn jacobi_coefficients(n: usize, a: &Q, b: &Q) -> Vec<Q> {
             term *= a + int(l + 1 + j);
         }
         term /= &factorials[l] * &factorials[n - l];
-        term /= Q::from_integer(BigInt::one() << l);
+        term /= Q::from(Integer::one() << l);
         // ((x − 1)/2)^ℓ = 2^{−ℓ}·Σⱼ C(ℓ, j)·(−1)^{ℓ−j}·xʲ.
         let mut binomial = Q::one();
         for (j, coefficient) in coefficients.iter_mut().enumerate().take(l + 1) {
@@ -264,20 +259,19 @@ const MAX_JACOBI_EXPANSION: usize = 64;
 /// coefficient leaves a degree too large to expand.
 fn parametrised_at_infinity(
     f: crate::base::libfn::LibFn,
-    n: &BigInt,
+    n: &Integer,
     params: &[&Q],
     t: u8,
 ) -> Option<Folded> {
     use crate::base::libfn::LibFn;
-    use num_integer::Integer;
     if n.is_zero() {
         return Some(Folded::int(1));
     }
     match (f, params) {
         (LibFn::Gegenbauer, [alpha]) => {
             let m = -*alpha;
-            if m.is_integer() && !m.is_negative() && m.to_integer() < *n {
-                let m = m.to_integer();
+            if m.is_integer() && !m.is_negative() && m.trunc() < *n {
+                let m = m.trunc();
                 if (n - &m) * 2 > *n {
                     return Some(Folded::int(0));
                 }
@@ -286,8 +280,8 @@ fn parametrised_at_infinity(
             Some(polynomial_at_infinity(n, rising_is_negative(alpha, n), t))
         }
         (LibFn::Jacobi, [a, b]) => {
-            let c = Q::from_integer(n.clone()) + *a + *b + Q::one();
-            let vanishes = c.is_integer() && !c.is_positive() && -c.to_integer() < *n;
+            let c = Q::from(n.clone()) + *a + *b + Q::one();
+            let vanishes = c.is_integer() && !c.is_positive() && -c.trunc() < *n;
             if !vanishes {
                 return Some(polynomial_at_infinity(n, rising_is_negative(&c, n), t));
             }
@@ -297,7 +291,7 @@ fn parametrised_at_infinity(
                 None => Folded::int(0),
                 Some(0) => Folded::Rational(coefficients[0].clone()),
                 Some(d) => {
-                    polynomial_at_infinity(&BigInt::from(d), coefficients[d].is_negative(), t)
+                    polynomial_at_infinity(&Integer::from(d), coefficients[d].is_negative(), t)
                 }
             })
         }
@@ -377,7 +371,7 @@ pub(super) fn at_infinity(
     }
     let num = |i: usize| args.get(i).and_then(|&a| arena.as_num(a));
     let s = |i: usize| slots.get(i).copied().unwrap_or(Slot::Other);
-    let int = |i: i64| Q::from_integer(BigInt::from(i));
+    let int = |i: i64| Q::from(i);
     let fin = Slot::Finite;
     let value = Value;
     match f {
@@ -416,7 +410,7 @@ pub(super) fn at_infinity(
                     None => return NoFiniteValue,
                 },
             };
-            match parametrised_at_infinity(f, &n.to_integer(), &params, t) {
+            match parametrised_at_infinity(f, &n.trunc(), &params, t) {
                 Some(v) => value(v),
                 None => Untabulated,
             }
@@ -510,7 +504,7 @@ pub(super) fn at_infinity(
             let Slot::Infinite(t) = s(0) else {
                 return Untabulated;
             };
-            let half = Q::new(BigInt::one(), BigInt::from(2));
+            let half = Q::from_parts(Integer::one(), Integer::from(2));
             let up = t == 1;
             let sign = |q: Q| if up { q } else { -q };
             value(match (f, t) {
@@ -541,7 +535,7 @@ pub(super) fn at_infinity(
                     _ => return NoFiniteValue,
                 },
             };
-            let turn = Q::new(BigInt::from(i64::from(t)), BigInt::from(2));
+            let turn = Q::from_parts(Integer::from(i64::from(t)), Integer::from(2));
             let arg = if t == 3 { turn - int(2) } else { turn };
             value(Folded::InfinitePlus(
                 InfDir::Pos,
@@ -557,8 +551,8 @@ pub(super) fn at_infinity(
                 Some(s) if s.is_one() => {
                     let q = match t {
                         0 => -Q::one(),
-                        1 => Q::new(BigInt::one(), BigInt::from(2)),
-                        _ => Q::new(BigInt::from(-1), BigInt::from(2)),
+                        1 => Q::from_parts(Integer::one(), Integer::from(2)),
+                        _ => Q::from_parts(Integer::from(-1), Integer::from(2)),
                     };
                     value(Folded::InfinitePlus(InfDir::Neg, q, Q::zero()))
                 }
@@ -588,7 +582,7 @@ pub(super) fn at_infinity(
             match (s(0), s(1)) {
                 (Slot::Infinite(t), Slot::Finite) => match num(1) {
                     Some(n) if n.is_integer() && n.is_positive() => {
-                        value(polynomial_at_infinity(&n.to_integer(), false, t))
+                        value(polynomial_at_infinity(&n.trunc(), false, t))
                     }
                     Some(n) if n.is_zero() => value(Folded::int(1)),
                     Some(n) if n.is_integer() => value(Folded::int(0)),
@@ -622,7 +616,7 @@ pub(super) fn at_infinity(
             (LibFn::Catalan, _) => value(Folded::int(0)),
             (LibFn::Harmonic, Slot::Infinite(t)) => value(Folded::InfinitePlus(
                 InfDir::Pos,
-                Q::new(BigInt::from(if t == 1 { 1 } else { -1 }), BigInt::from(2)),
+                Q::from_parts(Integer::from(if t == 1 { 1 } else { -1 }), Integer::from(2)),
                 Q::zero(),
             )),
             _ => Untabulated,
@@ -632,11 +626,7 @@ pub(super) fn at_infinity(
             (Slot::Finite, Slot::Finite, Slot::Infinite(t), Some(n), Some(m))
                 if n.is_integer() && !n.is_negative() && m.is_integer() && *m >= -n =>
             {
-                value(assoc_legendre_at_infinity(
-                    &n.to_integer(),
-                    &m.to_integer(),
-                    t,
-                ))
+                value(assoc_legendre_at_infinity(&n.trunc(), &m.trunc(), t))
             }
             _ => Untabulated,
         },
@@ -656,8 +646,7 @@ pub(super) fn at_infinity(
 /// 0 for `|m| > n`.  `P₂¹(∞) = −i·∞`, `P₂²(∞) = −∞`, as `eval`'s
 /// closed forms gave them before they stopped being taken at infinite
 /// arguments.
-fn assoc_legendre_at_infinity(n: &BigInt, m: &BigInt, t: u8) -> Folded {
-    use num_integer::Integer;
+fn assoc_legendre_at_infinity(n: &Integer, m: &Integer, t: u8) -> Folded {
     let k = m.abs();
     if k > *n {
         return Folded::int(0);
@@ -702,7 +691,7 @@ fn bessel_at_infinite_argument(f: crate::base::libfn::LibFn, nu: Option<&Q>, t: 
         _ => match nu {
             Some(nu) if nu.is_integer() => {
                 let shift = if f == LibFn::BesselY { 1 } else { 0 };
-                let turns = quarter_turns(&(nu.to_integer() + shift));
+                let turns = quarter_turns(&(nu.trunc() + shift));
                 value(directed(if t == 1 { turns } else { (4 - turns) % 4 }))
             }
             Some(_) => value(Folded::ComplexInfinity),
@@ -731,7 +720,7 @@ fn factorial_order_at_infinity(rising: bool, x: Option<&Q>, t: u8) -> AtInfinity
         } else {
             Folded::Infinity
         }),
-        (false, 2, Some(x)) if !(x.is_integer() && x.to_integer().is_negative()) => {
+        (false, 2, Some(x)) if !(x.is_integer() && x.trunc().is_negative()) => {
             value(Folded::int(0))
         }
         _ => AtInfinity::NoFiniteValue,

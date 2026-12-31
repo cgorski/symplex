@@ -12,14 +12,11 @@
 //! (`0` when it is below `π`).  When `z·(−1)^m` is not a positive real, `d`
 //! is not 0.  No recursion: the terms of `d` are read in one pass.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
+use crate::num::Integer;
 
 /// The most bits of the Gaussian product `z` (the sum of `|nᵢ|·bits(qᵢ +
 /// ipᵢ)`), so that the powers stay cheap.
@@ -119,13 +116,13 @@ fn atan_or_pi_term(arena: &Arena, t: ExprId) -> bool {
 }
 
 /// `(a + ib)·(c + id)`.
-fn gauss_mul(x: &(BigInt, BigInt), y: &(BigInt, BigInt)) -> (BigInt, BigInt) {
+fn gauss_mul(x: &(Integer, Integer), y: &(Integer, Integer)) -> (Integer, Integer) {
     (&x.0 * &y.0 - &x.1 * &y.1, &x.0 * &y.1 + &x.1 * &y.0)
 }
 
 /// `x^n` for `n ≥ 0`, by squaring.
-fn gauss_pow(x: &(BigInt, BigInt), mut n: u64) -> (BigInt, BigInt) {
-    let mut out = (BigInt::one(), BigInt::zero());
+fn gauss_pow(x: &(Integer, Integer), mut n: u64) -> (Integer, Integer) {
+    let mut out = (Integer::one(), Integer::zero());
     let mut base = x.clone();
     while n > 0 {
         if n & 1 == 1 {
@@ -150,13 +147,13 @@ pub(super) fn is_zero(arena: &Arena, d: ExprId) -> Option<bool> {
     for (c, _) in &atans {
         den = den.lcm(c.denom());
     }
-    let den_q = Q::from_integer(den.clone());
+    let den_q = Q::from(den.clone());
     let mut bits: u64 = 0;
-    let mut z = (BigInt::one(), BigInt::zero());
-    let mut value = (&pi * &den_q).to_f64()? * std::f64::consts::PI;
+    let mut z = (Integer::one(), Integer::zero());
+    let mut value = (&pi * &den_q).to_f64() * std::f64::consts::PI;
     let mut scale = value.abs();
     for (c, r) in &atans {
-        let n = (c * &den_q).to_integer();
+        let n = (c * &den_q).trunc();
         let (p, q) = (r.numer().clone(), r.denom().clone());
         let n_abs = n.abs().to_u64()?;
         bits = bits.saturating_add(n_abs.saturating_mul(p.bits().max(q.bits()) + 1));
@@ -166,11 +163,11 @@ pub(super) fn is_zero(arena: &Arena, d: ExprId) -> Option<bool> {
         // arg(q + ip) = atan(p/q) for q > 0; the conjugate for n < 0.
         let g = if n.is_negative() { (q, -p) } else { (q, p) };
         z = gauss_mul(&z, &gauss_pow(&g, n_abs));
-        let term = n.to_f64()? * r.to_f64()?.atan();
+        let term = n.to_f64() * r.to_f64().atan();
         value += term;
         scale += term.abs();
     }
-    let m = (&pi * &den_q).to_integer();
+    let m = (&pi * &den_q).trunc();
     // D·d ∈ 2πℤ ⟺ z·(−1)^m > 0.
     let sign = if m.is_odd() {
         -z.0.signum()

@@ -14,8 +14,8 @@
 use crate::base::numeric::Q;
 use crate::base::truth::{SignSet, Truth};
 use crate::domains::matrix::{Matrix, Spectrum};
+use crate::num::Integer;
 use crate::prelude::*;
-use num_bigint::BigInt;
 
 /// Ascending coefficients of `expr` viewed as a polynomial in `var`,
 /// allowing symbolic (var-free) coefficients.
@@ -1442,8 +1442,8 @@ impl Enclosure {
             return None;
         }
         let v = value.re_decimal()?.to_ratio(MOST_EXPONENT)?;
-        let unit = num_traits::pow(BigInt::from(10), digits.saturating_sub(3) as usize);
-        let radius = num_traits::Signed::abs(&v) / Q::from_integer(unit);
+        let unit = Integer::from(10).pow_u64(digits.saturating_sub(3) as u64);
+        let radius = v.abs() / Q::from(unit);
         Some(Enclosure {
             lo: &v - &radius,
             hi: v + radius,
@@ -1452,7 +1452,6 @@ impl Enclosure {
 
     /// The sign: `POSITIVE`, `NEGATIVE`, or `REAL` when 0 is enclosed.
     fn sign(&self) -> SignSet {
-        use num_traits::Signed;
         if self.lo.is_positive() {
             SignSet::POSITIVE
         } else if self.hi.is_negative() {
@@ -1490,13 +1489,13 @@ impl Enclosure {
 
 /// `q` to about `bits` significant bits, not below it (`up`) or not above it.
 fn rounded(q: &Q, bits: u64, up: bool) -> Q {
-    let size = |n: &BigInt| i64::try_from(n.bits()).unwrap_or(i64::MAX / 4);
+    let size = |n: &Integer| i64::try_from(n.bits()).unwrap_or(i64::MAX / 4);
     let shift = i64::try_from(bits).unwrap_or(i64::MAX / 4) - size(q.numer()) + size(q.denom());
-    let by = BigInt::from(1) << shift.unsigned_abs();
+    let by = Integer::from(1) << shift.unsigned_abs();
     let scale = if shift >= 0 {
-        Q::from_integer(by)
+        Q::from(by)
     } else {
-        Q::new(BigInt::from(1), by)
+        Q::from_parts(Integer::from(1), by)
     };
     let scaled = q * &scale;
     let whole = if up { scaled.ceil() } else { scaled.floor() };

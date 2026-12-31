@@ -46,13 +46,10 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Zero;
-
 use super::LogTerm;
 use super::log_to_real::poly_to_genpoly_rf;
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 use crate::poly::dense::Poly;
 use crate::poly::generic::GenPoly;
 use crate::poly::ratfn::RationalFn;
@@ -215,27 +212,26 @@ fn lrt_subresultants(
     d_prime: &Poly,
 ) -> Option<(Poly, BTreeMap<usize, GenPoly<RationalFn>>)> {
     use crate::poly::zpoly::{denominator_lcm, integer_scaled, ztx_subresultant_prs};
-    let constant = |c: BigInt| if c.is_zero() { Vec::new() } else { vec![c] };
-    let d_z: Vec<Vec<BigInt>> = integer_scaled(d.coeffs())
+    let constant = |c: Integer| if c.is_zero() { Vec::new() } else { vec![c] };
+    let d_z: Vec<Vec<Integer>> = integer_scaled(d.coeffs())
         .into_iter()
         .map(constant)
         .collect();
     // B = A − t·D' over the common denominator of A and D'.
     let den = denominator_lcm(a.coeffs().iter().chain(d_prime.coeffs()));
     let len = a.coeffs().len().max(d_prime.coeffs().len());
-    let b_z: Vec<Vec<BigInt>> = (0..len)
+    let b_z: Vec<Vec<Integer>> = (0..len)
         .map(|k| {
             let mut c = vec![
-                (a.coeff(k) * &den).to_integer(),
-                -(d_prime.coeff(k) * &den).to_integer(),
+                (a.coeff(k) * &den).trunc(),
+                -(d_prime.coeff(k) * &den).trunc(),
             ];
             crate::poly::zpoly::z_normalize(&mut c);
             c
         })
         .collect();
     let chain = ztx_subresultant_prs(&d_z, &b_z)?;
-    let to_poly =
-        |c: Vec<BigInt>| Poly::from_coeffs(c.into_iter().map(Ratio::from_integer).collect());
+    let to_poly = |c: Vec<Integer>| Poly::from_coeffs(c.into_iter().map(Rational::from).collect());
     let members = chain
         .members
         .into_iter()
@@ -327,7 +323,11 @@ fn inverse_mod(a: &Poly, q: &Poly) -> Option<Poly> {
 fn extract_linear_root(factor: &Poly) -> Q {
     let a = factor.coeff(1);
     let b = factor.coeff(0);
-    if a.is_zero() { Ratio::zero() } else { -b / a }
+    if a.is_zero() {
+        Rational::zero()
+    } else {
+        -b / a
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -337,11 +337,9 @@ fn extract_linear_root(factor: &Poly) -> Q {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
-    use num_traits::Signed;
 
     fn rat(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     /// Verify a logarithmic part result by differentiating and comparing

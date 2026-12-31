@@ -23,9 +23,6 @@
 //! an error instead of guessing — the caller (`Ex::solve_gt` & co.) then
 //! returns an unevaluated `ConditionSet`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -35,6 +32,7 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::{SignSet, Truth};
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 use crate::transforms::evalf::{ConstValue, Decimal};
 
 /// Relation type for inequalities.
@@ -182,14 +180,14 @@ fn trig_period_ratio(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Q> 
         if a.is_zero() {
             return None;
         }
-        let r = Ratio::one() / a.abs();
+        let r = Rational::one() / a.abs();
         ratio = Some(match ratio {
             None => r,
             Some(q) => {
                 // lcm of p₁/q₁ and p₂/q₂ is lcm(p₁, p₂)/gcd(q₁, q₂)
-                let num = num_integer::Integer::lcm(q.numer(), r.numer());
-                let den = num_integer::Integer::gcd(q.denom(), r.denom());
-                Ratio::new(num, den)
+                let num = q.numer().lcm(r.numer());
+                let den = q.denom().gcd(r.denom());
+                Rational::from_parts(num, den)
             }
         });
         if !atoms.contains(&id) {
@@ -262,7 +260,7 @@ fn solve_periodic_inequality(
     ratio: &Q,
 ) -> Result<ExprId, SymplexError> {
     let expr = crate::transforms::eval::eval(arena, expr);
-    let two_r = arena.num_ratio(ratio * Ratio::from_integer(BigInt::from(2)));
+    let two_r = arena.num_ratio(ratio * Rational::from(2));
     let period = arena.mul(&[two_r, arena.pi]);
     let period = crate::transforms::eval::eval(arena, period);
     let period_q =
@@ -394,7 +392,7 @@ fn solve_periodic_inequality(
             continue;
         }
         let step = k / m;
-        let shift = &period_q / Ratio::from_integer(BigInt::from(m as i64));
+        let shift = &period_q / Rational::from(m as i64);
         let repeats = (0..k).all(|i| {
             let j = (i + step) % k;
             let target = if i + step >= k {
@@ -415,11 +413,7 @@ fn solve_periodic_inequality(
         let m_id = arena.int(m_best as i64);
         let p = arena.div(period, m_id);
         let p = crate::transforms::eval::eval(arena, p);
-        (
-            k / m_best,
-            p,
-            &period_q / Ratio::from_integer(BigInt::from(m_best as i64)),
-        )
+        (k / m_best, p, &period_q / Rational::from(m_best as i64))
     } else {
         (k, period, period_q)
     };
@@ -487,15 +481,15 @@ fn solve_periodic_inequality(
         let lo_open = run_start % 2 == 1;
         let hi_open = run_end % 2 == 1;
         let mid = (&points[lo_pt].approx
-            + &period_q * Ratio::from_integer(BigInt::from(lo_wraps))
+            + &period_q * Rational::from(lo_wraps)
             + &points[hi_pt].approx
-            + &period_q * Ratio::from_integer(BigInt::from(hi_wraps)))
-            / Ratio::from_integer(BigInt::from(2));
+            + &period_q * Rational::from(hi_wraps))
+            / Rational::from(2);
         // place the run with its middle in (−T/2, T/2]
-        let half = &period_q / Ratio::from_integer(BigInt::from(2));
-        let turns = ((&mid + &half) / &period_q).ceil() - Ratio::one();
-        let turns = turns.to_integer();
-        let turns = num_traits::ToPrimitive::to_i64(&turns).unwrap_or(0);
+        let half = &period_q / Rational::from(2);
+        let turns = ((&mid + &half) / &period_q).ceil() - Rational::one();
+        let turns = turns.trunc();
+        let turns = turns.to_i64().unwrap_or(0);
         let lo = shifted(arena, points[lo_pt].id, period, lo_wraps - turns);
         let hi = shifted(arena, points[hi_pt].id, period, hi_wraps - turns);
         let kind = IntervalKind::from_open_ends(lo_open, hi_open);
@@ -2299,21 +2293,21 @@ fn sample_between(
 /// (midpoint / one unit beyond the end); the others spread over the
 /// interval so that a missed sign change is detected.
 fn probe_ratios(lo: Option<&Critical>, hi: Option<&Critical>) -> Result<Vec<Q>, SymplexError> {
-    let int = |n: i64| Ratio::from_integer(BigInt::from(n));
+    let int = |n: i64| Rational::from(n);
     match (lo, hi) {
         (None, None) => Ok(vec![
-            Ratio::zero(),
+            Rational::zero(),
             int(10),
             int(-10),
             int(1000),
             int(-1000),
         ]),
         (None, Some(h)) => {
-            let base = Ratio::from_integer(h.approx.floor().to_integer());
+            let base = Rational::from(h.approx.floor());
             Ok(vec![&base - int(1), &base - int(10), &base - int(1000)])
         }
         (Some(l), None) => {
-            let base = Ratio::from_integer(l.approx.ceil().to_integer());
+            let base = Rational::from(l.approx.ceil());
             Ok(vec![&base + int(1), &base + int(10), &base + int(1000)])
         }
         (Some(l), Some(h)) => {
@@ -2340,7 +2334,7 @@ fn probe_ratios(lo: Option<&Critical>, hi: Option<&Critical>) -> Result<Vec<Q>, 
             }
             // Simplify: any rational within gap/8 of a target is still
             // strictly inside (lo, hi).
-            let max_denom = (int(8) / &gap).ceil().to_integer().max(BigInt::one());
+            let max_denom = (int(8) / &gap).ceil().max(Integer::one());
             Ok(targets
                 .iter()
                 .map(|t| crate::base::numeric::best_rational_approx(t, &max_denom))
@@ -2858,7 +2852,7 @@ mod tests {
     /// the `evalf` string was parsed); magnitudes beyond `f64` stay exact.
     #[test]
     fn value_parts_are_read_without_a_string() {
-        let r = |p: i64, q: i64| Ratio::new(BigInt::from(p), BigInt::from(q));
+        let r = |p: i64, q: i64| Rational::from_parts(Integer::from(p), Integer::from(q));
         let mut arena = Arena::new();
         let parts = |arena: &mut Arena, e: ExprId| {
             let (value, re) = real_part(arena, e, DECISION_DIGITS).unwrap();

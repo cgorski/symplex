@@ -6,6 +6,7 @@
 //!
 //! Run with: `cargo run --example readme_snippets`
 
+use symplex::num::Integer;
 use symplex::prelude::*;
 use symplex::syms;
 
@@ -514,7 +515,7 @@ fn linear_algebra() {
 
     // 0.3: index-list extraction, exact rationals in and out, three-valued structure tests
     assert_eq!(m.extract(&[1, 0], &[0]).unwrap(), matrix![ctx, [1], [2]]);
-    let fr = Matrix::from_ratio(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();
+    let fr = Matrix::from_rational_rows(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();
     println!("{fr}");
     assert_eq!(fr.get(0, 0), &ctx.rational(1, 2));
     assert_eq!((&m - &m.transpose()).is_zero(), Some(true));
@@ -769,7 +770,6 @@ fn transforms() {
 
 fn number_theory() {
     println!("\n--- Number Theory and Combinatorics ---");
-    use num_bigint::BigInt;
     use symplex::combinatorics::*;
     use symplex::diophantine;
     use symplex::ntheory::*;
@@ -779,34 +779,34 @@ fn number_theory() {
     println!("{f:?}");
     assert_eq!(
         f,
-        vec![(BigInt::from(1_048_583), 1), (BigInt::from(1_048_589), 1)]
+        vec![(Integer::from(1_048_583), 1), (Integer::from(1_048_589), 1)]
     );
-    assert_eq!(sqrt_mod(2, 7), Some(BigInt::from(3)));
-    assert_eq!(discrete_log(3, 13, 17), Some(BigInt::from(4)));
+    assert_eq!(sqrt_mod(2, 7), Some(Integer::from(3)));
+    assert_eq!(discrete_log(3, 13, 17), Some(Integer::from(4)));
     assert_eq!(primepi(1_000_000), Some(78498));
     let cf = continued_fraction_periodic(23).unwrap();
-    assert_eq!(cf.pre_period, vec![BigInt::from(4)]);
+    assert_eq!(cf.pre_period, vec![Integer::from(4)]);
     assert_eq!(cf.period.len(), 4);
     assert_eq!(
         diophantine::pell(61),
-        Some((BigInt::from(1766319049u64), BigInt::from(226153980u64)))
+        Some((Integer::from(1766319049u64), Integer::from(226153980u64)))
     );
     assert_eq!(
         diophantine::sum_of_two_squares(65),
-        Some((BigInt::from(4), BigInt::from(7)))
+        Some((Integer::from(4), Integer::from(7)))
     );
-    assert_eq!(stirling2(10, 4), Some(BigInt::from(34105)));
-    assert_eq!(partition_count(100), Some(BigInt::from(190569292)));
+    assert_eq!(stirling2(10, 4), Some(Integer::from(34105)));
+    assert_eq!(partition_count(100), Some(Integer::from(190569292)));
     assert_eq!(crt_i64(&[2, 3, 2], &[3, 5, 7]), Some(23));
-    assert_eq!(igcd(&[12i64, 18, 30]), BigInt::from(6));
-    assert_eq!(ilcm(&[4i64, 6, 10]), BigInt::from(60));
+    assert_eq!(igcd(&[12i64, 18, 30]), Integer::from(6));
+    assert_eq!(ilcm(&[4i64, 6, 10]), Integer::from(60));
     // 0.10
     use symplex::linprog::qi;
     println!(
         "nthroot_mod(11, 4, 19) = {:?}",
         nthroot_mod(11, 4, 19, true)
     );
-    let roots = polynomial_congruence(&[1, 0, -3, 5].map(BigInt::from), 1000003);
+    let roots = polynomial_congruence(&[1, 0, -3, 5].map(Integer::from), 1000003);
     println!("x³ − 3x + 5 ≡ 0 mod 1000003: {roots:?}");
     println!("is_carmichael(561) = {}", is_carmichael(561));
     let conv = symplex::discrete::convolution(&[qi(1), qi(2), qi(3)], &[qi(4), qi(5), qi(6)]);
@@ -815,7 +815,7 @@ fn number_theory() {
         conv.iter().map(|q| q.to_string()).collect::<Vec<_>>()
     );
     let ntt =
-        symplex::discrete::ntt(&[1, 2, 3, 4].map(BigInt::from), BigInt::from(998244353)).unwrap();
+        symplex::discrete::ntt(&[1, 2, 3, 4].map(Integer::from), Integer::from(998244353)).unwrap();
     println!("ntt = {ntt:?}");
     println!("number theory OK");
 }

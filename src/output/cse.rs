@@ -228,10 +228,9 @@ fn min_uses(arena: &Arena, id: ExprId) -> usize {
         ExprNode::Neg(x) if is_atom(*x) => 3,
         ExprNode::Mul(ch) if ch.len() == 2 && arena.as_num(ch[0]).is_some() && is_atom(ch[1]) => 3,
         ExprNode::Pow(b, e) if is_atom(*b) => {
-            let two = num_bigint::BigUint::from(2u32);
             let small = arena
                 .as_num(*e)
-                .is_some_and(|r| r.is_integer() && *r.numer().magnitude() <= two);
+                .is_some_and(|r| r.is_integer() && r.numer().abs() <= 2);
             if small { 3 } else { 2 }
         }
         _ => 2,

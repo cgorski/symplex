@@ -38,6 +38,7 @@ use crate::api::expr_solve_ext::{LinearSolution, linsolve};
 use crate::base::errors::SymplexError;
 use crate::base::node::ExprNode;
 use crate::base::numeric::Q;
+use crate::num::Integer;
 
 /// A parsed forcing term `c · n^d · bⁿ · w(θn)` with `w` one of `1`,
 /// `cos`, `sin`.
@@ -110,10 +111,10 @@ fn parse_forcing_term(term: &Ex, n: &Ex) -> Option<ForcingTerm> {
                 if &b == n && !e.contains(n) {
                     // n^d
                     let d = as_rational(&e)?;
-                    if !d.is_integer() || num_traits::Signed::is_negative(&d) {
+                    if !d.is_integer() || d.is_negative() {
                         return None;
                     }
-                    degree += usize::try_from(d.to_integer()).ok()?;
+                    degree += usize::try_from(d.trunc()).ok()?;
                 } else if !b.contains(n) {
                     // b^(k·n + m)
                     let coeffs = {
@@ -430,7 +431,6 @@ fn characteristic_roots(coeffs: &[Ex], n: &Ex) -> Result<Vec<RootGroup>, Symplex
 /// Power sums `p₀, …, p_{count−1}` of the roots of `f` (`pₘ = Σ ρᵐ`), by
 /// Newton's identities and then the recurrence of `f`.
 fn power_sums(f: &crate::poly::Poly, count: usize) -> Option<Vec<Q>> {
-    use num_traits::Zero;
     let d = f.degree()?;
     let lead = f.leading_coeff()?.clone();
     // monic aⱼ (coefficient of xʲ), a_d = 1
@@ -438,10 +438,10 @@ fn power_sums(f: &crate::poly::Poly, count: usize) -> Option<Vec<Q>> {
     let mut p: Vec<Q> = Vec::with_capacity(count);
     for m in 0..count {
         let v = if m == 0 {
-            Q::from_integer(num_bigint::BigInt::from(d))
+            Q::from(d)
         } else if m <= d {
             // p_m + a_{d−1} p_{m−1} + … + a_{d−m+1} p_1 + m·a_{d−m} = 0
-            let mut acc = Q::from_integer(num_bigint::BigInt::from(m)) * &a[d - m];
+            let mut acc = Q::from(m) * &a[d - m];
             for i in 1..m {
                 acc += &a[d - i] * &p[m - i];
             }
@@ -460,7 +460,6 @@ fn power_sums(f: &crate::poly::Poly, count: usize) -> Option<Vec<Q>> {
 
 /// Exact solution of a square rational linear system (`None` if singular).
 fn solve_rational(mut m: Vec<Vec<Q>>, mut rhs: Vec<Q>) -> Option<Vec<Q>> {
-    use num_traits::Zero;
     let n = m.len();
     for col in 0..n {
         let p = (col..n).find(|&i| !m[i][col].is_zero())?;
@@ -502,7 +501,6 @@ fn fit_root_of_component(
     continuous: bool,
     ctx: &crate::api::context::Context,
 ) -> Option<Vec<Ex>> {
-    use num_traits::Zero;
     let d = g.factor.degree()?;
     let m = g.mult;
     let dim = d * m;
@@ -516,15 +514,15 @@ fn fit_root_of_component(
                     if k < j {
                         Q::zero()
                     } else {
-                        let mut falling = num_bigint::BigInt::from(1);
+                        let mut falling = Integer::from(1);
                         for i in (k - j + 1)..=k {
-                            falling *= num_bigint::BigInt::from(i);
+                            falling *= Integer::from(i);
                         }
-                        Q::from_integer(falling) * &p[k - j + l]
+                        Q::from(falling) * &p[k - j + l]
                     }
                 } else {
-                    let kj = num_bigint::BigInt::from(k).pow(j as u32);
-                    Q::from_integer(kj) * &p[k + l]
+                    let kj = Integer::from(k).pow(j as u32);
+                    Q::from(kj) * &p[k + l]
                 };
             }
         }
@@ -542,7 +540,7 @@ fn fit_root_of_component(
             if cl.is_zero() {
                 continue;
             }
-            let term = &ctx.from_ratio(cl.clone()) * &root.powi(l as i64);
+            let term = &ctx.from_rational(cl.clone()) * &root.powi(l as i64);
             acc = &acc + &term;
         }
         out.push(acc);
@@ -653,11 +651,11 @@ impl BasisSeq {
             return ctx.zero();
         }
         // k!/(k − j)!
-        let mut falling = num_bigint::BigInt::from(1);
+        let mut falling = Integer::from(1);
         for i in (k - j + 1)..=k {
-            falling *= num_bigint::BigInt::from(i);
+            falling *= Integer::from(i);
         }
-        let falling = ctx.from_ratio(Q::from_integer(falling));
+        let falling = ctx.from_rational(Q::from(falling));
         let v = match &self.kind {
             BasisKind::Power { root, .. } => {
                 if contains_root_of(root) {
@@ -702,7 +700,7 @@ fn pair_angle(re: &Ex, im: &Ex, rho: &Ex) -> Ex {
     let ctx = re.context();
     let cos2 = (&re.powi(2) / &(&re.powi(2) + &im.powi(2))).expand().eval();
     if let (Some(c2), Some(a)) = (as_rational(&cos2), as_rational(&re.eval())) {
-        let neg = num_traits::Signed::is_negative(&a);
+        let neg = a.is_negative();
         let table: [(i64, i64, i64, i64); 4] = [
             // (cos² num, den, θ/π num, den) for α ≥ 0
             (0, 1, 1, 2),
@@ -711,7 +709,7 @@ fn pair_angle(re: &Ex, im: &Ex, rho: &Ex) -> Ex {
             (3, 4, 1, 6),
         ];
         for (cn, cd, tn, td) in table {
-            if c2 == Q::new(cn.into(), cd.into()) {
+            if c2 == Q::from_parts(cn.into(), cd.into()) {
                 let frac = if neg && cn != 0 {
                     ctx.rational(td - tn, td)
                 } else {
@@ -884,7 +882,6 @@ fn fit_by_components(
     initial: &[Q],
     ctx: &crate::api::context::Context,
 ) -> Option<Vec<(Ex, Ex)>> {
-    use num_traits::Zero;
     let order = coeffs.len() - 1;
     if initial.len() != order {
         return None;
@@ -938,7 +935,7 @@ fn fit_by_components(
         }
         let mut eqs: Vec<Ex> = Vec::with_capacity(dim);
         for (k, hk) in hi.into_iter().enumerate() {
-            let mut acc = -ctx.from_ratio(hk);
+            let mut acc = -ctx.from_rational(hk);
             for &i in &members {
                 let bk = basis[i].value_at(k, ctx);
                 if !bk.is_zero_structural() {
@@ -969,7 +966,6 @@ fn fit_by_components_linear(
     data: &[Ex],
     ctx: &crate::api::context::Context,
 ) -> Option<Vec<(Ex, Ex)>> {
-    use num_traits::Zero;
     let order = coeffs.len() - 1;
     if data.len() != order {
         return None;
@@ -980,7 +976,7 @@ fn fit_by_components_linear(
             continue;
         }
         let mut unit = vec![Q::zero(); order];
-        unit[k] = Q::from_integer(1.into());
+        unit[k] = Q::from(1);
         let fit = fit_by_components(coeffs, groups, basis, constants, &unit, ctx)?;
         for (slot, c) in values.iter_mut().zip(constants) {
             let v = fit.iter().find(|(name, _)| name == c).map(|(_, v)| v)?;
@@ -1006,7 +1002,6 @@ fn fit_partial_by_components(
     ics: &[Ex],
     n: &Ex,
 ) -> Option<Ex> {
-    use num_traits::Zero;
     let ctx = n.context();
     let order = coeffs.len() - 1;
     let known = ics.len();
@@ -1034,7 +1029,7 @@ fn fit_partial_by_components(
         .collect::<Option<Vec<_>>>()?;
     for (i, p) in params.iter().enumerate() {
         let mut unit = vec![Q::zero(); order];
-        unit[known + i] = Q::from_integer(1.into());
+        unit[known + i] = Q::from(1);
         let fit = fit_by_components(coeffs, groups, basis, constants, &unit, &ctx)?;
         for (slot, c) in value.iter_mut().zip(constants) {
             let vi = fit.iter().find(|(k, _)| k == c).map(|(_, v)| v.clone())?;
@@ -1573,14 +1568,17 @@ pub(crate) fn solve_constant_coefficient_ivp(
         "linear recurrence initial value problem"
     };
     let order = coeffs.len().saturating_sub(1);
-    if order == 0 || num_traits::Zero::is_zero(&coeffs[order]) || initial.len() != order {
+    if order == 0 || coeffs[order].is_zero() || initial.len() != order {
         return Err(SymplexError::invalid_argument(
             "solve_constant_coefficient_ivp",
             format!("{op}: need a nonzero leading coefficient and one datum per order"),
         ));
     }
     let ctx = var.context();
-    let coeff_ex: Vec<Ex> = coeffs.iter().map(|c| ctx.from_ratio(c.clone())).collect();
+    let coeff_ex: Vec<Ex> = coeffs
+        .iter()
+        .map(|c| ctx.from_rational(c.clone()))
+        .collect();
     let groups = characteristic_roots(&coeff_ex, var)?;
     let basis = homogeneous_basis(&groups, var, continuous);
     let constants: Vec<Ex> = (1..=basis.len())
@@ -1622,7 +1620,6 @@ pub(crate) fn series_at_infinity(
     den: &crate::poly::Poly,
     count: usize,
 ) -> Option<Vec<Q>> {
-    use num_traits::Zero;
     let d = den.degree()?;
     if num.degree().is_some_and(|k| k > d) {
         return None;
@@ -1679,7 +1676,7 @@ pub(crate) fn rational_inverse_into(
         (den.coeffs().to_vec(), e[1..].to_vec())
     } else {
         let e = series_at_infinity(num, den, d + 1)?;
-        let mut c = vec![<Q as num_traits::Zero>::zero()];
+        let mut c = vec![Q::zero()];
         c.extend(den.coeffs().iter().cloned());
         (c, e)
     };
@@ -1743,8 +1740,8 @@ fn first_index_singularity(p: &Ex, n: &Ex) -> Option<(i64, bool)> {
         if poly.degree() == Some(1) {
             let root = -poly.coeff(0) / &lead;
             if root.is_integer()
-                && !num_traits::Signed::is_negative(&root)
-                && let Ok(k0) = i64::try_from(root.to_integer())
+                && !root.is_negative()
+                && let Ok(k0) = i64::try_from(root.trunc())
                 && best.is_none_or(|(b, _)| k0 < b)
             {
                 best = Some((k0, is_pole));
@@ -1754,19 +1751,19 @@ fn first_index_singularity(p: &Ex, n: &Ex) -> Option<(i64, bool)> {
         // Non-negative integer roots: test k = 0, 1, … up to the Cauchy
         // bound on the roots (p of degree ≥ 2 only reaches the formal
         // `Product`, which stays correct past a zero anyway).
-        let mut bound = Q::from_integer(1.into());
+        let mut bound = Q::from(1);
         for c in poly.coeffs() {
-            let r = num_traits::Signed::abs(&(c / &lead));
+            let r = (c / &lead).abs();
             bound += r;
         }
-        let bound = bound.to_integer();
+        let bound = bound.trunc();
         let bound: i64 = bound.try_into().unwrap_or(i64::MAX).min(1_000_000);
         let mut kk = 0i64;
         while kk <= bound {
             if best.is_some_and(|(b, _)| b <= kk) {
                 break;
             }
-            if num_traits::Zero::is_zero(&poly.eval(&Q::from_integer(kk.into()))) {
+            if poly.eval(&Q::from(kk)).is_zero() {
                 best = Some((kk, is_pole));
                 break;
             }
@@ -1807,10 +1804,10 @@ fn product_closed_form(p: &Ex, k: &Ex, n: &Ex) -> Ex {
         };
         if let Some(r) = as_rational(&shift)
             && r.is_integer()
-            && num_traits::Signed::is_positive(&r)
+            && r.is_positive()
         {
             // Γ(n + m)/Γ(m) = (n + m − 1)! / (m − 1)!
-            let m: i64 = r.to_integer().try_into().unwrap_or(1);
+            let m: i64 = r.trunc().try_into().unwrap_or(1);
             let numer = (n + (m - 1)).factorial();
             let denom = ctx.int(m - 1).factorial().eval();
             return (&alpha_pow * &(&numer / &denom)).eval();

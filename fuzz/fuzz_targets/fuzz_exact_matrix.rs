@@ -21,23 +21,21 @@
 
 use libfuzzer_sys::fuzz_target;
 use symplex::matrix::QMatrix;
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
-use symplex::num_traits::{One, Zero};
 use symplex::prelude::*;
+use symplex::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 fn entry(b: &[u8], i: usize, scale: u8) -> Q {
     let lo = *b.get(2 * i).unwrap_or(&0);
     let hi = *b.get(2 * i + 1).unwrap_or(&0);
     let num = (lo as i64 % 23) - 11;
     let den = (hi as i64 % 5) + 1;
-    let base = Ratio::new(BigInt::from(num), BigInt::from(den));
+    let base = Rational::new(Integer::from(num), Integer::from(den)).unwrap();
     match scale % 4 {
         // mostly small, occasionally 10^25 or 10^-25 (forces the wide cells)
-        3 if hi.is_multiple_of(7) => base * Ratio::from_integer(BigInt::from(10).pow(25)),
-        2 if hi % 7 == 1 => base / Ratio::from_integer(BigInt::from(10).pow(25)),
+        3 if hi.is_multiple_of(7) => base * Rational::from(Integer::from(10).pow(25)),
+        2 if hi % 7 == 1 => base / Rational::from(Integer::from(10).pow(25)),
         _ => base,
     }
 }
@@ -139,7 +137,7 @@ fuzz_target!(|data: &[u8]| {
     // The symbolic tier lowers to the same kernel.
     let ctx = Context::new();
     let rows: Vec<Vec<Q>> = (0..n).map(|i| a.row(i).to_vec()).collect();
-    let m = Matrix::from_ratio(&ctx, &rows).expect("rational rows");
+    let m = Matrix::from_rational_rows(&ctx, &rows).expect("rational rows");
     let det_m = m.det().expect("square");
     assert_eq!(
         det_m.as_rational(),

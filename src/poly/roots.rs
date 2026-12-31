@@ -18,10 +18,6 @@
 //! until all corrections `|w_k|` are below the desired precision.
 
 use astro_float::{BigFloat, Consts, RoundingMode};
-use num_bigint::BigInt;
-use num_complex::Complex64;
-use num_rational::Ratio;
-use num_traits::{ToPrimitive, Zero};
 
 use super::dense::Poly;
 use crate::base::bigcomplex::{c_add, c_div, c_mul, c_one, c_sub, c_zero};
@@ -30,18 +26,14 @@ use crate::base::numeric;
 /// A complex number as `(real, imaginary)` pair of arbitrary-precision
 /// floats (the working type; results are handed out as [`Complex64`]).
 pub(crate) use crate::base::bigcomplex::Complex;
+use crate::num::{Complex64, Rational};
 
 /// Evaluate a polynomial with rational coefficients at a complex point
 /// using Horner's method.
 ///
 /// Coefficients are in ascending degree order: `[a_0, a_1, ..., a_n]`.
 #[cfg(test)]
-fn poly_eval_complex(
-    coeffs: &[Ratio<BigInt>],
-    z: &Complex,
-    prec: usize,
-    rm: RoundingMode,
-) -> Complex {
+fn poly_eval_complex(coeffs: &[Rational], z: &Complex, prec: usize, rm: RoundingMode) -> Complex {
     let bf: Vec<BigFloat> = coeffs.iter().map(|c| ratio_to_bigfloat(c, prec)).collect();
     poly_eval_complex_bf(&bf, z, prec, rm)
 }
@@ -64,9 +56,9 @@ fn poly_eval_complex_bf(
     result
 }
 
-/// Convert a `Ratio<BigInt>` to a `BigFloat` at the given precision
+/// Convert a `Rational` to a `BigFloat` at the given precision
 /// (see [`numeric::ratio_to_bigfloat`]).
-fn ratio_to_bigfloat(r: &Ratio<BigInt>, prec: usize) -> BigFloat {
+fn ratio_to_bigfloat(r: &Rational, prec: usize) -> BigFloat {
     numeric::ratio_to_bigfloat(r, prec, RoundingMode::None)
 }
 
@@ -80,8 +72,8 @@ fn cauchy_bound(poly: &Poly, prec: usize) -> BigFloat {
 /// `log₂ |r|` for a non-zero rational, from the bit lengths when the value
 /// does not fit an `f64`.  Only used to size the starting circle of the
 /// iteration, so a few bits of error are irrelevant.
-fn log2_abs(r: &Ratio<BigInt>) -> f64 {
-    match r.to_f64() {
+fn log2_abs(r: &Rational) -> f64 {
+    match Some(r.to_f64()) {
         Some(v) if v.is_finite() && v != 0.0 => v.abs().log2(),
         _ => r.numer().bits() as f64 - r.denom().bits() as f64,
     }
@@ -119,7 +111,7 @@ fn fujiwara_bound(poly: &Poly) -> Option<f64> {
         }
         let mut ratio = &c / &lc;
         if i == n {
-            ratio /= Ratio::from_integer(BigInt::from(2));
+            ratio /= Rational::from(2);
         }
         let l = log2_abs(&ratio) / i as f64;
         if l > max_log {
@@ -277,7 +269,7 @@ fn initial_guesses(poly: &Poly, n: usize, prec: usize, cc: &mut Consts) -> Vec<C
         let an = &poly.coeffs()[n];
         let an1 = &poly.coeffs()[n - 1];
         if !an.is_zero() {
-            let ratio = -(an1 / an) / Ratio::from_integer(BigInt::from(n));
+            let ratio = -(an1 / an) / Rational::from(n);
             ratio_to_bigfloat(&ratio, prec)
         } else {
             BigFloat::new(prec)
@@ -614,11 +606,7 @@ const ROOTOF_TIE_BITS: usize = 60;
 /// index would not be stable across evaluation precisions.  `None` when
 /// any of these fails (including when the iteration behind `roots` did
 /// not converge); the caller then has no reliable name for the root.
-pub(crate) fn real_root_index(
-    roots: &[Complex],
-    lo: &Ratio<BigInt>,
-    hi: &Ratio<BigInt>,
-) -> Option<usize> {
+pub(crate) fn real_root_index(roots: &[Complex], lo: &Rational, hi: &Rational) -> Option<usize> {
     let wp = ROOTOF_DEFAULT_PREC + 128;
     let rm = RoundingMode::None;
     let one = BigFloat::from_i32(1, wp);
@@ -909,7 +897,7 @@ const CLUSTER_REFINEMENTS: u32 = 3;
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ReKey {
     /// Exactly this rational.
-    Rational(Ratio<BigInt>),
+    Rational(Rational),
     /// Equal to its conjugate's: `(factor, pair)` numbers the pair.
     Pair(usize, usize),
 }
@@ -1039,7 +1027,7 @@ fn factor_balls(factor: &Poly, index: usize, prec: usize) -> Vec<(RootBall, Opti
         let root = -(factor.coeff(0) / factor.coeff(1));
         let value = ratio_to_bigfloat(&root, wp);
         let d = root.denom();
-        let dyadic = (d & (d - BigInt::from(1))).is_zero();
+        let dyadic = d.is_power_of_two();
         let exact = root.is_zero() || (dyadic && root.numer().bits() <= wp as u64);
         let radius = if exact {
             BigFloat::new(BALL_PREC)
@@ -1099,16 +1087,12 @@ fn factor_balls(factor: &Poly, index: usize, prec: usize) -> Vec<(RootBall, Opti
 /// meets no other disk holds a real root ([`root_balls`]).  So the order of
 /// `±i` and `±2i` (roots of `x⁴ + 5x² + 4`, real parts exactly 0) is by
 /// their imaginary parts, not by the rounding noise in their real parts.
-fn on_symmetry_line(
-    factor: &Poly,
-    balls: &mut [RootBall],
-    wp: usize,
-) -> Vec<(usize, Ratio<BigInt>)> {
+fn on_symmetry_line(factor: &Poly, balls: &mut [RootBall], wp: usize) -> Vec<(usize, Rational)> {
     let rm = RoundingMode::ToEven;
     let Some(n) = factor.degree().filter(|&n| n >= 2) else {
         return Vec::new();
     };
-    let c = -(factor.coeff(n - 1) / (factor.coeff(n) * Ratio::from_integer(BigInt::from(n))));
+    let c = -(factor.coeff(n - 1) / (factor.coeff(n) * Rational::from(n)));
     let shifted = factor.taylor_shift(&c);
     let symmetric = shifted
         .coeffs()
@@ -1120,8 +1104,7 @@ fn on_symmetry_line(
     }
     let c_bf = ratio_to_bigfloat(&c, wp);
     let d = c.denom();
-    let c_exact =
-        c.is_zero() || ((d & (d - BigInt::from(1))).is_zero() && c.numer().bits() <= wp as u64);
+    let c_exact = c.is_zero() || (d.is_power_of_two() && c.numer().bits() <= wp as u64);
     let c_rounding = if c_exact {
         BigFloat::new(BALL_PREC)
     } else {
@@ -1400,14 +1383,10 @@ pub(crate) fn nroots_f64(poly: &Poly, prec_bits: usize) -> Vec<Complex64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use num_traits::One;
+    use crate::num::Integer;
 
     fn poly_from_coeffs(coeffs: &[i64]) -> Poly {
-        let rat_coeffs: Vec<Ratio<BigInt>> = coeffs
-            .iter()
-            .map(|&c| Ratio::from_integer(BigInt::from(c)))
-            .collect();
+        let rat_coeffs: Vec<Rational> = coeffs.iter().map(|&c| Rational::from(c)).collect();
         Poly::from_coeffs(rat_coeffs)
     }
 
@@ -1446,8 +1425,8 @@ mod tests {
                 let p = &poly_from_coeffs(&[-2, 0, 1]) * &poly_from_coeffs(&[-3, 0, 1]);
                 let p = &p * &poly_from_coeffs(&[-1000, 1]);
                 &p * &Poly::from_coeffs(vec![
-                    Ratio::new(BigInt::from(1), BigInt::from(1000)),
-                    Ratio::from_integer(BigInt::from(1)),
+                    Rational::from_parts(Integer::from(1), Integer::from(1000)),
+                    Rational::from(1),
                 ])
             }),
             ("x^30 + 3x^7 - 2x + 5", {
@@ -1521,8 +1500,8 @@ mod tests {
             "{roots:?}"
         );
 
-        let tiny = Ratio::new(BigInt::from(-1), BigInt::from(10).pow(40));
-        let p = Poly::from_coeffs(vec![tiny, Ratio::zero(), Ratio::one()]);
+        let tiny = Rational::from_parts(Integer::from(-1), Integer::from(10).pow(40));
+        let p = Poly::from_coeffs(vec![tiny, Rational::zero(), Rational::one()]);
         let roots = nroots_f64(&p, 128);
         assert_eq!(roots.len(), 2);
         assert!(

@@ -26,28 +26,24 @@
 //!    moduli that fit in i64.  The "i64 fast path" savings are negligible
 //!    compared to the correctness risk.
 
-use num_bigint::BigInt;
-use num_traits::Zero;
 use std::panic;
 use symplex::ntheory::{crt, crt_i64};
+use symplex::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn bi(v: i64) -> BigInt {
-    BigInt::from(v)
+fn bi(v: i64) -> Integer {
+    Integer::from(v)
 }
 
 /// Oracle: compute CRT via the BigInt path and return the result as i64
 /// (or None if it doesn't fit or has no solution).
 fn crt_oracle(remainders: &[i64], moduli: &[i64]) -> Option<i64> {
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
-    crt(&r_big, &m_big).and_then(|x| {
-        use num_traits::ToPrimitive;
-        x.to_i64()
-    })
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
+    crt(&r_big, &m_big).and_then(|x| x.to_i64())
 }
 
 /// Try to call crt_i64, catching any panics (overflow in debug mode).
@@ -204,8 +200,8 @@ fn three_large_coprime_moduli() {
     // Combined modulus ~10^27 won't fit in i64, so oracle returns None
     // (the *result* exceeds i64). That's expected — the solution lives
     // in BigInt land.
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
     let big_result = crt(&r_big, &m_big);
     assert!(
         big_result.is_some(),
@@ -256,8 +252,8 @@ fn four_large_coprime_moduli() {
     let remainders = [1i64, 2, 3, 4];
     let moduli = [999_999_937i64, 999_999_929, 999_999_893, 999_999_877]; // all prime
 
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
     let big_result = crt(&r_big, &m_big);
     assert!(
         big_result.is_some(),
@@ -312,8 +308,8 @@ fn five_large_coprime_moduli_exceeds_i128() {
         999_999_613,
     ];
 
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
     let big_result = crt(&r_big, &m_big);
     assert!(
         big_result.is_some(),
@@ -336,14 +332,14 @@ fn five_large_coprime_moduli_exceeds_i128() {
     );
 
     // The combined modulus product:
-    let combined_modulus: BigInt = moduli.iter().fold(BigInt::from(1), |acc, &m| acc * bi(m));
+    let combined_modulus: Integer = moduli.iter().fold(Integer::from(1), |acc, &m| acc * bi(m));
     eprintln!(
         "[INFO] Combined modulus has {} digits (~10^{})",
         combined_modulus.to_string().len(),
         combined_modulus.to_string().len() - 1
     );
     // Confirm it exceeds i128::MAX.
-    let i128_max = BigInt::from(i128::MAX);
+    let i128_max = Integer::from(i128::MAX);
     assert!(
         combined_modulus > i128_max,
         "Combined modulus for 5 large primes must exceed i128::MAX"
@@ -471,16 +467,16 @@ fn multi_moduli_i128_limit_analysis() {
     );
     eprintln!("  {}", "-".repeat(90));
 
-    let i128_max = BigInt::from(i128::MAX);
+    let i128_max = Integer::from(i128::MAX);
 
     for k in 2..=large_primes.len() {
         let moduli = &large_primes[..k];
         let remainders: Vec<i64> = (1..=k as i64).collect();
 
-        let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-        let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+        let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+        let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
 
-        let combined: BigInt = moduli.iter().fold(BigInt::from(1), |a, &m| a * bi(m));
+        let combined: Integer = moduli.iter().fold(Integer::from(1), |a, &m| a * bi(m));
         let digits = combined.to_string().len();
         let fits_i128 = combined <= i128_max;
 
@@ -516,12 +512,12 @@ fn regression_pair_from_bug_report() {
     let moduli = [1_000_000_007i64, 999_999_937];
 
     // BigInt oracle must work.
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
     let big_result = crt(&r_big, &m_big).expect("BigInt CRT must find solution");
     assert_eq!(&big_result % bi(1_000_000_007), bi(1_000_000_006));
     assert_eq!(&big_result % bi(999_999_937), bi(1));
-    assert!(big_result >= BigInt::zero());
+    assert!(big_result >= Integer::zero());
 
     // crt_i64 currently fails.
     let i64_result = try_crt_i64(&remainders, &moduli);
@@ -539,8 +535,8 @@ fn regression_triple_from_bug_report() {
     let remainders = [2i64, 3, 5];
     let moduli = [999_999_937i64, 999_999_929, 999_999_893];
 
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
     let big_result = crt(&r_big, &m_big).expect("BigInt CRT must find solution");
     for (&r, &m) in remainders.iter().zip(moduli.iter()) {
         let rem_pos = ((&big_result % bi(m)) + bi(m)) % bi(m);
@@ -726,8 +722,8 @@ fn bigint_delegation_is_practical() {
 
     let remainders = [2i64, 3, 5];
     let moduli = [7i64, 11, 13];
-    let r_big: Vec<BigInt> = remainders.iter().map(|&r| bi(r)).collect();
-    let m_big: Vec<BigInt> = moduli.iter().map(|&m| bi(m)).collect();
+    let r_big: Vec<Integer> = remainders.iter().map(|&r| bi(r)).collect();
+    let m_big: Vec<Integer> = moduli.iter().map(|&m| bi(m)).collect();
 
     let iters = 10_000;
     let start = CpuTimer::start();

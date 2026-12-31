@@ -8,7 +8,8 @@
 //! re-exports knowing exactly which names it removes); the rest cover the
 //! new `counts_usize` helper and the `&Q` `Sprt` constructors.
 
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::agreement::{
     RatingTable, cochrans_q, cohen_kappa_ci, cohen_kappa_maximum, confusion_matrix,
@@ -40,7 +41,7 @@ fn close(actual: f64, expected: f64, tol: f64) {
 
 /// Ten items rated by two raters on an ordinal scale (shared by several
 /// tests below).
-fn xy() -> (Vec<Q>, Vec<Q>) {
+fn xy() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[1, 2, 2, 3, 3, 3, 4, 4, 5, 1, 2, 4]),
         from_i64(&[1, 1, 2, 2, 3, 2, 4, 3, 5, 2, 3, 4]),
@@ -145,7 +146,7 @@ fn pearson_test_lives_in_hypothesis() {
     let y = from_i64(&[2, 1, 4, 3, 7, 8, 5, 6, 10, 9]);
     // scipy: pearsonr(x, y) → statistic 13/15, pvalue 0.001173538180155
     let r = pearson_test(&ctx, &x, &y, Alternative::TwoSided).unwrap();
-    assert_eq!(r.statistic, ctx.from_ratio(q(13, 15)));
+    assert_eq!(r.statistic, ctx.from_rational(q(13, 15)));
     close(r.p_value_f64().unwrap(), 0.001_173_538_180_155, 1e-12);
 }
 
@@ -336,7 +337,7 @@ fn confidence_interval_mean_z_takes_no_ctx() {
 fn ols_intervals_take_no_ctx() {
     use symplex::stats::regression::ols;
     let y = from_i64(&[2, 4, 5, 4, 5, 7, 8]);
-    let x: Vec<Vec<Q>> = (1..=7).map(|v| vec![qi(v)]).collect();
+    let x: Vec<Vec<Rational>> = (1..=7).map(|v| vec![qi(v)]).collect();
     let fit = ols(&y, &x, true).unwrap();
     let ci = fit.conf_int(0.95).unwrap();
     assert_eq!(ci.len(), 2);
@@ -383,7 +384,7 @@ fn counts_usize_composes_confusion_matrix_with_chi_square() {
     assert_eq!(r.df, 4);
     // Row sums 4, 3, 3 and column sums 3, 3, 4 over N = 10.
     assert_eq!(r.expected[0][0], q(6, 5));
-    assert_eq!(counts_usize(&[]), Vec::<Vec<Q>>::new());
+    assert_eq!(counts_usize(&[]), Vec::<Vec<Rational>>::new());
 }
 
 #[test]

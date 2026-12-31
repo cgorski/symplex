@@ -8,10 +8,10 @@
 
 use std::time::Duration;
 
-use symplex::num_complex::Complex64;
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::Complex64;
 
 fn parse(ctx: &Context, s: &str) -> Ex {
     ctx.parse(s).unwrap()

@@ -10,14 +10,11 @@
 //! within the given tolerance. If nothing is found, the original
 //! expression is returned unchanged.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::numeric::f64_to_ratio_approx;
+use crate::num::{Integer, Rational};
 
 /// Largest denominator accepted for the rational factor / offset in
 /// [`nsimplify_with_constants`].
@@ -80,8 +77,7 @@ pub(crate) fn nsimplify_with_constants(
     // `3` is not reported as `q·π` under a loose tolerance); larger
     // denominators are only tried after the constant forms.
     if let Some(q) = f64_to_ratio_approx(val, 100)
-        && let Some(qf) = q.to_f64()
-        && (qf - val).abs() < tolerance
+        && (q.to_f64() - val).abs() < tolerance
     {
         return num_expr(arena, q);
     }
@@ -98,8 +94,7 @@ pub(crate) fn nsimplify_with_constants(
     for &(c, cv) in &const_vals {
         if let Some(q) = f64_to_ratio_approx(val / cv, CONST_MAX_DENOM)
             && !q.is_zero()
-            && let Some(qf) = q.to_f64()
-            && (qf * cv - val).abs() < tolerance
+            && (q.to_f64() * cv - val).abs() < tolerance
         {
             return arena.make_coeff_term(q, c);
         }
@@ -108,8 +103,7 @@ pub(crate) fn nsimplify_with_constants(
     // 2. q + c
     for &(c, cv) in &const_vals {
         if let Some(q) = f64_to_ratio_approx(val - cv, CONST_MAX_DENOM)
-            && let Some(qf) = q.to_f64()
-            && (qf + cv - val).abs() < tolerance
+            && (q.to_f64() + cv - val).abs() < tolerance
         {
             if q.is_zero() {
                 return c;
@@ -133,7 +127,7 @@ pub(crate) fn nsimplify_with_constants(
                 }
                 let approx = cv.powf(p as f64 / q as f64);
                 if (approx - val).abs() < tolerance {
-                    let e = Ratio::new(BigInt::from(p), BigInt::from(q));
+                    let e = Rational::from_parts(Integer::from(p), Integer::from(q));
                     if e.is_one() {
                         return c;
                     }

@@ -4,9 +4,7 @@
 //! `Poly` under discoverable names, `Poly::shift`, and `to_lean`.
 
 use symplex::lean::LeanOpts;
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
-use symplex::num_traits::{Signed, Zero};
+use symplex::num::{Integer, Rational, RationalParts};
 use symplex::poly_ex::Poly;
 use symplex::prelude::*;
 
@@ -23,33 +21,31 @@ fn pair(p: (Ex, Ex)) -> (String, String) {
 #[test]
 fn num_crates_are_reexported_and_usable_downstream() {
     let ctx = Context::new();
-    let r: Ratio<BigInt> = ctx.rational(3, 31).as_rational().unwrap();
-    assert_eq!(r, Ratio::new(BigInt::from(3), BigInt::from(31)));
+    let r: Rational = ctx.rational(3, 31).as_rational().unwrap();
+    assert_eq!(r, Rational::new(3, 31).unwrap());
     assert!(!r.is_zero());
     // Round trip through the re-exported type.
-    assert_eq!(ctx.from_ratio(r), ctx.rational(3, 31));
+    assert_eq!(ctx.from_rational(r), ctx.rational(3, 31));
 }
 
 #[test]
-fn as_ratio_parts_and_i128_expose_p_and_q() {
+fn as_rational_and_ratio_i128_expose_p_and_q() {
     let ctx = Context::new();
     assert_eq!(ctx.rational(3, 31).as_ratio_i128(), Some((3, 31)));
     assert_eq!(ctx.rational(-6, 4).as_ratio_i128(), Some((-3, 2)));
     assert_eq!(ctx.int(0).as_ratio_i128(), Some((0, 1)));
-    assert_eq!(
-        ctx.rational(-6, 4).as_ratio_parts(),
-        Some((BigInt::from(-3), BigInt::from(2)))
-    );
+    let RationalParts { numer, denom } = ctx.rational(-6, 4).as_rational().unwrap().into_parts();
+    assert_eq!((numer, denom), (Integer::from(-3), Integer::from(2)));
     // Not a literal until evaluated.
     let e = ctx.rational(1, 3) + ctx.rational(1, 6);
     assert_eq!(e.as_ratio_i128(), Some((1, 2)));
     let x = ctx.symbol("x");
     assert_eq!((&x + 1).as_ratio_i128(), None);
-    assert_eq!(ctx.pi().as_ratio_parts(), None);
+    assert_eq!(ctx.pi().as_rational(), None);
     // Overflow of i128 is None, not a wrong value.
-    let big = ctx.from_bigint(BigInt::from(2).pow(130));
+    let big = ctx.from_integer(Integer::from(2).pow(130));
     assert_eq!(big.as_ratio_i128(), None);
-    assert!(big.as_ratio_parts().is_some());
+    assert!(big.as_rational().is_some());
 }
 
 // ── Note 2: as_numer_denom on numbers and coefficients ──────────────────

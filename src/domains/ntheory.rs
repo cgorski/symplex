@@ -3,8 +3,8 @@
 //! counting, continued fractions and classical integer sequences.
 //!
 //! **Unified API** — every function accepts arbitrary-precision integers via
-//! `impl Into<BigInt>`.  Small values that fit in `i64`/`u64` automatically
-//! take an optimised machine-word fast path; larger values use `BigInt`
+//! `impl Into<Integer>`.  Small values that fit in `i64`/`u64` automatically
+//! take an optimised machine-word fast path; larger values use `Integer`
 //! arithmetic.
 //!
 //! # Primality
@@ -31,27 +31,24 @@
 //!
 //! ```
 //! use symplex::ntheory::{factorint, isprime, gcd, nextprime};
-//! use num_bigint::BigInt;
+//! use symplex::num::Integer;
 //!
 //! // Same function works for i64 …
 //! assert!(isprime(104729));
 //!
-//! // … and for BigInt
-//! let m61 = BigInt::from(2u64.pow(61) - 1);
+//! // … and for Integer
+//! let m61 = Integer::from(2u64.pow(61) - 1);
 //! assert!(isprime(m61));
 //!
 //! // 2^64 + 1 = 274177 × 67280421310721
-//! let f = factorint(BigInt::from(2u128.pow(64) + 1));
-//! assert_eq!(f[0].0, BigInt::from(274177u64));
-//! assert_eq!(f[1].0, BigInt::from(67280421310721u64));
+//! let f = factorint(Integer::from(2u128.pow(64) + 1));
+//! assert_eq!(f[0].0, Integer::from(274177u64));
+//! assert_eq!(f[1].0, Integer::from(67280421310721u64));
 //! ```
 
 use std::sync::OnceLock;
 
-use num_bigint::BigInt;
-use num_integer::{ExtendedGcd, Integer, Roots};
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_integer::Roots;
 use rustc_hash::FxHashMap;
 
 use crate::api::context::Context;
@@ -104,6 +101,7 @@ use crate::base::numeric::{Q, gcd_u64, gcd_u128};
 /// reproducible run-to-run.  Root finding modulo `p` draws from the same
 /// generator inside `PolyIn::roots`.
 use crate::base::rng::XorShift64Star as XorShift;
+use crate::num::{ExtendedGcd, Integer, Rational};
 use crate::poly::modpoly::PolyIn;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -240,10 +238,10 @@ fn miller_rabin(n: u64, witnesses: &[u64]) -> bool {
     true
 }
 
-/// Strong Fermat probable-prime test to the given base (BigInt).
-fn strong_fermat_big(n: &BigInt, base: &BigInt) -> bool {
-    let one = BigInt::one();
-    let two = BigInt::from(2);
+/// Strong Fermat probable-prime test to the given base (Integer).
+fn strong_fermat_big(n: &Integer, base: &Integer) -> bool {
+    let one = Integer::one();
+    let two = Integer::from(2);
     let n_minus_1 = n - &one;
     let mut d = n_minus_1.clone();
     let mut r = 0u32;
@@ -268,10 +266,10 @@ fn strong_fermat_big(n: &BigInt, base: &BigInt) -> bool {
     false
 }
 
-/// Miller-Rabin primality test on BigInt with fixed witnesses.
-fn miller_rabin_big(n: &BigInt, witnesses: &[u64]) -> bool {
+/// Miller-Rabin primality test on Integer with fixed witnesses.
+fn miller_rabin_big(n: &Integer, witnesses: &[u64]) -> bool {
     for &a in witnesses {
-        let a_big = BigInt::from(a);
+        let a_big = Integer::from(a);
         if &a_big >= n {
             continue;
         }
@@ -287,11 +285,11 @@ fn miller_rabin_big(n: &BigInt, witnesses: &[u64]) -> bool {
 /// `jacobi(D, n) = −1`, `P = 1`, `Q = (1 − D)/4`.
 ///
 /// `n` must be odd, `> 2`, and not a perfect square.
-fn strong_lucas_big(n: &BigInt) -> bool {
+fn strong_lucas_big(n: &Integer) -> bool {
     // Choose D.
     let mut d_i: i64 = 5;
     let d = loop {
-        let d_big = BigInt::from(d_i);
+        let d_big = Integer::from(d_i);
         match jacobi_big(&d_big, n) {
             -1 => break d_big,
             0 => {
@@ -306,12 +304,12 @@ fn strong_lucas_big(n: &BigInt) -> bool {
             return false;
         }
     };
-    let p = BigInt::one();
-    let q = (BigInt::one() - &d) / BigInt::from(4);
+    let p = Integer::one();
+    let q = (Integer::one() - &d) / Integer::from(4);
     let q = q.mod_floor(n);
 
     // n + 1 = k · 2^s with k odd.
-    let n_plus_1 = n + BigInt::one();
+    let n_plus_1 = n + Integer::one();
     let mut k = n_plus_1.clone();
     let mut s = 0u32;
     while k.is_even() {
@@ -320,19 +318,19 @@ fn strong_lucas_big(n: &BigInt) -> bool {
     }
 
     // Compute U_k, V_k, Q^k mod n by the binary method.
-    let half = |x: BigInt| -> BigInt {
+    let half = |x: Integer| -> Integer {
         // x / 2 mod n for odd n
         let x = x.mod_floor(n);
         if x.is_even() { x / 2 } else { (x + n) / 2 }
     };
-    let mut u = BigInt::one();
+    let mut u = Integer::one();
     let mut v = p.clone();
     let mut qk = q.clone();
     let bits = k.bits();
     for i in (0..bits - 1).rev() {
         // Double: U_{2m} = U_m V_m ; V_{2m} = V_m² − 2Q^m ; Q^{2m} = (Q^m)²
         u = (&u * &v).mod_floor(n);
-        v = (&v * &v - BigInt::from(2) * &qk).mod_floor(n);
+        v = (&v * &v - Integer::from(2) * &qk).mod_floor(n);
         qk = (&qk * &qk).mod_floor(n);
         if k.bit(i) {
             // Add one: U_{2m+1} = (P U + V)/2 ; V_{2m+1} = (D U + P V)/2
@@ -348,7 +346,7 @@ fn strong_lucas_big(n: &BigInt) -> bool {
         return true;
     }
     for _ in 1..s {
-        v = (&v * &v - BigInt::from(2) * &qk).mod_floor(n);
+        v = (&v * &v - Integer::from(2) * &qk).mod_floor(n);
         qk = (&qk * &qk).mod_floor(n);
         if v.is_zero() {
             return true;
@@ -358,8 +356,8 @@ fn strong_lucas_big(n: &BigInt) -> bool {
 }
 
 /// Baillie–PSW: strong Fermat base 2 + strong Lucas.  `n` odd, `> 2`.
-fn bpsw_big(n: &BigInt) -> bool {
-    if !strong_fermat_big(n, &BigInt::from(2)) {
+fn bpsw_big(n: &Integer) -> bool {
+    if !strong_fermat_big(n, &Integer::from(2)) {
         return false;
     }
     if is_square_big(n) {
@@ -372,11 +370,11 @@ fn bpsw_big(n: &BigInt) -> bool {
 // Internal extended Euclidean algorithm
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Returns `(gcd, x, y)` such that `a*x + b*y = gcd` (BigInt, iterative).
-fn extended_gcd_big(a: &BigInt, b: &BigInt) -> (BigInt, BigInt, BigInt) {
+/// Returns `(gcd, x, y)` such that `a*x + b*y = gcd` (Integer, iterative).
+fn extended_gcd_big(a: &Integer, b: &Integer) -> (Integer, Integer, Integer) {
     let (mut old_r, mut r) = (a.clone(), b.clone());
-    let (mut old_s, mut s) = (BigInt::one(), BigInt::zero());
-    let (mut old_t, mut t) = (BigInt::zero(), BigInt::one());
+    let (mut old_s, mut s) = (Integer::one(), Integer::zero());
+    let (mut old_t, mut t) = (Integer::zero(), Integer::one());
     while !r.is_zero() {
         let q = &old_r / &r;
         let new_r = &old_r - &q * &r;
@@ -421,9 +419,9 @@ fn isprime_i64(n: i64) -> bool {
     isprime_u64(n as u64)
 }
 
-/// Primality test for BigInt values that do NOT fit in u64.
-fn isprime_big_internal(n: &BigInt) -> bool {
-    if *n < BigInt::from(2) {
+/// Primality test for Integer values that do NOT fit in u64.
+fn isprime_big_internal(n: &Integer) -> bool {
+    if *n < 2 {
         return false;
     }
     if let Some(u) = n.to_u64() {
@@ -438,8 +436,8 @@ fn isprime_big_internal(n: &BigInt) -> bool {
         }
     }
     // Deterministic bound for the 13-witness Miller–Rabin test.
-    static BOUND: OnceLock<BigInt> = OnceLock::new();
-    let bound = BOUND.get_or_init(|| BigInt::from(33u64) * BigInt::from(10u64).pow(23));
+    static BOUND: OnceLock<Integer> = OnceLock::new();
+    let bound = BOUND.get_or_init(|| Integer::from(33u64) * Integer::from(10u64).pow(23));
     if n < bound {
         return miller_rabin_big(n, &DETERMINISTIC_WITNESSES);
     }
@@ -567,11 +565,11 @@ fn factorint_i64(n: i64) -> Vec<(i64, u32)> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Modular rings for rho / ECM: Montgomery u128 fast path + BigInt fallback
+// Modular rings for rho / ECM: Montgomery u128 fast path + Integer fallback
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Arithmetic modulo a fixed odd `n`, abstracted so that Pollard rho and
-/// ECM can run on machine words when `n < 2¹²⁷` and on `BigInt` otherwise.
+/// ECM can run on machine words when `n < 2¹²⁷` and on `Integer` otherwise.
 ///
 /// Elements may be stored in any internal representation (e.g. Montgomery
 /// form); only `gcd_with_n` needs to map back, and it is insensitive to
@@ -579,40 +577,40 @@ fn factorint_i64(n: i64) -> Vec<(i64, u32)> {
 trait ModRing {
     /// Element representation.
     type El: Clone + PartialEq;
-    fn embed(&self, x: &BigInt) -> Self::El;
+    fn embed(&self, x: &Integer) -> Self::El;
     fn add(&self, a: &Self::El, b: &Self::El) -> Self::El;
     fn sub(&self, a: &Self::El, b: &Self::El) -> Self::El;
     fn mul(&self, a: &Self::El, b: &Self::El) -> Self::El;
     fn is_zero(&self, a: &Self::El) -> bool;
     /// `gcd(representative(a), n)` — the same for every representation
     /// that differs from the canonical one by a unit factor.
-    fn gcd_with_n(&self, a: &Self::El) -> BigInt;
+    fn gcd_with_n(&self, a: &Self::El) -> Integer;
 }
 
-/// Plain `BigInt` arithmetic modulo `n`.
+/// Plain `Integer` arithmetic modulo `n`.
 struct BigRing {
-    n: BigInt,
+    n: Integer,
 }
 
 impl ModRing for BigRing {
-    type El = BigInt;
-    fn embed(&self, x: &BigInt) -> BigInt {
+    type El = Integer;
+    fn embed(&self, x: &Integer) -> Integer {
         x.mod_floor(&self.n)
     }
-    fn add(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    fn add(&self, a: &Integer, b: &Integer) -> Integer {
         let s = a + b;
         if s >= self.n { s - &self.n } else { s }
     }
-    fn sub(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    fn sub(&self, a: &Integer, b: &Integer) -> Integer {
         if a >= b { a - b } else { a + &self.n - b }
     }
-    fn mul(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    fn mul(&self, a: &Integer, b: &Integer) -> Integer {
         (a * b) % &self.n
     }
-    fn is_zero(&self, a: &BigInt) -> bool {
+    fn is_zero(&self, a: &Integer) -> bool {
         a.is_zero()
     }
-    fn gcd_with_n(&self, a: &BigInt) -> BigInt {
+    fn gcd_with_n(&self, a: &Integer) -> Integer {
         a.gcd(&self.n)
     }
 }
@@ -653,9 +651,9 @@ impl Mont128 {
             inv = inv.wrapping_mul(2u128.wrapping_sub(n.wrapping_mul(inv)));
         }
         let n_inv_neg = 0u128.wrapping_sub(inv);
-        // R² mod n via BigInt (done once).
-        let nb = BigInt::from(n);
-        let r2 = ((BigInt::one() << 256usize) % &nb).to_u128().unwrap_or(0);
+        // R² mod n via Integer (done once).
+        let nb = Integer::from(n);
+        let r2 = ((Integer::one() << 256usize) % &nb).to_u128().unwrap_or(0);
         Mont128 { n, n_inv_neg, r2 }
     }
 
@@ -688,8 +686,8 @@ impl Mont128 {
 
 impl ModRing for Mont128 {
     type El = u128;
-    fn embed(&self, x: &BigInt) -> u128 {
-        let r = x.mod_floor(&BigInt::from(self.n)).to_u128().unwrap_or(0);
+    fn embed(&self, x: &Integer) -> u128 {
+        let r = x.mod_floor(&Integer::from(self.n)).to_u128().unwrap_or(0);
         self.to_mont(r)
     }
     #[inline]
@@ -708,30 +706,30 @@ impl ModRing for Mont128 {
     fn is_zero(&self, a: &u128) -> bool {
         *a == 0
     }
-    fn gcd_with_n(&self, a: &u128) -> BigInt {
-        BigInt::from(gcd_u128(self.mont_to_plain(*a), self.n))
+    fn gcd_with_n(&self, a: &u128) -> Integer {
+        Integer::from(gcd_u128(self.mont_to_plain(*a), self.n))
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// BigInt factorization: rho + ECM
+// Integer factorization: rho + ECM
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Pollard–Brent rho with an iteration budget, over an abstract ring.
 fn pollard_brent_ring<R: ModRing>(
     ring: &R,
-    n: &BigInt,
+    n: &Integer,
     seed: u64,
     max_iters: u64,
-) -> Option<BigInt> {
-    let c = ring.embed(&BigInt::from(1 + seed));
+) -> Option<Integer> {
+    let c = ring.embed(&Integer::from(1 + seed));
     let f = |x: &R::El| -> R::El { ring.add(&ring.mul(x, x), &c) };
     let mut rng = XorShift::new(seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
     let mut y = ring.embed(&rng.next_big_below(n));
     let mut x = y.clone();
     let mut ys = y.clone();
-    let one = ring.embed(&BigInt::one());
-    let mut g = BigInt::one();
+    let one = ring.embed(&Integer::one());
+    let mut g = Integer::one();
     let mut q = one.clone();
     let mut r = 1u64;
     let m = 256u64;
@@ -764,7 +762,7 @@ fn pollard_brent_ring<R: ModRing>(
         loop {
             ys = f(&ys);
             g = ring.gcd_with_n(&ring.sub(&x, &ys));
-            if g > BigInt::one() {
+            if g > Integer::one() {
                 break;
             }
             extra += 1;
@@ -846,21 +844,21 @@ impl EcmStage2 {
 /// `n` on success.
 fn ecm_curve_ring<R: ModRing>(
     ring: &R,
-    n: &BigInt,
+    n: &Integer,
     sigma: u64,
     plan: &EcmStage2,
-) -> Option<BigInt> {
+) -> Option<Integer> {
     let b1 = plan.b1;
-    // Curve parameters computed once in BigInt, then moved into the ring.
-    let sigma = BigInt::from(sigma);
-    let u = (&sigma * &sigma - BigInt::from(5)).mod_floor(n);
-    let v = (BigInt::from(4) * &sigma).mod_floor(n);
+    // Curve parameters computed once in Integer, then moved into the ring.
+    let sigma = Integer::from(sigma);
+    let u = (&sigma * &sigma - Integer::from(5)).mod_floor(n);
+    let v = (Integer::from(4) * &sigma).mod_floor(n);
     let u3 = (&u * &u * &u).mod_floor(n);
     let v3 = (&v * &v * &v).mod_floor(n);
     // a24 = (A + 2)/4 = (v − u)³ (3u + v) / (16 u³ v)
     let vmu = (&v - &u).mod_floor(n);
-    let numer = (&vmu * &vmu * &vmu * (BigInt::from(3) * &u + &v)).mod_floor(n);
-    let denom = (BigInt::from(16) * &u3 * &v).mod_floor(n);
+    let numer = (&vmu * &vmu * &vmu * (Integer::from(3) * &u + &v)).mod_floor(n);
+    let denom = (Integer::from(16) * &u3 * &v).mod_floor(n);
     let g = denom.gcd(n);
     if !g.is_one() {
         return if &g == n { None } else { Some(g) };
@@ -967,7 +965,7 @@ fn ecm_curve_ring<R: ModRing>(
     let (wx, wz) = ladder(4 * d, &x, &z);
     let (mut tx, mut tz) = ladder(b1 - 2 * d, &x, &z);
     let (mut rx, mut rz) = ladder(b1 + 2 * d, &x, &z);
-    let mut acc = ring.embed(&BigInt::one());
+    let mut acc = ring.embed(&Integer::one());
     for step in &plan.deltas {
         let alpha = ring.mul(&rx, &rz);
         for &delta in step {
@@ -1005,7 +1003,7 @@ const RHO_PASS_BUDGET: u64 = 1 << 13;
 /// rho + ECM driver over a concrete ring: one budgeted Pollard–Brent rho
 /// pass (J. M. Pollard, BIT 15, 1975; R. P. Brent, BIT 20, 1980), then
 /// ECM curves with both stages along [`ECM_SCHEDULE`].
-fn split_with_ring<R: ModRing>(ring: &R, n: &BigInt) -> BigInt {
+fn split_with_ring<R: ModRing>(ring: &R, n: &Integer) -> Integer {
     // Cheap rho pass for small factors.
     if let Some(d) = pollard_brent_ring(ring, n, 1, RHO_PASS_BUDGET) {
         return d;
@@ -1030,35 +1028,35 @@ fn split_with_ring<R: ModRing>(ring: &R, n: &BigInt) -> BigInt {
     }
 }
 
-/// Find a non-trivial factor of a BigInt composite that has no prime
+/// Find a non-trivial factor of a Integer composite that has no prime
 /// factor below [`TRIAL_DIVISION_LIMIT`] and does not fit in `u64`.
-fn split_big_composite(n: &BigInt) -> BigInt {
+fn split_big_composite(n: &Integer) -> Integer {
     if let Some((base, _)) = perfect_power_rough(n) {
         return base;
     }
     if n.is_even() {
-        return BigInt::from(2);
+        return Integer::from(2);
     }
     match n.to_u128() {
         Some(nu) if nu < (1u128 << 127) => split_with_ring(&Mont128::new(nu), n),
         _ => split_with_ring(&BigRing { n: n.clone() }, n),
     }
 }
-/// Factorize a BigInt that may exceed i64 range.
-fn factorint_big_internal(n: &BigInt) -> Vec<(BigInt, u32)> {
+/// Factorize a Integer that may exceed i64 range.
+fn factorint_big_internal(n: &Integer) -> Vec<(Integer, u32)> {
     if n.is_zero() {
         return vec![];
     }
     let mut n = n.abs();
-    if n <= BigInt::one() {
+    if n <= Integer::one() {
         return vec![];
     }
 
-    let mut factors: Vec<(BigInt, u32)> = Vec::new();
+    let mut factors: Vec<(Integer, u32)> = Vec::new();
 
     // Trial division by all primes below 2^16.
     for &p in small_primes() {
-        let pb = BigInt::from(p);
+        let pb = Integer::from(p);
         if &pb * &pb > n {
             break;
         }
@@ -1073,8 +1071,8 @@ fn factorint_big_internal(n: &BigInt) -> Vec<(BigInt, u32)> {
     }
 
     // Remaining cofactors on a work stack.
-    let mut primes_found: Vec<BigInt> = Vec::new();
-    let mut stack: Vec<BigInt> = vec![n];
+    let mut primes_found: Vec<Integer> = Vec::new();
+    let mut stack: Vec<Integer> = vec![n];
     while let Some(m) = stack.pop() {
         if m.is_one() {
             continue;
@@ -1085,7 +1083,7 @@ fn factorint_big_internal(n: &BigInt) -> Vec<(BigInt, u32)> {
             } else {
                 let mut out = Vec::new();
                 factor_u64_no_small(u, &mut out);
-                primes_found.extend(out.into_iter().map(BigInt::from));
+                primes_found.extend(out.into_iter().map(Integer::from));
             }
             continue;
         }
@@ -1153,25 +1151,25 @@ fn isqrt_i64(n: i64) -> Option<i64> {
     Some((n as u64).sqrt() as i64)
 }
 
-/// Integer square root for BigInt.
-fn isqrt_big(n: &BigInt) -> Option<BigInt> {
+/// Integer square root for Integer.
+fn isqrt_big(n: &Integer) -> Option<Integer> {
     if n.is_negative() {
         return None;
     }
-    Some(n.sqrt())
+    Some(n.floor_sqrt())
 }
 
-fn is_square_big(n: &BigInt) -> bool {
+fn is_square_big(n: &Integer) -> bool {
     if n.is_negative() {
         return false;
     }
-    let s = n.sqrt();
+    let s = n.floor_sqrt();
     &s * &s == *n
 }
 
 /// Perfect power detection on `|n| ≥ 2`: returns `(base, exponent)` with
 /// the exponent maximal.
-fn perfect_power_big(n: &BigInt) -> Option<(BigInt, u32)> {
+fn perfect_power_big(n: &Integer) -> Option<(Integer, u32)> {
     perfect_power_base_above(n, 1)
 }
 
@@ -1181,22 +1179,22 @@ fn perfect_power_big(n: &BigInt) -> Option<(BigInt, u32)> {
 /// exponents are tried.  Each costs a pass over `n` (the residue filter of
 /// [`may_be_qth_power`]); at 5,000 digits that is 174 primes instead of
 /// the 1,930 below the bit length.
-fn perfect_power_rough(n: &BigInt) -> Option<(BigInt, u32)> {
+fn perfect_power_rough(n: &Integer) -> Option<(Integer, u32)> {
     perfect_power_base_above(n, 16)
 }
 
 /// [`perfect_power_big`] when every root of `|n|` is known to exceed
 /// `2^base_bits` (`base_bits ≥ 1`), so that a `q`-th power has more than
 /// `q·base_bits` bits.
-fn perfect_power_base_above(n: &BigInt, base_bits: u64) -> Option<(BigInt, u32)> {
+fn perfect_power_base_above(n: &Integer, base_bits: u64) -> Option<(Integer, u32)> {
     let negative = n.is_negative();
     let m = n.abs();
-    if m < BigInt::from(2) {
+    if m < 2 {
         return None;
     }
     // 2^bits > m ≥ (2^base_bits)^q.
     let max_exp = u32::try_from(m.bits() / base_bits.max(1)).unwrap_or(u32::MAX);
-    let mut result: Option<(BigInt, u32)> = None;
+    let mut result: Option<(Integer, u32)> = None;
     // Test prime exponents from small to large; recurse on the base.
     for &q in small_primes() {
         if q > max_exp {
@@ -1208,7 +1206,7 @@ fn perfect_power_base_above(n: &BigInt, base_bits: u64) -> Option<(BigInt, u32)>
         if !may_be_qth_power(&m, q) {
             continue;
         }
-        let r = m.nth_root(q);
+        let r = m.trunc_root(q);
         if r.pow(q) == m {
             let base = if negative { -r } else { r };
             let (b, e) = perfect_power_base_above(&base, base_bits).unwrap_or((base, 1));
@@ -1224,8 +1222,8 @@ fn perfect_power_base_above(n: &BigInt, base_bits: u64) -> Option<(BigInt, u32)>
 /// a prime `q` dividing `k` (a `k`-th power is a `q`-th power).  Lets a
 /// caller skip the exact root, a Newton iteration of full-size divisions,
 /// for all but a few non-powers.  `true` (no information) for `m < 2`.
-pub(crate) fn may_be_kth_power(m: &BigInt, k: u32) -> bool {
-    if *m < BigInt::from(2) {
+pub(crate) fn may_be_kth_power(m: &Integer, k: u32) -> bool {
+    if *m < 2 {
         return true;
     }
     let mut rest = k;
@@ -1256,7 +1254,7 @@ pub(crate) fn may_be_kth_power(m: &BigInt, k: u32) -> bool {
 /// (The exact `q`-th root of a 10,000-bit number for every prime `q` up to
 /// its bit length took 0.24 s; radicals of such numbers are split during
 /// canonicalisation, and `fuzz_roundtrip` timed out on them.)
-fn may_be_qth_power(m: &BigInt, q: u32) -> bool {
+fn may_be_qth_power(m: &Integer, q: u32) -> bool {
     if m.bits() <= 64 {
         return true; // the exact root is cheap
     }
@@ -1285,15 +1283,15 @@ const QTH_POWER_FILTER_PRIMES: usize = 4;
 const QTH_POWER_FILTER_MAX_K: u64 = 64;
 
 /// Jacobi symbol `(a/n)` for odd positive `n`.
-fn jacobi_big(a: &BigInt, n: &BigInt) -> i8 {
+fn jacobi_big(a: &Integer, n: &Integer) -> i8 {
     debug_assert!(n.is_positive() && n.is_odd());
     let mut a = a.mod_floor(n);
     let mut n = n.clone();
     let mut result: i8 = 1;
-    let three = BigInt::from(3);
-    let five = BigInt::from(5);
-    let eight = BigInt::from(8);
-    let four = BigInt::from(4);
+    let three = Integer::from(3);
+    let five = Integer::from(5);
+    let eight = Integer::from(8);
+    let four = Integer::from(4);
     while !a.is_zero() {
         while a.is_even() {
             a /= 2;
@@ -1321,28 +1319,28 @@ fn jacobi_big(a: &BigInt, n: &BigInt) -> i8 {
 /// `n < 3.3·10²⁴`; Baillie–PSW beyond that.  BPSW has no known
 /// counterexamples but is not proven deterministic — see the module docs.
 ///
-/// Accepts any integer type (`i64`, `i32`, `u64`, `BigInt`, etc.) via
-/// `impl Into<BigInt>`.
+/// Accepts any integer type (`i64`, `i32`, `u64`, `Integer`, etc.) via
+/// `impl Into<Integer>`.
 ///
 /// # Examples
 ///
 /// ```
 /// use symplex::ntheory::isprime;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// assert!(isprime(2));
 /// assert!(isprime(104729));
 /// assert!(!isprime(104730));
 ///
-/// // Same function for BigInt
-/// let m61 = BigInt::from(2u64.pow(61) - 1);
+/// // Same function for Integer
+/// let m61 = Integer::from(2u64.pow(61) - 1);
 /// assert!(isprime(m61));
 /// // Mersenne prime M127 = 2^127 − 1 (BPSW range)
-/// let m127 = (BigInt::from(1) << 127) - 1;
+/// let m127 = (Integer::from(1) << 127) - 1;
 /// assert!(isprime(m127));
 /// ```
-pub fn isprime(n: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
+pub fn isprime(n: impl Into<Integer>) -> bool {
+    let n: Integer = n.into();
     // Fast path: if fits in i64, use optimized version
     if let Some(n_i64) = n.to_i64() {
         return isprime_i64(n_i64);
@@ -1363,15 +1361,15 @@ pub fn isprime(n: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::is_probable_prime;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let p = BigInt::parse_bytes(b"170141183460469231731687303715884105727", 10).unwrap(); // 2^127 − 1
+/// let p = Integer::from_str_radix("170141183460469231731687303715884105727", 10).unwrap(); // 2^127 − 1
 /// assert!(is_probable_prime(p.clone(), 20));
 /// assert!(!is_probable_prime(&p * 3, 20));
 /// ```
-pub fn is_probable_prime(n: impl Into<BigInt>, rounds: u32) -> bool {
-    let n: BigInt = n.into();
-    if n < BigInt::from(2) {
+pub fn is_probable_prime(n: impl Into<Integer>, rounds: u32) -> bool {
+    let n: Integer = n.into();
+    if n < 2 {
         return false;
     }
     if n.to_u64().is_some() {
@@ -1380,14 +1378,14 @@ pub fn is_probable_prime(n: impl Into<BigInt>, rounds: u32) -> bool {
     if n.is_even() {
         return false;
     }
-    if !strong_fermat_big(&n, &BigInt::from(2)) {
+    if !strong_fermat_big(&n, &Integer::from(2)) {
         return false;
     }
-    let seed = n.to_u64_digits().1.first().copied().unwrap_or(1);
+    let seed = n.iter_u64_digits().next().unwrap_or(1);
     let mut rng = XorShift::new(seed);
-    let n_minus_2 = &n - BigInt::from(2);
+    let n_minus_2 = &n - Integer::from(2);
     for _ in 0..rounds {
-        let a = rng.next_big_below(&n_minus_2) + BigInt::from(2);
+        let a = rng.next_big_below(&n_minus_2) + Integer::from(2);
         if !strong_fermat_big(&n, &a) {
             return false;
         }
@@ -1397,7 +1395,7 @@ pub fn is_probable_prime(n: impl Into<BigInt>, rounds: u32) -> bool {
 
 /// Factorize an integer into prime factors.
 ///
-/// Accepts any integer type (`i64`, `i32`, `u64`, `BigInt`, etc.).
+/// Accepts any integer type (`i64`, `i32`, `u64`, `Integer`, etc.).
 /// Returns `(prime, exponent)` pairs in ascending order of prime.
 /// Returns an empty vector for `n ∈ {-1, 0, 1}`. Negative inputs are
 /// factored by absolute value.
@@ -1411,27 +1409,27 @@ pub fn is_probable_prime(n: impl Into<BigInt>, rounds: u32) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::factorint;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// assert_eq!(
 ///     factorint(60),
-///     vec![(BigInt::from(2), 2), (BigInt::from(3), 1), (BigInt::from(5), 1)]
+///     vec![(Integer::from(2), 2), (Integer::from(3), 1), (Integer::from(5), 1)]
 /// );
 /// assert_eq!(factorint(1), vec![]);
-/// assert_eq!(factorint(-12), vec![(BigInt::from(2), 2), (BigInt::from(3), 1)]);
+/// assert_eq!(factorint(-12), vec![(Integer::from(2), 2), (Integer::from(3), 1)]);
 ///
 /// // 10^18 + 9: factors multiply back exactly and are all prime
 /// let f = factorint(1_000_000_000_000_000_009i64);
-/// let back: BigInt = f.iter().map(|(p, e)| p.pow(*e)).product();
-/// assert_eq!(back, BigInt::from(1_000_000_000_000_000_009i64));
+/// let back: Integer = f.iter().map(|(p, e)| p.pow(*e)).product();
+/// assert_eq!(back, Integer::from(1_000_000_000_000_000_009i64));
 /// ```
-pub fn factorint(n: impl Into<BigInt>) -> Vec<(BigInt, u32)> {
-    let n: BigInt = n.into();
+pub fn factorint(n: impl Into<Integer>) -> Vec<(Integer, u32)> {
+    let n: Integer = n.into();
     // Fast path: if fits in i64, use optimized version
     if let Some(n_i64) = n.to_i64() {
         return factorint_i64(n_i64)
             .into_iter()
-            .map(|(p, e)| (BigInt::from(p), e))
+            .map(|(p, e)| (Integer::from(p), e))
             .collect();
     }
     factorint_big_internal(&n)
@@ -1461,29 +1459,29 @@ pub fn factorint(n: impl Into<BigInt>) -> Vec<(BigInt, u32)> {
 ///
 /// ```
 /// use symplex::ntheory::factorint_bounded;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let (f, c) = factorint_bounded(&BigInt::from(3_912_608_155_036_063i64), 64);
-/// assert_eq!(f, vec![(BigInt::from(7), 1), (BigInt::from(23_641_997), 2)]);
-/// assert_eq!(c, BigInt::from(1));
+/// let (f, c) = factorint_bounded(&Integer::from(3_912_608_155_036_063i64), 64);
+/// assert_eq!(f, vec![(Integer::from(7), 1), (Integer::from(23_641_997), 2)]);
+/// assert_eq!(c, Integer::from(1));
 ///
 /// // 2^127 − 1 is prime: recognised without any factoring effort.
-/// let m127 = (BigInt::from(1) << 127) - 1;
+/// let m127 = (Integer::from(1) << 127) - 1;
 /// let (f, c) = factorint_bounded(&m127, 64);
 /// assert_eq!(f, vec![(m127, 1)]);
-/// assert_eq!(c, BigInt::from(1));
+/// assert_eq!(c, Integer::from(1));
 ///
 /// // A 40-digit semiprime with 20-digit prime factors is left alone.
-/// let p = BigInt::parse_bytes(b"18446744073709551629", 10).unwrap(); // > 2^64, prime
-/// let q = BigInt::parse_bytes(b"18446744073709551653", 10).unwrap(); // prime
+/// let p = Integer::from_str_radix("18446744073709551629", 10).unwrap(); // > 2^64, prime
+/// let q = Integer::from_str_radix("18446744073709551653", 10).unwrap(); // prime
 /// let (f, c) = factorint_bounded(&(&p * &q * 4), 64);
-/// assert_eq!(f, vec![(BigInt::from(2), 2)]);
+/// assert_eq!(f, vec![(Integer::from(2), 2)]);
 /// assert_eq!(c, &p * &q);
 /// ```
-pub fn factorint_bounded(n: &BigInt, max_bits: u64) -> (Vec<(BigInt, u32)>, BigInt) {
+pub fn factorint_bounded(n: &Integer, max_bits: u64) -> (Vec<(Integer, u32)>, Integer) {
     let n = n.abs();
-    if n <= BigInt::one() {
-        return (vec![], BigInt::one());
+    if n <= Integer::one() {
+        return (vec![], Integer::one());
     }
     let (mut factors, n) = strip_small_primes(n);
 
@@ -1494,18 +1492,18 @@ pub fn factorint_bounded(n: &BigInt, max_bits: u64) -> (Vec<(BigInt, u32)>, BigI
     // Any remainder below 2^32 has no prime factor below 2^16, so it is prime.
     if n < two_pow_32() {
         merge_factors(&mut factors, vec![(n, 1)]);
-        return (factors, BigInt::one());
+        return (factors, Integer::one());
     }
     // Known-cheap to factor: finish the job.
     if n.bits() <= max_bits {
         merge_factors(&mut factors, factorint(n));
-        return (factors, BigInt::one());
+        return (factors, Integer::one());
     }
 
     // Large remainder: only the cheap structural checks.
     if n.bits() <= PERFECT_POWER_PRIME_TEST_MAX_BITS && isprime_big_internal(&n) {
         merge_factors(&mut factors, vec![(n, 1)]);
-        return (factors, BigInt::one());
+        return (factors, Integer::one());
     }
     // `n` is a remainder of trial division below 2¹⁶ (or prime).
     if let Some((base, e)) = perfect_power_rough(&n) {
@@ -1522,8 +1520,8 @@ pub fn factorint_bounded(n: &BigInt, max_bits: u64) -> (Vec<(BigInt, u32)>, BigI
 
 /// `2³²` — below it an integer with no prime factor under
 /// [`TRIAL_DIVISION_LIMIT`] `= 2¹⁶` is `1` or prime.
-fn two_pow_32() -> BigInt {
-    BigInt::from((TRIAL_DIVISION_LIMIT as u64) * (TRIAL_DIVISION_LIMIT as u64))
+fn two_pow_32() -> Integer {
+    Integer::from((TRIAL_DIVISION_LIMIT as u64) * (TRIAL_DIVISION_LIMIT as u64))
 }
 
 /// Trial division of `n > 1` by the primes below [`TRIAL_DIVISION_LIMIT`]:
@@ -1532,8 +1530,8 @@ fn two_pow_32() -> BigInt {
 /// `rest` is `1`, a prime below `2³²`, or has no prime factor below `2¹⁶`
 /// (on machine words the division stops once `p² > rest`, which leaves
 /// `rest` prime or `1`).
-fn strip_small_primes(mut n: BigInt) -> (Vec<(BigInt, u32)>, BigInt) {
-    let mut factors: Vec<(BigInt, u32)> = Vec::new();
+fn strip_small_primes(mut n: Integer) -> (Vec<(Integer, u32)>, Integer) {
+    let mut factors: Vec<(Integer, u32)> = Vec::new();
     if let Some(mut small) = n.to_u64() {
         for &p in small_primes() {
             let p = p as u64;
@@ -1546,10 +1544,10 @@ fn strip_small_primes(mut n: BigInt) -> (Vec<(BigInt, u32)>, BigInt) {
                     small /= p;
                     count += 1;
                 }
-                factors.push((BigInt::from(p), count));
+                factors.push((Integer::from(p), count));
             }
         }
-        n = BigInt::from(small);
+        n = Integer::from(small);
     } else {
         // One pass over `n` per batch of primes whose product fits in a
         // word (four or more of them), not one per prime: `n mod p` is read
@@ -1576,7 +1574,7 @@ fn strip_small_primes(mut n: BigInt) -> (Vec<(BigInt, u32)>, BigInt) {
                     n /= p;
                     count += 1;
                 }
-                factors.push((BigInt::from(p), count));
+                factors.push((Integer::from(p), count));
             }
             i = j.max(i + 1);
         }
@@ -1614,10 +1612,13 @@ fn strip_small_primes(mut n: BigInt) -> (Vec<(BigInt, u32)>, BigInt) {
 /// machinery of [`factorint`] (Pollard–Brent rho, then ECM).
 ///
 /// Returns `(vec![], 1)` for `n ∈ {-1, 0, 1}`.
-pub(crate) fn squarefree_parts_bounded(n: &BigInt, max_bits: u64) -> (Vec<(BigInt, u32)>, BigInt) {
+pub(crate) fn squarefree_parts_bounded(
+    n: &Integer,
+    max_bits: u64,
+) -> (Vec<(Integer, u32)>, Integer) {
     let n = n.abs();
-    if n <= BigInt::one() {
-        return (vec![], BigInt::one());
+    if n <= Integer::one() {
+        return (vec![], Integer::one());
     }
     let (mut parts, rest) = strip_small_primes(n);
     if rest.is_one() {
@@ -1636,9 +1637,9 @@ const PERFECT_POWER_PRIME_TEST_MAX_BITS: u64 = 2048;
 
 /// [`squarefree_parts_bounded`] of `r > 1` with no prime factor below
 /// `2¹⁶` (the tail of [`factorint_bounded`], case by case).
-fn rough_squarefree_parts_bounded(r: BigInt, max_bits: u64) -> (Vec<(BigInt, u32)>, BigInt) {
+fn rough_squarefree_parts_bounded(r: Integer, max_bits: u64) -> (Vec<(Integer, u32)>, Integer) {
     if r < two_pow_32() || r.bits() <= max_bits {
-        return (rough_squarefree_parts(r), BigInt::one());
+        return (rough_squarefree_parts(r), Integer::one());
     }
     // Large remainder: only the perfect-power check, which decides whether
     // it has an exponent above 1.  No primality test: a remainder that is
@@ -1652,10 +1653,10 @@ fn rough_squarefree_parts_bounded(r: BigInt, max_bits: u64) -> (Vec<(BigInt, u32
         // or not, and a BPSW test costs a modular exponentiation at its full
         // size (`(v²)^(3/5)` for a 13,000-digit `v` hung in the test).
         if base.bits() > PERFECT_POWER_PRIME_TEST_MAX_BITS {
-            return (vec![(base, e)], BigInt::one());
+            return (vec![(base, e)], Integer::one());
         }
         if base.bits() > max_bits && base >= two_pow_32() && isprime_big_internal(&base) {
-            return (vec![(base, e)], BigInt::one());
+            return (vec![(base, e)], Integer::one());
         }
         let (inner, cof) = rough_squarefree_parts_bounded(base, max_bits);
         // An unfactored cofactor of the base contributes `cof^e`.
@@ -1669,12 +1670,12 @@ fn rough_squarefree_parts_bounded(r: BigInt, max_bits: u64) -> (Vec<(BigInt, u32
 
 /// Pairwise coprime squarefree `(dᵢ, eᵢ)` with `r = ∏ dᵢ^{eᵢ}`, for `r > 1`
 /// with no prime factor below `2¹⁶`; see [`squarefree_parts_bounded`].
-fn rough_squarefree_parts(r: BigInt) -> Vec<(BigInt, u32)> {
+fn rough_squarefree_parts(r: Integer) -> Vec<(Integer, u32)> {
     let two32 = two_pow_32();
     // Invariant: all pieces in `todo` and `done` are pairwise coprime and
     // their product (with multiplicity) is `r`.
-    let mut todo: Vec<(BigInt, u32)> = vec![(r, 1)];
-    let mut done: Vec<(BigInt, u32)> = Vec::new();
+    let mut todo: Vec<(Integer, u32)> = vec![(r, 1)];
+    let mut done: Vec<(Integer, u32)> = Vec::new();
     while let Some((d, e)) = todo.pop() {
         if d.is_one() {
             continue;
@@ -1702,12 +1703,12 @@ fn rough_squarefree_parts(r: BigInt) -> Vec<(BigInt, u32)> {
 
 /// A non-trivial factor of `d`: composite, not a perfect power, no prime
 /// factor below `2¹⁶`.
-fn split_rough_composite(d: &BigInt) -> BigInt {
+fn split_rough_composite(d: &Integer) -> Integer {
     if let Some(u) = d.to_u64() {
         let mut seed = 1u64;
         loop {
             if let Some(g) = pollard_brent_u64(u, seed) {
-                return BigInt::from(g);
+                return Integer::from(g);
             }
             seed += 1;
         }
@@ -1721,8 +1722,8 @@ fn split_rough_composite(d: &BigInt) -> BigInt {
 /// Factor refinement of `a·b` (Bach, Driscoll and Shallit, "Factor
 /// refinement", J. Algorithms 15, 1993): pairwise coprime `cᵢ > 1` with
 /// `a·b = ∏ cᵢ^{kᵢ}`.
-fn coprime_base(a: BigInt, b: BigInt) -> Vec<(BigInt, u32)> {
-    let mut pieces: Vec<(BigInt, u32)> = vec![(a, 1), (b, 1)];
+fn coprime_base(a: Integer, b: Integer) -> Vec<(Integer, u32)> {
+    let mut pieces: Vec<(Integer, u32)> = vec![(a, 1), (b, 1)];
     'refine: loop {
         pieces.retain(|(c, _)| !c.is_one());
         for i in 0..pieces.len() {
@@ -1743,7 +1744,7 @@ fn coprime_base(a: BigInt, b: BigInt) -> Vec<(BigInt, u32)> {
 }
 
 /// Merge `more` (sorted or not) into the sorted `(prime, exponent)` list.
-fn merge_factors(factors: &mut Vec<(BigInt, u32)>, more: Vec<(BigInt, u32)>) {
+fn merge_factors(factors: &mut Vec<(Integer, u32)>, more: Vec<(Integer, u32)>) {
     for (p, e) in more {
         match factors.iter_mut().find(|(q, _)| *q == p) {
             Some((_, k)) => *k += e,
@@ -1761,25 +1762,25 @@ fn merge_factors(factors: &mut Vec<(BigInt, u32)>, more: Vec<(BigInt, u32)>) {
 ///
 /// ```
 /// use symplex::ntheory::nextprime;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(nextprime(10), BigInt::from(11));
-/// assert_eq!(nextprime(11), BigInt::from(13));
-/// assert_eq!(nextprime(-5), BigInt::from(2));
+/// assert_eq!(nextprime(10), Integer::from(11));
+/// assert_eq!(nextprime(11), Integer::from(13));
+/// assert_eq!(nextprime(-5), Integer::from(2));
 /// ```
-pub fn nextprime(n: impl Into<BigInt>) -> BigInt {
-    let n: BigInt = n.into();
+pub fn nextprime(n: impl Into<Integer>) -> Integer {
+    let n: Integer = n.into();
     if let Some(n_i64) = n.to_i64() {
         // Guard: skip i64 fast path near i64::MAX to avoid overflow in
         // candidate arithmetic (n+1, n+2, candidate+=2 can all wrap).
         if n_i64 <= i64::MAX - 1000
             && let Some(result) = nextprime_i64(n_i64)
         {
-            return BigInt::from(result);
+            return Integer::from(result);
         }
     }
-    // BigInt path
-    let two = BigInt::from(2);
+    // Integer path
+    let two = Integer::from(2);
     if n < two {
         return two;
     }
@@ -1799,19 +1800,19 @@ pub fn nextprime(n: impl Into<BigInt>) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::prevprime;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(prevprime(10), Some(BigInt::from(7)));
-/// assert_eq!(prevprime(3), Some(BigInt::from(2)));
+/// assert_eq!(prevprime(10), Some(Integer::from(7)));
+/// assert_eq!(prevprime(3), Some(Integer::from(2)));
 /// assert_eq!(prevprime(2), None);
 /// ```
-pub fn prevprime(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn prevprime(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     if let Some(n_i64) = n.to_i64() {
-        return prevprime_i64(n_i64).map(BigInt::from);
+        return prevprime_i64(n_i64).map(Integer::from);
     }
-    // BigInt path (n > i64::MAX, so definitely > 2)
-    let two = BigInt::from(2);
+    // Integer path (n > i64::MAX, so definitely > 2)
+    let two = Integer::from(2);
     let mut candidate = if n.is_even() { &n - 1 } else { &n - 2 };
     while candidate >= two && !isprime_big_internal(&candidate) {
         candidate -= &two;
@@ -1836,25 +1837,25 @@ pub fn prevprime(n: impl Into<BigInt>) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::prime;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(prime(1), Some(BigInt::from(2)));
-/// assert_eq!(prime(100), Some(BigInt::from(541)));
-/// assert_eq!(prime(10_000), Some(BigInt::from(104_729)));
-/// assert_eq!(prime(100_000_000), Some(BigInt::from(2_038_074_743u64)));
+/// assert_eq!(prime(1), Some(Integer::from(2)));
+/// assert_eq!(prime(100), Some(Integer::from(541)));
+/// assert_eq!(prime(10_000), Some(Integer::from(104_729)));
+/// assert_eq!(prime(100_000_000), Some(Integer::from(2_038_074_743u64)));
 /// assert_eq!(prime(0), None);
 /// ```
-pub fn prime(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn prime(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     let n = n.to_u64()?;
     if n == 0 || n > MAX_PRIME_INDEX {
         return None;
     }
     if n > 10_000_000 {
-        return Some(BigInt::from(nth_prime_by_counting(n)));
+        return Some(Integer::from(nth_prime_by_counting(n)));
     }
     if n < 6 {
-        return Some(BigInt::from([2u64, 3, 5, 7, 11][n as usize - 1]));
+        return Some(Integer::from([2u64, 3, 5, 7, 11][n as usize - 1]));
     }
     let nf = n as f64;
     let bound = (nf * (nf.ln() + nf.ln().ln())).ceil() as u64 + 10;
@@ -1865,7 +1866,7 @@ pub fn prime(n: impl Into<BigInt>) -> Option<BigInt> {
         if sieve.is_prime(k) {
             count += 1;
             if count == n {
-                return Some(BigInt::from(k));
+                return Some(Integer::from(k));
             }
         }
         k += if k == 2 { 1 } else { 2 };
@@ -1928,9 +1929,9 @@ fn nth_prime_by_counting(n: u64) -> u64 {
 /// assert_eq!(primepi(1_000_000), Some(78_498));
 /// assert_eq!(primepi(-5), Some(0));
 /// ```
-pub fn primepi(n: impl Into<BigInt>) -> Option<u64> {
-    let n: BigInt = n.into();
-    if n < BigInt::from(2) {
+pub fn primepi(n: impl Into<Integer>) -> Option<u64> {
+    let n: Integer = n.into();
+    if n < 2 {
         return Some(0);
     }
     let n = n.to_u64()?;
@@ -1990,31 +1991,27 @@ fn primepi_u64(n: u64) -> u64 {
 ///
 /// ```
 /// use symplex::ntheory::primerange;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let ps: Vec<i64> = primerange(10, 30).iter().map(|p| p.try_into().unwrap()).collect();
 /// assert_eq!(ps, vec![11, 13, 17, 19, 23, 29]);
 /// assert!(primerange(5, 5).is_empty());
 /// ```
-pub fn primerange(a: impl Into<BigInt>, b: impl Into<BigInt>) -> Vec<BigInt> {
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
-    let a = if a < BigInt::from(2) {
-        BigInt::from(2)
-    } else {
-        a
-    };
+pub fn primerange(a: impl Into<Integer>, b: impl Into<Integer>) -> Vec<Integer> {
+    let a: Integer = a.into();
+    let b: Integer = b.into();
+    let a = if a < 2 { Integer::from(2) } else { a };
     if a >= b {
         return vec![];
     }
     let width = &b - &a;
     if let (Some(lo), Some(hi)) = (a.to_u64(), b.to_u64())
         && hi <= 100_000_000_000_000
-        && width <= BigInt::from(10_000_000u64)
+        && width <= 10_000_000u64
     {
         return segmented_sieve(lo, hi)
             .into_iter()
-            .map(BigInt::from)
+            .map(Integer::from)
             .collect();
     }
     let mut out = Vec::new();
@@ -2073,25 +2070,25 @@ fn segmented_sieve(lo: u64, hi: u64) -> Vec<u64> {
 ///
 /// ```
 /// use symplex::ntheory::divisors;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// assert_eq!(
 ///     divisors(12),
-///     vec![1, 2, 3, 4, 6, 12].into_iter().map(BigInt::from).collect::<Vec<_>>()
+///     vec![1, 2, 3, 4, 6, 12].into_iter().map(Integer::from).collect::<Vec<_>>()
 /// );
 /// ```
-pub fn divisors(n: impl Into<BigInt>) -> Vec<BigInt> {
-    let n: BigInt = n.into();
+pub fn divisors(n: impl Into<Integer>) -> Vec<Integer> {
+    let n: Integer = n.into();
     if n.is_zero() {
         return vec![];
     }
     // Use the unified factorint (which already dispatches to the fast path)
     let n_abs = n.abs();
     let factors = factorint(n_abs);
-    let mut divs = vec![BigInt::one()];
+    let mut divs = vec![Integer::one()];
     for (p, e) in factors {
         let current_len = divs.len();
-        let mut power = BigInt::one();
+        let mut power = Integer::one();
         for _ in 0..e {
             power *= &p;
             for j in 0..current_len {
@@ -2107,7 +2104,7 @@ pub fn divisors(n: impl Into<BigInt>) -> Vec<BigInt> {
 ///
 /// A count beyond `usize::MAX` (`|n|` with more than 64 distinct prime
 /// factors, say) saturates at `usize::MAX`; [`divisor_sigma`]`(n, 0)` is
-/// the exact count as a `BigInt`.  (Up to 0.39 the product overflowed: a
+/// the exact count as an `Integer`.  (Up to 0.39 the product overflowed: a
 /// panic in a debug build, a wrapped value in a release build — `0` for
 /// the product of the first 64 primes.)
 ///
@@ -2115,15 +2112,15 @@ pub fn divisors(n: impl Into<BigInt>) -> Vec<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::{divisor_count, divisor_sigma, primorial};
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 /// assert_eq!(divisor_count(12), 6);
 /// assert_eq!(divisor_count(1), 1);
 /// // 2⁷⁰ divisors
 /// assert_eq!(divisor_count(primorial(70)), usize::MAX);
-/// assert_eq!(divisor_sigma(primorial(70), 0), BigInt::from(1) << 70);
+/// assert_eq!(divisor_sigma(primorial(70), 0), Integer::from(1) << 70);
 /// ```
-pub fn divisor_count(n: impl Into<BigInt>) -> usize {
-    let n: BigInt = n.into();
+pub fn divisor_count(n: impl Into<Integer>) -> usize {
+    let n: Integer = n.into();
     if n.is_zero() {
         return 0;
     }
@@ -2138,12 +2135,12 @@ pub fn divisor_count(n: impl Into<BigInt>) -> usize {
 ///
 /// ```
 /// use symplex::ntheory::divisor_sum;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(divisor_sum(12), BigInt::from(28));
-/// assert_eq!(divisor_sum(1), BigInt::from(1));
+/// assert_eq!(divisor_sum(12), Integer::from(28));
+/// assert_eq!(divisor_sum(1), Integer::from(1));
 /// ```
-pub fn divisor_sum(n: impl Into<BigInt>) -> BigInt {
+pub fn divisor_sum(n: impl Into<Integer>) -> Integer {
     divisor_sigma(n, 1)
 }
 
@@ -2154,23 +2151,23 @@ pub fn divisor_sum(n: impl Into<BigInt>) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::divisor_sigma;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(divisor_sigma(12, 0), BigInt::from(6));
-/// assert_eq!(divisor_sigma(12, 1), BigInt::from(28));
-/// assert_eq!(divisor_sigma(12, 2), BigInt::from(210));  // 1+4+9+16+36+144
+/// assert_eq!(divisor_sigma(12, 0), Integer::from(6));
+/// assert_eq!(divisor_sigma(12, 1), Integer::from(28));
+/// assert_eq!(divisor_sigma(12, 2), Integer::from(210));  // 1+4+9+16+36+144
 /// ```
-pub fn divisor_sigma(n: impl Into<BigInt>, k: u32) -> BigInt {
-    let n: BigInt = n.into();
+pub fn divisor_sigma(n: impl Into<Integer>, k: u32) -> Integer {
+    let n: Integer = n.into();
     if n.is_zero() {
-        return BigInt::zero();
+        return Integer::zero();
     }
-    let mut result = BigInt::one();
+    let mut result = Integer::one();
     for (p, e) in factorint(n.abs()) {
         // Σ_{i=0}^{e} p^{ik}
         let pk = p.pow(k);
-        let mut term = BigInt::one();
-        let mut acc = BigInt::one();
+        let mut term = Integer::one();
+        let mut acc = Integer::one();
         for _ in 0..e {
             acc *= &pk;
             term += &acc;
@@ -2190,8 +2187,8 @@ pub fn divisor_sigma(n: impl Into<BigInt>, k: u32) -> BigInt {
 /// assert!(is_perfect(28));
 /// assert!(!is_perfect(12));
 /// ```
-pub fn is_perfect(n: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
+pub fn is_perfect(n: impl Into<Integer>) -> bool {
+    let n: Integer = n.into();
     n.is_positive() && divisor_sigma(n.clone(), 1) == &n * 2
 }
 
@@ -2204,8 +2201,8 @@ pub fn is_perfect(n: impl Into<BigInt>) -> bool {
 /// assert!(is_abundant(12));
 /// assert!(!is_abundant(6));
 /// ```
-pub fn is_abundant(n: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
+pub fn is_abundant(n: impl Into<Integer>) -> bool {
+    let n: Integer = n.into();
     n.is_positive() && divisor_sigma(n.clone(), 1) > &n * 2
 }
 
@@ -2218,8 +2215,8 @@ pub fn is_abundant(n: impl Into<BigInt>) -> bool {
 /// assert!(is_deficient(8));
 /// assert!(!is_deficient(12));
 /// ```
-pub fn is_deficient(n: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
+pub fn is_deficient(n: impl Into<Integer>) -> bool {
+    let n: Integer = n.into();
     n.is_positive() && divisor_sigma(n.clone(), 1) < &n * 2
 }
 
@@ -2232,20 +2229,20 @@ pub fn is_deficient(n: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::totient;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(totient(12), BigInt::from(4));
-/// assert_eq!(totient(13), BigInt::from(12));  // prime ⟹ φ(p) = p − 1
+/// assert_eq!(totient(12), Integer::from(4));
+/// assert_eq!(totient(13), Integer::from(12));  // prime ⟹ φ(p) = p − 1
 /// ```
-pub fn totient(n: impl Into<BigInt>) -> BigInt {
-    let n: BigInt = n.into();
-    if n <= BigInt::zero() {
-        return BigInt::zero();
+pub fn totient(n: impl Into<Integer>) -> Integer {
+    let n: Integer = n.into();
+    if n <= Integer::zero() {
+        return Integer::zero();
     }
     let factors = factorint(n.clone());
     let mut result = n;
     for (p, _) in factors {
-        result = &result / &p * (&p - BigInt::one());
+        result = &result / &p * (&p - Integer::one());
     }
     result
 }
@@ -2258,28 +2255,28 @@ pub fn totient(n: impl Into<BigInt>) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::carmichael_lambda;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(carmichael_lambda(1), BigInt::from(1));
-/// assert_eq!(carmichael_lambda(8), BigInt::from(2));
-/// assert_eq!(carmichael_lambda(15), BigInt::from(4));
-/// assert_eq!(carmichael_lambda(561), BigInt::from(80));  // Carmichael number
+/// assert_eq!(carmichael_lambda(1), Integer::from(1));
+/// assert_eq!(carmichael_lambda(8), Integer::from(2));
+/// assert_eq!(carmichael_lambda(15), Integer::from(4));
+/// assert_eq!(carmichael_lambda(561), Integer::from(80));  // Carmichael number
 /// ```
-pub fn carmichael_lambda(n: impl Into<BigInt>) -> BigInt {
-    let n: BigInt = n.into();
-    if n <= BigInt::zero() {
-        return BigInt::zero();
+pub fn carmichael_lambda(n: impl Into<Integer>) -> Integer {
+    let n: Integer = n.into();
+    if n <= Integer::zero() {
+        return Integer::zero();
     }
-    let mut result = BigInt::one();
+    let mut result = Integer::one();
     for (p, e) in factorint(n) {
-        let lam = if p == BigInt::from(2) {
+        let lam = if p == 2 {
             match e {
-                1 => BigInt::one(),
-                2 => BigInt::from(2),
-                _ => BigInt::one() << (e - 2) as usize,
+                1 => Integer::one(),
+                2 => Integer::from(2),
+                _ => Integer::one() << (e - 2) as usize,
             }
         } else {
-            p.pow(e - 1) * (&p - BigInt::one())
+            p.pow(e - 1) * (&p - Integer::one())
         };
         result = result.lcm(&lam);
     }
@@ -2303,9 +2300,9 @@ pub fn carmichael_lambda(n: impl Into<BigInt>) -> BigInt {
 /// assert_eq!(mobius(30), -1);  // 30 = 2·3·5 → (−1)³ = −1
 /// assert_eq!(mobius(4), 0);    // 4 = 2² → squared factor
 /// ```
-pub fn mobius(n: impl Into<BigInt>) -> i8 {
-    let n: BigInt = n.into();
-    if n <= BigInt::zero() {
+pub fn mobius(n: impl Into<Integer>) -> i8 {
+    let n: Integer = n.into();
+    if n <= Integer::zero() {
         return 0;
     }
     let factors = factorint(n);
@@ -2329,15 +2326,15 @@ pub fn mobius(n: impl Into<BigInt>) -> i8 {
 ///
 /// ```
 /// use symplex::ntheory::perfect_power;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(perfect_power(64), Some((BigInt::from(2), 6)));
-/// assert_eq!(perfect_power(36), Some((BigInt::from(6), 2)));
-/// assert_eq!(perfect_power(-27), Some((BigInt::from(-3), 3)));
+/// assert_eq!(perfect_power(64), Some((Integer::from(2), 6)));
+/// assert_eq!(perfect_power(36), Some((Integer::from(6), 2)));
+/// assert_eq!(perfect_power(-27), Some((Integer::from(-3), 3)));
 /// assert_eq!(perfect_power(10), None);
 /// ```
-pub fn perfect_power(n: impl Into<BigInt>) -> Option<(BigInt, u32)> {
-    let n: BigInt = n.into();
+pub fn perfect_power(n: impl Into<Integer>) -> Option<(Integer, u32)> {
+    let n: Integer = n.into();
     perfect_power_big(&n)
 }
 
@@ -2350,7 +2347,7 @@ pub fn perfect_power(n: impl Into<BigInt>) -> Option<(BigInt, u32)> {
 /// assert!(is_perfect_power(1024));
 /// assert!(!is_perfect_power(1000_i64 + 1));
 /// ```
-pub fn is_perfect_power(n: impl Into<BigInt>) -> bool {
+pub fn is_perfect_power(n: impl Into<Integer>) -> bool {
     perfect_power(n).is_some()
 }
 
@@ -2389,8 +2386,8 @@ const MERSENNE_VERIFIED_BELOW: u64 = 65_000_000;
 /// assert!(!is_mersenne_prime(11));  // 2047 = 23 · 89
 /// assert!(!is_mersenne_prime(4));
 /// ```
-pub fn is_mersenne_prime(p: impl Into<BigInt>) -> bool {
-    let p: BigInt = p.into();
+pub fn is_mersenne_prime(p: impl Into<Integer>) -> bool {
+    let p: Integer = p.into();
     let Some(p) = p.to_u64() else {
         return false;
     };
@@ -2400,10 +2397,10 @@ pub fn is_mersenne_prime(p: impl Into<BigInt>) -> bool {
     if p < MERSENNE_VERIFIED_BELOW || !isprime_u64(p) {
         return false;
     }
-    let m = (BigInt::one() << p as usize) - BigInt::one();
-    let mut s = BigInt::from(4);
+    let m = (Integer::one() << p as usize) - Integer::one();
+    let mut s = Integer::from(4);
     for _ in 0..(p - 2) {
-        s = (&s * &s - BigInt::from(2)) % &m;
+        s = (&s * &s - Integer::from(2)) % &m;
     }
     s.is_zero()
 }
@@ -2421,15 +2418,15 @@ pub fn is_mersenne_prime(p: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::mod_inverse;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(mod_inverse(3, 7), Some(BigInt::from(5)));  // 3·5 = 15 ≡ 1 (mod 7)
+/// assert_eq!(mod_inverse(3, 7), Some(Integer::from(5)));  // 3·5 = 15 ≡ 1 (mod 7)
 /// assert_eq!(mod_inverse(2, 4), None);                   // gcd(2,4) = 2 ≠ 1
 /// ```
-pub fn mod_inverse(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt> {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
-    if n <= BigInt::one() {
+pub fn mod_inverse(a: impl Into<Integer>, n: impl Into<Integer>) -> Option<Integer> {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
+    if n <= Integer::one() {
         return None;
     }
     let (g, x, _) = extended_gcd_big(&a, &n);
@@ -2439,7 +2436,7 @@ pub fn mod_inverse(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
     Some(x.mod_floor(&n))
 }
 
-/// Chinese Remainder Theorem (BigInt version).
+/// Chinese Remainder Theorem (Integer version).
 ///
 /// Given a system of congruences `x ≡ remainders[i] (mod moduli[i])`,
 /// returns the unique solution modulo the LCM of the moduli, or `None`
@@ -2449,13 +2446,13 @@ pub fn mod_inverse(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
 ///
 /// ```
 /// use symplex::ntheory::crt;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let r: Vec<BigInt> = vec![2.into(), 3.into(), 2.into()];
-/// let m: Vec<BigInt> = vec![3.into(), 5.into(), 7.into()];
-/// assert_eq!(crt(&r, &m), Some(BigInt::from(23)));
+/// let r: Vec<Integer> = vec![2.into(), 3.into(), 2.into()];
+/// let m: Vec<Integer> = vec![3.into(), 5.into(), 7.into()];
+/// assert_eq!(crt(&r, &m), Some(Integer::from(23)));
 /// ```
-pub fn crt(remainders: &[BigInt], moduli: &[BigInt]) -> Option<BigInt> {
+pub fn crt(remainders: &[Integer], moduli: &[Integer]) -> Option<Integer> {
     if remainders.len() != moduli.len() || remainders.is_empty() {
         return None;
     }
@@ -2487,12 +2484,12 @@ pub fn crt(remainders: &[BigInt], moduli: &[BigInt]) -> Option<BigInt> {
 /// assert_eq!(crt_i64(&[2, 3, 2], &[3, 5, 7]), Some(23));
 /// ```
 pub fn crt_i64(remainders: &[i64], moduli: &[i64]) -> Option<i64> {
-    // Delegate to the arbitrary-precision BigInt implementation, which is
+    // Delegate to the arbitrary-precision Integer implementation, which is
     // proven correct for all input sizes.  The i64 wrapper only converts
     // at the boundaries — no native-width intermediate arithmetic that
     // could overflow.
-    let r: Vec<BigInt> = remainders.iter().map(|&r| BigInt::from(r)).collect();
-    let m: Vec<BigInt> = moduli.iter().map(|&m| BigInt::from(m)).collect();
+    let r: Vec<Integer> = remainders.iter().map(|&r| Integer::from(r)).collect();
+    let m: Vec<Integer> = moduli.iter().map(|&m| Integer::from(m)).collect();
     crt(&r, &m).and_then(|x| (&x).try_into().ok())
 }
 
@@ -2502,37 +2499,37 @@ pub fn crt_i64(remainders: &[i64], moduli: &[i64]) -> Option<i64> {
 ///
 /// ```
 /// use symplex::ntheory::gcd;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(gcd(12, 8), BigInt::from(4));
-/// assert_eq!(gcd(0, 5), BigInt::from(5));
+/// assert_eq!(gcd(12, 8), Integer::from(4));
+/// assert_eq!(gcd(0, 5), Integer::from(5));
 /// ```
-pub fn gcd(a: impl Into<BigInt>, b: impl Into<BigInt>) -> BigInt {
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
-    num_integer::Integer::gcd(&a, &b)
+pub fn gcd(a: impl Into<Integer>, b: impl Into<Integer>) -> Integer {
+    let a: Integer = a.into();
+    let b: Integer = b.into();
+    a.gcd(&b)
 }
 
 /// Extended GCD: [`ExtendedGcd`]` { gcd, x, y }` with
 /// `a·x + b·y = gcd = gcd(a, b) ≥ 0`.
 ///
-/// This is [`num_integer::Integer::extended_gcd`] on `BigInt` — the same
+/// This is [`num_integer::Integer::extended_gcd`] on `Integer` — the same
 /// iterative Euclidean algorithm and sign normalisation the crate always
-/// used — behind the `impl Into<BigInt>` convenience of this module.
+/// used — behind the `impl Into<Integer>` convenience of this module.
 ///
 /// # Examples
 ///
 /// ```
 /// use symplex::ntheory::gcdex;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let g = gcdex(240, 46);
-/// assert_eq!(g.gcd, BigInt::from(2));
-/// assert_eq!(BigInt::from(240) * &g.x + BigInt::from(46) * &g.y, g.gcd);
+/// assert_eq!(g.gcd, Integer::from(2));
+/// assert_eq!(Integer::from(240) * &g.x + Integer::from(46) * &g.y, g.gcd);
 /// ```
-pub fn gcdex(a: impl Into<BigInt>, b: impl Into<BigInt>) -> ExtendedGcd<BigInt> {
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
+pub fn gcdex(a: impl Into<Integer>, b: impl Into<Integer>) -> ExtendedGcd<Integer> {
+    let a: Integer = a.into();
+    let b: Integer = b.into();
     Integer::extended_gcd(&a, &b)
 }
 
@@ -2542,15 +2539,15 @@ pub fn gcdex(a: impl Into<BigInt>, b: impl Into<BigInt>) -> ExtendedGcd<BigInt> 
 ///
 /// ```
 /// use symplex::ntheory::lcm;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(lcm(4, 6), BigInt::from(12));
-/// assert_eq!(lcm(0, 5), BigInt::from(0));
+/// assert_eq!(lcm(4, 6), Integer::from(12));
+/// assert_eq!(lcm(0, 5), Integer::from(0));
 /// ```
-pub fn lcm(a: impl Into<BigInt>, b: impl Into<BigInt>) -> BigInt {
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
-    num_integer::Integer::lcm(&a, &b)
+pub fn lcm(a: impl Into<Integer>, b: impl Into<Integer>) -> Integer {
+    let a: Integer = a.into();
+    let b: Integer = b.into();
+    a.lcm(&b)
 }
 
 /// Returns `true` if `a` and `b` are coprime (gcd = 1).
@@ -2562,7 +2559,7 @@ pub fn lcm(a: impl Into<BigInt>, b: impl Into<BigInt>) -> BigInt {
 /// assert!(is_coprime(8, 15));
 /// assert!(!is_coprime(8, 12));
 /// ```
-pub fn is_coprime(a: impl Into<BigInt>, b: impl Into<BigInt>) -> bool {
+pub fn is_coprime(a: impl Into<Integer>, b: impl Into<Integer>) -> bool {
     gcd(a, b).is_one()
 }
 
@@ -2584,33 +2581,33 @@ pub fn is_coprime(a: impl Into<BigInt>, b: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::mod_pow;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(mod_pow(2, 10, 1000), BigInt::from(24));  // 1024 mod 1000
-/// assert_eq!(mod_pow(3, 4, 17), BigInt::from(13));     // 81 mod 17
-/// assert_eq!(mod_pow(2, -1, 7), BigInt::from(4));      // 2·4 = 8 ≡ 1 (mod 7)
-/// assert_eq!(mod_pow(3, -2, 7), BigInt::from(4));      // (3⁻¹)² = 5² = 25 ≡ 4
-/// assert_eq!(mod_pow(2, -1, 4), BigInt::from(0));      // 2 has no inverse modulo 4
+/// assert_eq!(mod_pow(2, 10, 1000), Integer::from(24));  // 1024 mod 1000
+/// assert_eq!(mod_pow(3, 4, 17), Integer::from(13));     // 81 mod 17
+/// assert_eq!(mod_pow(2, -1, 7), Integer::from(4));      // 2·4 = 8 ≡ 1 (mod 7)
+/// assert_eq!(mod_pow(3, -2, 7), Integer::from(4));      // (3⁻¹)² = 5² = 25 ≡ 4
+/// assert_eq!(mod_pow(2, -1, 4), Integer::from(0));      // 2 has no inverse modulo 4
 /// ```
 pub fn mod_pow(
-    base: impl Into<BigInt>,
-    exp: impl Into<BigInt>,
-    modulus: impl Into<BigInt>,
-) -> BigInt {
-    let base: BigInt = base.into();
-    let exp: BigInt = exp.into();
-    let modulus: BigInt = modulus.into();
-    if modulus <= BigInt::zero() {
-        return BigInt::zero();
+    base: impl Into<Integer>,
+    exp: impl Into<Integer>,
+    modulus: impl Into<Integer>,
+) -> Integer {
+    let base: Integer = base.into();
+    let exp: Integer = exp.into();
+    let modulus: Integer = modulus.into();
+    if modulus <= Integer::zero() {
+        return Integer::zero();
     }
     if exp.is_negative() {
         // Modulo 1 every residue is 0 (and `mod_inverse` has no modulus 1).
         if modulus.is_one() {
-            return BigInt::zero();
+            return Integer::zero();
         }
         return match mod_inverse(base, modulus.clone()) {
             Some(inverse) => inverse.modpow(&(-exp), &modulus),
-            None => BigInt::zero(),
+            None => Integer::zero(),
         };
     }
     let base_mod = base.mod_floor(&modulus);
@@ -2628,8 +2625,8 @@ pub fn mod_pow(
 /// assert!(is_square(144));
 /// assert!(!is_square(145));
 /// ```
-pub fn is_square(n: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
+pub fn is_square(n: impl Into<Integer>) -> bool {
+    let n: Integer = n.into();
     is_square_big(&n)
 }
 
@@ -2641,22 +2638,22 @@ pub fn is_square(n: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::isqrt;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(isqrt(0), Some(BigInt::from(0)));
-/// assert_eq!(isqrt(9), Some(BigInt::from(3)));
-/// assert_eq!(isqrt(10), Some(BigInt::from(3)));
+/// assert_eq!(isqrt(0), Some(Integer::from(0)));
+/// assert_eq!(isqrt(9), Some(Integer::from(3)));
+/// assert_eq!(isqrt(10), Some(Integer::from(3)));
 /// assert_eq!(isqrt(-1i64), None);
 /// ```
-pub fn isqrt(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn isqrt(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     isqrt_dispatch(&n)
 }
 
 /// Internal dispatch for isqrt.
-fn isqrt_dispatch(n: &BigInt) -> Option<BigInt> {
+fn isqrt_dispatch(n: &Integer) -> Option<Integer> {
     if let Some(n_i64) = n.to_i64() {
-        return isqrt_i64(n_i64).map(BigInt::from);
+        return isqrt_i64(n_i64).map(Integer::from);
     }
     isqrt_big(n)
 }
@@ -2672,15 +2669,15 @@ fn isqrt_dispatch(n: &BigInt) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::iroot;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(iroot(1000, 3), Some(BigInt::from(10)));
-/// assert_eq!(iroot(1001, 3), Some(BigInt::from(10)));
-/// assert_eq!(iroot(-8, 3), Some(BigInt::from(-2)));
+/// assert_eq!(iroot(1000, 3), Some(Integer::from(10)));
+/// assert_eq!(iroot(1001, 3), Some(Integer::from(10)));
+/// assert_eq!(iroot(-8, 3), Some(Integer::from(-2)));
 /// assert_eq!(iroot(-8, 2), None);
 /// ```
-pub fn iroot(n: impl Into<BigInt>, k: u32) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn iroot(n: impl Into<Integer>, k: u32) -> Option<Integer> {
+    let n: Integer = n.into();
     if k == 0 {
         return None;
     }
@@ -2688,15 +2685,15 @@ pub fn iroot(n: impl Into<BigInt>, k: u32) -> Option<BigInt> {
         if k.is_multiple_of(2) {
             return None;
         }
-        let r = n.abs().nth_root(k);
+        let r = n.abs().trunc_root(k);
         // Largest r' with r'^k ≤ n (n negative): −r if r^k == |n|, else −(r+1).
         return if r.pow(k) == n.abs() {
             Some(-r)
         } else {
-            Some(-(r + BigInt::one()))
+            Some(-(r + Integer::one()))
         };
     }
-    Some(n.nth_root(k))
+    Some(n.trunc_root(k))
 }
 
 /// Returns all primes up to (and including) `limit` using the Sieve of
@@ -2780,10 +2777,10 @@ fn list_too_long(operation: &'static str, what: &str, n: &dyn std::fmt::Display)
 /// assert!(legendre_symbol(2, 9).is_err()); // 9 is not prime
 /// assert!(legendre_symbol(1, 2).is_err()); // 2 is not odd
 /// ```
-pub fn legendre_symbol(a: impl Into<BigInt>, p: impl Into<BigInt>) -> Result<i8, SymplexError> {
-    let a: BigInt = a.into();
-    let p: BigInt = p.into();
-    if p <= BigInt::from(2) || !isprime_big_internal(&p) {
+pub fn legendre_symbol(a: impl Into<Integer>, p: impl Into<Integer>) -> Result<i8, SymplexError> {
+    let a: Integer = a.into();
+    let p: Integer = p.into();
+    if p <= 2 || !isprime_big_internal(&p) {
         return Err(SymplexError::invalid_argument(
             "legendre_symbol",
             format!("modulus {p} must be an odd prime"),
@@ -2811,9 +2808,9 @@ pub fn legendre_symbol(a: impl Into<BigInt>, p: impl Into<BigInt>) -> Result<i8,
 /// assert_eq!(jacobi_symbol(6, 15).unwrap(), 0);
 /// assert!(jacobi_symbol(3, 8).is_err());
 /// ```
-pub fn jacobi_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Result<i8, SymplexError> {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
+pub fn jacobi_symbol(a: impl Into<Integer>, n: impl Into<Integer>) -> Result<i8, SymplexError> {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
     if !n.is_positive() || n.is_even() {
         return Err(SymplexError::invalid_argument(
             "jacobi_symbol",
@@ -2839,9 +2836,9 @@ pub fn jacobi_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Result<i8, S
 /// assert_eq!(kronecker_symbol(-5, -1), -1);
 /// assert_eq!(kronecker_symbol(1001, 9907), -1);
 /// ```
-pub fn kronecker_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> i8 {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
+pub fn kronecker_symbol(a: impl Into<Integer>, n: impl Into<Integer>) -> i8 {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
     if n.is_zero() {
         return i8::from(a.abs().is_one());
     }
@@ -2863,7 +2860,7 @@ pub fn kronecker_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> i8 {
         if a.is_even() {
             return 0;
         }
-        let r = a.mod_floor(&BigInt::from(8)).to_u32().unwrap_or(0);
+        let r = a.mod_floor(&Integer::from(8)).to_u32().unwrap_or(0);
         let k2: i8 = if r == 1 || r == 7 { 1 } else { -1 };
         if twos % 2 == 1 {
             result *= k2;
@@ -2887,10 +2884,10 @@ pub fn kronecker_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> i8 {
 /// assert!(!is_quad_residue(2, 15));  // Jacobi symbol is 1, but no root exists
 /// assert!(is_quad_residue(4, 15));
 /// ```
-pub fn is_quad_residue(a: impl Into<BigInt>, n: impl Into<BigInt>) -> bool {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
-    if n < BigInt::one() {
+pub fn is_quad_residue(a: impl Into<Integer>, n: impl Into<Integer>) -> bool {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
+    if n < Integer::one() {
         return false;
     }
     if n.is_one() {
@@ -2908,21 +2905,21 @@ pub fn is_quad_residue(a: impl Into<BigInt>, n: impl Into<BigInt>) -> bool {
 }
 
 /// Tonelli–Shanks: a square root of `a` modulo an odd prime `p` (or `p = 2`).
-fn sqrt_mod_prime(a: &BigInt, p: &BigInt) -> Option<BigInt> {
+fn sqrt_mod_prime(a: &Integer, p: &Integer) -> Option<Integer> {
     let a = a.mod_floor(p);
     if a.is_zero() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
-    if *p == BigInt::from(2) {
+    if *p == 2 {
         return Some(a);
     }
     if jacobi_big(&a, p) != 1 {
         return None;
     }
-    let one = BigInt::one();
-    let two = BigInt::from(2);
+    let one = Integer::one();
+    let two = Integer::from(2);
     // p ≡ 3 (mod 4): direct formula.
-    if p.mod_floor(&BigInt::from(4)) == BigInt::from(3) {
+    if p.mod_floor(&Integer::from(4)) == 3 {
         let r = a.modpow(&((p + &one) / 4), p);
         return Some(r);
     }
@@ -2980,22 +2977,22 @@ fn sqrt_mod_prime(a: &BigInt, p: &BigInt) -> Option<BigInt> {
 /// the count passed `u64`, and `nthroot_mod(0, 5, 2³⁷, false)` hung.
 #[derive(Clone, Debug)]
 struct ResidueClass {
-    residue: BigInt,
-    modulus: BigInt,
+    residue: Integer,
+    modulus: Integer,
 }
 
 /// Every solution modulo `pᵏ` of a congruence, as disjoint residue classes.
 #[derive(Clone, Debug)]
 struct PrimePowerRoots {
     /// `pᵏ`.
-    pk: BigInt,
+    pk: Integer,
     /// Disjoint classes, each with a modulus dividing `pk`.
     classes: Vec<ResidueClass>,
 }
 
 impl PrimePowerRoots {
     /// The number of solutions modulo `pk`.
-    fn count(&self) -> BigInt {
+    fn count(&self) -> Integer {
         self.classes.iter().map(|c| &self.pk / &c.modulus).sum()
     }
 }
@@ -3012,13 +3009,13 @@ const MAX_CLASS_COMBINATIONS: u64 = 1 << 20;
 /// The smallest solution, if any, or a refusal ([`smallest_root`]).
 enum SmallestRoot {
     NoRoot,
-    Root(BigInt),
+    Root(Integer),
     Refused,
 }
 
 /// `x ≡ r₁ (mod m₁)`, `x ≡ r₂ (mod m₂)` for coprime moduli: the class of `x`
 /// modulo `m₁·m₂`, given `inv = m₁⁻¹ mod m₂`.
-fn crt_coprime(a: &ResidueClass, b: &ResidueClass, inv: &BigInt) -> ResidueClass {
+fn crt_coprime(a: &ResidueClass, b: &ResidueClass, inv: &Integer) -> ResidueClass {
     let modulus = &a.modulus * &b.modulus;
     // x = r₁ + m₁·t with t ≡ (r₂ − r₁)·m₁⁻¹ (mod m₂).
     let t = ((&b.residue - &a.residue) * inv).mod_floor(&b.modulus);
@@ -3032,20 +3029,20 @@ fn crt_coprime(a: &ResidueClass, b: &ResidueClass, inv: &BigInt) -> ResidueClass
 /// caller bounds their number).
 fn combine_classes(parts: &[PrimePowerRoots]) -> Vec<ResidueClass> {
     let mut acc = vec![ResidueClass {
-        residue: BigInt::zero(),
-        modulus: BigInt::one(),
+        residue: Integer::zero(),
+        modulus: Integer::one(),
     }];
     for part in parts {
         let mut next = Vec::with_capacity(acc.len().saturating_mul(part.classes.len()));
         // Class moduli repeat: one inverse per pair of moduli met in a row.
-        let mut cached: Option<(BigInt, BigInt, BigInt)> = None;
+        let mut cached: Option<(Integer, Integer, Integer)> = None;
         for a in &acc {
             for c in &part.classes {
                 let inv = match &cached {
                     Some((ma, mc, inv)) if *ma == a.modulus && *mc == c.modulus => inv.clone(),
                     _ => {
                         let inv = if c.modulus.is_one() {
-                            BigInt::zero()
+                            Integer::zero()
                         } else {
                             mod_inverse(a.modulus.clone(), c.modulus.clone()).unwrap_or_default()
                         };
@@ -3062,20 +3059,20 @@ fn combine_classes(parts: &[PrimePowerRoots]) -> Vec<ResidueClass> {
 }
 
 /// The number of solutions modulo `∏ pk`.
-fn roots_count(parts: &[PrimePowerRoots]) -> BigInt {
+fn roots_count(parts: &[PrimePowerRoots]) -> Integer {
     parts.iter().map(PrimePowerRoots::count).product()
 }
 
 /// Every solution modulo `∏ pk`, sorted, or `None` when there are more than
 /// [`MAX_LISTED_ROOTS`].
-fn list_roots(parts: &[PrimePowerRoots]) -> Option<Vec<BigInt>> {
+fn list_roots(parts: &[PrimePowerRoots]) -> Option<Vec<Integer>> {
     let total = roots_count(parts);
     let len = crate::base::cast::bounded_len(&total, MAX_LISTED_ROOTS)?;
     if len == 0 {
         // Some part is empty; the others' combinations are never formed.
         return Some(vec![]);
     }
-    let n: BigInt = parts.iter().map(|p| &p.pk).product();
+    let n: Integer = parts.iter().map(|p| &p.pk).product();
     let mut out = Vec::with_capacity(len);
     for class in combine_classes(parts) {
         let reps = (&n / &class.modulus).to_u64()?;
@@ -3104,10 +3101,10 @@ fn smallest_root(parts: &[PrimePowerRoots]) -> SmallestRoot {
     if parts.iter().any(|p| p.classes.is_empty()) {
         return SmallestRoot::NoRoot;
     }
-    let limit = BigInt::from(MAX_CLASS_COMBINATIONS);
-    let combinations: BigInt = parts
+    let limit = Integer::from(MAX_CLASS_COMBINATIONS);
+    let combinations: Integer = parts
         .iter()
-        .map(|p| BigInt::from(p.classes.len()))
+        .map(|p| Integer::from(p.classes.len()))
         .product();
     if combinations <= limit {
         return match combine_classes(parts).into_iter().map(|c| c.residue).min() {
@@ -3125,8 +3122,8 @@ fn smallest_root(parts: &[PrimePowerRoots]) -> SmallestRoot {
         moduli.push(m.clone());
     }
     // Split where the larger half has the fewest combinations.
-    let count = |ps: &[PrimePowerRoots]| -> BigInt {
-        ps.iter().map(|p| BigInt::from(p.classes.len())).product()
+    let count = |ps: &[PrimePowerRoots]| -> Integer {
+        ps.iter().map(|p| Integer::from(p.classes.len())).product()
     };
     let Some(split) = (0..=parts.len()).min_by_key(|&i| count(&parts[..i]).max(count(&parts[i..])))
     else {
@@ -3136,18 +3133,18 @@ fn smallest_root(parts: &[PrimePowerRoots]) -> SmallestRoot {
     if count(lo) > limit || count(hi) > limit {
         return SmallestRoot::Refused;
     }
-    let m_lo: BigInt = moduli[..split].iter().product();
-    let m_hi: BigInt = moduli[split..].iter().product();
+    let m_lo: Integer = moduli[..split].iter().product();
+    let m_hi: Integer = moduli[split..].iter().product();
     let m = &m_lo * &m_hi;
     // e_lo ≡ 1 (mod m_lo), ≡ 0 (mod m_hi); e_hi the other way round.
-    let idem = |a: &BigInt, b: &BigInt| -> BigInt {
+    let idem = |a: &Integer, b: &Integer| -> Integer {
         if a.is_one() {
-            return BigInt::zero();
+            return Integer::zero();
         }
         b * mod_inverse(b.clone(), a.clone()).unwrap_or_default()
     };
     let (e_lo, e_hi) = (idem(&m_lo, &m_hi), idem(&m_hi, &m_lo));
-    let mut side_hi: Vec<BigInt> = combine_classes(hi)
+    let mut side_hi: Vec<Integer> = combine_classes(hi)
         .into_iter()
         .map(|c| (c.residue * &e_hi).mod_floor(&m))
         .collect();
@@ -3155,7 +3152,7 @@ fn smallest_root(parts: &[PrimePowerRoots]) -> SmallestRoot {
     let Some(hi_min) = side_hi.first().cloned() else {
         return SmallestRoot::NoRoot;
     };
-    let mut best: Option<BigInt> = None;
+    let mut best: Option<Integer> = None;
     for c in combine_classes(lo) {
         let a = (c.residue * &e_lo).mod_floor(&m);
         // The least b with a + b ≥ m wraps around below a; otherwise a + min b.
@@ -3176,7 +3173,7 @@ fn smallest_root(parts: &[PrimePowerRoots]) -> SmallestRoot {
 }
 
 /// `(t, b)` with `a = pᵗ·b`, `p ∤ b`, for `a ≠ 0`.
-fn split_valuation(a: &BigInt, p: &BigInt) -> (u32, BigInt) {
+fn split_valuation(a: &Integer, p: &Integer) -> (u32, Integer) {
     let mut t = 0u32;
     let mut b = a.clone();
     loop {
@@ -3190,26 +3187,26 @@ fn split_valuation(a: &BigInt, p: &BigInt) -> (u32, BigInt) {
 }
 
 /// The square roots of a unit `b` modulo `pᵐ` (`m ≥ 1`), sorted.
-fn unit_square_roots(b: &BigInt, p: &BigInt, m: u32) -> Vec<BigInt> {
+fn unit_square_roots(b: &Integer, p: &Integer, m: u32) -> Vec<Integer> {
     let pm = p.pow(m);
-    if *p == BigInt::from(2) {
+    if *p == 2 {
         let b = b.mod_floor(&pm);
         return match m {
-            1 => vec![BigInt::one()],
-            2 if (&b % 4u32).is_one() => vec![BigInt::one(), BigInt::from(3)],
+            1 => vec![Integer::one()],
+            2 if (&b % 4u32).is_one() => vec![Integer::one(), Integer::from(3)],
             2 => vec![],
             _ if !(&b % 8u32).is_one() => vec![],
             _ => {
                 // Lift the root 1 modulo 8: if r² ≢ b modulo 2^{j+1}, then
                 // r + 2^{j−1} works.  The four roots are ±r and ±r + 2^{m−1}.
-                let mut r = BigInt::one();
+                let mut r = Integer::one();
                 for j in 3..m {
-                    let next = BigInt::one() << (j + 1) as usize;
+                    let next = Integer::one() << (j + 1) as usize;
                     if !(&r * &r - &b).mod_floor(&next).is_zero() {
-                        r += BigInt::one() << (j - 1) as usize;
+                        r += Integer::one() << (j - 1) as usize;
                     }
                 }
-                let half = BigInt::one() << (m - 1) as usize;
+                let half = Integer::one() << (m - 1) as usize;
                 let mut roots = vec![
                     r.mod_floor(&pm),
                     (-&r).mod_floor(&pm),
@@ -3230,7 +3227,7 @@ fn unit_square_roots(b: &BigInt, p: &BigInt, m: u32) -> Vec<BigInt> {
     for _ in 1..m {
         let next = &modulus * p;
         // r ← r − (r² − b)·(2r)⁻¹  (mod next)
-        let two_r = (BigInt::from(2) * &r).mod_floor(&next);
+        let two_r = (Integer::from(2) * &r).mod_floor(&next);
         let (_, inv, _) = extended_gcd_big(&two_r, &next);
         let corr = ((&r * &r - b) * inv).mod_floor(&next);
         r = (&r - corr).mod_floor(&next);
@@ -3247,7 +3244,7 @@ fn unit_square_roots(b: &BigInt, p: &BigInt, m: u32) -> Vec<BigInt> {
 /// `a ≡ 0`: `x ≡ 0 (mod p^⌈k/2⌉)`.  Otherwise `a = pᵗ·b` with `p ∤ b`, `t`
 /// must be even, and `x = p^{t/2}·y` with `y² ≡ b (mod p^{k−t})`: each such
 /// unit root `y` gives the class `p^{t/2}·y (mod p^{k−t/2})`.
-fn sqrt_prime_power_classes(a: &BigInt, p: &BigInt, k: u32) -> PrimePowerRoots {
+fn sqrt_prime_power_classes(a: &Integer, p: &Integer, k: u32) -> PrimePowerRoots {
     let pk = p.pow(k);
     let a = a.mod_floor(&pk);
     if a.is_zero() {
@@ -3255,7 +3252,7 @@ fn sqrt_prime_power_classes(a: &BigInt, p: &BigInt, k: u32) -> PrimePowerRoots {
         return PrimePowerRoots {
             pk,
             classes: vec![ResidueClass {
-                residue: BigInt::zero(),
+                residue: Integer::zero(),
                 modulus,
             }],
         };
@@ -3280,7 +3277,7 @@ fn sqrt_prime_power_classes(a: &BigInt, p: &BigInt, k: u32) -> PrimePowerRoots {
 }
 
 /// The solutions of `x² ≡ a (mod n)`, `n ≥ 2`, per prime power of `n`.
-fn sqrt_mod_parts(a: &BigInt, n: &BigInt) -> Vec<PrimePowerRoots> {
+fn sqrt_mod_parts(a: &Integer, n: &Integer) -> Vec<PrimePowerRoots> {
     factorint(n.clone())
         .into_iter()
         .map(|(p, k)| sqrt_prime_power_classes(a, &p, k))
@@ -3310,15 +3307,15 @@ fn sqrt_mod_parts(a: &BigInt, n: &BigInt) -> Vec<PrimePowerRoots> {
 ///
 /// ```
 /// use symplex::ntheory::sqrt_mod_all;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: i64| BigInt::from(v);
+/// let b = |v: i64| Integer::from(v);
 /// assert_eq!(sqrt_mod_all(4, 15), vec![b(2), b(7), b(8), b(13)]);
 /// assert_eq!(sqrt_mod_all(2, 7), vec![b(3), b(4)]);
 /// assert!(sqrt_mod_all(3, 7).is_empty());
 /// assert_eq!(sqrt_mod_all(1, 8), vec![b(1), b(3), b(5), b(7)]);
 /// ```
-pub fn sqrt_mod_all(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Vec<BigInt> {
+pub fn sqrt_mod_all(a: impl Into<Integer>, n: impl Into<Integer>) -> Vec<Integer> {
     try_sqrt_mod_all(a, n).unwrap_or_default()
 }
 
@@ -3335,24 +3332,24 @@ pub fn sqrt_mod_all(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Vec<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::try_sqrt_mod_all;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: i64| BigInt::from(v);
+/// let b = |v: i64| Integer::from(v);
 /// assert_eq!(try_sqrt_mod_all(0, 16).unwrap(), vec![b(0), b(4), b(8), b(12)]);
 /// assert!(try_sqrt_mod_all(3, 7).unwrap().is_empty());
-/// assert!(try_sqrt_mod_all(0, BigInt::from(1) << 100).is_err()); // 2⁵⁰ roots
+/// assert!(try_sqrt_mod_all(0, Integer::from(1) << 100).is_err()); // 2⁵⁰ roots
 /// ```
 pub fn try_sqrt_mod_all(
-    a: impl Into<BigInt>,
-    n: impl Into<BigInt>,
-) -> Result<Vec<BigInt>, SymplexError> {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
-    if n < BigInt::one() {
+    a: impl Into<Integer>,
+    n: impl Into<Integer>,
+) -> Result<Vec<Integer>, SymplexError> {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
+    if n < Integer::one() {
         return Ok(vec![]);
     }
     if n.is_one() {
-        return Ok(vec![BigInt::zero()]);
+        return Ok(vec![Integer::zero()]);
     }
     let parts = sqrt_mod_parts(&a, &n);
     list_roots(&parts).ok_or_else(|| too_many_roots("sqrt_mod_all", &parts))
@@ -3387,26 +3384,26 @@ fn too_many_roots(operation: &'static str, parts: &[PrimePowerRoots]) -> Symplex
 ///
 /// ```
 /// use symplex::ntheory::sqrt_mod;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(sqrt_mod(2, 7), Some(BigInt::from(3)));      // 3² = 9 ≡ 2
+/// assert_eq!(sqrt_mod(2, 7), Some(Integer::from(3)));      // 3² = 9 ≡ 2
 /// assert_eq!(sqrt_mod(3, 7), None);
-/// assert_eq!(sqrt_mod(10, 13), Some(BigInt::from(6)));    // 6² = 36 ≡ 10
-/// assert_eq!(sqrt_mod(4, 15), Some(BigInt::from(2)));
+/// assert_eq!(sqrt_mod(10, 13), Some(Integer::from(6)));    // 6² = 36 ≡ 10
+/// assert_eq!(sqrt_mod(4, 15), Some(Integer::from(2)));
 /// // 2⁵⁰ roots, none listed
-/// assert_eq!(sqrt_mod(0, BigInt::from(1) << 100), Some(BigInt::from(0)));
+/// assert_eq!(sqrt_mod(0, Integer::from(1) << 100), Some(Integer::from(0)));
 /// // 2⁴⁴ candidate combinations modulo the odd primes below 200
-/// let n: BigInt = (3..200u32).filter(|&p| (2..p).all(|d| p % d != 0)).map(BigInt::from).product();
-/// assert_eq!(sqrt_mod(49, n), Some(BigInt::from(7)));
+/// let n: Integer = (3..200u32).filter(|&p| (2..p).all(|d| p % d != 0)).map(Integer::from).product();
+/// assert_eq!(sqrt_mod(49, n), Some(Integer::from(7)));
 /// ```
-pub fn sqrt_mod(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt> {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
-    if n < BigInt::one() {
+pub fn sqrt_mod(a: impl Into<Integer>, n: impl Into<Integer>) -> Option<Integer> {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
+    if n < Integer::one() {
         return None;
     }
     if n.is_one() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if n.is_odd() && isprime_big_internal(&n) {
         let r = sqrt_mod_prime(&a, &n)?;
@@ -3419,8 +3416,8 @@ pub fn sqrt_mod(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt> {
         SmallestRoot::Refused => {
             // x² mod n by (x + 1)² = x² + 2x + 1.
             let target = a.mod_floor(&n);
-            let mut square = BigInt::zero();
-            let mut x = BigInt::zero();
+            let mut square = Integer::zero();
+            let mut x = Integer::zero();
             for _ in 0..TRIAL_ROOT_STEPS {
                 if square == target {
                     return Some(x);
@@ -3449,20 +3446,20 @@ const TRIAL_ROOT_STEPS: u64 = 1 << 20;
 ///
 /// ```
 /// use symplex::ntheory::n_order;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(n_order(2, 7), Some(BigInt::from(3)));   // 2³ = 8 ≡ 1
-/// assert_eq!(n_order(3, 7), Some(BigInt::from(6)));   // 3 is a primitive root
+/// assert_eq!(n_order(2, 7), Some(Integer::from(3)));   // 2³ = 8 ≡ 1
+/// assert_eq!(n_order(3, 7), Some(Integer::from(6)));   // 3 is a primitive root
 /// assert_eq!(n_order(2, 8), None);                    // not coprime
 /// ```
-pub fn n_order(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt> {
-    let a: BigInt = a.into();
-    let n: BigInt = n.into();
-    if n < BigInt::one() {
+pub fn n_order(a: impl Into<Integer>, n: impl Into<Integer>) -> Option<Integer> {
+    let a: Integer = a.into();
+    let n: Integer = n.into();
+    if n < Integer::one() {
         return None;
     }
     if n.is_one() {
-        return Some(BigInt::one());
+        return Some(Integer::one());
     }
     let a = a.mod_floor(&n);
     if !a.gcd(&n).is_one() {
@@ -3477,8 +3474,8 @@ pub fn n_order(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt> {
 /// `φ` was computed and then factored whole, losing that structure:
 /// for `n = p²` with a 28-digit prime `p`, `φ = p·(p − 1)` holds `p` times
 /// another 27-digit prime, a hard semiprime — `n_order(−1, n)` hung.
-fn totient_with_factors(n: &BigInt) -> (BigInt, Vec<(BigInt, u32)>) {
-    let mut factors: Vec<(BigInt, u32)> = Vec::new();
+fn totient_with_factors(n: &Integer) -> (Integer, Vec<(Integer, u32)>) {
+    let mut factors: Vec<(Integer, u32)> = Vec::new();
     for (p, k) in factorint(n.clone()) {
         let mut more = factorint(&p - 1u32);
         if k > 1 {
@@ -3493,7 +3490,7 @@ fn totient_with_factors(n: &BigInt) -> (BigInt, Vec<(BigInt, u32)>) {
 /// The multiplicative order of a unit `a` modulo `n ≥ 2` with its
 /// factorisation: `φ(n)` stripped of every prime power that `a` does not
 /// need.
-fn order_with_factors(a: &BigInt, n: &BigInt) -> (BigInt, Vec<(BigInt, u32)>) {
+fn order_with_factors(a: &Integer, n: &Integer) -> (Integer, Vec<(Integer, u32)>) {
     let (mut order, phi_factors) = totient_with_factors(n);
     let mut factors = Vec::with_capacity(phi_factors.len());
     for (q, e) in phi_factors {
@@ -3510,14 +3507,14 @@ fn order_with_factors(a: &BigInt, n: &BigInt) -> (BigInt, Vec<(BigInt, u32)>) {
 }
 
 /// Alias for [`n_order`].
-pub fn multiplicative_order(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt> {
+pub fn multiplicative_order(a: impl Into<Integer>, n: impl Into<Integer>) -> Option<Integer> {
     n_order(a, n)
 }
 
 /// Does the multiplicative group `(ℤ/nℤ)×` have a generator?  True for
 /// `n ∈ {1, 2, 4, pᵏ, 2pᵏ}` with `p` an odd prime.
-fn has_primitive_root(n: &BigInt) -> bool {
-    if *n <= BigInt::from(4) {
+fn has_primitive_root(n: &Integer) -> bool {
+    if *n <= 4 {
         return n.is_positive();
     }
     let mut m = n.clone();
@@ -3542,10 +3539,10 @@ fn has_primitive_root(n: &BigInt) -> bool {
 /// assert!(is_primitive_root(2, 9));
 /// assert!(!is_primitive_root(3, 8));  // (ℤ/8ℤ)× is not cyclic
 /// ```
-pub fn is_primitive_root(g: impl Into<BigInt>, n: impl Into<BigInt>) -> bool {
-    let g: BigInt = g.into();
-    let n: BigInt = n.into();
-    if n < BigInt::one() || !has_primitive_root(&n) {
+pub fn is_primitive_root(g: impl Into<Integer>, n: impl Into<Integer>) -> bool {
+    let g: Integer = g.into();
+    let n: Integer = n.into();
+    if n < Integer::one() || !has_primitive_root(&n) {
         return false;
     }
     if n.is_one() {
@@ -3568,26 +3565,26 @@ pub fn is_primitive_root(g: impl Into<BigInt>, n: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::primitive_root;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(primitive_root(7), Some(BigInt::from(3)));
-/// assert_eq!(primitive_root(2), Some(BigInt::from(1)));
+/// assert_eq!(primitive_root(7), Some(Integer::from(3)));
+/// assert_eq!(primitive_root(2), Some(Integer::from(1)));
 /// assert_eq!(primitive_root(8), None);
-/// assert_eq!(primitive_root(191), Some(BigInt::from(19)));
+/// assert_eq!(primitive_root(191), Some(Integer::from(19)));
 /// ```
-pub fn primitive_root(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
-    if n < BigInt::one() || !has_primitive_root(&n) {
+pub fn primitive_root(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
+    if n < Integer::one() || !has_primitive_root(&n) {
         return None;
     }
     if n.is_one() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
-    if n == BigInt::from(2) {
-        return Some(BigInt::one());
+    if n == 2 {
+        return Some(Integer::one());
     }
     let (phi, phi_factors) = totient_with_factors(&n);
-    let mut g = BigInt::from(2);
+    let mut g = Integer::from(2);
     while g < n {
         if g.gcd(&n).is_one()
             && phi_factors
@@ -3622,37 +3619,37 @@ pub fn primitive_root(n: impl Into<BigInt>) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::discrete_log;
-/// use num_bigint::BigInt;
 ///
 /// // 3^x ≡ 13 (mod 17) → x = 4  (3^4 = 81 = 4·17 + 13)
-/// assert_eq!(discrete_log(3, 13, 17), Some(BigInt::from(4)));
+/// assert_eq!(discrete_log(3, 13, 17), Some(Integer::from(4)));
 /// // 2 has order 3 mod 7, so 2^x ≡ 3 is impossible
 /// assert_eq!(discrete_log(2, 3, 7), None);
 /// // Large prime modulus: round-trip through mod_pow
 /// use symplex::ntheory::mod_pow;
+/// use symplex::num::Integer;
 /// let p = 1_000_003;
 /// let b = mod_pow(5, 12345, p);
 /// let x = discrete_log(5, b.clone(), p).unwrap();
 /// assert_eq!(mod_pow(5, x, p), b);
 /// ```
 pub fn discrete_log(
-    a: impl Into<BigInt>,
-    b: impl Into<BigInt>,
-    n: impl Into<BigInt>,
-) -> Option<BigInt> {
-    let n: BigInt = n.into();
-    if n < BigInt::one() {
+    a: impl Into<Integer>,
+    b: impl Into<Integer>,
+    n: impl Into<Integer>,
+) -> Option<Integer> {
+    let n: Integer = n.into();
+    if n < Integer::one() {
         return None;
     }
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
+    let a: Integer = a.into();
+    let b: Integer = b.into();
     let a = a.mod_floor(&n);
     let b = b.mod_floor(&n);
     if n.is_one() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if b.is_one() {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if !a.gcd(&n).is_one() {
         return discrete_log_non_coprime(&a, &b, &n);
@@ -3667,12 +3664,12 @@ pub fn discrete_log(
 /// `n₁` is the part of `n` made of those primes; a larger solution needs
 /// `b ≡ 0 (mod n₁)` and solves `aˣ ≡ b (mod n₂)`, `n₂ = n/n₁` coprime to
 /// `a`, whose solutions are `x₀ + t·ord(a mod n₂)`.
-fn discrete_log_non_coprime(a: &BigInt, b: &BigInt, n: &BigInt) -> Option<BigInt> {
+fn discrete_log_non_coprime(a: &Integer, b: &Integer, n: &Integer) -> Option<Integer> {
     let limit = n.bits();
-    let mut cur = BigInt::one();
+    let mut cur = Integer::one();
     for x in 0..=limit {
         if cur == *b {
-            return Some(BigInt::from(x));
+            return Some(Integer::from(x));
         }
         cur = (&cur * a) % n;
     }
@@ -3693,13 +3690,13 @@ fn discrete_log_non_coprime(a: &BigInt, b: &BigInt, n: &BigInt) -> Option<BigInt
     let a2 = a.mod_floor(&n2);
     let b2 = b.mod_floor(&n2);
     let x0 = if b2.is_one() {
-        BigInt::zero()
+        Integer::zero()
     } else {
         discrete_log_coprime(&a2, &b2, &n2)?
     };
     let (order, _) = order_with_factors(&a2, &n2);
     // The least x > limit with x ≡ x0 (mod order).
-    let first = BigInt::from(limit + 1);
+    let first = Integer::from(limit + 1);
     if x0 >= first {
         return Some(x0);
     }
@@ -3708,35 +3705,35 @@ fn discrete_log_non_coprime(a: &BigInt, b: &BigInt, n: &BigInt) -> Option<BigInt
 }
 
 /// [`discrete_log`] for `gcd(a, n) = 1` (`a`, `b` reduced, `n ≥ 2`).
-fn discrete_log_coprime(a: &BigInt, b: &BigInt, n: &BigInt) -> Option<BigInt> {
+fn discrete_log_coprime(a: &Integer, b: &Integer, n: &Integer) -> Option<Integer> {
     let (a, b, n) = (a.clone(), b.clone(), n.clone());
     let (order, order_factors) = order_with_factors(&a, &n);
     // b must lie in the subgroup generated by a.
     if !b.modpow(&order, &n).is_one() {
         return None;
     }
-    let table_max = BigInt::from(BSGS_MAX_TABLE);
+    let table_max = Integer::from(BSGS_MAX_TABLE);
     if order_factors
         .iter()
-        .any(|(q, _)| q.sqrt() + BigInt::one() > table_max)
+        .any(|(q, _)| q.floor_sqrt() + Integer::one() > table_max)
     {
         // Pohlig–Hellman would need a baby-step table beyond the bound:
         // trial multiplication still finds a smallest x below 2²⁰.
-        let mut cur = BigInt::one();
+        let mut cur = Integer::one();
         let steps = order
             .to_u64()
             .map_or(DLOG_TRIAL_STEPS, |o| o.min(DLOG_TRIAL_STEPS));
         for x in 0..steps {
             if cur == b {
-                return Some(BigInt::from(x));
+                return Some(Integer::from(x));
             }
             cur = (&cur * &a) % &n;
         }
         return None;
     }
     // Pohlig–Hellman.
-    let mut residues: Vec<BigInt> = Vec::new();
-    let mut moduli: Vec<BigInt> = Vec::new();
+    let mut residues: Vec<Integer> = Vec::new();
+    let mut moduli: Vec<Integer> = Vec::new();
     for (q, e) in order_factors {
         let qe = q.pow(e);
         let cof = &order / &qe;
@@ -3745,8 +3742,8 @@ fn discrete_log_coprime(a: &BigInt, b: &BigInt, n: &BigInt) -> Option<BigInt> {
         // Solve a_sub^x = b_sub in the q^e-subgroup digit by digit.
         let gamma = a_sub.modpow(&q.pow(e - 1), &n); // element of order q
         let a_inv = mod_inverse(a_sub.clone(), n.clone())?;
-        let mut x = BigInt::zero();
-        let mut qk = BigInt::one(); // q^k
+        let mut x = Integer::zero();
+        let mut qk = Integer::one(); // q^k
         for k in 0..e {
             // h = (b_sub · a_sub^{−x})^{q^{e−1−k}}
             let h = (&b_sub * a_inv.modpow(&x, &n)).mod_floor(&n);
@@ -3766,7 +3763,7 @@ fn discrete_log_coprime(a: &BigInt, b: &BigInt, n: &BigInt) -> Option<BigInt> {
 
 /// Most entries of the baby-step table of [`bsgs`] (about 150 MB): prime
 /// subgroup orders up to `2⁴² ≈ 4.4·10¹²`.  Up to 0.39 the bound was
-/// `5·10⁷` entries, gigabytes of `BigInt` keys and tens of seconds of
+/// `5·10⁷` entries, gigabytes of `Integer` keys and tens of seconds of
 /// work before the answer.
 const BSGS_MAX_TABLE: u64 = 1 << 21;
 
@@ -3776,14 +3773,14 @@ const DLOG_TRIAL_STEPS: u64 = 1 << 20;
 
 /// Baby-step giant-step: smallest `x ∈ [0, order)` with `gˣ ≡ h (mod n)`,
 /// where `g` has order `order`.
-fn bsgs(g: &BigInt, h: &BigInt, n: &BigInt, order: &BigInt) -> Option<BigInt> {
-    let m = order.sqrt() + BigInt::one();
+fn bsgs(g: &Integer, h: &Integer, n: &Integer, order: &Integer) -> Option<Integer> {
+    let m = order.floor_sqrt() + Integer::one();
     let m_u = m.to_u64()?;
     if m_u > BSGS_MAX_TABLE {
         return None; // would need too much memory
     }
-    let mut table: FxHashMap<BigInt, u64> = FxHashMap::default();
-    let mut cur = BigInt::one();
+    let mut table: FxHashMap<Integer, u64> = FxHashMap::default();
+    let mut cur = Integer::one();
     for j in 0..m_u {
         table.entry(cur.clone()).or_insert(j);
         cur = (&cur * g) % n;
@@ -3794,7 +3791,7 @@ fn bsgs(g: &BigInt, h: &BigInt, n: &BigInt, order: &BigInt) -> Option<BigInt> {
     let mut gamma = h.mod_floor(n);
     for i in 0..=m_u {
         if let Some(&j) = table.get(&gamma) {
-            let x = BigInt::from(i) * &m + BigInt::from(j);
+            let x = Integer::from(i) * &m + Integer::from(j);
             if &x < order {
                 return Some(x);
             }
@@ -3824,19 +3821,19 @@ fn bsgs(g: &BigInt, h: &BigInt, n: &BigInt, order: &BigInt) -> Option<BigInt> {
 /// assert_eq!(digits(-255, 16).unwrap(), vec![15, 15]);
 /// assert!(digits(5, 1).is_err());
 /// ```
-pub fn digits(n: impl Into<BigInt>, base: u32) -> Result<Vec<u32>, SymplexError> {
+pub fn digits(n: impl Into<Integer>, base: u32) -> Result<Vec<u32>, SymplexError> {
     if base < 2 {
         return Err(SymplexError::invalid_argument(
             "digits",
             format!("base must be ≥ 2, got {base}"),
         ));
     }
-    let n: BigInt = n.into();
+    let n: Integer = n.into();
     let mut m = n.abs();
     if m.is_zero() {
         return Ok(vec![0]);
     }
-    let b = BigInt::from(base);
+    let b = Integer::from(base);
     let mut out = Vec::new();
     while !m.is_zero() {
         let (q, r) = m.div_rem(&b);
@@ -3857,7 +3854,7 @@ pub fn digits(n: impl Into<BigInt>, base: u32) -> Result<Vec<u32>, SymplexError>
 /// assert!(!is_palindromic(12345, 10));
 /// assert!(is_palindromic(9, 2));  // 1001
 /// ```
-pub fn is_palindromic(n: impl Into<BigInt>, base: u32) -> bool {
+pub fn is_palindromic(n: impl Into<Integer>, base: u32) -> bool {
     match digits(n, base) {
         Ok(d) => d.iter().eq(d.iter().rev()),
         Err(_) => false,
@@ -3874,17 +3871,16 @@ pub fn is_palindromic(n: impl Into<BigInt>, base: u32) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::continued_fraction;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let r = Ratio::new(BigInt::from(415), BigInt::from(93));
+/// let r = Rational::new(415, 93).unwrap();
 /// let cf: Vec<i64> = continued_fraction(&r).iter().map(|t| t.try_into().unwrap()).collect();
 /// assert_eq!(cf, vec![4, 2, 6, 7]);
-/// let neg = Ratio::new(BigInt::from(-7), BigInt::from(3));
+/// let neg = Rational::new(-7, 3).unwrap();
 /// let cf: Vec<i64> = continued_fraction(&neg).iter().map(|t| t.try_into().unwrap()).collect();
 /// assert_eq!(cf, vec![-3, 1, 2]);
 /// ```
-pub fn continued_fraction(r: &Q) -> Vec<BigInt> {
+pub fn continued_fraction(r: &Q) -> Vec<Integer> {
     let mut out = Vec::new();
     let mut num = r.numer().clone();
     let mut den = r.denom().clone();
@@ -3908,9 +3904,9 @@ pub fn continued_fraction(r: &Q) -> Vec<BigInt> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PeriodicContinuedFraction {
     /// The non-repeating head `[a₀; a₁, …]` (for `√d` this is `[⌊√d⌋]`).
-    pub pre_period: Vec<BigInt>,
+    pub pre_period: Vec<Integer>,
     /// The repeating block; empty when the value is rational.
-    pub period: Vec<BigInt>,
+    pub period: Vec<Integer>,
 }
 
 /// Periodic continued fraction of `√d` for a non-negative integer `d`:
@@ -3927,9 +3923,9 @@ pub struct PeriodicContinuedFraction {
 ///
 /// ```
 /// use symplex::ntheory::continued_fraction_periodic;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let to_i = |v: Vec<BigInt>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
+/// let to_i = |v: Vec<Integer>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
 /// let cf = continued_fraction_periodic(2).unwrap();
 /// assert_eq!((to_i(cf.pre_period), to_i(cf.period)), (vec![1], vec![2]));          // √2 = [1; 2̄]
 /// let cf = continued_fraction_periodic(7).unwrap();
@@ -3937,12 +3933,12 @@ pub struct PeriodicContinuedFraction {
 /// let cf = continued_fraction_periodic(9).unwrap();
 /// assert_eq!((to_i(cf.pre_period), to_i(cf.period)), (vec![3], vec![]));
 /// ```
-pub fn continued_fraction_periodic(d: impl Into<BigInt>) -> Option<PeriodicContinuedFraction> {
-    let d: BigInt = d.into();
+pub fn continued_fraction_periodic(d: impl Into<Integer>) -> Option<PeriodicContinuedFraction> {
+    let d: Integer = d.into();
     if d.is_negative() {
         return None;
     }
-    let a0 = d.sqrt();
+    let a0 = d.floor_sqrt();
     if &a0 * &a0 == d {
         return Some(PeriodicContinuedFraction {
             pre_period: vec![a0],
@@ -3952,8 +3948,8 @@ pub fn continued_fraction_periodic(d: impl Into<BigInt>) -> Option<PeriodicConti
     // Standard algorithm: m₀ = 0, d₀ = 1, a₀ = ⌊√d⌋;
     // mₖ₊₁ = dₖ aₖ − mₖ ; dₖ₊₁ = (d − mₖ₊₁²)/dₖ ; aₖ₊₁ = ⌊(a₀ + mₖ₊₁)/dₖ₊₁⌋
     // The period ends when aₖ = 2a₀.
-    let mut m = BigInt::zero();
-    let mut dd = BigInt::one();
+    let mut m = Integer::zero();
+    let mut dd = Integer::one();
     let mut a = a0.clone();
     let two_a0 = &a0 * 2;
     let mut period = Vec::new();
@@ -3984,19 +3980,18 @@ const MAX_CF_PERIOD: usize = 1 << 21;
 ///
 /// ```
 /// use symplex::ntheory::continued_fraction_convergents;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let cf: Vec<BigInt> = [3, 7, 15, 1].iter().map(|&t| BigInt::from(t)).collect();
+/// let cf: Vec<Integer> = [3, 7, 15, 1].iter().map(|&t| Integer::from(t)).collect();
 /// let conv = continued_fraction_convergents(&cf);
 /// let last = &conv[3];
-/// assert_eq!(*last.numer(), BigInt::from(355));
-/// assert_eq!(*last.denom(), BigInt::from(113));
+/// assert_eq!(*last.numer(), Integer::from(355));
+/// assert_eq!(*last.denom(), Integer::from(113));
 /// ```
-pub fn continued_fraction_convergents(terms: &[BigInt]) -> Vec<Q> {
+pub fn continued_fraction_convergents(terms: &[Integer]) -> Vec<Q> {
     let mut out = Vec::with_capacity(terms.len());
-    let (mut h_prev, mut h) = (BigInt::zero(), BigInt::one()); // h_{-2}, h_{-1}
-    let (mut k_prev, mut k) = (BigInt::one(), BigInt::zero()); // k_{-2}, k_{-1}
+    let (mut h_prev, mut h) = (Integer::zero(), Integer::one()); // h_{-2}, h_{-1}
+    let (mut k_prev, mut k) = (Integer::one(), Integer::zero()); // k_{-2}, k_{-1}
     for a in terms {
         let h_next = a * &h + &h_prev;
         let k_next = a * &k + &k_prev;
@@ -4005,7 +4000,7 @@ pub fn continued_fraction_convergents(terms: &[BigInt]) -> Vec<Q> {
         if k.is_zero() {
             continue;
         }
-        out.push(Ratio::new(h.clone(), k.clone()));
+        out.push(Rational::from_parts(h.clone(), k.clone()));
     }
     out
 }
@@ -4019,16 +4014,15 @@ pub fn continued_fraction_convergents(terms: &[BigInt]) -> Vec<Q> {
 ///
 /// ```
 /// use symplex::ntheory::egyptian_fraction;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let r = Ratio::new(BigInt::from(4), BigInt::from(13));
+/// let r = Rational::new(4, 13).unwrap();
 /// let d: Vec<i64> = egyptian_fraction(&r).unwrap().iter().map(|t| t.try_into().unwrap()).collect();
 /// assert_eq!(d, vec![4, 18, 468]);   // 4/13 = 1/4 + 1/18 + 1/468
-/// assert!(egyptian_fraction(&Ratio::from_integer(BigInt::from(2))).is_none());
+/// assert!(egyptian_fraction(&Rational::from(2)).is_none());
 /// ```
-pub fn egyptian_fraction(r: &Q) -> Option<Vec<BigInt>> {
-    if !r.is_positive() || *r > Ratio::one() {
+pub fn egyptian_fraction(r: &Q) -> Option<Vec<Integer>> {
+    if !r.is_positive() || *r > Rational::one() {
         return None;
     }
     let mut out = Vec::new();
@@ -4037,7 +4031,7 @@ pub fn egyptian_fraction(r: &Q) -> Option<Vec<BigInt>> {
         // smallest d with 1/d ≤ rem  ⇔  d = ⌈1/rem⌉
         let d = rem.denom().div_ceil(rem.numer());
         out.push(d.clone());
-        rem -= Ratio::new(BigInt::one(), d);
+        rem -= Rational::from_parts(Integer::one(), d);
     }
     Some(out)
 }
@@ -4063,13 +4057,13 @@ pub fn egyptian_fraction(r: &Q) -> Option<Vec<BigInt>> {
 ///
 /// ```
 /// use symplex::ntheory::fibonacci;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(fibonacci(10), BigInt::from(55));
-/// assert_eq!(fibonacci(-8), BigInt::from(-21));
+/// assert_eq!(fibonacci(10), Integer::from(55));
+/// assert_eq!(fibonacci(-8), Integer::from(-21));
 /// assert_eq!(fibonacci(100).to_string(), "354224848179261915075");
 /// ```
-pub fn fibonacci(n: impl Into<BigInt>) -> BigInt {
+pub fn fibonacci(n: impl Into<Integer>) -> Integer {
     try_fibonacci(n).unwrap_or_default()
 }
 
@@ -4083,12 +4077,12 @@ pub fn fibonacci(n: impl Into<BigInt>) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::try_fibonacci;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(try_fibonacci(10).unwrap(), BigInt::from(55));
+/// assert_eq!(try_fibonacci(10).unwrap(), Integer::from(55));
 /// assert!(try_fibonacci(1i64 << 40).is_err());
 /// ```
-pub fn try_fibonacci(n: impl Into<BigInt>) -> Result<BigInt, SymplexError> {
+pub fn try_fibonacci(n: impl Into<Integer>) -> Result<Integer, SymplexError> {
     let n = sequence_index("fibonacci", &n.into())?;
     Ok(crate::base::combinatorics::fibonacci(n))
 }
@@ -4099,7 +4093,7 @@ const MAX_FIBONACCI_INDEX: u64 = 1 << 27;
 
 /// The index of [`fibonacci`] / [`lucas`] within [`MAX_FIBONACCI_INDEX`], or
 /// the refusal.
-fn sequence_index(operation: &'static str, n: &BigInt) -> Result<i128, SymplexError> {
+fn sequence_index(operation: &'static str, n: &Integer) -> Result<i128, SymplexError> {
     n.to_i64()
         .filter(|k| k.unsigned_abs() <= MAX_FIBONACCI_INDEX)
         .map(i128::from)
@@ -4124,13 +4118,13 @@ fn sequence_index(operation: &'static str, n: &BigInt) -> Result<i128, SymplexEr
 ///
 /// ```
 /// use symplex::ntheory::lucas;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(lucas(0), BigInt::from(2));
-/// assert_eq!(lucas(10), BigInt::from(123));
-/// assert_eq!(lucas(-3), BigInt::from(-4));
+/// assert_eq!(lucas(0), Integer::from(2));
+/// assert_eq!(lucas(10), Integer::from(123));
+/// assert_eq!(lucas(-3), Integer::from(-4));
 /// ```
-pub fn lucas(n: impl Into<BigInt>) -> BigInt {
+pub fn lucas(n: impl Into<Integer>) -> Integer {
     try_lucas(n).unwrap_or_default()
 }
 
@@ -4144,12 +4138,12 @@ pub fn lucas(n: impl Into<BigInt>) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::try_lucas;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(try_lucas(10).unwrap(), BigInt::from(123));
+/// assert_eq!(try_lucas(10).unwrap(), Integer::from(123));
 /// assert!(try_lucas(1i64 << 40).is_err());
 /// ```
-pub fn try_lucas(n: impl Into<BigInt>) -> Result<BigInt, SymplexError> {
+pub fn try_lucas(n: impl Into<Integer>) -> Result<Integer, SymplexError> {
     let n = sequence_index("lucas", &n.into())?;
     Ok(crate::base::combinatorics::lucas(n))
 }
@@ -4167,18 +4161,17 @@ pub fn try_lucas(n: impl Into<BigInt>) -> Result<BigInt, SymplexError> {
 ///
 /// ```
 /// use symplex::ntheory::bernoulli;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let r = |p: i64, q: i64| Ratio::new(BigInt::from(p), BigInt::from(q));
+/// let r = |p: i64, q: i64| Rational::new(Integer::from(p), Integer::from(q)).unwrap();
 /// assert_eq!(bernoulli(0), Some(r(1, 1)));
 /// assert_eq!(bernoulli(1), Some(r(1, 2)));
 /// assert_eq!(bernoulli(2), Some(r(1, 6)));
 /// assert_eq!(bernoulli(12), Some(r(-691, 2730)));
 /// assert_eq!(bernoulli(3), Some(r(0, 1)));
 /// ```
-pub fn bernoulli(n: impl Into<BigInt>) -> Option<Q> {
-    let n: BigInt = n.into();
+pub fn bernoulli(n: impl Into<Integer>) -> Option<Q> {
+    let n: Integer = n.into();
     if n.is_negative() {
         return None;
     }
@@ -4204,22 +4197,22 @@ const MAX_BERNOULLI_EULER_N: usize = 30_000;
 ///
 /// ```
 /// use symplex::ntheory::euler_number;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(euler_number(0), Some(BigInt::from(1)));
-/// assert_eq!(euler_number(4), Some(BigInt::from(5)));
-/// assert_eq!(euler_number(6), Some(BigInt::from(-61)));
-/// assert_eq!(euler_number(10), Some(BigInt::from(-50521)));
-/// assert_eq!(euler_number(7), Some(BigInt::from(0)));
+/// assert_eq!(euler_number(0), Some(Integer::from(1)));
+/// assert_eq!(euler_number(4), Some(Integer::from(5)));
+/// assert_eq!(euler_number(6), Some(Integer::from(-61)));
+/// assert_eq!(euler_number(10), Some(Integer::from(-50521)));
+/// assert_eq!(euler_number(7), Some(Integer::from(0)));
 /// ```
-pub fn euler_number(n: impl Into<BigInt>) -> Option<BigInt> {
-    let n: BigInt = n.into();
+pub fn euler_number(n: impl Into<Integer>) -> Option<Integer> {
+    let n: Integer = n.into();
     if n.is_negative() {
         return None;
     }
     let n = n.to_usize()?;
     if n % 2 == 1 {
-        return Some(BigInt::zero());
+        return Some(Integer::zero());
     }
     if n > MAX_BERNOULLI_EULER_N {
         return None;
@@ -4246,38 +4239,38 @@ pub fn euler_number(n: impl Into<BigInt>) -> Option<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::harmonic;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// assert_eq!(harmonic(4), Some(Ratio::new(BigInt::from(25), BigInt::from(12))));
-/// assert_eq!(harmonic(0), Some(Ratio::from_integer(BigInt::from(0))));
+/// assert_eq!(harmonic(4), Some(Rational::new(25, 12).unwrap()));
+/// assert_eq!(harmonic(0), Some(Rational::from(0)));
 /// ```
-pub fn harmonic(n: impl Into<BigInt>) -> Option<Q> {
-    let n: BigInt = n.into();
+pub fn harmonic(n: impl Into<Integer>) -> Option<Q> {
+    let n: Integer = n.into();
     if n.is_negative() {
         return None;
     }
     let n = n.to_u64().filter(|&n| n <= MAX_HARMONIC_N)?;
     if n == 0 {
-        return Some(Ratio::zero());
+        return Some(Rational::zero());
     }
     let n_i64 = i64::try_from(n).ok()?;
     let primes = primes_up_to(n_i64);
-    let powers: Vec<BigInt> = primes
+    let powers: Vec<Integer> = primes
         .iter()
         .map(|&p| {
             let mut q = p;
             while q <= n_i64 / p {
                 q *= p;
             }
-            BigInt::from(q)
+            Integer::from(q)
         })
         .collect();
     let mut lcm = product_tree(powers);
     // Σ_{k=a}^{b} 1/k = P/Q with Q = a·(a+1)⋯b, pairs merged level by level:
     // P/Q + P'/Q' = (P·Q' + P'·Q)/(Q·Q').
-    let mut level: Vec<(BigInt, BigInt)> =
-        (1..=n).map(|k| (BigInt::one(), BigInt::from(k))).collect();
+    let mut level: Vec<(Integer, Integer)> = (1..=n)
+        .map(|k| (Integer::one(), Integer::from(k)))
+        .collect();
     while level.len() > 1 {
         let mut next = Vec::with_capacity(level.len().div_ceil(2));
         let mut it = level.into_iter();
@@ -4294,13 +4287,13 @@ pub fn harmonic(n: impl Into<BigInt>) -> Option<Q> {
     let mut numer = &lcm * p / q;
     // gcd(numer, L) divides L = ∏ p^e: strip the primes one at a time.
     for p in primes {
-        let p = BigInt::from(p);
+        let p = Integer::from(p);
         while (&numer % &p).is_zero() && (&lcm % &p).is_zero() {
             numer /= &p;
             lcm /= &p;
         }
     }
-    Some(Ratio::new_raw(numer, lcm))
+    Some(Rational::new_raw_reduced(numer, lcm))
 }
 
 /// Largest `n` for which [`harmonic`] computes `Hₙ` (about 1.5 s; the
@@ -4320,17 +4313,17 @@ const MAX_HARMONIC_N: u64 = 1 << 18;
 ///
 /// ```
 /// use symplex::ntheory::gcd_many;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let v: Vec<BigInt> = [12, 18, 30].iter().map(|&n| BigInt::from(n)).collect();
-/// assert_eq!(gcd_many(&v), BigInt::from(6));
-/// assert_eq!(gcd_many(&[]), BigInt::from(0));
-/// assert_eq!(gcd_many(&[BigInt::from(-8)]), BigInt::from(8));
+/// let v: Vec<Integer> = [12, 18, 30].iter().map(|&n| Integer::from(n)).collect();
+/// assert_eq!(gcd_many(&v), Integer::from(6));
+/// assert_eq!(gcd_many(&[]), Integer::from(0));
+/// assert_eq!(gcd_many(&[Integer::from(-8)]), Integer::from(8));
 /// ```
-pub fn gcd_many(values: &[BigInt]) -> BigInt {
-    let mut g = BigInt::zero();
+pub fn gcd_many(values: &[Integer]) -> Integer {
+    let mut g = Integer::zero();
     for v in values {
-        g = num_integer::Integer::gcd(&g, v);
+        g = g.gcd(v);
         if g.is_one() {
             break;
         }
@@ -4347,55 +4340,55 @@ pub fn gcd_many(values: &[BigInt]) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::lcm_many;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let v: Vec<BigInt> = [4, 6, 10].iter().map(|&n| BigInt::from(n)).collect();
-/// assert_eq!(lcm_many(&v), BigInt::from(60));
-/// assert_eq!(lcm_many(&[]), BigInt::from(1));
-/// assert_eq!(lcm_many(&[BigInt::from(3), BigInt::from(0)]), BigInt::from(0));
+/// let v: Vec<Integer> = [4, 6, 10].iter().map(|&n| Integer::from(n)).collect();
+/// assert_eq!(lcm_many(&v), Integer::from(60));
+/// assert_eq!(lcm_many(&[]), Integer::from(1));
+/// assert_eq!(lcm_many(&[Integer::from(3), Integer::from(0)]), Integer::from(0));
 /// ```
-pub fn lcm_many(values: &[BigInt]) -> BigInt {
-    let mut l = BigInt::one();
+pub fn lcm_many(values: &[Integer]) -> Integer {
+    let mut l = Integer::one();
     for v in values {
         if v.is_zero() {
-            return BigInt::zero();
+            return Integer::zero();
         }
-        l = num_integer::Integer::lcm(&l, v);
+        l = l.lcm(v);
     }
     l
 }
 
-/// [`gcd_many`] for any integer type convertible to [`BigInt`]
-/// (`i64`, `u64`, `i128`, `BigInt`, …).
+/// [`gcd_many`] for any integer type convertible to [`Integer`]
+/// (`i64`, `u64`, `i128`, `Integer`, …).
 ///
 /// # Examples
 ///
 /// ```
 /// use symplex::ntheory::igcd;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(igcd(&[12i64, 18, 30]), BigInt::from(6));
-/// assert_eq!(igcd(&[-4i64, 6]), BigInt::from(2));
-/// assert_eq!(igcd::<i64>(&[]), BigInt::from(0));
+/// assert_eq!(igcd(&[12i64, 18, 30]), Integer::from(6));
+/// assert_eq!(igcd(&[-4i64, 6]), Integer::from(2));
+/// assert_eq!(igcd::<i64>(&[]), Integer::from(0));
 /// ```
-pub fn igcd<I: Into<BigInt> + Clone>(values: &[I]) -> BigInt {
-    let big: Vec<BigInt> = values.iter().cloned().map(Into::into).collect();
+pub fn igcd<I: Into<Integer> + Clone>(values: &[I]) -> Integer {
+    let big: Vec<Integer> = values.iter().cloned().map(Into::into).collect();
     gcd_many(&big)
 }
 
-/// [`lcm_many`] for any integer type convertible to [`BigInt`].
+/// [`lcm_many`] for any integer type convertible to [`Integer`].
 ///
 /// # Examples
 ///
 /// ```
 /// use symplex::ntheory::ilcm;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(ilcm(&[4i64, 6, 10]), BigInt::from(60));
-/// assert_eq!(ilcm::<i64>(&[]), BigInt::from(1));
+/// assert_eq!(ilcm(&[4i64, 6, 10]), Integer::from(60));
+/// assert_eq!(ilcm::<i64>(&[]), Integer::from(1));
 /// ```
-pub fn ilcm<I: Into<BigInt> + Clone>(values: &[I]) -> BigInt {
-    let big: Vec<BigInt> = values.iter().cloned().map(Into::into).collect();
+pub fn ilcm<I: Into<Integer> + Clone>(values: &[I]) -> Integer {
+    let big: Vec<Integer> = values.iter().cloned().map(Into::into).collect();
     lcm_many(&big)
 }
 
@@ -4409,19 +4402,18 @@ pub fn ilcm<I: Into<BigInt> + Clone>(values: &[I]) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::rational_lcm_of_denominators;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |n: i64, d: i64| Ratio::new(BigInt::from(n), BigInt::from(d));
+/// let q = |n: i64, d: i64| Rational::new(Integer::from(n), Integer::from(d)).unwrap();
 /// let v = [q(1, 2), q(2, 3), q(5, 4)];
 /// let l = rational_lcm_of_denominators(&v);
-/// assert_eq!(l, BigInt::from(12));
+/// assert_eq!(l, Integer::from(12));
 /// for r in &v {
-///     assert!((r * Ratio::from_integer(l.clone())).is_integer());
+///     assert!((r * Rational::from(l.clone())).is_integer());
 /// }
 /// ```
-pub fn rational_lcm_of_denominators(values: &[Q]) -> BigInt {
-    let denoms: Vec<BigInt> = values.iter().map(|r| r.denom().clone()).collect();
+pub fn rational_lcm_of_denominators(values: &[Q]) -> Integer {
+    let denoms: Vec<Integer> = values.iter().map(|r| r.denom().clone()).collect();
     lcm_many(&denoms)
 }
 
@@ -4461,9 +4453,9 @@ pub fn rational_lcm_of_denominators(values: &[Q]) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::nthroot_mod;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let b = |v: i64| BigInt::from(v);
+/// let b = |v: i64| Integer::from(v);
 /// // SymPy: nthroot_mod(11, 4, 19, True) == [8, 11]
 /// assert_eq!(nthroot_mod(11, 4, 19, true), Some(vec![b(8), b(11)]));
 /// assert_eq!(nthroot_mod(11, 4, 19, false), Some(vec![b(8)]));
@@ -4480,19 +4472,19 @@ pub fn rational_lcm_of_denominators(values: &[Q]) -> BigInt {
 /// assert_eq!(nthroot_mod(0, 5, 1u64 << 37, false), Some(vec![b(0)]));
 /// ```
 pub fn nthroot_mod(
-    a: impl Into<BigInt>,
-    n: impl Into<BigInt>,
-    m: impl Into<BigInt>,
+    a: impl Into<Integer>,
+    n: impl Into<Integer>,
+    m: impl Into<Integer>,
     all_roots: bool,
-) -> Option<Vec<BigInt>> {
-    let n: BigInt = n.into();
-    let m: BigInt = m.into();
-    if n < BigInt::one() || m < BigInt::one() {
+) -> Option<Vec<Integer>> {
+    let n: Integer = n.into();
+    let m: Integer = m.into();
+    if n < Integer::one() || m < Integer::one() {
         return None;
     }
-    let a: BigInt = a.into().mod_floor(&m);
+    let a: Integer = a.into().mod_floor(&m);
     if m.is_one() {
-        return Some(vec![BigInt::zero()]);
+        return Some(vec![Integer::zero()]);
     }
     if n.is_one() {
         return Some(vec![a]);
@@ -4508,7 +4500,7 @@ pub fn nthroot_mod(
             Some(SmallestRoot::Refused) | None => {
                 // The first hit of x = 0, 1, 2, … is the smallest root.
                 let steps = TRIAL_ROOT_STEPS / n.bits().max(1);
-                let mut x = BigInt::zero();
+                let mut x = Integer::zero();
                 for _ in 0..steps {
                     if x >= m {
                         break;
@@ -4527,11 +4519,11 @@ pub fn nthroot_mod(
 /// The solutions of `xⁿ ≡ a (mod m)` (`n, m ≥ 2`) per prime power of `m`;
 /// `None` beyond the work bound of the lifts.  Stops at the first prime
 /// power without a solution.
-fn nthroot_mod_parts(a: &BigInt, n: &BigInt, m: &BigInt) -> Option<Vec<PrimePowerRoots>> {
+fn nthroot_mod_parts(a: &Integer, n: &Integer, m: &Integer) -> Option<Vec<PrimePowerRoots>> {
     let mut budget = NTHROOT_LIFT_BUDGET;
     let mut parts = Vec::new();
     for (p, k) in factorint(m.clone()) {
-        let part = if *n == BigInt::from(2) {
+        let part = if *n == 2 {
             sqrt_prime_power_classes(a, &p, k)
         } else {
             nthroot_prime_power_classes(a, n, &p, k, &mut budget)?
@@ -4548,7 +4540,7 @@ fn nthroot_mod_parts(a: &BigInt, n: &BigInt, m: &BigInt) -> Option<Vec<PrimePowe
 /// Does `xⁿ ≡ a (mod pᵏ)` have a solution?  (`p` prime, `k ≥ 1`, any
 /// `n ≥ 1`.)  Generalised Euler criterion for odd `p`; the `a ≡ 1
 /// (mod 2^{min(ν₂(n)+2, k)})` test for `p = 2`.
-fn is_nthpow_residue_prime_power(a: &BigInt, n: &BigInt, p: &BigInt, k: u32) -> bool {
+fn is_nthpow_residue_prime_power(a: &Integer, n: &Integer, p: &Integer, k: u32) -> bool {
     let pk = p.pow(k);
     let mut a = a.mod_floor(&pk);
     if a.is_zero() {
@@ -4562,14 +4554,14 @@ fn is_nthpow_residue_prime_power(a: &BigInt, n: &BigInt, p: &BigInt, k: u32) -> 
             a /= p;
             mu += 1;
         }
-        if !(BigInt::from(mu) % n).is_zero() {
+        if !(Integer::from(mu) % n).is_zero() {
             return false;
         }
         // μ < k because a ≢ 0 (mod pᵏ).
         k = k.saturating_sub(mu).max(1);
     }
-    if *p != BigInt::from(2) {
-        let phi = p.pow(k - 1) * (p - BigInt::one());
+    if *p != 2 {
+        let phi = p.pow(k - 1) * (p - Integer::one());
         let e = &phi / phi.gcd(n);
         return a.modpow(&e, &p.pow(k)).is_one();
     }
@@ -4578,7 +4570,7 @@ fn is_nthpow_residue_prime_power(a: &BigInt, n: &BigInt, p: &BigInt, k: u32) -> 
     }
     let v = n.trailing_zeros().unwrap_or(0);
     let c = (v + 2).min(u64::from(k));
-    a.mod_floor(&(BigInt::one() << c)).is_one()
+    a.mod_floor(&(Integer::one() << c)).is_one()
 }
 
 /// Work bound of the Hensel lifts behind [`nthroot_mod`]: candidates
@@ -4597,9 +4589,9 @@ const MAX_ROOTS_MOD_PRIME: u64 = 1 << 20;
 /// (a unit `y`); a class `y₀ (mod pʲ)` of those gives the class
 /// `p^{μ/n}·y₀ (mod p^{μ/n+j})`.
 fn nthroot_prime_power_classes(
-    a: &BigInt,
-    n: &BigInt,
-    p: &BigInt,
+    a: &Integer,
+    n: &Integer,
+    p: &Integer,
     k: u32,
     budget: &mut u64,
 ) -> Option<PrimePowerRoots> {
@@ -4614,7 +4606,7 @@ fn nthroot_prime_power_classes(
         return Some(PrimePowerRoots {
             pk,
             classes: vec![ResidueClass {
-                residue: BigInt::zero(),
+                residue: Integer::zero(),
                 modulus,
             }],
         });
@@ -4656,9 +4648,9 @@ fn nthroot_prime_power_classes(
 /// `ν_p(C(n, j)) ≥ ν_p(n) − ν_p(j)` and `s·j − ν_p(j) ≥ s` — and the
 /// branching ends with the class `y (mod pˢ)`.
 fn unit_nthroot_classes(
-    b: &BigInt,
-    n: &BigInt,
-    p: &BigInt,
+    b: &Integer,
+    n: &Integer,
+    p: &Integer,
     k: u32,
     budget: &mut u64,
 ) -> Option<Vec<ResidueClass>> {
@@ -4667,12 +4659,12 @@ fn unit_nthroot_classes(
     }
     let pk = p.pow(k);
     let b = b.mod_floor(&pk);
-    let base = if *p == BigInt::from(2) {
-        vec![BigInt::one()]
+    let base = if *p == 2 {
+        vec![Integer::one()]
     } else {
         nthroot_mod_prime(&b.mod_floor(p), n, p)?
     };
-    let f = |y: &BigInt, m: &BigInt| (y.modpow(n, m) - &b).mod_floor(m);
+    let f = |y: &Integer, m: &Integer| (y.modpow(n, m) - &b).mod_floor(m);
     let (v, _) = split_valuation(n, p);
     let mut out = Vec::new();
     if v == 0 {
@@ -4695,7 +4687,7 @@ fn unit_nthroot_classes(
             });
         }
     } else {
-        let mut stack: Vec<(BigInt, u32)> = base.into_iter().map(|y| (y, 1)).collect();
+        let mut stack: Vec<(Integer, u32)> = base.into_iter().map(|y| (y, 1)).collect();
         while let Some((y, s)) = stack.pop() {
             *budget = budget.checked_sub(1)?;
             if u64::from(s) + u64::from(v) >= u64::from(k) {
@@ -4732,12 +4724,12 @@ const NTHROOT_BRUTE_FORCE_LIMIT: u64 = 1 << 10;
 /// Sorted roots of `xⁿ ≡ a (mod p)` for prime `p`, `p ∤ a`, `n ≥ 1`;
 /// `None` when there are more than [`MAX_ROOTS_MOD_PRIME`] of them, or a
 /// discrete logarithm on the way is beyond [`discrete_log`]'s bound.
-fn nthroot_mod_prime(a: &BigInt, n: &BigInt, p: &BigInt) -> Option<Vec<BigInt>> {
-    if *p == BigInt::from(2) {
+fn nthroot_mod_prime(a: &Integer, n: &Integer, p: &Integer) -> Option<Vec<Integer>> {
+    if *p == 2 {
         // a ≡ 1 and xⁿ ≡ 1 (mod 2) ⇔ x ≡ 1.
-        return Some(vec![BigInt::one()]);
+        return Some(vec![Integer::one()]);
     }
-    let pm1 = p - BigInt::one();
+    let pm1 = p - Integer::one();
     if let (Some(pu), Some(au)) = (p.to_u64(), a.to_u64())
         && pu < NTHROOT_BRUTE_FORCE_LIMIT
     {
@@ -4749,7 +4741,7 @@ fn nthroot_mod_prime(a: &BigInt, n: &BigInt, p: &BigInt) -> Option<Vec<BigInt>> 
         return Some(
             (1..pu)
                 .filter(|&x| mod_pow_u64(x, e, pu) == au)
-                .map(BigInt::from)
+                .map(Integer::from)
                 .collect(),
         );
     }
@@ -4757,13 +4749,13 @@ fn nthroot_mod_prime(a: &BigInt, n: &BigInt, p: &BigInt) -> Option<Vec<BigInt>> 
     if !a.modpow(&(&pm1 / &d), p).is_one() {
         return Some(vec![]);
     }
-    if d > BigInt::from(MAX_ROOTS_MOD_PRIME) {
+    if d > MAX_ROOTS_MOD_PRIME {
         return None;
     }
     // gcd(xⁿ − a, x^{p−1} − 1) by Euclid on the exponents: the pair
     // (x^{pa} − ca, x^{pb} − cb) becomes (x^{pb} − cb, x^{pa mod pb} − cb^{−q}·ca).
     let (mut pa, mut pb) = (n.clone(), pm1.clone());
-    let (mut ca, mut cb) = (a.clone(), BigInt::one());
+    let (mut ca, mut cb) = (a.clone(), Integer::one());
     if pa < pb {
         std::mem::swap(&mut pa, &mut pb);
         std::mem::swap(&mut ca, &mut cb);
@@ -4781,7 +4773,7 @@ fn nthroot_mod_prime(a: &BigInt, n: &BigInt, p: &BigInt) -> Option<Vec<BigInt>> 
     if pa.is_one() {
         return Some(vec![ca]);
     }
-    if pa == BigInt::from(2) {
+    if pa == 2 {
         return Some(unit_square_roots(&ca, p, 1));
     }
     nthroot_mod_prime_divisor(&ca, &pa, p)
@@ -4790,9 +4782,9 @@ fn nthroot_mod_prime(a: &BigInt, n: &BigInt, p: &BigInt) -> Option<Vec<BigInt>> 
 /// Sorted roots of `x^q ≡ s (mod p)` when `q | p − 1` and a root exists
 /// (A. M. Johnston, "A generalized qth root algorithm", SODA 1999); `None`
 /// when a discrete logarithm is refused (a subgroup of huge prime order).
-fn nthroot_mod_prime_divisor(s: &BigInt, q: &BigInt, p: &BigInt) -> Option<Vec<BigInt>> {
+fn nthroot_mod_prime_divisor(s: &Integer, q: &Integer, p: &Integer) -> Option<Vec<Integer>> {
     let g = primitive_root(p.clone())?;
-    let pm1 = p - BigInt::one();
+    let pm1 = p - Integer::one();
     let mut r = s.clone();
     for (qx, ex) in factorint(q.clone()) {
         // f = (p − 1) with every factor qx removed; z ≡ 0 (mod f), z ≡ −1 (mod qx).
@@ -4802,7 +4794,7 @@ fn nthroot_mod_prime_divisor(s: &BigInt, q: &BigInt, p: &BigInt) -> Option<Vec<B
         }
         let neg_f_inv = mod_inverse(-&f, qx.clone())?;
         let z = &f * neg_f_inv;
-        let x = (&z + BigInt::one()) / &qx;
+        let x = (&z + Integer::one()) / &qx;
         // t = log_h(r^f) inside the subgroup generated by h = g^{f·qx}.
         let h = g.modpow(&(&f * &qx), p);
         let mut t = discrete_log(h, r.modpow(&f, p), p.clone())?;
@@ -4844,14 +4836,14 @@ fn nthroot_mod_prime_divisor(s: &BigInt, q: &BigInt, p: &BigInt) -> Option<Vec<B
 ///
 /// ```
 /// use symplex::ntheory::quadratic_residues;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let to_i = |v: Vec<BigInt>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
+/// let to_i = |v: Vec<Integer>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
 /// assert_eq!(to_i(quadratic_residues(7)), vec![0, 1, 2, 4]);   // SymPy: [0, 1, 2, 4]
 /// assert_eq!(to_i(quadratic_residues(8)), vec![0, 1, 4]);      // SymPy: [0, 1, 4]
 /// assert_eq!(to_i(quadratic_residues(1)), vec![0]);
 /// ```
-pub fn quadratic_residues(n: impl Into<BigInt>) -> Vec<BigInt> {
+pub fn quadratic_residues(n: impl Into<Integer>) -> Vec<Integer> {
     try_quadratic_residues(n).unwrap_or_default()
 }
 
@@ -4866,14 +4858,14 @@ pub fn quadratic_residues(n: impl Into<BigInt>) -> Vec<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::try_quadratic_residues;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(try_quadratic_residues(5).unwrap(), vec![BigInt::from(0), BigInt::from(1), BigInt::from(4)]);
+/// assert_eq!(try_quadratic_residues(5).unwrap(), vec![Integer::from(0), Integer::from(1), Integer::from(4)]);
 /// assert!(try_quadratic_residues(1u64 << 40).is_err());
 /// ```
-pub fn try_quadratic_residues(n: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError> {
-    let n: BigInt = n.into();
-    if n < BigInt::one() {
+pub fn try_quadratic_residues(n: impl Into<Integer>) -> Result<Vec<Integer>, SymplexError> {
+    let n: Integer = n.into();
+    if n < Integer::one() {
         return Ok(vec![]);
     }
     let too_many = || list_too_long("quadratic_residues", "quadratic residues modulo", &n);
@@ -4883,7 +4875,7 @@ pub fn try_quadratic_residues(n: impl Into<BigInt>) -> Result<Vec<BigInt>, Sympl
     squares.extend((0..=nu / 2).map(|x| mod_mul_u64(x, x, nu)));
     squares.sort_unstable();
     squares.dedup();
-    Ok(squares.into_iter().map(BigInt::from).collect())
+    Ok(squares.into_iter().map(Integer::from).collect())
 }
 
 /// Does `xⁿ ≡ a (mod m)` have a solution?  (SymPy `is_nthpow_residue`.)
@@ -4909,23 +4901,27 @@ pub fn try_quadratic_residues(n: impl Into<BigInt>) -> Result<Vec<BigInt>, Sympl
 /// assert!(is_nthpow_residue(17, 4, 32));  // SymPy: True
 /// assert!(!is_nthpow_residue(9, 4, 16));  // SymPy: False
 /// ```
-pub fn is_nthpow_residue(a: impl Into<BigInt>, n: impl Into<BigInt>, m: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
-    let m: BigInt = m.into();
-    if m < BigInt::one() || n.is_negative() {
+pub fn is_nthpow_residue(
+    a: impl Into<Integer>,
+    n: impl Into<Integer>,
+    m: impl Into<Integer>,
+) -> bool {
+    let n: Integer = n.into();
+    let m: Integer = m.into();
+    if m < Integer::one() || n.is_negative() {
         return false;
     }
     if m.is_one() {
         return true;
     }
-    let a: BigInt = a.into().mod_floor(&m);
+    let a: Integer = a.into().mod_floor(&m);
     if n.is_zero() {
         return a.is_one();
     }
     if a.is_zero() || n.is_one() {
         return true;
     }
-    if n == BigInt::from(2) {
+    if n == 2 {
         return is_quad_residue(a, m);
     }
     factorint(m)
@@ -4946,7 +4942,7 @@ pub fn is_nthpow_residue(a: impl Into<BigInt>, n: impl Into<BigInt>, m: impl Int
 /// monic binomial `xⁿ − a` as in [`nthroot_mod`].  Any other polynomial is
 /// solved modulo each prime power `pᵏ` of `m`: the roots `r` of `f` modulo
 /// `p` (brute force for `p ≤ 2¹⁶`, otherwise `gcd(f, xᵖ − x)` followed by
-/// Cantor–Zassenhaus splitting, machine words below `2⁶³` and `BigInt`
+/// Cantor–Zassenhaus splitting, machine words below `2⁶³` and `Integer`
 /// coefficients above), then `f(r + p·y)` with its content `pᶜ` divided out,
 /// down to the precision left; a polynomial that vanishes identically
 /// there contributes a whole residue class (`x² ≡ 0 (mod 2⁶⁰)` is
@@ -4968,10 +4964,10 @@ pub fn is_nthpow_residue(a: impl Into<BigInt>, n: impl Into<BigInt>, m: impl Int
 ///
 /// ```
 /// use symplex::ntheory::polynomial_congruence;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let c = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
-/// let to_i = |v: Vec<BigInt>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
+/// let c = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
+/// let to_i = |v: Vec<Integer>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
 ///
 /// // x² − 1 ≡ 0 (mod 8)                       SymPy: [1, 3, 5, 7]
 /// assert_eq!(to_i(polynomial_congruence(&c(&[1, 0, -1]), 8)), vec![1, 3, 5, 7]);
@@ -4982,7 +4978,7 @@ pub fn is_nthpow_residue(a: impl Into<BigInt>, n: impl Into<BigInt>, m: impl Int
 /// // x² + 1 has no root modulo 7
 /// assert!(polynomial_congruence(&c(&[1, 0, 1]), 7).is_empty());
 /// ```
-pub fn polynomial_congruence(coeffs: &[BigInt], m: impl Into<BigInt>) -> Vec<BigInt> {
+pub fn polynomial_congruence(coeffs: &[Integer], m: impl Into<Integer>) -> Vec<Integer> {
     try_polynomial_congruence(coeffs, m).unwrap_or_default()
 }
 
@@ -4999,29 +4995,29 @@ pub fn polynomial_congruence(coeffs: &[BigInt], m: impl Into<BigInt>) -> Vec<Big
 ///
 /// ```
 /// use symplex::ntheory::try_polynomial_congruence;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let c = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+/// let c = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 /// // (x − 3)² ≡ 0 (mod 2¹⁰): x ≡ 3 (mod 32), 32 roots
 /// let roots = try_polynomial_congruence(&c(&[1, -6, 9]), 1024).unwrap();
 /// assert_eq!(roots.len(), 32);
-/// assert_eq!(roots[1], BigInt::from(35));
+/// assert_eq!(roots[1], Integer::from(35));
 /// // x² ≡ 0 (mod 2¹⁰⁰) has 2⁵⁰ roots
-/// assert!(try_polynomial_congruence(&c(&[1, 0, 0]), BigInt::from(1) << 100).is_err());
+/// assert!(try_polynomial_congruence(&c(&[1, 0, 0]), Integer::from(1) << 100).is_err());
 /// ```
 pub fn try_polynomial_congruence(
-    coeffs: &[BigInt],
-    m: impl Into<BigInt>,
-) -> Result<Vec<BigInt>, SymplexError> {
+    coeffs: &[Integer],
+    m: impl Into<Integer>,
+) -> Result<Vec<Integer>, SymplexError> {
     const OP: &str = "polynomial_congruence";
-    let m: BigInt = m.into();
-    if m < BigInt::one() {
+    let m: Integer = m.into();
+    if m < Integer::one() {
         return Ok(vec![]);
     }
     if m.is_one() {
-        return Ok(vec![BigInt::zero()]);
+        return Ok(vec![Integer::zero()]);
     }
-    let reduced: Vec<BigInt> = coeffs.iter().map(|c| c.mod_floor(&m)).collect();
+    let reduced: Vec<Integer> = coeffs.iter().map(|c| c.mod_floor(&m)).collect();
     let first_nonzero = reduced
         .iter()
         .position(|c| !c.is_zero())
@@ -5035,15 +5031,15 @@ pub fn try_polynomial_congruence(
             vec![PrimePowerRoots {
                 pk: m,
                 classes: vec![ResidueClass {
-                    residue: BigInt::zero(),
-                    modulus: BigInt::one(),
+                    residue: Integer::zero(),
+                    modulus: Integer::one(),
                 }],
             }]
         }
         [_] => return Ok(vec![]),
         [a, b] => linear_congruence_classes(a, &-b, &m),
-        [lead, middle @ .., last] if lead.is_one() && middle.iter().all(Zero::is_zero) => {
-            let degree = BigInt::from(c.len() - 1);
+        [lead, middle @ .., last] if lead.is_one() && middle.iter().all(Integer::is_zero) => {
+            let degree = Integer::from(c.len() - 1);
             nthroot_mod_parts(&(-last).mod_floor(&m), &degree, &m).ok_or_else(beyond_bound)?
         }
         _ => polynomial_congruence_parts(c, &m).ok_or_else(beyond_bound)?,
@@ -5055,7 +5051,7 @@ pub fn try_polynomial_congruence(
 /// `x₀ (mod m/g)`, `g = gcd(a, m)`, when `g | b`.  `m` is not factored; the
 /// part's "prime power" is `m` itself, which [`list_roots`] and
 /// [`roots_count`] accept.
-fn linear_congruence_classes(a: &BigInt, b: &BigInt, m: &BigInt) -> Vec<PrimePowerRoots> {
+fn linear_congruence_classes(a: &Integer, b: &Integer, m: &Integer) -> Vec<PrimePowerRoots> {
     let a = a.mod_floor(m);
     let b = b.mod_floor(m);
     // g = gcd(a, m) ≥ 1 since m ≥ 2.
@@ -5083,7 +5079,7 @@ const POLY_ROOT_NODE_BUDGET: u64 = 1 << 14;
 /// non-zero leading coefficient modulo `m` (highest degree first).  `None`
 /// beyond the work bound.  Stops at the first prime power without a
 /// solution.
-fn polynomial_congruence_parts(c: &[BigInt], m: &BigInt) -> Option<Vec<PrimePowerRoots>> {
+fn polynomial_congruence_parts(c: &[Integer], m: &Integer) -> Option<Vec<PrimePowerRoots>> {
     let mut budget = POLY_ROOT_NODE_BUDGET;
     let mut parts = Vec::new();
     for (p, k) in factorint(m.clone()) {
@@ -5108,16 +5104,16 @@ fn polynomial_congruence_parts(c: &[BigInt], m: &BigInt) -> Option<Vec<PrimePowe
 /// coefficients are all divisible by `p` — so `κ` falls at every level
 /// and the depth is at most `k`.
 fn poly_prime_power_classes(
-    c: &[BigInt],
-    p: &BigInt,
+    c: &[Integer],
+    p: &Integer,
     k: u32,
     budget: &mut u64,
 ) -> Option<PrimePowerRoots> {
     let pk = p.pow(k);
-    let g0: Vec<BigInt> = c.iter().rev().map(|x| x.mod_floor(&pk)).collect();
+    let g0: Vec<Integer> = c.iter().rev().map(|x| x.mod_floor(&pk)).collect();
     let mut classes = Vec::new();
-    let mut stack: Vec<(Vec<BigInt>, u32, BigInt, BigInt)> =
-        vec![(g0, k, BigInt::zero(), BigInt::one())];
+    let mut stack: Vec<(Vec<Integer>, u32, Integer, Integer)> =
+        vec![(g0, k, Integer::zero(), Integer::one())];
     while let Some((mut g, kappa, prefix, scale)) = stack.pop() {
         *budget = budget.checked_sub(1)?;
         let content = g
@@ -5139,7 +5135,7 @@ fn poly_prime_power_classes(
         for x in g.iter_mut() {
             *x = (&*x / &divisor).mod_floor(&modulus);
         }
-        let mut high: Vec<BigInt> = g.iter().rev().cloned().collect();
+        let mut high: Vec<Integer> = g.iter().rev().cloned().collect();
         let lead = high.iter().position(|x| !x.is_zero()).unwrap_or(high.len());
         high.drain(..lead);
         for r in poly_roots_mod_prime(&high, p) {
@@ -5154,7 +5150,7 @@ fn poly_prime_power_classes(
 /// The coefficients (lowest degree first) of `g(r + p·y)` modulo `modulus`,
 /// for `g` lowest degree first: the Taylor shift by `r` (repeated synthetic
 /// division), then coefficient `j` times `pʲ`.
-fn taylor_shift_scaled(g: &[BigInt], r: &BigInt, p: &BigInt, modulus: &BigInt) -> Vec<BigInt> {
+fn taylor_shift_scaled(g: &[Integer], r: &Integer, p: &Integer, modulus: &Integer) -> Vec<Integer> {
     let mut a = g.to_vec();
     let d = a.len();
     for i in 0..d.saturating_sub(1) {
@@ -5163,7 +5159,7 @@ fn taylor_shift_scaled(g: &[BigInt], r: &BigInt, p: &BigInt, modulus: &BigInt) -
             a[j] = (&a[j] + next).mod_floor(modulus);
         }
     }
-    let mut pj = BigInt::one();
+    let mut pj = Integer::one();
     for x in a.iter_mut() {
         *x = (&*x * &pj).mod_floor(modulus);
         pj *= p;
@@ -5176,7 +5172,7 @@ const BRUTE_FORCE_ROOT_LIMIT: u64 = 1 << 16;
 
 /// Sorted roots of `c` (highest degree first, non-zero leading
 /// coefficient over ℤ) modulo the prime `p`.
-fn poly_roots_mod_prime(c: &[BigInt], p: &BigInt) -> Vec<BigInt> {
+fn poly_roots_mod_prime(c: &[Integer], p: &Integer) -> Vec<Integer> {
     let Some(pu) = p.to_u64().filter(|&pu| pu < 1 << 63) else {
         return big_prime_poly_roots(c, p);
     };
@@ -5191,7 +5187,7 @@ fn poly_roots_mod_prime(c: &[BigInt], p: &BigInt) -> Vec<BigInt> {
                     .fold(0u64, |acc, &ci| (mod_mul_u64(acc, x, pu) + ci) % pu)
                     == 0
             })
-            .map(BigInt::from)
+            .map(Integer::from)
             .collect();
     }
     // Dense `𝔽ₚ[x]` (the value-level ring in `poly::modpoly`): `gcd(f, xᵖ − x)`
@@ -5199,31 +5195,31 @@ fn poly_roots_mod_prime(c: &[BigInt], p: &BigInt) -> Vec<BigInt> {
     let f = PolyIn::over_prime(pu, cu.iter().rev().copied().collect());
     if f.is_zero() {
         // Vanishes identically modulo p: every residue is a root.
-        return (0..pu).map(BigInt::from).collect();
+        return (0..pu).map(Integer::from).collect();
     }
-    f.roots().into_iter().map(BigInt::from).collect()
+    f.roots().into_iter().map(Integer::from).collect()
 }
 
-/// A polynomial over `𝔽ₚ` with `BigInt` coefficients, lowest degree
+/// A polynomial over `𝔽ₚ` with `Integer` coefficients, lowest degree
 /// first, without trailing zeros (the zero polynomial is empty).
-type BigModPoly = Vec<BigInt>;
+type BigModPoly = Vec<Integer>;
 
 fn bmp_trim(mut a: BigModPoly) -> BigModPoly {
-    while a.last().is_some_and(Zero::is_zero) {
+    while a.last().is_some_and(Integer::is_zero) {
         a.pop();
     }
     a
 }
 
 /// `a mod b` over `𝔽ₚ` (`b` non-zero and trimmed), with the quotient.
-fn bmp_div_rem(a: &[BigInt], b: &[BigInt], p: &BigInt) -> (BigModPoly, BigModPoly) {
+fn bmp_div_rem(a: &[Integer], b: &[Integer], p: &Integer) -> (BigModPoly, BigModPoly) {
     let mut r: BigModPoly = a.iter().map(|x| x.mod_floor(p)).collect();
     r = bmp_trim(r);
     let db = b.len() - 1;
     let Some(inv) = b.last().and_then(|l| mod_inverse(l.clone(), p.clone())) else {
         return (vec![], r);
     };
-    let mut q = vec![BigInt::zero(); r.len().saturating_sub(db).max(1)];
+    let mut q = vec![Integer::zero(); r.len().saturating_sub(db).max(1)];
     while r.len() > db {
         let shift = r.len() - 1 - db;
         let Some(lead) = r.last() else { break };
@@ -5238,11 +5234,11 @@ fn bmp_div_rem(a: &[BigInt], b: &[BigInt], p: &BigInt) -> (BigModPoly, BigModPol
 }
 
 /// `a·b mod f` over `𝔽ₚ`.
-fn bmp_mul_mod(a: &[BigInt], b: &[BigInt], f: &[BigInt], p: &BigInt) -> BigModPoly {
+fn bmp_mul_mod(a: &[Integer], b: &[Integer], f: &[Integer], p: &Integer) -> BigModPoly {
     if a.is_empty() || b.is_empty() {
         return vec![];
     }
-    let mut prod = vec![BigInt::zero(); a.len() + b.len() - 1];
+    let mut prod = vec![Integer::zero(); a.len() + b.len() - 1];
     for (i, ai) in a.iter().enumerate() {
         for (j, bj) in b.iter().enumerate() {
             prod[i + j] += ai * bj;
@@ -5252,8 +5248,8 @@ fn bmp_mul_mod(a: &[BigInt], b: &[BigInt], f: &[BigInt], p: &BigInt) -> BigModPo
 }
 
 /// `base^e mod f` over `𝔽ₚ`, square-and-multiply over the bits of `e`.
-fn bmp_pow_mod(base: &[BigInt], e: &BigInt, f: &[BigInt], p: &BigInt) -> BigModPoly {
-    let mut acc: BigModPoly = vec![BigInt::one()];
+fn bmp_pow_mod(base: &[Integer], e: &Integer, f: &[Integer], p: &Integer) -> BigModPoly {
+    let mut acc: BigModPoly = vec![Integer::one()];
     for i in (0..e.bits()).rev() {
         acc = bmp_mul_mod(&acc, &acc, f, p);
         if e.bit(i) {
@@ -5264,7 +5260,7 @@ fn bmp_pow_mod(base: &[BigInt], e: &BigInt, f: &[BigInt], p: &BigInt) -> BigModP
 }
 
 /// The monic gcd over `𝔽ₚ`.
-fn bmp_gcd(a: &[BigInt], b: &[BigInt], p: &BigInt) -> BigModPoly {
+fn bmp_gcd(a: &[Integer], b: &[Integer], p: &Integer) -> BigModPoly {
     let mut x = bmp_trim(a.to_vec());
     let mut y = bmp_trim(b.iter().map(|v| v.mod_floor(p)).collect());
     while !y.is_empty() {
@@ -5287,16 +5283,16 @@ fn bmp_gcd(a: &[BigInt], b: &[BigInt], p: &BigInt) -> BigModPoly {
 /// stops at `2⁶³`, and these roots were reported as none (SymPy finds
 /// them).  A polynomial vanishing identically modulo `p` has `p` roots,
 /// which cannot be listed; that case stays empty.
-fn big_prime_poly_roots(c: &[BigInt], p: &BigInt) -> Vec<BigInt> {
+fn big_prime_poly_roots(c: &[Integer], p: &Integer) -> Vec<Integer> {
     let f = bmp_trim(c.iter().rev().map(|x| x.mod_floor(p)).collect());
     if f.len() < 2 {
         return vec![];
     }
-    let x = vec![BigInt::zero(), BigInt::one()];
+    let x = vec![Integer::zero(), Integer::one()];
     let xp = bmp_pow_mod(&x, p, &f, p);
     let mut xp_minus_x = xp;
-    xp_minus_x.resize(xp_minus_x.len().max(2), BigInt::zero());
-    xp_minus_x[1] = (&xp_minus_x[1] - BigInt::one()).mod_floor(p);
+    xp_minus_x.resize(xp_minus_x.len().max(2), Integer::zero());
+    xp_minus_x[1] = (&xp_minus_x[1] - Integer::one()).mod_floor(p);
     let g = bmp_gcd(&f, &bmp_trim(xp_minus_x), p);
     let half = (p - 1) / 2;
     let mut roots = Vec::new();
@@ -5308,12 +5304,12 @@ fn big_prime_poly_roots(c: &[BigInt], p: &BigInt) -> Vec<BigInt> {
             n => {
                 let mut split = false;
                 for a in 1..=256u32 {
-                    let shifted = vec![BigInt::from(a), BigInt::one()];
+                    let shifted = vec![Integer::from(a), Integer::one()];
                     let mut t = bmp_pow_mod(&shifted, &half, &h, p);
                     if t.is_empty() {
-                        t.push(BigInt::zero());
+                        t.push(Integer::zero());
                     }
-                    t[0] = (&t[0] - BigInt::one()).mod_floor(p);
+                    t[0] = (&t[0] - Integer::one()).mod_floor(p);
                     let d = bmp_gcd(&h, &bmp_trim(t), p);
                     if d.len() > 1 && d.len() < n {
                         let q = bmp_div_rem(&h, &d, p).0;
@@ -5355,10 +5351,10 @@ fn big_prime_poly_roots(c: &[BigInt], p: &BigInt) -> Vec<BigInt> {
 /// assert_eq!(multiplicity(10, 1_000_000), 6);
 /// assert_eq!(multiplicity(2, 0), 0);         // undefined → 0
 /// ```
-pub fn multiplicity(p: impl Into<BigInt>, n: impl Into<BigInt>) -> u32 {
-    let p: BigInt = p.into().abs();
-    let mut n: BigInt = n.into().abs();
-    if p <= BigInt::one() || n.is_zero() {
+pub fn multiplicity(p: impl Into<Integer>, n: impl Into<Integer>) -> u32 {
+    let p: Integer = p.into().abs();
+    let mut n: Integer = n.into().abs();
+    if p <= Integer::one() || n.is_zero() {
         return 0;
     }
     let mut k = 0u32;
@@ -5382,8 +5378,8 @@ pub fn multiplicity(p: impl Into<BigInt>, n: impl Into<BigInt>) -> u32 {
 /// assert_eq!(primenu(72), 2);     // SymPy: 2  (2³·3²)
 /// assert_eq!(primenu(1024), 1);   // SymPy: 1
 /// ```
-pub fn primenu(n: impl Into<BigInt>) -> u32 {
-    let n: BigInt = n.into();
+pub fn primenu(n: impl Into<Integer>) -> u32 {
+    let n: Integer = n.into();
     u32::try_from(factorint(n).len()).unwrap_or(u32::MAX)
 }
 
@@ -5400,15 +5396,15 @@ pub fn primenu(n: impl Into<BigInt>) -> u32 {
 /// assert_eq!(primeomega(72), 5);      // SymPy: 5  (2³·3²)
 /// assert_eq!(primeomega(1024), 10);   // SymPy: 10
 /// ```
-pub fn primeomega(n: impl Into<BigInt>) -> u32 {
-    let n: BigInt = n.into();
+pub fn primeomega(n: impl Into<Integer>) -> u32 {
+    let n: Integer = n.into();
     factorint(n).iter().map(|(_, e)| *e).sum()
 }
 
 /// Balanced product of a list of integers (empty product is `1`).
-fn product_tree(mut values: Vec<BigInt>) -> BigInt {
+fn product_tree(mut values: Vec<Integer>) -> Integer {
     if values.is_empty() {
-        return BigInt::one();
+        return Integer::one();
     }
     while values.len() > 1 {
         let mut next = Vec::with_capacity(values.len().div_ceil(2));
@@ -5421,7 +5417,7 @@ fn product_tree(mut values: Vec<BigInt>) -> BigInt {
         }
         values = next;
     }
-    values.into_iter().next().unwrap_or_else(BigInt::one)
+    values.into_iter().next().unwrap_or_else(Integer::one)
 }
 
 /// The product of the first `n` primes, `pₙ#` (SymPy `primorial(n)`,
@@ -5441,15 +5437,15 @@ fn product_tree(mut values: Vec<BigInt>) -> BigInt {
 ///
 /// ```
 /// use symplex::ntheory::primorial;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(primorial(0), BigInt::from(1));
-/// assert_eq!(primorial(1), BigInt::from(2));         // SymPy: 2
-/// assert_eq!(primorial(5), BigInt::from(2310));      // SymPy: 2310 = 2·3·5·7·11
-/// assert_eq!(primorial(10), BigInt::from(6469693230u64));   // SymPy: 6469693230
+/// assert_eq!(primorial(0), Integer::from(1));
+/// assert_eq!(primorial(1), Integer::from(2));         // SymPy: 2
+/// assert_eq!(primorial(5), Integer::from(2310));      // SymPy: 2310 = 2·3·5·7·11
+/// assert_eq!(primorial(10), Integer::from(6469693230u64));   // SymPy: 6469693230
 /// assert_eq!(primorial(20).to_string(), "557940830126698960967415390");
 /// ```
-pub fn primorial(n: u64) -> BigInt {
+pub fn primorial(n: u64) -> Integer {
     try_primorial(n).unwrap_or_default()
 }
 
@@ -5467,14 +5463,14 @@ const MAX_PRIMORIAL_INDEX: u64 = 5_000_000;
 ///
 /// ```
 /// use symplex::ntheory::try_primorial;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(try_primorial(5).unwrap(), BigInt::from(2310));
+/// assert_eq!(try_primorial(5).unwrap(), Integer::from(2310));
 /// assert!(try_primorial(1 << 40).is_err());
 /// ```
-pub fn try_primorial(n: u64) -> Result<BigInt, SymplexError> {
+pub fn try_primorial(n: u64) -> Result<Integer, SymplexError> {
     if n == 0 {
-        return Ok(BigInt::one());
+        return Ok(Integer::one());
     }
     let Some(count) = crate::base::cast::bounded_len(n, MAX_PRIMORIAL_INDEX) else {
         return Err(SymplexError::computation_failed(
@@ -5496,7 +5492,7 @@ pub fn try_primorial(n: u64) -> Result<BigInt, SymplexError> {
     let mut k = 2u64;
     while k <= bound && (primes.len() as u64) < n {
         if sieve.is_prime(k) {
-            primes.push(BigInt::from(k));
+            primes.push(Integer::from(k));
         }
         k += if k == 2 { 1 } else { 2 };
     }
@@ -5506,7 +5502,7 @@ pub fn try_primorial(n: u64) -> Result<BigInt, SymplexError> {
     // The bound holds the `n`-th prime (Rosser–Schoenfeld), so this walk
     // of at most `MAX_PRIMORIAL_INDEX` steps is not reached.
     let mut primes = Vec::with_capacity(count);
-    let mut p = BigInt::from(2);
+    let mut p = Integer::from(2);
     for _ in 0..count {
         primes.push(p.clone());
         p = nextprime(p);
@@ -5528,14 +5524,14 @@ pub fn try_primorial(n: u64) -> Result<BigInt, SymplexError> {
 ///
 /// ```
 /// use symplex::ntheory::primorial_up_to;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(primorial_up_to(1), BigInt::from(1));       // SymPy: 1
-/// assert_eq!(primorial_up_to(5), BigInt::from(30));      // SymPy: 30
-/// assert_eq!(primorial_up_to(10), BigInt::from(210));    // SymPy: 210
+/// assert_eq!(primorial_up_to(1), Integer::from(1));       // SymPy: 1
+/// assert_eq!(primorial_up_to(5), Integer::from(30));      // SymPy: 30
+/// assert_eq!(primorial_up_to(10), Integer::from(210));    // SymPy: 210
 /// assert_eq!(primorial_up_to(100).to_string(), "2305567963945518424753102147331756070");
 /// ```
-pub fn primorial_up_to(n: impl Into<BigInt>) -> BigInt {
+pub fn primorial_up_to(n: impl Into<Integer>) -> Integer {
     try_primorial_up_to(n).unwrap_or_default()
 }
 
@@ -5553,17 +5549,17 @@ const MAX_PRIMORIAL_BOUND: u64 = 86_028_121;
 ///
 /// ```
 /// use symplex::ntheory::try_primorial_up_to;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(try_primorial_up_to(10).unwrap(), BigInt::from(210));
+/// assert_eq!(try_primorial_up_to(10).unwrap(), Integer::from(210));
 /// assert!(try_primorial_up_to(1u64 << 40).is_err());
 /// ```
-pub fn try_primorial_up_to(n: impl Into<BigInt>) -> Result<BigInt, SymplexError> {
-    let n: BigInt = n.into();
-    if n < BigInt::from(2) {
-        return Ok(BigInt::one());
+pub fn try_primorial_up_to(n: impl Into<Integer>) -> Result<Integer, SymplexError> {
+    let n: Integer = n.into();
+    if n < 2 {
+        return Ok(Integer::one());
     }
-    if n > BigInt::from(MAX_PRIMORIAL_BOUND) {
+    if n > MAX_PRIMORIAL_BOUND {
         return Err(SymplexError::computation_failed(
             "primorial_up_to",
             format!(
@@ -5573,7 +5569,7 @@ pub fn try_primorial_up_to(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
             ),
         ));
     }
-    Ok(product_tree(primerange(2, n + BigInt::one())))
+    Ok(product_tree(primerange(2, n + Integer::one())))
 }
 
 /// Is `n` a Carmichael number (SymPy `is_carmichael`)?  Korselt's
@@ -5592,19 +5588,19 @@ pub fn try_primorial_up_to(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
 /// assert!(!is_carmichael(15));     // SymPy: False
 /// assert!(!is_carmichael(1));
 /// ```
-pub fn is_carmichael(n: impl Into<BigInt>) -> bool {
-    let n: BigInt = n.into();
-    if n < BigInt::from(3) || n.is_even() {
+pub fn is_carmichael(n: impl Into<Integer>) -> bool {
+    let n: Integer = n.into();
+    if n < 3 || n.is_even() {
         return false;
     }
     let factors = factorint(n.clone());
     if factors.len() < 2 {
         return false;
     }
-    let n_minus_1 = &n - BigInt::one();
+    let n_minus_1 = &n - Integer::one();
     factors
         .iter()
-        .all(|(p, e)| *e == 1 && (&n_minus_1 % (p - BigInt::one())).is_zero())
+        .all(|(p, e)| *e == 1 && (&n_minus_1 % (p - Integer::one())).is_zero())
 }
 
 /// Are `a` and `b` an amicable pair (SymPy `is_amicable`)?  That is,
@@ -5622,9 +5618,9 @@ pub fn is_carmichael(n: impl Into<BigInt>) -> bool {
 /// assert!(!is_amicable(220, 285));    // SymPy: False
 /// assert!(!is_amicable(6, 6));        // perfect, not amicable (SymPy: False)
 /// ```
-pub fn is_amicable(a: impl Into<BigInt>, b: impl Into<BigInt>) -> bool {
-    let a: BigInt = a.into();
-    let b: BigInt = b.into();
+pub fn is_amicable(a: impl Into<Integer>, b: impl Into<Integer>) -> bool {
+    let a: Integer = a.into();
+    let b: Integer = b.into();
     if !a.is_positive() || !b.is_positive() || a == b {
         return false;
     }
@@ -5647,14 +5643,14 @@ pub fn is_amicable(a: impl Into<BigInt>, b: impl Into<BigInt>) -> bool {
 ///
 /// ```
 /// use symplex::ntheory::binomial_coefficients_list;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let to_i = |v: Vec<BigInt>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
+/// let to_i = |v: Vec<Integer>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
 /// assert_eq!(to_i(binomial_coefficients_list(0)), vec![1]);
 /// assert_eq!(to_i(binomial_coefficients_list(4)), vec![1, 4, 6, 4, 1]);   // SymPy: [1, 4, 6, 4, 1]
 /// assert_eq!(to_i(binomial_coefficients_list(6)), vec![1, 6, 15, 20, 15, 6, 1]);
 /// ```
-pub fn binomial_coefficients_list(n: u32) -> Vec<BigInt> {
+pub fn binomial_coefficients_list(n: u32) -> Vec<Integer> {
     try_binomial_coefficients_list(n).unwrap_or_default()
 }
 
@@ -5668,12 +5664,12 @@ pub fn binomial_coefficients_list(n: u32) -> Vec<BigInt> {
 ///
 /// ```
 /// use symplex::ntheory::try_binomial_coefficients_list;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// assert_eq!(try_binomial_coefficients_list(2).unwrap(), vec![BigInt::from(1), BigInt::from(2), BigInt::from(1)]);
+/// assert_eq!(try_binomial_coefficients_list(2).unwrap(), vec![Integer::from(1), Integer::from(2), Integer::from(1)]);
 /// assert!(try_binomial_coefficients_list(1 << 20).is_err());
 /// ```
-pub fn try_binomial_coefficients_list(n: u32) -> Result<Vec<BigInt>, SymplexError> {
+pub fn try_binomial_coefficients_list(n: u32) -> Result<Vec<Integer>, SymplexError> {
     let Some(len) = crate::base::cast::bounded_len(n, crate::base::cast::MAX_DENSE_DEGREE) else {
         return Err(list_too_long(
             "binomial_coefficients_list",
@@ -5683,10 +5679,10 @@ pub fn try_binomial_coefficients_list(n: u32) -> Result<Vec<BigInt>, SymplexErro
     };
     let n = u64::from(n);
     let mut row = Vec::with_capacity(len + 1);
-    let mut c = BigInt::one();
+    let mut c = Integer::one();
     row.push(c.clone());
     for k in 0..n {
-        c = c * BigInt::from(n - k) / BigInt::from(k + 1);
+        c = c * Integer::from(n - k) / Integer::from(k + 1);
         row.push(c.clone());
     }
     Ok(row)
@@ -5701,15 +5697,15 @@ pub fn try_binomial_coefficients_list(n: u32) -> Result<Vec<BigInt>, SymplexErro
 ///
 /// ```
 /// use symplex::ntheory::binomial_coefficients;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// // SymPy: binomial_coefficients(4) == {(0, 4): 1, (1, 3): 4, (2, 2): 6, (3, 1): 4, (4, 0): 1}
 /// let c = binomial_coefficients(4);
 /// assert_eq!(c.len(), 5);
-/// assert_eq!(c[2], ((2, 2), BigInt::from(6)));
+/// assert_eq!(c[2], ((2, 2), Integer::from(6)));
 /// assert!(c.iter().all(|((k1, k2), _)| k1 + k2 == 4));
 /// ```
-pub fn binomial_coefficients(n: u32) -> Vec<((u32, u32), BigInt)> {
+pub fn binomial_coefficients(n: u32) -> Vec<((u32, u32), Integer)> {
     binomial_coefficients_list(n)
         .into_iter()
         .enumerate()
@@ -5735,25 +5731,24 @@ pub fn binomial_coefficients(n: u32) -> Vec<((u32, u32), BigInt)> {
 ///
 /// ```
 /// use symplex::ntheory::continued_fraction_reduce;
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let cf = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
-/// let q = |p: i64, d: i64| Ratio::new(BigInt::from(p), BigInt::from(d));
+/// let cf = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
+/// let q = |p: i64, d: i64| Rational::new(Integer::from(p), Integer::from(d)).unwrap();
 /// assert_eq!(continued_fraction_reduce(&cf(&[4, 2, 6, 7])), Some(q(415, 93)));   // SymPy: 415/93
 /// assert_eq!(continued_fraction_reduce(&cf(&[3, 7, 15, 1])), Some(q(355, 113))); // SymPy: 355/113
 /// assert_eq!(continued_fraction_reduce(&cf(&[-3, 1, 2])), Some(q(-7, 3)));       // SymPy: -7/3
 /// assert_eq!(continued_fraction_reduce(&cf(&[1, 0])), None);
 /// assert_eq!(continued_fraction_reduce(&[]), None);
 /// ```
-pub fn continued_fraction_reduce(terms: &[BigInt]) -> Option<Q> {
+pub fn continued_fraction_reduce(terms: &[Integer]) -> Option<Q> {
     let (last, init) = terms.split_last()?;
-    let mut x = Ratio::from_integer(last.clone());
+    let mut x = Rational::from(last.clone());
     for a in init.iter().rev() {
         if x.is_zero() {
             return None;
         }
-        x = Ratio::from_integer(a.clone()) + x.recip();
+        x = Rational::from(a.clone()) + x.inverse();
     }
     Some(x)
 }
@@ -5771,11 +5766,11 @@ pub fn continued_fraction_reduce(terms: &[BigInt]) -> Option<Q> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct QuadraticSurd {
     /// The integer part of the numerator `p`.
-    pub p: BigInt,
+    pub p: Integer,
     /// The denominator `q ≠ 0`; its sign carries the sign of the radical.
-    pub q: BigInt,
+    pub q: Integer,
     /// The radicand `d > 0`, not a perfect square.
-    pub d: BigInt,
+    pub d: Integer,
 }
 
 /// The quadratic irrational with the periodic continued fraction
@@ -5806,11 +5801,11 @@ pub struct QuadraticSurd {
 ///
 /// ```
 /// use symplex::ntheory::{continued_fraction_reduce_periodic, QuadraticSurd};
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
-/// let cf = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+/// let cf = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 /// let surd = |p: i64, q: i64, d: i64| {
-///     Some(QuadraticSurd { p: BigInt::from(p), q: BigInt::from(q), d: BigInt::from(d) })
+///     Some(QuadraticSurd { p: Integer::from(p), q: Integer::from(q), d: Integer::from(d) })
 /// };
 /// // √2 = [1; (2)]                       SymPy: sqrt(2)
 /// assert_eq!(continued_fraction_reduce_periodic(&cf(&[1]), &cf(&[2])), surd(0, 1, 2));
@@ -5823,8 +5818,8 @@ pub struct QuadraticSurd {
 /// assert_eq!(continued_fraction_reduce_periodic(&cf(&[1]), &[]), None);
 /// ```
 pub fn continued_fraction_reduce_periodic(
-    pre: &[BigInt],
-    period: &[BigInt],
+    pre: &[Integer],
+    period: &[Integer],
 ) -> Option<QuadraticSurd> {
     if period.is_empty() || period.iter().any(|b| !b.is_positive()) {
         return None;
@@ -5834,8 +5829,8 @@ pub fn continued_fraction_reduce_periodic(
     let (h, h_prev, k, k_prev) = convergent_pair(period);
     // k·y² + (k′ − h)·y − h′ = 0, positive root y = (s + √D)/t.
     let s = &h - &k_prev;
-    let disc = &s * &s + BigInt::from(4) * &k * &h_prev;
-    let t: BigInt = &k * 2;
+    let disc = &s * &s + Integer::from(4) * &k * &h_prev;
+    let t: Integer = &k * 2;
     if is_square_big(&disc) || t.is_zero() {
         return None;
     }
@@ -5868,7 +5863,7 @@ pub fn continued_fraction_reduce_periodic(
     // `c² | d` (the rule for the surds of `√D`, where γ divides out
     // completely), else its part `gcd(c, d/c)` when that one's square
     // divides `d`, else the primes a bounded factorisation of `c` finds.
-    let strip = |alpha: &mut BigInt, gamma: &mut BigInt, d: &mut BigInt, c: &BigInt| {
+    let strip = |alpha: &mut Integer, gamma: &mut Integer, d: &mut Integer, c: &Integer| {
         *alpha /= c;
         *gamma /= c;
         *d /= c * c;
@@ -5912,9 +5907,9 @@ pub fn continued_fraction_reduce_periodic(
 /// `(hₙ, hₙ₋₁, kₙ, kₙ₋₁)` — the last two convergent numerators and
 /// denominators of `terms`, starting from `h₋₁/k₋₁ = 1/0`,
 /// `h₋₂/k₋₂ = 0/1`.  For the empty list this is `(1, 0, 0, 1)`.
-fn convergent_pair(terms: &[BigInt]) -> (BigInt, BigInt, BigInt, BigInt) {
-    let (mut h_prev, mut h) = (BigInt::zero(), BigInt::one());
-    let (mut k_prev, mut k) = (BigInt::one(), BigInt::zero());
+fn convergent_pair(terms: &[Integer]) -> (Integer, Integer, Integer, Integer) {
+    let (mut h_prev, mut h) = (Integer::zero(), Integer::one());
+    let (mut k_prev, mut k) = (Integer::one(), Integer::zero());
     for a in terms {
         let h_next = a * &h + &h_prev;
         let k_next = a * &k + &k_prev;
@@ -5932,10 +5927,10 @@ fn convergent_pair(terms: &[BigInt]) -> (BigInt, BigInt, BigInt, BigInt) {
 /// ```
 /// use symplex::prelude::*;
 /// use symplex::ntheory::continued_fraction_reduce_periodic_ex;
-/// use num_bigint::BigInt;
+/// use symplex::num::Integer;
 ///
 /// let ctx = Context::new();
-/// let cf = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+/// let cf = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 /// let sqrt2 = continued_fraction_reduce_periodic_ex(&ctx, &cf(&[1]), &cf(&[2])).unwrap();
 /// assert_eq!(sqrt2, ctx.int(2).sqrt());
 /// let phi = continued_fraction_reduce_periodic_ex(&ctx, &[], &cf(&[1])).unwrap();
@@ -5943,12 +5938,12 @@ fn convergent_pair(terms: &[BigInt]) -> (BigInt, BigInt, BigInt, BigInt) {
 /// ```
 pub fn continued_fraction_reduce_periodic_ex(
     ctx: &Context,
-    pre: &[BigInt],
-    period: &[BigInt],
+    pre: &[Integer],
+    period: &[Integer],
 ) -> Option<Ex> {
     let QuadraticSurd { p, q, d } = continued_fraction_reduce_periodic(pre, period)?;
-    let radical = ctx.from_bigint(d).sqrt();
-    Some((ctx.from_bigint(p) + radical) / ctx.from_bigint(q))
+    let radical = ctx.from_integer(d).sqrt();
+    Some((ctx.from_integer(p) + radical) / ctx.from_integer(q))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -5961,7 +5956,7 @@ mod tests {
 
     #[test]
     fn squarefree_parts_refine_the_bounded_factorisation() {
-        let p = |s: &str| BigInt::parse_bytes(s.as_bytes(), 10).unwrap_or_default();
+        let p = |s: &str| Integer::from_str_radix(s, 10).unwrap_or_default();
         let (a, b) = (bi(65_537), bi(4_194_319)); // primes > 2^16
         let (c, d) = (p("1099511627791"), p("4398046511191")); // 41- and 43-bit primes
         let big = p("633825300114223350089361919699"); // 100-bit composite
@@ -5985,7 +5980,7 @@ mod tests {
                 cofactor_ref = factors.remove(i).0;
             }
             assert_eq!(cofactor, cofactor_ref, "{n}");
-            let mut expanded: Vec<(BigInt, u32)> = Vec::new();
+            let mut expanded: Vec<(Integer, u32)> = Vec::new();
             for (i, (d, e)) in parts.iter().enumerate() {
                 for (q, _) in parts.iter().skip(i + 1) {
                     assert!(d.gcd(q).is_one(), "{n}: parts {d}, {q} share a factor");
@@ -6015,7 +6010,7 @@ mod tests {
     #[test]
     fn ecm_stage_2_finds_what_stage_1_misses() {
         // 1099511627791 · 4398046511191 (41- and 43-bit primes).
-        let n = BigInt::from(1_099_511_627_791u64) * BigInt::from(4_398_046_511_191u64);
+        let n = Integer::from(1_099_511_627_791u64) * Integer::from(4_398_046_511_191u64);
         let ring = Mont128::new(n.to_u128().unwrap_or(0));
         let stage1_only = EcmStage2::new(2_000, 2_000);
         let with_stage2 = EcmStage2::new(2_000, 100_000);
@@ -6034,9 +6029,9 @@ mod tests {
         assert!(hits2 > hits1, "stage 1: {hits1}, stage 2: {hits2}");
     }
 
-    /// Shorthand for BigInt::from.
-    fn bi(n: i64) -> BigInt {
-        BigInt::from(n)
+    /// Shorthand for Integer::from.
+    fn bi(n: i64) -> Integer {
+        Integer::from(n)
     }
 
     // ── isprime ────────────────────────────────────────────────────────
@@ -6068,33 +6063,33 @@ mod tests {
         assert!(!isprime(9));
     }
 
-    // ── isprime with BigInt values ────────────────────────────────────
+    // ── isprime with Integer values ────────────────────────────────────
     #[test]
     fn test_isprime_bigint_small() {
-        assert!(isprime(BigInt::from(2)));
-        assert!(isprime(BigInt::from(3)));
-        assert!(!isprime(BigInt::from(4)));
-        assert!(isprime(BigInt::from(5)));
-        assert!(!isprime(BigInt::from(0)));
-        assert!(!isprime(BigInt::from(-7)));
+        assert!(isprime(Integer::from(2)));
+        assert!(isprime(Integer::from(3)));
+        assert!(!isprime(Integer::from(4)));
+        assert!(isprime(Integer::from(5)));
+        assert!(!isprime(Integer::from(0)));
+        assert!(!isprime(Integer::from(-7)));
     }
 
     #[test]
     fn test_isprime_bigint_mersenne_m31() {
-        let m31 = BigInt::from(2_147_483_647i64);
+        let m31 = Integer::from(2_147_483_647i64);
         assert!(isprime(m31));
     }
 
     #[test]
     fn test_isprime_bigint_mersenne_m61() {
-        let m61 = BigInt::from(2u64.pow(61) - 1);
+        let m61 = Integer::from(2u64.pow(61) - 1);
         assert!(isprime(m61));
     }
 
     #[test]
     fn test_isprime_bigint_large_composite() {
-        let m31 = BigInt::from(2_147_483_647i64);
-        let other = BigInt::from(2_147_483_659i64);
+        let m31 = Integer::from(2_147_483_647i64);
+        let other = Integer::from(2_147_483_659i64);
         let product = &m31 * &other;
         assert!(!isprime(product));
     }
@@ -6103,7 +6098,7 @@ mod tests {
     fn test_isprime_bigint_carmichael() {
         for &c in &[561i64, 1105, 1729, 2465, 2821, 6601, 8911] {
             assert!(
-                !isprime(BigInt::from(c)),
+                !isprime(Integer::from(c)),
                 "Carmichael number {c} should not be prime"
             );
         }
@@ -6135,42 +6130,42 @@ mod tests {
         assert_eq!(factorint(-60), vec![(bi(2), 2), (bi(3), 1), (bi(5), 1)]);
     }
 
-    // ── factorint with BigInt input ───────────────────────────────────
+    // ── factorint with Integer input ───────────────────────────────────
     #[test]
     fn test_factorint_bigint_60() {
-        let factors = factorint(BigInt::from(60));
+        let factors = factorint(Integer::from(60));
         assert_eq!(factors, vec![(bi(2), 2), (bi(3), 1), (bi(5), 1)]);
     }
 
     #[test]
     fn test_factorint_bigint_zero_and_one() {
-        assert_eq!(factorint(BigInt::from(0)), vec![]);
-        assert_eq!(factorint(BigInt::from(1)), vec![]);
+        assert_eq!(factorint(Integer::from(0)), vec![]);
+        assert_eq!(factorint(Integer::from(1)), vec![]);
     }
 
     #[test]
     fn test_factorint_bigint_negative() {
-        let factors = factorint(BigInt::from(-60));
+        let factors = factorint(Integer::from(-60));
         assert_eq!(factors, vec![(bi(2), 2), (bi(3), 1), (bi(5), 1)]);
     }
 
     #[test]
     fn test_factorint_bigint_mersenne_prime_m31() {
-        let m31 = BigInt::from(2_147_483_647i64);
+        let m31 = Integer::from(2_147_483_647i64);
         let factors = factorint(m31.clone());
         assert_eq!(factors, vec![(m31, 1)]);
     }
 
     #[test]
     fn test_factorint_bigint_m61_is_prime() {
-        let m61 = BigInt::from(2u64.pow(61) - 1);
+        let m61 = Integer::from(2u64.pow(61) - 1);
         let factors = factorint(m61.clone());
         assert_eq!(factors, vec![(m61, 1)]);
     }
 
     #[test]
     fn test_factorint_bigint_large_power_of_two() {
-        let n = BigInt::from(1u64 << 40);
+        let n = Integer::from(1u64 << 40);
         let factors = factorint(n);
         assert_eq!(factors, vec![(bi(2), 40)]);
     }
@@ -6178,9 +6173,9 @@ mod tests {
     #[test]
     fn test_factorint_bigint_roundtrip() {
         for val in [60i64, 360, 2310, 100_000, 123456789, 999_999_937] {
-            let n = BigInt::from(val);
+            let n = Integer::from(val);
             let factors = factorint(n.clone());
-            let mut product = BigInt::one();
+            let mut product = Integer::one();
             for (p, e) in &factors {
                 for _ in 0..*e {
                     product *= p;
@@ -6193,7 +6188,7 @@ mod tests {
     #[test]
     fn test_factorint_bigint_all_factors_prime() {
         for val in [60i64, 360, 2310, 100_000, 123456789] {
-            let n = BigInt::from(val);
+            let n = Integer::from(val);
             let factors = factorint(n);
             for (p, _) in &factors {
                 assert!(isprime(p.clone()), "factor {p} of {val} is not prime");
@@ -6203,9 +6198,9 @@ mod tests {
 
     #[test]
     fn test_factorint_bigint_beyond_f64_precision() {
-        let n = BigInt::from(2u64.pow(53) + 1);
+        let n = Integer::from(2u64.pow(53) + 1);
         let factors = factorint(n.clone());
-        let mut product = BigInt::one();
+        let mut product = Integer::one();
         for (p, e) in &factors {
             for _ in 0..*e {
                 product *= p;
@@ -6308,15 +6303,15 @@ mod tests {
     // ── crt ───────────────────────────────────────────────────────────
     #[test]
     fn test_crt() {
-        let r: Vec<BigInt> = vec![bi(2), bi(3), bi(2)];
-        let m: Vec<BigInt> = vec![bi(3), bi(5), bi(7)];
+        let r: Vec<Integer> = vec![bi(2), bi(3), bi(2)];
+        let m: Vec<Integer> = vec![bi(3), bi(5), bi(7)];
         assert_eq!(crt(&r, &m), Some(bi(23)));
     }
 
     #[test]
     fn test_crt_no_solution() {
-        let r: Vec<BigInt> = vec![bi(0), bi(1)];
-        let m: Vec<BigInt> = vec![bi(2), bi(4)];
+        let r: Vec<Integer> = vec![bi(0), bi(1)];
+        let m: Vec<Integer> = vec![bi(2), bi(4)];
         assert_eq!(crt(&r, &m), None);
     }
 
@@ -6387,11 +6382,11 @@ mod tests {
     // 0.2 additions
     // ═══════════════════════════════════════════════════════════════════
 
-    fn big(s: &str) -> BigInt {
-        BigInt::parse_bytes(s.as_bytes(), 10).unwrap()
+    fn big(s: &str) -> Integer {
+        Integer::from_str_radix(s, 10).unwrap()
     }
 
-    fn product_of(factors: &[(BigInt, u32)]) -> BigInt {
+    fn product_of(factors: &[(Integer, u32)]) -> Integer {
         factors.iter().map(|(p, e)| p.pow(*e)).product()
     }
 
@@ -6422,9 +6417,9 @@ mod tests {
     fn factorint_semiprime_of_two_32_bit_primes() {
         let p = 4_294_967_291u64; // largest prime below 2^32
         let q = 4_294_967_279u64;
-        let n = BigInt::from(p) * BigInt::from(q);
+        let n = Integer::from(p) * Integer::from(q);
         let f = factorint(n.clone());
-        assert_eq!(f, vec![(BigInt::from(q), 1), (BigInt::from(p), 1)]);
+        assert_eq!(f, vec![(Integer::from(q), 1), (Integer::from(p), 1)]);
     }
 
     #[test]
@@ -6439,14 +6434,14 @@ mod tests {
         eprintln!("30-digit semiprime factored in {elapsed:?}");
     }
 
-    /// ECM on a 39-digit input above the `u128` Montgomery range (BigInt
+    /// ECM on a 39-digit input above the `u128` Montgomery range (Integer
     /// arithmetic): ~1.5 s in release, ~13 s in debug.  Run with
     /// `cargo test --release --lib factorint_2_pow_128 -- --ignored`.
     #[test]
     #[ignore = "slow in debug builds (~13 s); passes in ~1.5 s with --release"]
     fn factorint_2_pow_128_plus_1() {
         // 2^128 + 1 = 59649589127497217 × 5704689200685129054721
-        let n: BigInt = (BigInt::one() << 128usize) + 1;
+        let n: Integer = (Integer::one() << 128usize) + 1;
         let (f, elapsed) = crate::base::perf_assert::cpu_time(|| factorint(n.clone()));
         assert_eq!(
             f,
@@ -6477,7 +6472,7 @@ mod tests {
     #[test]
     fn factorint_prime_power_beyond_u64() {
         // 4294967291^3
-        let p = BigInt::from(4_294_967_291u64);
+        let p = Integer::from(4_294_967_291u64);
         let n = p.pow(3);
         assert_eq!(factorint(n), vec![(p, 3)]);
     }
@@ -6485,7 +6480,7 @@ mod tests {
     #[test]
     fn factorint_mixed_big() {
         // 2^70 · 3 · 1000000007 · 274177
-        let n: BigInt = (BigInt::one() << 70usize) * 3 * 1_000_000_007i64 * 274177i64;
+        let n: Integer = (Integer::one() << 70usize) * 3 * 1_000_000_007i64 * 274177i64;
         let f = factorint(n.clone());
         assert_eq!(product_of(&f), n);
         assert_eq!(f[0], (bi(2), 70));
@@ -6499,8 +6494,8 @@ mod tests {
         for i in 0..ps.len() {
             for j in i..ps.len() {
                 let n = ps[i] * ps[j];
-                let f = factorint(BigInt::from(n));
-                assert_eq!(product_of(&f), BigInt::from(n));
+                let f = factorint(Integer::from(n));
+                assert_eq!(product_of(&f), Integer::from(n));
                 assert!(f.iter().all(|(p, _)| isprime(p.clone())));
             }
         }
@@ -6510,21 +6505,21 @@ mod tests {
 
     #[test]
     fn isprime_mersenne_127() {
-        let m127: BigInt = (BigInt::one() << 127usize) - 1;
+        let m127: Integer = (Integer::one() << 127usize) - 1;
         assert!(isprime(m127));
     }
 
     #[test]
     fn isprime_large_carmichael_like_composites() {
         // 2^127 − 1 is prime, so its square and small multiples are not.
-        let m127: BigInt = (BigInt::one() << 127usize) - 1;
+        let m127: Integer = (Integer::one() << 127usize) - 1;
         assert!(!isprime(&m127 * &m127));
         assert!(!isprime(&m127 * 3));
         // Strong pseudoprime to base 2: 2047 = 23·89 (below BPSW range but sanity).
         assert!(!isprime(2047));
         // A large composite: (2^89 − 1)(2^107 − 1), both Mersenne primes.
-        let a: BigInt = (BigInt::one() << 89usize) - 1;
-        let b: BigInt = (BigInt::one() << 107usize) - 1;
+        let a: Integer = (Integer::one() << 89usize) - 1;
+        let b: Integer = (Integer::one() << 107usize) - 1;
         assert!(isprime(a.clone()) && isprime(b.clone()));
         assert!(!isprime(&a * &b));
     }
@@ -6544,7 +6539,7 @@ mod tests {
         for n in [2i64, 3, 97, 561, 1105, 104729, 1_000_000_007] {
             assert_eq!(is_probable_prime(n, 10), isprime(n), "{n}");
         }
-        let m127: BigInt = (BigInt::one() << 127usize) - 1;
+        let m127: Integer = (Integer::one() << 127usize) - 1;
         assert!(is_probable_prime(m127.clone(), 8));
         assert!(!is_probable_prime(&m127 * 7, 8));
     }
@@ -6554,12 +6549,12 @@ mod tests {
         // Strong pseudoprimes base 2 above 2^64 do not fit, so check the
         // Lucas component directly on known spsp(2) values.
         for &n in &[2047u64, 3277, 4033, 4681, 8321, 15841, 29341, 42799, 49141] {
-            let nb = BigInt::from(n);
-            assert!(strong_fermat_big(&nb, &BigInt::from(2)), "{n} is spsp(2)");
+            let nb = Integer::from(n);
+            assert!(strong_fermat_big(&nb, &Integer::from(2)), "{n} is spsp(2)");
             assert!(!strong_lucas_big(&nb), "{n} must fail strong Lucas");
         }
         for &p in &[101u64, 1_000_003, 2_147_483_647] {
-            assert!(strong_lucas_big(&BigInt::from(p)), "{p} is prime");
+            assert!(strong_lucas_big(&Integer::from(p)), "{p} is prime");
         }
     }
 
@@ -6672,7 +6667,7 @@ mod tests {
         assert_eq!(perfect_power(1), None);
         assert_eq!(perfect_power(0), None);
         assert_eq!(perfect_power(10), None);
-        let big_pow = BigInt::from(1_000_000_007u64).pow(5);
+        let big_pow = Integer::from(1_000_000_007u64).pow(5);
         assert_eq!(perfect_power(big_pow), Some((bi(1_000_000_007), 5)));
         assert!(is_perfect_power(3u64.pow(20)));
         assert!(!is_perfect_power(3u64.pow(20) + 1));
@@ -6751,7 +6746,7 @@ mod tests {
         ] {
             for a in 0..n.min(40) {
                 let roots = sqrt_mod_all(a, n);
-                let expected: Vec<BigInt> =
+                let expected: Vec<Integer> =
                     (0..n).filter(|x| (x * x) % n == a % n).map(bi).collect();
                 assert_eq!(roots, expected, "a={a} n={n}");
             }
@@ -6761,20 +6756,20 @@ mod tests {
     #[test]
     fn sqrt_mod_large_prime_and_prime_power() {
         let p = big("1000000000000000000000000000057");
-        let a = BigInt::from(123456789u64);
+        let a = Integer::from(123456789u64);
         let a2 = (&a * &a) % &p;
         let r = sqrt_mod(a2.clone(), p.clone()).unwrap();
         assert_eq!((&r * &r) % &p, a2);
         // 7^10 modulus, a = 3^2 · 7^4 → roots exist
-        let n = BigInt::from(7).pow(10);
-        let a = BigInt::from(9) * BigInt::from(7).pow(4);
+        let n = Integer::from(7).pow(10);
+        let a = Integer::from(9) * Integer::from(7).pow(4);
         let roots = sqrt_mod_all(a.clone(), n.clone());
         assert!(!roots.is_empty());
         for r in &roots {
             assert_eq!((r * r) % &n, a);
         }
         // 2^20, a = 17 ≡ 1 mod 8 → 4 roots
-        let n = BigInt::one() << 20usize;
+        let n = Integer::one() << 20usize;
         let roots = sqrt_mod_all(17, n.clone());
         assert_eq!(roots.len(), 4);
         for r in &roots {
@@ -6903,13 +6898,13 @@ mod tests {
             (-1, 7),
             (100, 3),
         ] {
-            let r = Ratio::new(bi(p), bi(q));
+            let r = Rational::from_parts(bi(p), bi(q));
             let cf = continued_fraction(&r);
             let conv = continued_fraction_convergents(&cf);
             assert_eq!(*conv.last().unwrap(), r, "{p}/{q}: {cf:?}");
             // Canonical: last term > 1 unless the expansion has length 1.
             if cf.len() > 1 {
-                assert!(*cf.last().unwrap() > BigInt::one());
+                assert!(*cf.last().unwrap() > Integer::one());
             }
         }
     }
@@ -6940,12 +6935,12 @@ mod tests {
     #[test]
     fn egyptian_fraction_greedy() {
         let to_i =
-            |v: Vec<BigInt>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
+            |v: Vec<Integer>| -> Vec<i64> { v.iter().map(|t| t.try_into().unwrap()).collect() };
         assert_eq!(
-            to_i(egyptian_fraction(&Ratio::new(bi(4), bi(13))).unwrap()),
+            to_i(egyptian_fraction(&Rational::from_parts(bi(4), bi(13))).unwrap()),
             vec![4, 18, 468]
         );
-        let e = egyptian_fraction(&Ratio::new(bi(5), bi(121))).unwrap();
+        let e = egyptian_fraction(&Rational::from_parts(bi(5), bi(121))).unwrap();
         assert_eq!(e.len(), 5);
         assert_eq!(e[0], bi(25));
         assert_eq!(e[1], bi(757));
@@ -6953,21 +6948,21 @@ mod tests {
         assert_eq!(e[3], bi(873960180913));
         assert_eq!(e[4], big("1527612795642093418846225"));
         assert_eq!(
-            to_i(egyptian_fraction(&Ratio::new(bi(1), bi(1))).unwrap()),
+            to_i(egyptian_fraction(&Rational::from_parts(bi(1), bi(1))).unwrap()),
             vec![1]
         );
         assert_eq!(
-            to_i(egyptian_fraction(&Ratio::new(bi(3), bi(4))).unwrap()),
+            to_i(egyptian_fraction(&Rational::from_parts(bi(3), bi(4))).unwrap()),
             vec![2, 4]
         );
-        assert!(egyptian_fraction(&Ratio::new(bi(0), bi(1))).is_none());
-        assert!(egyptian_fraction(&Ratio::new(bi(-1), bi(2))).is_none());
+        assert!(egyptian_fraction(&Rational::from_parts(bi(0), bi(1))).is_none());
+        assert!(egyptian_fraction(&Rational::from_parts(bi(-1), bi(2))).is_none());
         // Sum check.
-        let r = Ratio::new(bi(7), bi(15));
+        let r = Rational::from_parts(bi(7), bi(15));
         let sum: Q = egyptian_fraction(&r)
             .unwrap()
             .iter()
-            .map(|d| Ratio::new(BigInt::one(), d.clone()))
+            .map(|d| Rational::from_parts(Integer::one(), d.clone()))
             .sum();
         assert_eq!(sum, r);
     }
@@ -7001,7 +6996,7 @@ mod tests {
 
     #[test]
     fn bernoulli_euler_harmonic_values() {
-        let r = |p: i64, q: i64| Ratio::new(bi(p), bi(q));
+        let r = |p: i64, q: i64| Rational::from_parts(bi(p), bi(q));
         assert_eq!(bernoulli(0), Some(r(1, 1)));
         assert_eq!(bernoulli(1), Some(r(1, 2)));
         assert_eq!(bernoulli(2), Some(r(1, 6)));
@@ -7114,12 +7109,12 @@ mod tests {
 
     #[test]
     fn rational_lcm_of_denominators_clears() {
-        let q = |n: i64, d: i64| Ratio::new(bi(n), bi(d));
+        let q = |n: i64, d: i64| Rational::from_parts(bi(n), bi(d));
         let v = [q(1, 3), q(1, 7), q(5, 21), q(2, 1)];
         let l = rational_lcm_of_denominators(&v);
         assert_eq!(l, bi(21));
         for r in &v {
-            assert!((r * Ratio::from_integer(l.clone())).is_integer());
+            assert!((r * Rational::from(l.clone())).is_integer());
         }
         assert_eq!(rational_lcm_of_denominators(&[]), bi(1));
         assert_eq!(rational_lcm_of_denominators(&[q(4, 1)]), bi(1));
@@ -7139,8 +7134,8 @@ mod tests {
             state % m
         };
         for _ in 0..3000 {
-            let pre: Vec<BigInt> = (0..next(4)).map(|_| bi(next(30) as i64 + 1)).collect();
-            let period: Vec<BigInt> = (0..next(6) + 1).map(|_| bi(next(30) as i64 + 1)).collect();
+            let pre: Vec<Integer> = (0..next(4)).map(|_| bi(next(30) as i64 + 1)).collect();
+            let period: Vec<Integer> = (0..next(6) + 1).map(|_| bi(next(30) as i64 + 1)).collect();
             let Some(s) = continued_fraction_reduce_periodic(&pre, &period) else {
                 continue;
             };

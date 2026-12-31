@@ -82,7 +82,7 @@ fn main() {
         let n = bind.get("a_")?.as_i64()?;
         (0..=20).contains(&n).then(|| {
             let ctx = bind.get("a_").unwrap().context();
-            ctx.from_i128((1..=n as i128).product())
+            ctx.from_integer((1..=n as i128).product::<i128>())
         })
     });
     let rules = RuleSet::from_rules(vec![fact_eval]);

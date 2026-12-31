@@ -48,16 +48,14 @@
 //! irreducible unless the recombination budget runs out, which also
 //! returns `None`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use super::dense::Poly;
 use super::factor_zassenhaus::{factor_zassenhaus_checked, factor_zassenhaus_with_content};
 use super::multipoly::{MonomialOrd, MultiPoly};
+use crate::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 /// Evaluation points examined per square-free part.
 const MAX_EVALUATION_TRIES: usize = 64;
@@ -249,7 +247,7 @@ fn shift<O: MonomialOrd>(p: &MultiPoly<O>, ys: &[usize], a: &[Q]) -> Option<Mult
         for (exp, c) in cur.terms() {
             let e = exp[j];
             // Σₖ C(e, k) aʲ^{e−k} yⱼ^k
-            let mut binom = BigInt::one();
+            let mut binom = Integer::one();
             let mut apow: Vec<Q> = Vec::with_capacity(
                 crate::base::cast::bounded_len(e, crate::base::cast::MAX_DENSE_DEGREE)? + 1,
             );
@@ -259,12 +257,12 @@ fn shift<O: MonomialOrd>(p: &MultiPoly<O>, ys: &[usize], a: &[Q]) -> Option<Mult
                 t *= aj;
             }
             for k in 0..=e {
-                let coef = c * &apow[(e - k) as usize] * Q::from_integer(binom.clone());
+                let coef = c * &apow[(e - k) as usize] * Q::from(binom.clone());
                 let mut ne = exp.to_vec();
                 ne[j] = k;
                 let slot = acc.entry(ne).or_insert_with(Q::zero);
                 *slot += coef;
-                binom = binom * BigInt::from(e - k) / BigInt::from(k + 1);
+                binom = binom * Integer::from(e - k) / Integer::from(k + 1);
             }
         }
         // Every exponent vector has `nv` entries: `from_terms` cannot fail.
@@ -358,11 +356,7 @@ fn factor_square_free<O: MonomialOrd>(g: &MultiPoly<O>, x: usize) -> Option<Vec<
         } else {
             let r = 1 + (t / 4) as u64;
             ys.iter()
-                .map(|_| {
-                    Q::from_integer(BigInt::from(
-                        (rng.next_u64() % (2 * r + 1)) as i64 - r as i64,
-                    ))
-                })
+                .map(|_| Q::from((rng.next_u64() % (2 * r + 1)) as i64 - r as i64))
                 .collect()
         };
         let l0 = image_in_x(&lc, x, &ys, &a)?;

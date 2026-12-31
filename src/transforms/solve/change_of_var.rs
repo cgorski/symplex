@@ -1,6 +1,7 @@
 //! Change-of-variable solving (part of [`solve`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Change-of-variable solving
@@ -181,13 +182,13 @@ pub(super) fn try_scale_trig_arguments(
     if !ok || slopes.is_empty() {
         return not_found();
     }
-    let mut gn = BigInt::zero();
-    let mut gd = BigInt::one();
+    let mut gn = Integer::zero();
+    let mut gd = Integer::one();
     for q in &slopes {
-        gn = num_integer::Integer::gcd(&gn, q.numer());
-        gd = num_integer::Integer::lcm(&gd, q.denom());
+        gn = gn.gcd(q.numer());
+        gd = gd.lcm(q.denom());
     }
-    let r = Q::new(gn, gd);
+    let r = Q::from_parts(gn, gd);
     if r.is_zero() || r.is_one() {
         return not_found();
     }
@@ -587,7 +588,7 @@ fn radical_substitution(
     } else {
         Some(linear_rate(arena, u, var)?)
     };
-    let mut lcm = BigInt::one();
+    let mut lcm = Integer::one();
     let mut powers: Vec<(ExprId, Q)> = Vec::new();
     for &id in &post {
         if !expr_contains_var(arena, id, var) {
@@ -597,7 +598,7 @@ fn radical_substitution(
             ExprNode::Pow(b, e) if *b == u => {
                 let r = arena.as_num(*e)?.clone();
                 if !r.is_integer() {
-                    lcm = num_integer::Integer::lcm(&lcm, r.denom());
+                    lcm = lcm.lcm(r.denom());
                 }
                 powers.push((id, r));
             }
@@ -612,14 +613,14 @@ fn radical_substitution(
             _ => return None,
         }
     }
-    if lcm.is_one() || lcm > BigInt::from(MAX_RADICAL_INDEX) {
+    if lcm.is_one() || lcm > MAX_RADICAL_INDEX {
         return None;
     }
     let t = arena.internal_symbol("__t_radical");
     let l_id = arena.big_int(lcm.clone());
     let mut substituted = expr;
     for (pow_id, r) in &powers {
-        let k = r * Ratio::from_integer(lcm.clone());
+        let k = r * Rational::from(lcm.clone());
         let k_id = arena.num_ratio(k);
         let tk = arena.pow(t, k_id);
         substituted = arena.subs_structural(substituted, *pow_id, tk);
@@ -633,7 +634,7 @@ fn radical_substitution(
             arena.div(num, a)
         }
     };
-    let index = Ratio::new(BigInt::one(), lcm);
+    let index = Rational::from_parts(Integer::one(), lcm);
     substituted = crate::transforms::subs::subs(arena, substituted, var, x_of_t);
     if rate.is_some() {
         substituted = crate::transforms::expand::expand(arena, substituted);
@@ -681,7 +682,7 @@ pub(super) fn try_square_root_elimination(
                 if r.is_integer() {
                     continue;
                 }
-                if *r.denom() != BigInt::from(2) || expr_contains_var(arena, e, var) {
+                if *r.denom() != 2 || expr_contains_var(arena, e, var) {
                     return None;
                 }
                 polybridge::expr_to_poly(arena, b, var)?;
@@ -719,7 +720,7 @@ pub(super) fn try_square_root_elimination(
         }
         // k = m + 1/2 with m = floor(k)
         let m = k.floor();
-        let m_id = arena.num_ratio(m);
+        let m_id = arena.num_ratio(Rational::from(m));
         let bm = arena.pow(b, m_id);
         let repl = arena.mul(&[bm, syms[which]]);
         replaced = arena.subs_structural(replaced, id, repl);
@@ -844,7 +845,7 @@ fn eliminate_many_square_roots(
             continue;
         }
         let m = k.floor();
-        let m_id = arena.num_ratio(m);
+        let m_id = arena.num_ratio(Rational::from(m));
         let bm = arena.pow(b, m_id);
         let repl = arena.mul(&[bm, syms[which]]);
         replaced = arena.subs_structural(replaced, id, repl);

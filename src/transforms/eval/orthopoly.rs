@@ -1,6 +1,7 @@
 //! Explicit coefficients of the classical orthogonal polynomials (part of [`eval`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ── Explicit coefficients of the classical orthogonal polynomials ─────────
 //
@@ -30,7 +31,7 @@ pub(super) enum OrthoFamily {
 }
 
 pub(super) fn q_int(n: i64) -> Q {
-    Ratio::from_integer(BigInt::from(n))
+    Rational::from(n)
 }
 
 /// Is the rational `r` within the digit guard (numerator and denominator
@@ -64,21 +65,19 @@ pub(super) fn ortho_coeffs(arena: &Arena, family: &OrthoFamily, n: usize) -> Opt
         let mut lead = match family {
             OrthoFamily::Legendre => {
                 // C(2n, n)/2ⁿ
-                Ratio::new(
+                Rational::from_parts(
                     crate::base::combinatorics::binomial(2 * n as u64, n as u64),
-                    BigInt::one() << n,
+                    Integer::one() << n,
                 )
             }
             OrthoFamily::ChebyshevT => {
                 if n == 0 {
                     Q::one()
                 } else {
-                    Ratio::from_integer(BigInt::one() << (n - 1))
+                    Rational::from(Integer::one() << (n - 1))
                 }
             }
-            OrthoFamily::ChebyshevU | OrthoFamily::Hermite => {
-                Ratio::from_integer(BigInt::one() << n)
-            }
+            OrthoFamily::ChebyshevU | OrthoFamily::Hermite => Rational::from(Integer::one() << n),
             OrthoFamily::Gegenbauer(a) => {
                 // (α)_n 2ⁿ/n!
                 let mut acc = Q::one();
@@ -257,13 +256,13 @@ pub(super) fn jacobi_value(arena: &mut Arena, n: usize, a: &Q, b: &Q, x: ExprId)
     let e: Vec<Q> = d
         .iter()
         .enumerate()
-        .map(|(l, dl)| dl / Ratio::from_integer(BigInt::one() << l))
+        .map(|(l, dl)| dl / Rational::from(Integer::one() << l))
         .collect();
-    let mut den = BigInt::one();
+    let mut den = Integer::one();
     for el in &e {
-        den = num_integer::Integer::lcm(&den, el.denom());
+        den = den.lcm(el.denom());
     }
-    let mut a: Vec<BigInt> = e
+    let mut a: Vec<Integer> = e
         .iter()
         .map(|el| el.numer() * (&den / el.denom()))
         .collect();
@@ -275,7 +274,7 @@ pub(super) fn jacobi_value(arena: &mut Arena, n: usize, a: &Q, b: &Q, x: ExprId)
     }
     let c: Vec<Q> = a
         .into_iter()
-        .map(|aj| Ratio::new(aj, den.clone()))
+        .map(|aj| Rational::from_parts(aj, den.clone()))
         .collect();
     poly_from_coeffs(arena, &c, x)
 }

@@ -36,9 +36,7 @@ use crate::base::func::{Conj, CutLine};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
+use crate::num::{Integer, Rational};
 use rustc_hash::FxHashMap;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -259,7 +257,7 @@ fn small_int(arena: &Arena, id: ExprId) -> Option<i64> {
     if !r.is_integer() {
         return None;
     }
-    let n: i64 = r.to_integer().try_into().ok()?;
+    let n: i64 = r.trunc().try_into().ok()?;
     Some(n)
 }
 
@@ -476,7 +474,7 @@ fn decompose_node(
             //   √z = √((|z|+a)/2) + i·sign(b)·√((|z|−a)/2)
             if bp.exact
                 && let Some(r) = arena.as_num(exp)
-                && *r == Ratio::new(BigInt::from(1), BigInt::from(2))
+                && *r == Rational::from_parts(Integer::from(1), Integer::from(2))
                 && let (Some(a), Some(b)) =
                     (arena.as_num(bp.re).cloned(), arena.as_num(bp.im).cloned())
                 && !b.is_zero()
@@ -1006,7 +1004,7 @@ fn rational_imaginary_part(arena: &Arena, a: ExprId) -> Option<Q> {
     let term = |t: ExprId| -> Option<Q> {
         match arena.node(t) {
             ExprNode::Num(_) => Some(Q::zero()),
-            ExprNode::ImaginaryUnit => Some(Q::from_integer(1.into())),
+            ExprNode::ImaginaryUnit => Some(Q::from(1)),
             ExprNode::Mul(fs) if fs.len() == 2 => {
                 let c = if fs[1] == arena.i_unit {
                     fs[0]
@@ -1168,12 +1166,12 @@ pub(crate) fn arg(arena: &mut Arena, z: ExprId) -> ExprId {
 /// If `id` is `k·π` for a rational `k` (or the number `0`), return `k`.
 fn as_pi_multiple(arena: &Arena, id: ExprId) -> Option<Q> {
     if id == arena.pi() {
-        return Some(Ratio::from_integer(BigInt::from(1)));
+        return Some(Rational::from(1));
     }
     if let Some(r) = arena.as_num(id)
         && r.is_zero()
     {
-        return Some(Ratio::zero());
+        return Some(Rational::zero());
     }
     if let ExprNode::Mul(children) = arena.node(id)
         && children.len() == 2
@@ -1187,8 +1185,8 @@ fn as_pi_multiple(arena: &Arena, id: ExprId) -> Option<Q> {
 
 /// Reduce `k` (in units of π) into `(−1, 1]`.
 fn reduce_pi_multiple(k: Q) -> Q {
-    let two = Ratio::from_integer(BigInt::from(2));
-    let one = Ratio::from_integer(BigInt::from(1));
+    let two = Rational::from(2);
+    let one = Rational::from(1);
     // k mod 2 into [0, 2)
     let mut m = &k - (&k / &two).floor() * &two;
     if m > one {
@@ -1608,7 +1606,7 @@ mod tests {
 
     #[test]
     fn reduce_pi_multiple_ranges() {
-        let r = |p: i64, q: i64| Ratio::new(BigInt::from(p), BigInt::from(q));
+        let r = |p: i64, q: i64| Rational::from_parts(Integer::from(p), Integer::from(q));
         assert_eq!(reduce_pi_multiple(r(5, 2)), r(1, 2));
         assert_eq!(reduce_pi_multiple(r(1, 1)), r(1, 1));
         assert_eq!(reduce_pi_multiple(r(-1, 1)), r(1, 1));

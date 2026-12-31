@@ -15,9 +15,6 @@
 //! unevaluated integrals, sets, …) yield
 //! [`SymplexError::NotImplemented`] rather than a guess.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::api::expr::{Expr, Sort};
@@ -28,6 +25,7 @@ use crate::base::numeric::Q;
 use crate::base::walk;
 use crate::output::common::{check_printable, display_sort_key};
 
+use crate::num::{Integer, Rational};
 pub use crate::output::lean_proof::{Block, Decl, DeclKind, Proof, Tactic};
 
 /// Options for [`Ex::to_lean`](crate::api::expr::Ex::to_lean).
@@ -293,7 +291,7 @@ fn is_lean_keyword(s: &str) -> bool {
 }
 
 /// Integer literal as an operand: negative numbers are parenthesised.
-fn int_literal(n: &BigInt, opts: &LeanOpts, ascribe: bool) -> Rendered {
+fn int_literal(n: &Integer, opts: &LeanOpts, ascribe: bool) -> Rendered {
     if ascribe || opts.ascribe_integers {
         Rendered::atom(format!("({n} : {})", opts.real_type))
     } else if n.is_negative() {
@@ -577,7 +575,7 @@ fn render_mul_with_coeff(
             let b = cache
                 .get(base)
                 .ok_or_else(|| unsupported("a sub-expression"))?;
-            let n = -arena.num(*nid).to_integer();
+            let n = -arena.num(*nid).trunc();
             if n.is_one() {
                 denom.push(b.at(PREC_MUL + 1));
             } else {
@@ -629,7 +627,7 @@ fn render_pow(
     if let ExprNode::Num(nid) = arena.node(exp) {
         let k = arena.num(*nid).clone();
         if k.is_integer() {
-            let n = k.to_integer();
+            let n = k.trunc();
             if n.is_zero() {
                 return Ok(Rendered::atom("1"));
             }
@@ -648,7 +646,7 @@ fn render_pow(
             });
         }
         // Rational exponent: `Real.sqrt` for 1/2, otherwise a real power.
-        if k == Ratio::new(BigInt::one(), BigInt::from(2)) {
+        if k == Rational::from_parts(Integer::one(), Integer::from(2)) {
             return Ok(app("Real.sqrt", &[b]));
         }
         let e = ratio_literal(&k, opts, false);

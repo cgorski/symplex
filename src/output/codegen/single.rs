@@ -8,7 +8,6 @@
 //! computed here (certified, in `f64`), and one that an `f32` cannot hold is
 //! an error that names it.
 
-use num_traits::Zero;
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;

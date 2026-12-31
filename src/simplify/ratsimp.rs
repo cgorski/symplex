@@ -14,10 +14,6 @@
 //! treated as independent indeterminates, so `sin(x)² / sin(x)` becomes
 //! `sin(x)` but no trigonometric identity is applied.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::base::arena::Arena;
@@ -25,6 +21,7 @@ use crate::base::canon::Everywhere;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 use crate::poly::multipoly::{GrevLex, Lex, MonomialOrd, MultiPoly};
 use crate::poly::polybridge::multipoly_to_expr;
 
@@ -556,7 +553,7 @@ fn integer_exponent(arena: &Arena, exp: ExprId) -> Option<i64> {
     if !r.is_integer() {
         return None;
     }
-    let n: i64 = r.to_integer().try_into().ok()?;
+    let n: i64 = r.trunc().try_into().ok()?;
     if n.unsigned_abs() > u64::from(MAX_DEGREE) {
         return None;
     }
@@ -596,7 +593,9 @@ fn collect_generators(arena: &Arena, expr: ExprId) -> Vec<ExprId> {
 
 /// Is `p` the constant polynomial 1?
 fn is_one(p: &RatPoly) -> bool {
-    p.num_terms() == 1 && p.total_degree() == Some(0) && p.leading_coeff().is_some_and(One::is_one)
+    p.num_terms() == 1
+        && p.total_degree() == Some(0)
+        && p.leading_coeff().is_some_and(Rational::is_one)
 }
 
 /// Enforce the size budget.
@@ -1038,13 +1037,13 @@ fn rebuild(arena: &mut Arena, p: &RatPoly, q: &RatPoly, gens: &[ExprId]) -> Opti
     // Integer coefficients: P/Q = (Pz/dP) / (Qz/dQ) = (Pz·dQ) / (Qz·dP).
     let (dp, pz) = p.clear_denominators();
     let (dq, qz) = q.clear_denominators();
-    p = pz.scale(&Ratio::from_integer(dq));
-    q = qz.scale(&Ratio::from_integer(dp));
+    p = pz.scale(&Rational::from(dq));
+    q = qz.scale(&Rational::from(dp));
 
     // Remove the common integer content.
     let c = p.integer_content().gcd(&q.integer_content());
     if !c.is_zero() && !c.is_one() {
-        let inv = Ratio::new(BigInt::one(), c);
+        let inv = Rational::from_parts(Integer::one(), c);
         p = p.scale(&inv);
         q = q.scale(&inv);
     }

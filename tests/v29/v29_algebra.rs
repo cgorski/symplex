@@ -9,14 +9,13 @@
 
 use std::time::Duration;
 
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::BigRational;
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-fn q(n: i64, d: i64) -> BigRational {
-    BigRational::new(BigInt::from(n), BigInt::from(d))
+fn q(n: i64, d: i64) -> Rational {
+    Rational::new(Integer::from(n), Integer::from(d)).unwrap()
 }
 
 /// `true` when the rational function `e` (in `vars`) vanishes identically:
@@ -28,7 +27,7 @@ fn vanishes_at_points(e: &Ex, vars: &[&Ex]) -> bool {
         let subs: Vec<(&Ex, Ex)> = vars
             .iter()
             .enumerate()
-            .map(|(i, v)| (*v, e.context().from_ratio(pts[(k + i) % 3].clone())))
+            .map(|(i, v)| (*v, e.context().from_rational(pts[(k + i) % 3].clone())))
             .collect();
         let pairs: Vec<(&Ex, &Ex)> = subs.iter().map(|(v, x)| (*v, x)).collect();
         e.subs_map(&pairs).as_rational() == Some(q(0, 1))

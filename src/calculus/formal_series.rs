@@ -73,10 +73,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::arena::Arena;
@@ -87,6 +83,7 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
 use crate::calculus::series::{FnKind, TSeries, expand_meromorphic};
+use crate::num::{Integer, Rational};
 use crate::transforms::eval;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -252,7 +249,7 @@ fn rat_expr(arena: &mut Arena, r: Q) -> ExprId {
 }
 
 fn rat_i(n: i64) -> Q {
-    Ratio::from_integer(BigInt::from(n))
+    Rational::from(n)
 }
 
 fn add_all(arena: &mut Arena, terms: &[ExprId]) -> ExprId {
@@ -302,7 +299,10 @@ fn gen_binomial(arena: &mut Arena, alpha: ExprId, n: usize) -> ExprId {
         let ie = arena.int(-(i as i64));
         factors.push(arena.add(&[alpha, ie]));
     }
-    factors.push(rat_expr(arena, Q::new(BigInt::one(), factorial(n as u64))));
+    factors.push(rat_expr(
+        arena,
+        Q::from_parts(Integer::one(), factorial(n as u64)),
+    ));
     mul_all(arena, &factors)
 }
 
@@ -377,10 +377,9 @@ const RAMIFIED_PLACEHOLDER: &str = "__fps_t";
 
 /// The value of a number expression as an `i64` when it is an integer.
 fn as_integer(arena: &Arena, e: ExprId) -> Option<i64> {
-    use num_traits::ToPrimitive;
     let q = arena.as_num(e)?;
     if q.is_integer() {
-        q.to_integer().to_i64()
+        q.trunc().to_i64()
     } else {
         None
     }
@@ -388,9 +387,8 @@ fn as_integer(arena: &Arena, e: ExprId) -> Option<i64> {
 
 /// `q` as an `i64` when it is an integer.
 fn q_to_i64(q: &Q) -> Option<i64> {
-    use num_traits::ToPrimitive;
     if q.is_integer() {
-        q.to_integer().to_i64()
+        q.trunc().to_i64()
     } else {
         None
     }
@@ -825,7 +823,7 @@ fn build_term(
     if walk::contains(arena, h, t) {
         return None;
     }
-    let d_q = Q::from_integer(BigInt::from(d));
+    let d_q = Q::from(d);
     let mut g = h;
     for (node, ce, q) in pows {
         let m = q_to_i64(&(q * &d_q))?;
@@ -852,7 +850,7 @@ fn build_term(
     if gm == g {
         Some(s.reindexed(arena, offset, d / 2, 2, 1, 0))
     } else if gm == ng {
-        let step = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(d)));
+        let step = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(d)));
         let o = arena.add(&[offset, step]);
         let o = eval::eval(arena, o);
         Some(s.reindexed(arena, o, d / 2, 2, 1, -1))
@@ -1079,7 +1077,7 @@ impl FormalPowerSeries {
             let n = arena.neg(offset);
             let delta = add_all(arena, &[self.offset, n]);
             let q = arena.as_num(delta)?.clone();
-            q_to_i64(&(q * Q::from_integer(BigInt::from(ram))))?
+            q_to_i64(&(q * Q::from(ram)))?
         };
         // Clone (memo locks) without holding the context lock: `coeff`
         // takes the memo lock first.
@@ -1229,16 +1227,17 @@ impl FormalPowerSeries {
     }
 
     fn exponent_id(&self, arena: &mut Arena, k: i64) -> ExprId {
-        let step = rat_expr(arena, Q::new(BigInt::from(k), BigInt::from(self.ram)));
+        let step = rat_expr(
+            arena,
+            Q::from_parts(Integer::from(k), Integer::from(self.ram)),
+        );
         add_all(arena, &[self.offset, step])
     }
 
     /// The index of the integer exponent `e`, when the offset is rational.
     fn exponent_index_in(&self, arena: &Arena, e: i64) -> Option<i64> {
         let rho = arena.as_num(self.offset)?;
-        q_to_i64(
-            &((Q::from_integer(BigInt::from(e)) - rho) * Q::from_integer(BigInt::from(self.ram))),
-        )
+        q_to_i64(&((Q::from(e) - rho) * Q::from(self.ram)))
     }
 
     /// Whether `f` has no Laurent or Puiseux expansion at the point (`ln x`,
@@ -1605,7 +1604,7 @@ impl FormalPowerSeries {
                     if a.exponent_index_in(arena, p + 1) == Some(k) {
                         let c = rat_expr(
                             arena,
-                            Q::new(BigInt::from(-1), BigInt::from((p + 1) * (p + 1))),
+                            Q::from_parts(Integer::from(-1), Integer::from((p + 1) * (p + 1))),
                         );
                         terms.push(arena.mul(&[c, r]));
                     }
@@ -1705,7 +1704,7 @@ impl FormalPowerSeries {
                 for _ in 0..ku {
                     power = poly_mul(arena, &power, &inv_h, ku);
                 }
-                let inv_k = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(ku)));
+                let inv_k = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(ku)));
                 Coeff {
                     id: mul_all(arena, &[inv_k, power[ku - 1]]),
                     exact: ex,
@@ -1916,8 +1915,8 @@ impl FormalPowerSeries {
     fn index_end(&self, n: usize) -> i64 {
         let inner = self.ctx.inner.read();
         let r = rational_part(&inner.arena, self.offset);
-        let x = (Q::from_integer(BigInt::from(n)) - r) * Q::from_integer(BigInt::from(self.ram));
-        q_to_i64(&x.ceil())
+        let x = (Q::from(n) - r) * Q::from(self.ram);
+        q_to_i64(&Rational::from(x.ceil()))
             .unwrap_or(self.valuation)
             .max(self.valuation)
     }
@@ -2181,7 +2180,7 @@ impl FormalPowerSeries {
                 if let Some(i) = self.exponent_index_in(arena, p + 1) {
                     valuation = valuation.min(i);
                 }
-                let c = rat_expr(arena, Q::new(BigInt::one(), BigInt::from(p + 1)));
+                let c = rat_expr(arena, Q::from_parts(Integer::one(), Integer::from(p + 1)));
                 logs.push((p + 1, mul_all(arena, &[c, r])));
             }
         }
@@ -2277,7 +2276,7 @@ mod tests {
     use super::*;
 
     fn rat(p: i64, q: i64) -> Q {
-        Q::new(BigInt::from(p), BigInt::from(q))
+        Q::from_parts(Integer::from(p), Integer::from(q))
     }
 
     #[test]

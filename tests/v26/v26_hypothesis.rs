@@ -9,9 +9,8 @@
 // Oracle values are quoted to all the digits mpmath printed.
 #![allow(clippy::excessive_precision)]
 
-use num_bigint::BigInt;
-use num_traits::One;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::stats::data::from_i64;
 use symplex::stats::hypothesis::*;
@@ -33,13 +32,13 @@ fn rel_close(actual: f64, expected: f64, tol: f64) {
 }
 
 /// `10^-k` as an exact rational.
-fn ten_to_minus(k: u32) -> Q {
-    Q::new(BigInt::one(), BigInt::from(10).pow(k))
+fn ten_to_minus(k: u32) -> Rational {
+    Rational::new(Integer::one(), Integer::from(10).pow(k)).unwrap()
 }
 
 /// `2^-k` as an exact rational.
-fn two_to_minus(k: usize) -> Q {
-    Q::new(BigInt::one(), BigInt::one() << k)
+fn two_to_minus(k: usize) -> Rational {
+    Rational::new(Integer::one(), Integer::one() << k).unwrap()
 }
 
 // ── Tiny p-values: the log accessors ─────────────────────────────────
@@ -83,7 +82,7 @@ fn p_value_ln_of_kruskal_and_three_by_three_independence() {
     // Before: both `p_value_ln` calls were Err(PrecisionExhausted).
     // Kruskal–Wallis on 0..1000, 1000..2000, 2000..3000: H = 8000000/3001 (Fraction), df 2,
     //   p = exp(−H/2): mpmath: -Fraction(4000000, 3001) = -1332.889036987670776407864
-    let groups: Vec<Vec<Q>> = (0..3)
+    let groups: Vec<Vec<Rational>> = (0..3)
         .map(|g| (1000 * g..1000 * (g + 1)).map(qi).collect())
         .collect();
     let r = kruskal_wallis(&ctx, &groups).unwrap();
@@ -119,7 +118,7 @@ fn tiny_student_and_normal_tails_through_every_accessor() {
     // the log forms stay finite where p_value_f64 underflows, and the
     // complementary one-sided p (1 − ½·tiny) is 1 without error.
     let ctx = Context::new();
-    let x: Vec<Q> = (0..200).map(|i| qi(1000 + (i % 2))).collect();
+    let x: Vec<Rational> = (0..200).map(|i| qi(1000 + (i % 2))).collect();
     // mpmath: x = [1000, 1001] * 100 (Fractions), t² = mean²/(s²/n), ν = 199;
     //   betainc(ν/2, 1/2, 0, ν/(ν + t²), regularized=True) = 6.3648262459479613688e-659,
     //   log = -1515.5527893497978721
@@ -160,7 +159,7 @@ fn binomial_family_is_fast_at_thousands_of_trials() {
     let r = binomial_test(&ctx, 5000, 5000, &half, Alternative::Greater).unwrap();
     assert_eq!(r.p_value_exact(), Some(two_to_minus(5000)));
     // Sign test: 3000 observations all above 0 → 2·2^-3000.
-    let x: Vec<Q> = (1..=3000).map(qi).collect();
+    let x: Vec<Rational> = (1..=3000).map(qi).collect();
     let r = sign_test(&ctx, &x, &qi(0), Alternative::TwoSided).unwrap();
     assert_eq!(r.p_value_exact(), Some(two_to_minus(2999)));
     // McNemar exact, b = 0, c = 2000: 2·P(Binomial(2000, ½) ≤ 0) = 2^-1999.
@@ -237,10 +236,15 @@ fn cohens_h_does_not_cancel() {
     let h = cohens_h(&ctx, &half, &(&half + ten_to_minus(100))).unwrap();
     rel_close(h.eval_f64().unwrap(), -2e-100, 1e-14);
     // mpmath: 2*asin(sqrt(1 - 1/10**30)) - pi = -2.0e-15 (to 25 digits)
-    let h = cohens_h(&ctx, &(Q::one() - ten_to_minus(30)), &qi(1)).unwrap();
+    let h = cohens_h(&ctx, &(Rational::one() - ten_to_minus(30)), &qi(1)).unwrap();
     rel_close(h.eval_f64().unwrap(), -2e-15, 1e-14);
     // mpmath: 2*asin(sqrt(1/10**30)) - 2*asin(sqrt(1 - 1/10**30)) = -3.141592653589789238462643
-    let h = cohens_h(&ctx, &ten_to_minus(30), &(Q::one() - ten_to_minus(30))).unwrap();
+    let h = cohens_h(
+        &ctx,
+        &ten_to_minus(30),
+        &(Rational::one() - ten_to_minus(30)),
+    )
+    .unwrap();
     rel_close(h.eval_f64().unwrap(), -3.141_592_653_589_789_238_5, 1e-15);
     assert_eq!(cohens_h(&ctx, &q(1, 3), &q(1, 3)).unwrap(), ctx.zero());
     assert_eq!(cohens_h(&ctx, &qi(1), &qi(1)).unwrap(), ctx.zero());

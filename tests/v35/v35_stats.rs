@@ -2,6 +2,7 @@
 //! moments beyond a heavy tail's order, entropies, and the binomial at
 //! large `n` (`symplex::stats`).
 
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 use symplex::stats::order::{maximum_of, minimum_of};
@@ -450,14 +451,14 @@ fn entropy_of_the_geometric_and_the_f() {
 #[test]
 fn binomial_tails_and_entropy_at_large_n() {
     let ctx = Context::new();
-    let q = num_rational::Ratio::new(num_bigint::BigInt::from(549), num_bigint::BigInt::from(716));
+    let q = Rational::new(549, 716).unwrap();
     let q1000 = q.pow(1000);
     let b = Distribution::binomial(ctx.int(1000), ctx.rational(167, 716));
     assert_eq!(
         b.sf(&ctx.zero()),
-        ctx.from_ratio(num_rational::Ratio::from_integer(1.into()) - &q1000)
+        ctx.from_rational(Rational::from(1) - &q1000)
     );
-    assert_eq!(b.cdf(&ctx.zero()), ctx.from_ratio(q1000));
+    assert_eq!(b.cdf(&ctx.zero()), ctx.from_rational(q1000));
     close(
         &b.sf(&ctx.int(300)),
         5.071_244_684_101_206e-7,

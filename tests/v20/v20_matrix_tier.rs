@@ -28,15 +28,13 @@ use std::time::Duration;
 
 use symplex::decompositions::Lu;
 use symplex::linprog::{q, qi};
-use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
-use symplex::num_traits::{One, Zero};
 use symplex::prelude::*;
 use symplex::stats::multivariate::pca;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-type Q = Ratio<BigInt>;
+type Q = Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Deterministic inputs
@@ -74,7 +72,7 @@ fn int_matrix(ctx: &Context, n: usize, m: usize, seed: u64) -> Matrix {
 
 fn ratio_matrix(ctx: &Context, n: usize, m: usize, seed: u64) -> Matrix {
     let mut g = Lcg(seed);
-    Matrix::from_fn(n, m, |_, _| ctx.from_ratio(g.ratio())).unwrap()
+    Matrix::from_fn(n, m, |_, _| ctx.from_rational(g.ratio())).unwrap()
 }
 
 /// About 40 % zeros, so that LU has to swap rows.
@@ -84,7 +82,7 @@ fn sparse_matrix(ctx: &Context, n: usize, seed: u64) -> Matrix {
         if g.next() % 5 < 2 {
             ctx.zero()
         } else {
-            ctx.from_ratio(g.ratio())
+            ctx.from_rational(g.ratio())
         }
     })
     .unwrap()
@@ -366,7 +364,7 @@ fn char_poly_display_is_unchanged() {
         vec![ctx.int(-2), ctx.int(-5), ctx.int(1)]
     );
     // A 4×4 with fractions: Berkowitz on cleared denominators, scaled back.
-    let m = Matrix::from_ratio(
+    let m = Matrix::from_rational_rows(
         &ctx,
         &[
             vec![q(1, 2), qi(1), qi(0), q(1, 3)],
@@ -411,9 +409,9 @@ fn qmatrix_char_poly_coeffs_matches_a_plain_ratio_berkowitz() {
     }
     // Wide integer entries: the coefficients outgrow every fixed-width
     // cell, so the escalating kernel ends on `BigInt`.
-    let big = BigInt::from(1i64 << 50);
+    let big = Integer::from(1i64 << 50);
     let a = QMatrix::from_fn(6, 6, |i, j| {
-        Ratio::from_integer(BigInt::from((i * 7 + j * 3) as i64 % 11 - 5) * &big)
+        Rational::from(Integer::from((i * 7 + j * 3) as i64 % 11 - 5) * &big)
     })
     .unwrap();
     let got = a.char_poly_coeffs().unwrap();
@@ -490,7 +488,8 @@ fn matmul_doc_examples_are_unchanged() {
     assert_eq!((&a * &b).to_string(), "[\n  [2, 1],\n  [4, 3]\n]");
     let v = matrix![ctx, [1], [1]];
     assert_eq!(&a * &v, matrix![ctx, [3], [7]]);
-    let half = Matrix::from_ratio(&ctx, &[vec![q(1, 2), qi(0)], vec![qi(0), q(1, 2)]]).unwrap();
+    let half =
+        Matrix::from_rational_rows(&ctx, &[vec![q(1, 2), qi(0)], vec![qi(0), q(1, 2)]]).unwrap();
     assert_eq!((&a * &half).to_string(), "[\n  [1/2, 1],\n  [3/2, 2]\n]");
 }
 
@@ -590,7 +589,7 @@ fn lu_rational_matches_the_forced_symbolic_route_without_pivoting() {
     // mixes with it as structurally non-zero, so pivots can only be
     // compared when no row swap happens: leading principal minors ≠ 0.
     let ctx = Context::new();
-    let m = Matrix::from_ratio(
+    let m = Matrix::from_rational_rows(
         &ctx,
         &[
             vec![qi(2), q(1, 2), qi(1), qi(0)],

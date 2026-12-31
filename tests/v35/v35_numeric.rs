@@ -7,18 +7,16 @@
 //! change between adjacent floats, the lattice of `A` equal to that of `H`,
 //! the chain rule).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use symplex::matrix::{QMatrix, ZMatrix};
+use symplex::num::{Integer, Rational};
 use symplex::optimize::{
     RootOpts, bisect, brent_root, linear_fit, poly_fit, poly_fit_exact, trapezoid,
 };
 use symplex::prelude::*;
 use symplex::quantities::{unit::*, *};
 
-fn q(x: f64) -> Ratio<BigInt> {
-    Ratio::from_float(x).unwrap()
+fn q(x: f64) -> Rational {
+    Rational::from_f64_exact(x).unwrap()
 }
 
 // ─────────────────────────────── root finding ───────────────────────────────
@@ -123,10 +121,10 @@ fn zero_tolerance_ends_at_adjacent_floats() {
 /// `Σ (c_j − e_j)·x^j` over the samples, relative to `‖y‖`, in exact
 /// arithmetic: how far the fitted values of `c` are from those of the
 /// exact least-squares coefficients `e`.
-fn fitted_value_error(xs: &[f64], ys: &[f64], c: &[f64], e: &[Ratio<BigInt>]) -> f64 {
-    let (mut err2, mut y2) = (Ratio::<BigInt>::zero(), Ratio::<BigInt>::zero());
+fn fitted_value_error(xs: &[f64], ys: &[f64], c: &[f64], e: &[Rational]) -> f64 {
+    let (mut err2, mut y2) = (Rational::zero(), Rational::zero());
     for (&x, &y) in xs.iter().zip(ys) {
-        let (mut pw, mut d) = (Ratio::<BigInt>::one(), Ratio::<BigInt>::zero());
+        let (mut pw, mut d) = (Rational::one(), Rational::zero());
         for (cj, ej) in c.iter().zip(e) {
             d += (q(*cj) - ej) * &pw;
             pw *= q(x);
@@ -134,7 +132,7 @@ fn fitted_value_error(xs: &[f64], ys: &[f64], c: &[f64], e: &[Ratio<BigInt>]) ->
         err2 += &d * &d;
         y2 += q(y) * q(y);
     }
-    (err2.to_f64().unwrap() / y2.to_f64().unwrap()).sqrt()
+    (err2.to_f64() / y2.to_f64()).sqrt()
 }
 
 /// Abscissae far from the origin (timestamps).  Before: the powers of `x`
@@ -205,14 +203,14 @@ fn trapezoid_refuses_unsorted_abscissae() {
 
 fn lcg_matrix(n: usize, seed: u64) -> ZMatrix {
     let mut s = seed;
-    let rows: Vec<Vec<BigInt>> = (0..n)
+    let rows: Vec<Vec<Integer>> = (0..n)
         .map(|_| {
             (0..n)
                 .map(|_| {
                     s = s
                         .wrapping_mul(6_364_136_223_846_793_005)
                         .wrapping_add(1_442_695_040_888_963_407);
-                    BigInt::from(i64::try_from((s >> 33) % 19).unwrap() - 9)
+                    Integer::from(i64::try_from((s >> 33) % 19).unwrap() - 9)
                 })
                 .collect()
         })
@@ -237,7 +235,7 @@ fn normal_forms_of_a_40_by_40_matrix_are_fast_and_exact() {
     let a = lcg_matrix(40, 7);
     let h = a.hermite_normal_form();
     let n = 40;
-    let mut diag = BigInt::one();
+    let mut diag = Integer::one();
     for i in 0..n {
         let p = h.get(i, i);
         assert!(p.is_positive(), "pivot {i}");
@@ -274,7 +272,7 @@ fn integer_kernel_of_a_wide_matrix_is_fast_and_saturated() {
     for k in &kernel {
         assert!((&a * k).is_zero());
     }
-    let rows: Vec<Vec<BigInt>> = kernel
+    let rows: Vec<Vec<Integer>> = kernel
         .iter()
         .map(|k| (0..40).map(|i| k.get(i, 0).clone()).collect())
         .collect();

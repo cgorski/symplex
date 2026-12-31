@@ -44,8 +44,6 @@
 //!
 //! The printer is an iterative post-order walk (no recursion).
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive};
 use rustc_hash::FxHashMap;
 
 use crate::api::expr::{Expr, Sort};
@@ -337,10 +335,10 @@ impl Emitter<'_> {
             return None;
         }
         if bits > 10_000 {
-            return Some(Q::from_integer(BigInt::from(0)));
+            return Some(Q::from(0));
         }
-        let p = num_traits::pow::pow(b.numer().clone(), n as usize);
-        Some(Q::new(BigInt::one(), p))
+        let p = b.numer().pow_u64(n as u64);
+        Some(Q::from_parts(Integer::one(), p))
     }
 
     /// An exact literal: integers bare, rationals as `(p/q)`.
@@ -461,8 +459,8 @@ impl Emitter<'_> {
     /// 0.30 it was the real root, `copysign(abs(b)**(p/q), b)`; a bare
     /// `b**(1/3)` would be complex for negative `b` in Python).
     fn pow_rational(&self, b: &Rendered, r: &Q) -> Rendered {
-        let one = BigInt::one();
-        let two = BigInt::from(2);
+        let one = Integer::one();
+        let two = Integer::from(2);
         if *r.numer() == one && *r.denom() == two {
             let sqrt = match self.target {
                 Target::Python => "math.sqrt",
@@ -548,8 +546,8 @@ impl Emitter<'_> {
                     // An even power or a square root; any power of a
                     // non-negative base.
                     let even_or_half = self.arena.as_num(*e).is_some_and(|r| {
-                        (r.is_integer() && num_integer::Integer::is_even(r.numer()))
-                            || (*r.numer() == BigInt::one() && *r.denom() == BigInt::from(2))
+                        (r.is_integer() && r.numer().is_even())
+                            || (*r.numer() == Integer::one() && *r.denom() == 2)
                     });
                     if !even_or_half {
                         stack.push(*b);
@@ -632,7 +630,7 @@ impl Emitter<'_> {
     fn is_exact_int(&self, id: ExprId, v: i64) -> bool {
         self.arena
             .as_num(id)
-            .is_some_and(|r| r.is_integer() && *r.numer() == BigInt::from(v))
+            .is_some_and(|r| r.is_integer() && *r.numer() == v)
     }
 
     fn render_add(&self, children: &[ExprId], cache: &Cache) -> Result<Rendered, SymplexError> {
@@ -1153,6 +1151,7 @@ fn named_unary(f: Func) -> bool {
         )
 }
 
+use crate::num::Integer;
 /// Short description of a node kind for error messages.
 use crate::output::common::describe;
 

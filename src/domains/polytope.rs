@@ -34,16 +34,13 @@
 
 use std::sync::OnceLock;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::expr::Ex;
 use crate::api::poly_ex::Poly;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Bounds;
 use crate::domains::exact_kernel::scaled_rref;
 use crate::domains::linprog::{LpProblem, LpStatus, Q};
+use crate::num::{Integer, Rational};
 use crate::poly::multipoly::{GrevLex, MultiPoly};
 
 fn invalid(operation: &'static str, reason: impl Into<String>) -> SymplexError {
@@ -100,7 +97,7 @@ impl HalfSpace {
             num = num * &td + tn * &den;
             den *= td;
         }
-        num.sign().cmp(&num_bigint::Sign::NoSign)
+        num.cmp_zero()
     }
 
     /// `true` if `a·x + b ≥ 0`.
@@ -125,7 +122,7 @@ impl HalfSpace {
     /// `true` if no coefficient is non-zero: the half-space is all of
     /// space (`b ≥ 0`) or empty (`b < 0`) and bounds nothing.
     pub fn is_trivial(&self) -> bool {
-        self.coeffs.iter().all(Zero::is_zero)
+        self.coeffs.iter().all(Rational::is_zero)
     }
 
     /// The **hyperplane** `a·x + b = 0` in canonical form: scaled so that the
@@ -201,8 +198,8 @@ impl std::fmt::Debug for Polytope {
 /// common multiple of its denominators (a positive factor, so the sign of
 /// `a·x + b` at any point is unchanged).
 struct IntHalfSpace {
-    a: Vec<BigInt>,
-    b: BigInt,
+    a: Vec<Integer>,
+    b: Integer,
 }
 
 impl IntHalfSpace {
@@ -211,7 +208,7 @@ impl IntHalfSpace {
             .coeffs
             .iter()
             .chain(std::iter::once(&h.constant))
-            .fold(BigInt::one(), |l, q| l.lcm(q.denom()));
+            .fold(Integer::one(), |l, q| l.lcm(q.denom()));
         let scale = |q: &Q| q.numer() * (&s / q.denom());
         IntHalfSpace {
             a: h.coeffs.iter().map(scale).collect(),
@@ -220,7 +217,7 @@ impl IntHalfSpace {
     }
 
     /// `a·X + b·D`, the sign of `a·x + b` at the point `x = X / D` (`D > 0`).
-    fn value_at(&self, x: &[BigInt], d: &BigInt) -> BigInt {
+    fn value_at(&self, x: &[Integer], d: &Integer) -> Integer {
         self.a
             .iter()
             .zip(x)
@@ -229,13 +226,13 @@ impl IntHalfSpace {
 
     /// The hyperplane `a·x + b = 0` as a primitive integer vector with a
     /// positive leading coefficient, or `None` if `a = 0`.
-    fn hyperplane_key(&self) -> Option<Vec<BigInt>> {
+    fn hyperplane_key(&self) -> Option<Vec<Integer>> {
         let lead = self.a.iter().find(|c| !c.is_zero())?;
         let mut g = self
             .a
             .iter()
             .chain(std::iter::once(&self.b))
-            .fold(BigInt::zero(), |g, c| g.gcd(c));
+            .fold(Integer::zero(), |g, c| g.gcd(c));
         if lead.is_negative() {
             g = -g;
         }
@@ -383,10 +380,10 @@ impl Polytope {
             .halfspaces
             .iter()
             .map(|h| {
-                let mut e = ctx.from_ratio(h.constant.clone());
+                let mut e = ctx.from_rational(h.constant.clone());
                 for (a, v) in h.coeffs.iter().zip(vars) {
                     if !a.is_zero() {
-                        e += ctx.from_ratio(a.clone()) * v;
+                        e += ctx.from_rational(a.clone()) * v;
                     }
                 }
                 e
@@ -670,9 +667,9 @@ impl Polytope {
         let mut out = Vec::with_capacity(self.dim);
         for i in 0..self.dim {
             let mut c = vec![Q::zero(); self.dim];
-            c[i] = Q::from_integer(BigInt::from(1));
+            c[i] = Q::from(1);
             let lo = self.minimize(&c)?.map(|(v, _)| v);
-            c[i] = Q::from_integer(BigInt::from(-1));
+            c[i] = Q::from(-1);
             let hi = self.minimize(&c)?.map(|(v, _)| -v);
             out.push(Bounds {
                 lower: lo,
@@ -887,7 +884,7 @@ impl Polytope {
         // Distinct non-trivial hyperplanes (a duplicate or rescaled
         // half-space, or the flip of one, meets the others in the same points).
         let mut planes: Vec<usize> = Vec::new();
-        let mut keys: Vec<Vec<BigInt>> = Vec::new();
+        let mut keys: Vec<Vec<Integer>> = Vec::new();
         for (i, r) in rows.iter().enumerate() {
             if let Some(key) = r.hyperplane_key()
                 && !keys.contains(&key)
@@ -903,11 +900,11 @@ impl Polytope {
         // Accepted vertices in canonical integer form `(X, D)`, `D > 0`,
         // `gcd(X₀, …, X_{n−1}, D) = 1`, which makes equality a plain compare;
         // `tight_sets[k]` belongs to `found[k]`.
-        let mut found: Vec<(Vec<BigInt>, BigInt)> = Vec::new();
+        let mut found: Vec<(Vec<Integer>, Integer)> = Vec::new();
         let mut tight_sets: Vec<Vec<usize>> = Vec::new();
         let mut tight: Vec<usize> = Vec::new();
         let width = n + 1;
-        let mut aug: Vec<BigInt> = Vec::with_capacity(n * width);
+        let mut aug: Vec<Integer> = Vec::with_capacity(n * width);
         let mut idx: Vec<usize> = (0..n).collect();
         loop {
             // Augmented system  [ aᵢ | −bᵢ ]  for the chosen hyperplanes.
@@ -922,7 +919,7 @@ impl Polytope {
                 // Every row is d · (eᵢ | xᵢ): the solution is X / d.
                 let negative = d.is_negative();
                 let dd = if negative { -&d } else { d.clone() };
-                let x: Vec<BigInt> = (0..n)
+                let x: Vec<Integer> = (0..n)
                     .map(|i| {
                         let v = &aug[i * width + n];
                         if negative { -v } else { v.clone() }
@@ -959,7 +956,12 @@ impl Polytope {
                         .into_iter()
                         .zip(tight_sets)
                         .map(|((x, d), t)| {
-                            (x.into_iter().map(|xi| Q::new(xi, d.clone())).collect(), t)
+                            (
+                                x.into_iter()
+                                    .map(|xi| Q::from_parts(xi, d.clone()))
+                                    .collect(),
+                                t,
+                            )
                         })
                         .collect();
                 }
@@ -1188,8 +1190,8 @@ fn intersect_sorted(a: &[usize], b: &[usize], out: &mut Vec<usize>) {
 
 /// Append `row` scaled by the lcm of its denominators (a positive factor,
 /// so the rank of a matrix of such rows is the rank of the rational one).
-fn push_integer_row(out: &mut Vec<BigInt>, row: &[Q]) {
-    let l = row.iter().fold(BigInt::one(), |l, q| l.lcm(q.denom()));
+fn push_integer_row(out: &mut Vec<Integer>, row: &[Q]) {
+    let l = row.iter().fold(Integer::one(), |l, q| l.lcm(q.denom()));
     out.extend(row.iter().map(|q| q.numer() * (&l / q.denom())));
 }
 
@@ -1199,7 +1201,7 @@ fn affine_rank<'a>(mut points: impl Iterator<Item = &'a [Q]>, n: usize) -> usize
     let Some(first) = points.next() else {
         return 0;
     };
-    let mut a: Vec<BigInt> = Vec::new();
+    let mut a: Vec<Integer> = Vec::new();
     let mut rows = 0;
     for p in points {
         let diff: Vec<Q> = p.iter().zip(first).map(|(x, y)| x - y).collect();
@@ -1215,7 +1217,7 @@ fn affine_rank<'a>(mut points: impl Iterator<Item = &'a [Q]>, n: usize) -> usize
 /// Rank of the normals of the half-spaces `idx` (indices into `halfspaces`,
 /// all in range).
 fn normals_rank(halfspaces: &[HalfSpace], idx: &[usize], n: usize) -> usize {
-    let mut a: Vec<BigInt> = Vec::with_capacity(idx.len() * n);
+    let mut a: Vec<Integer> = Vec::with_capacity(idx.len() * n);
     for &i in idx {
         push_integer_row(&mut a, &halfspaces[i].coeffs);
     }
@@ -1289,7 +1291,7 @@ fn volume_from_vertices(halfspaces: &[HalfSpace], n: usize, verts: &[Vec<Q>]) ->
                 coeffs.push(&g.coeffs[i] - gk * &h.coeffs[i] / ak);
             }
             let constant = &g.constant - gk * &h.constant / ak;
-            if coeffs.iter().all(Zero::is_zero) {
+            if coeffs.iter().all(Rational::is_zero) {
                 continue; // constant constraint (the facet's own hyperplane, or a redundant one)
             }
             facet_rows.push(HalfSpace { coeffs, constant });
@@ -1301,7 +1303,7 @@ fn volume_from_vertices(halfspaces: &[HalfSpace], n: usize, verts: &[Vec<Q>]) ->
         // dist(o, F) · vol_{n−1}(F) = (a·o + b)/‖a‖ · vol(proj) · ‖a‖/|a_k|.
         total += h.value(&o) / ak.abs() * facet_vol;
     }
-    total / Q::from_integer(BigInt::from(n))
+    total / Q::from(n)
 }
 
 /// `h` scaled so that its first non-zero coefficient is `1` (identifies a
@@ -1318,7 +1320,7 @@ fn centroid(points: &[Vec<Q>], dim: usize) -> Option<Vec<Q>> {
     if points.is_empty() {
         return None;
     }
-    let n = Q::from_integer(BigInt::from(points.len()));
+    let n = Q::from(points.len());
     Some(
         (0..dim)
             .map(|i| points.iter().fold(Q::zero(), |acc, p| acc + &p[i]) / &n)

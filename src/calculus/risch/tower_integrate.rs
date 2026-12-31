@@ -17,12 +17,10 @@
 //!
 //! - Bronstein, *Symbolic Integration I*, §2.3–2.5 (generalized to k\[θ\] for k = ℚ(x))
 //! - The algorithms are identical to the base-level versions but operate on
-//!   `GenPoly<RationalFn>` instead of `Poly<Ratio<BigInt>>`.
-
-use num_bigint::BigInt;
-use num_rational::Ratio;
+//!   `GenPoly<RationalFn>` instead of `Poly<Rational>`.
 
 use crate::base::numeric::Q;
+use crate::num::{Integer, Rational};
 use crate::poly::generic::GenPoly;
 use crate::poly::ratfn::RationalFn;
 use crate::poly::traits::{Field, Ring};
@@ -89,7 +87,7 @@ pub struct TowerLogPartResult {
 /// where `h_denom` is **square-free** in θ.
 ///
 /// The algorithm is identical to Mack's linear version (see [`super::hermite`])
-/// but operates on `GenPoly<RationalFn>` instead of `Poly<Ratio<BigInt>>`.
+/// but operates on `GenPoly<RationalFn>` instead of `Poly<Rational>`.
 ///
 /// `None` if `d` is zero.  The integrator never passes one (it rejects a
 /// zero denominator first); up to 0.28 this was a runtime `assert!`.
@@ -149,7 +147,7 @@ fn tower_hermite_reduce_nonzero(
         let lhs_coeff = neg_dstar_dminus_prime.div(&d_minus);
 
         // Extended GCD: s · lhs_coeff + t · D₋* = gcd
-        let num_integer::ExtendedGcd {
+        let crate::num::ExtendedGcd {
             gcd: gcd_val,
             x: s,
             y: t,
@@ -388,7 +386,7 @@ fn tower_logarithmic_part_nonzero(
                     if numer == 0 {
                         continue; // skip zero root
                     }
-                    let c = Ratio::new(BigInt::from(numer), BigInt::from(denom));
+                    let c = Rational::from_parts(Integer::from(numer), Integer::from(denom));
                     // Skip if we already found this root (after reduction).
                     if found_roots.contains(&c) {
                         continue;
@@ -444,7 +442,7 @@ mod tests {
     use crate::poly::dense::Poly;
 
     fn r(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     fn rf_int(n: i64) -> RationalFn {

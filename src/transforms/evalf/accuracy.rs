@@ -143,8 +143,6 @@ use super::wp::RM;
 use std::borrow::Borrow;
 
 use astro_float::BigFloat;
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -153,6 +151,7 @@ use crate::base::func::Func;
 use crate::base::libfn::LibFn;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
+use crate::num::Integer;
 
 /// Base-2 logarithm `e` of an absolute error bound, `|error| ≤ 2^e`, with a
 /// fractional part: the bounds of a long computation are combined exactly
@@ -446,7 +445,7 @@ pub(super) fn ceil_log2(n: usize) -> i64 {
 /// Is the rational exactly representable as a `prec`-bit binary float?
 pub(super) fn exactly_representable(q: &Q, prec: usize) -> bool {
     let d = q.denom();
-    let power_of_two = (d & (d - BigInt::one())).is_zero();
+    let power_of_two = d.is_power_of_two();
     power_of_two && q.numer().bits() <= prec as u64
 }
 
@@ -1574,10 +1573,7 @@ impl<Z: Borrow<Complex>> Ball<Z> {
         };
         if base_real && exactly_real(x, ex) && (integer_exponent || base_sign > 0) {
             Bound::real(e_re)
-        } else if base_real
-            && base_sign < 0
-            && x_literal.is_some_and(|q| *q.denom() == BigInt::from(2))
-        {
+        } else if base_real && base_sign < 0 && x_literal.is_some_and(|q| *q.denom() == 2) {
             Bound {
                 re: EXACT,
                 im: e_im,
@@ -2138,7 +2134,7 @@ pub(super) fn underflow_nonzero(
             let odd = arena
                 .as_num(*exp)
                 .filter(|q| q.is_integer())
-                .map(|q| !(q.to_integer() % BigInt::from(2)).is_zero());
+                .map(|q| !(q.trunc() % Integer::from(2)).is_zero());
             Some(match (s, odd) {
                 (Nonzero::Positive, _) if real(*exp) => Nonzero::Positive,
                 (s, Some(true)) => s,
@@ -2540,7 +2536,7 @@ fn parts_by_rule(
             // A small positive integer power: the product.
             let small = q
                 .filter(|n| n.is_integer())
-                .and_then(|n| n.to_integer().to_u32())
+                .and_then(|n| n.trunc().to_u32())
                 .filter(|n| (1..=16).contains(n));
             if let (Some(n), Some(p)) = (small, parts(*b)) {
                 let mut acc = p;
@@ -2552,7 +2548,7 @@ fn parts_by_rule(
             match (q, parts(*b)) {
                 (Some(n), Some((Part::InRange(a, ..), Part::Below(s, _)))) if n.is_integer() => {
                     // The sign of `n·a^(n−1)·ε`.
-                    let odd = !(n.to_integer() % BigInt::from(2)).is_zero();
+                    let odd = !(n.trunc() % Integer::from(2)).is_zero();
                     let mut sign = s;
                     if n.is_negative() {
                         sign = sign.negated();
@@ -2577,9 +2573,11 @@ fn parts_by_rule(
 /// bit lengths).
 fn lg_q(q: &Q) -> f64 {
     let (n, d) = (q.numer().abs(), q.denom().clone());
-    match (n.to_f64(), d.to_f64()) {
-        (Some(a), Some(b)) if a.is_finite() && b.is_finite() && a > 0.0 => a.log2() - b.log2(),
-        _ => n.bits() as f64 - d.bits() as f64 + 1.0,
+    let (a, b) = (n.to_f64(), d.to_f64());
+    if a.is_finite() && b.is_finite() && a > 0.0 {
+        a.log2() - b.log2()
+    } else {
+        n.bits() as f64 - d.bits() as f64 + 1.0
     }
 }
 
@@ -2615,8 +2613,7 @@ fn pow_error(
             if !q.is_positive() {
                 return UNKNOWN;
             }
-            let qf = q.numer().to_f64().unwrap_or(f64::INFINITY)
-                / q.denom().to_f64().unwrap_or(f64::INFINITY);
+            let qf = q.numer().to_f64() / q.denom().to_f64();
             let bound = qf * (eb + 1.0 + 1e-9) + 1.0;
             return if bound.is_finite() && bound < LIMIT {
                 clamp(up(bound))
@@ -2626,7 +2623,7 @@ fn pow_error(
         }
         let rho = eb - lg_abs_low(b); // log₂ ρ < 0
         let q1 = (q - Q::one()).abs();
-        let q1f = q1.numer().to_f64().unwrap_or(f64::INFINITY) / q1.denom().to_f64().unwrap_or(1.0);
+        let q1f = q1.numer().to_f64() / q1.denom().to_f64();
         let growth = if q1f == 0.0 {
             0.0
         } else {
@@ -2700,8 +2697,9 @@ fn pow_rounding(b: &Complex, x: &Complex, x_literal: Option<&Q>, prec: usize) ->
     let b_real = b.1.is_zero();
     let b_sign = sign_of(&b.0);
     if let Some(q) = x_literal {
-        let small_integer = q.is_integer() && q.to_integer().to_i32().is_some();
-        let square_root = b_real && b_sign >= 0 && *q == Q::new(BigInt::one(), BigInt::from(2));
+        let small_integer = q.is_integer() && q.trunc().to_i32().is_some();
+        let square_root =
+            b_real && b_sign >= 0 && *q == Q::from_parts(Integer::one(), Integer::from(2));
         if small_integer || square_root {
             return Bound::EXACT;
         }
@@ -2709,7 +2707,7 @@ fn pow_rounding(b: &Complex, x: &Complex, x_literal: Option<&Q>, prec: usize) ->
     let ln_abs = lg_abs(b).abs().max(lg_abs_low(b).abs()) * std::f64::consts::LN_2;
     let lx = lg_abs(x);
     let x_real = x.1.is_zero();
-    let half_integer = x_literal.is_some_and(|q| *q.denom() == BigInt::from(2));
+    let half_integer = x_literal.is_some_and(|q| *q.denom() == 2);
     let (lw, guard) = if b_real && ((x_real && b_sign > 0) || (b_sign < 0 && half_integer)) {
         let powi = x_real
             && x.0.is_int()
@@ -2886,13 +2884,13 @@ fn power_parts<Z: Borrow<Complex>, W: Borrow<Complex>>(
         return None;
     }
     let (b_real, x_real) = (b.1.is_zero(), x.1.is_zero());
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     if b_real && !b.0.is_negative() && x_literal == Some(&half) {
         return None;
     }
     if let Some(n) = x_literal
         .filter(|q| q.is_integer())
-        .and_then(|q| q.to_integer().to_i32())
+        .and_then(|q| q.trunc().to_i32())
     {
         return (!b_real).then(|| powi_parts(b, eb, n, value, prec));
     }
@@ -2901,7 +2899,7 @@ fn power_parts<Z: Borrow<Complex>, W: Borrow<Complex>>(
     }
     if b_real && b.0.is_negative() {
         let integer = x_real && x.0.is_int() && ex.is_exact();
-        let half_integer = x_literal.is_some_and(|q| *q.denom() == BigInt::from(2));
+        let half_integer = x_literal.is_some_and(|q| *q.denom() == 2);
         if integer || half_integer {
             return None;
         }

@@ -266,9 +266,7 @@ fn log_polylog_limit(arena: &mut Arena, g: ExprId, u: ExprId) -> Option<ExprId> 
                 ExprNode::Ln(a) => logs.push(a),
                 ExprNode::Pow(b, n)
                     if matches!(arena.node(b), ExprNode::Ln(_))
-                        && arena
-                            .as_num(n)
-                            .is_some_and(|q| *q == Q::from_integer(2.into())) =>
+                        && arena.as_num(n).is_some_and(|q| *q == 2) =>
                 {
                     let ExprNode::Ln(a) = *arena.node(b) else {
                         return None;
@@ -1286,7 +1284,7 @@ fn pow_limit(
         };
         let e_int_parity: Option<bool> = arena.as_num(exp).and_then(|r| {
             if r.is_integer() {
-                Some(r.to_integer().to_i64().unwrap_or(1) % 2 == 0)
+                Some(r.trunc().to_i64().unwrap_or(1) % 2 == 0)
             } else {
                 None
             }

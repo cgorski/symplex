@@ -1,14 +1,13 @@
 //! Number Theory — unified API demo.
 //!
-//! Every function accepts any integer type (`i64`, `u64`, `BigInt`, …) and
-//! returns arbitrary-precision `BigInt` results.  Small values automatically
+//! Every function accepts any integer type (`i64`, `u64`, `Integer`, …) and
+//! returns arbitrary-precision `Integer` results.  Small values automatically
 //! take an optimised i64 fast path under the hood.
 //!
 //! Run with: cargo run --example number_theory
 
-use num_bigint::BigInt;
-use num_traits::One;
 use symplex::ntheory::*;
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 fn main() {
@@ -16,19 +15,19 @@ fn main() {
     println!("=== Number Theory — Unified API ===\n");
 
     // ── Primality testing ──────────────────────────────────────────────
-    // The SAME `isprime` function works for i64, u64, BigInt, …
+    // The SAME `isprime` function works for i64, u64, Integer, …
     println!("Primality testing:");
     println!("  Is 104729 prime?  {}", isprime(104729));
     println!("  Is 104730 prime?  {}", isprime(104730));
     println!("  Is 2^31-1 (M31) prime?  {}", isprime(2_147_483_647i64));
 
-    // Pass a BigInt for truly huge numbers — same function name
-    let m61 = BigInt::from(2u64.pow(61) - 1);
+    // Pass an Integer for truly huge numbers — same function name
+    let m61 = Integer::from(2u64.pow(61) - 1);
     println!("  Is M61 = {} prime?  {}", m61, isprime(m61.clone()));
 
     // Large composite: product of two large primes
-    let p1 = BigInt::from(1_000_000_007i64);
-    let p2 = BigInt::from(1_000_000_009i64);
+    let p1 = Integer::from(1_000_000_007i64);
+    let p2 = Integer::from(1_000_000_009i64);
     let composite = &p1 * &p2;
     let composite_is_prime = isprime(composite.clone());
     println!(
@@ -45,27 +44,27 @@ fn main() {
     println!("\nPrimes up to 50: {:?}", primes_up_to(50));
 
     // ── Factorization ──────────────────────────────────────────────────
-    // One `factorint` for every size.  Returns Vec<(BigInt, u32)>.
+    // One `factorint` for every size.  Returns Vec<(Integer, u32)>.
     println!("\nFactorization:");
     for n in [60i64, 360, 2310, 100_000, 1_000_003] {
         print_factors(n, &factorint(n));
     }
 
-    // BigInt input — same function
-    println!("\n  BigInt inputs:");
-    let m31_val = BigInt::from(2_147_483_647i64);
+    // Integer input — same function
+    println!("\n  Integer inputs:");
+    let m31_val = Integer::from(2_147_483_647i64);
     print_factors_big(&m31_val, &factorint(m31_val.clone()));
     print_factors_big(&m61, &factorint(m61.clone()));
 
-    let pow2_40 = BigInt::from(1u64 << 40);
+    let pow2_40 = Integer::from(1u64 << 40);
     print_factors_big(&pow2_40, &factorint(pow2_40.clone()));
 
     // Beyond f64 precision: 2^53 + 1
-    let beyond_f64 = BigInt::from(2u64.pow(53) + 1);
+    let beyond_f64 = Integer::from(2u64.pow(53) + 1);
     let factors = factorint(beyond_f64.clone());
     print_factors_big(&beyond_f64, &factors);
     // Verify roundtrip
-    let mut product = BigInt::one();
+    let mut product = Integer::one();
     for (p, e) in &factors {
         for _ in 0..*e {
             product *= p;
@@ -104,9 +103,9 @@ fn main() {
     println!("  17⁻¹ mod 43  = {}", mod_inverse(17, 43).unwrap());
     println!("  2^10 mod 1000 = {}", mod_pow(2, 10, 1000));
 
-    // CRT — BigInt version
-    let r: Vec<BigInt> = vec![2.into(), 3.into(), 2.into()];
-    let m: Vec<BigInt> = vec![3.into(), 5.into(), 7.into()];
+    // CRT — Integer version
+    let r: Vec<Integer> = vec![2.into(), 3.into(), 2.into()];
+    let m: Vec<Integer> = vec![3.into(), 5.into(), 7.into()];
     println!(
         "  CRT: x ≡ 2 (mod 3), x ≡ 3 (mod 5), x ≡ 2 (mod 7) → x = {}",
         crt(&r, &m).unwrap()
@@ -161,7 +160,7 @@ fn main() {
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-fn print_factors(n: i64, factors: &[(BigInt, u32)]) {
+fn print_factors(n: i64, factors: &[(Integer, u32)]) {
     let s: Vec<String> = factors
         .iter()
         .map(|(p, e)| {
@@ -175,7 +174,7 @@ fn print_factors(n: i64, factors: &[(BigInt, u32)]) {
     println!("  {n} = {}", s.join(" × "));
 }
 
-fn print_factors_big(n: &BigInt, factors: &[(BigInt, u32)]) {
+fn print_factors_big(n: &Integer, factors: &[(Integer, u32)]) {
     let s: Vec<String> = factors
         .iter()
         .map(|(p, e)| {

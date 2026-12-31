@@ -285,7 +285,7 @@ fn terms_by_constants(
             let (b, k) = match *arena.node(f) {
                 ExprNode::Pow(b, k) => {
                     let k = arena.as_num(k).filter(|k| k.is_integer());
-                    (b, k.and_then(|k| i64::try_from(k.to_integer()).ok()))
+                    (b, k.and_then(|k| i64::try_from(k.trunc()).ok()))
                 }
                 _ => (f, Some(1)),
             };
@@ -438,7 +438,7 @@ fn constants_put_back(
             let k_id = arena.int(k);
             front.push(arena.pow(r.node, k_id));
             for (a, e) in &r.atoms {
-                let e = -(e * Q::from_integer(k.into()));
+                let e = -(e * Q::from(k));
                 match powers.iter_mut().find(|(b, _)| b == a) {
                     Some((_, n)) => *n += e,
                     None => powers.push((*a, e)),
@@ -522,10 +522,7 @@ fn values_where_constant_changes(
 ) -> Option<Vec<(ExprId, ExprId)>> {
     let mut out: Vec<(ExprId, ExprId)> = Vec::new();
     for &(a, _) in atoms {
-        if terms
-            .iter()
-            .any(|&t| exponent_of(arena, t, a) <= Q::from_integer((-1).into()))
-        {
+        if terms.iter().any(|&t| exponent_of(arena, t, a) <= -1) {
             continue;
         }
         // `x² + a²` for a positive `a`, at every real `x`.

@@ -1,21 +1,21 @@
 # Number Theory and Combinatorics
 
-Integer functions live in `symplex::ntheory`, `symplex::diophantine` and `symplex::combinatorics`; they work on anything `Into<BigInt>` (`i64`, `u64`, `BigInt`, …) and return `BigInt`/`Ratio<BigInt>`/`Option`. Symbolic counterparts (`n.fibonacci()`, `n.factorial()`, `n.binomial(&k)`, `n.bell()`, …) live on `Ex` and evaluate when the argument is a concrete integer.
+Integer functions live in `symplex::ntheory`, `symplex::diophantine` and `symplex::combinatorics`; they work on anything `Into<Integer>` (`i64`, `u64`, `Integer`, …) and return `Integer`/`Rational`/`Option`. Symbolic counterparts (`n.fibonacci()`, `n.factorial()`, `n.binomial(&k)`, `n.bell()`, …) live on `Ex` and evaluate when the argument is a concrete integer.
 
 ## Primality and factorization
 
 `factorint` combines trial division by the primes below 2¹⁶, a perfect-power check, **Pollard–Brent rho** (machine words for `n < 2⁶⁴`) and Lenstra's **ECM** for larger composites. `isprime` is deterministic for `n < 3.3·10²⁴` (Miller–Rabin with the first 13 prime bases) and uses the **Baillie–PSW** test beyond that: no BPSW counterexample is known (none exists below 2⁶⁴), but for larger `n` "prime" is then a probable-prime verdict, not a proof. Carmichael numbers such as 561 are recognised as composite. The query `Ex::is_prime()` answers only on a proof: it decides every integer literal below `3.3·10²⁴` and every larger one with a witness of compositeness, and is `None` for a probable prime beyond the bound (`2^89 - 1`), where `Ex::is_prime_value()` reports the test's verdict.
 
 ```rust
-use num_bigint::BigInt;
 use symplex::ntheory::*;
+use symplex::num::Integer;
 
 fn main() {
     println!("{}", isprime(561));                                   // false (Carmichael number)
-    let m127 = BigInt::parse_bytes(b"170141183460469231731687303715884105727", 10).unwrap();
+    let m127 = Integer::from_str_radix("170141183460469231731687303715884105727", 10).unwrap();
     println!("{}", isprime(m127));                                  // true, well under a millisecond
     println!("{:?}", factorint(1_099_532_599_387u64));              // [(1048583, 1), (1048589, 1)]
-    println!("{:?}", factorint(BigInt::from(2u128.pow(64) + 1)));   // [(274177, 1), (67280421310721, 1)]
+    println!("{:?}", factorint(Integer::from(2u128.pow(64) + 1)));   // [(274177, 1), (67280421310721, 1)]
     println!("{:?}", primepi(1_000_000));                           // Some(78498)
     println!("{} {:?}", nextprime(100), prevprime(100));            // 101 Some(97)
     println!("{:?}", divisors(28));                                 // [1, 2, 4, 7, 14, 28]
@@ -48,18 +48,17 @@ fn main() {
 ## Continued fractions and Egyptian fractions
 
 ```rust
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::ntheory::*;
+use symplex::num::{Integer, Rational};
 
 fn main() {
-    let r = Ratio::new(BigInt::from(415), BigInt::from(93));
+    let r = Rational::new(415, 93).unwrap();
     println!("{:?}", continued_fraction(&r));                  // [4, 2, 6, 7]
     let cf = continued_fraction_periodic(23).unwrap();         // √23 = [4; (1, 3, 1, 8)]
     println!("{:?} {:?}", cf.pre_period, cf.period);           // [4] [1, 3, 1, 8]
-    let terms: Vec<BigInt> = [3, 7, 15, 1].iter().map(|&k| BigInt::from(k)).collect();
+    let terms: Vec<Integer> = [3, 7, 15, 1].iter().map(|&k| Integer::from(k)).collect();
     println!("{:?}", continued_fraction_convergents(&terms));  // 3, 22/7, 333/106, 355/113
-    println!("{:?}", egyptian_fraction(&Ratio::new(BigInt::from(4), BigInt::from(13))));   // Some([4, 18, 468])
+    println!("{:?}", egyptian_fraction(&Rational::new(4, 13).unwrap()));   // Some([4, 18, 468])
 }
 ```
 
@@ -126,24 +125,24 @@ The rest of SymPy's `ntheory` residue toolbox, and the exact `symplex::discrete`
 `nthroot_mod(a, n, m, all_roots)` solves `xⁿ ≡ a (mod m)` for **any** modulus: `m` is factored, each prime is handled with Johnston's generalised `q`-th root algorithm (a primitive root plus discrete logarithms *only inside the Sylow subgroups for the primes dividing `gcd(n, p−1)`*, so `p` may be huge as long as those primes are moderate), roots are Hensel-lifted to prime powers and combined by CRT. `n = 2` is `sqrt_mod_all`. The result is `None` when there is no root, otherwise the sorted roots (or just the smallest one).
 
 ```rust
-use num_bigint::BigInt;
 use symplex::ntheory::*;
+use symplex::num::Integer;
 
 fn main() {
     println!("{:?}", nthroot_mod(11, 4, 19, true));          // Some([8, 11])          x⁴ ≡ 11 (mod 19)
     println!("{:?}", nthroot_mod(68, 3, 109, false));        // Some([23])
     println!("{:?}", nthroot_mod(2, 3, 7, true));            // None — 2 is not a cube mod 7
     println!("{:?}", nthroot_mod(16, 4, 35, true));          // Some([2, 9, 12, 16, 19, 23, 26, 33])
-    let m127 = (BigInt::from(1) << 127) - 1;
+    let m127 = (Integer::from(1) << 127) - 1;
     println!("{:?}", nthroot_mod(8, 3, m127, false));        // Some([2])   cube roots modulo 2¹²⁷ − 1
 
     println!("{:?}", quadratic_residues(7));                 // [0, 1, 2, 4]
     println!("{} {}", is_nthpow_residue(2, 4, 7), is_nthpow_residue(2, 3, 7));   // true false
 
     // Roots of x⁶ − 2x⁵ − 35 modulo 6125 = 5³·7² (coefficients highest degree first)
-    let f: Vec<BigInt> = [1, -2, 0, 0, 0, 0, -35].iter().map(|&c| BigInt::from(c)).collect();
+    let f: Vec<Integer> = [1, -2, 0, 0, 0, 0, -35].iter().map(|&c| Integer::from(c)).collect();
     println!("{:?}", polynomial_congruence(&f, 6125));       // [3257]
-    let g: Vec<BigInt> = [1, 0, 0, -3, 5].iter().map(|&c| BigInt::from(c)).collect();
+    let g: Vec<Integer> = [1, 0, 0, -3, 5].iter().map(|&c| Integer::from(c)).collect();
     println!("{:?}", polynomial_congruence(&g, 1_000_003));  // [357940, 847957]  (Cantor–Zassenhaus mod a large prime)
 }
 ```
@@ -170,40 +169,39 @@ fn main() {
 `continued_fraction_reduce` is the inverse of `continued_fraction`: a finite `[a₀; a₁, …]` back to a rational. The `PeriodicContinuedFraction { pre_period, period }` returned by `continued_fraction_periodic` is reduced by `continued_fraction_reduce_periodic` to a `QuadraticSurd { p, q, d }` meaning `(p + √d)/q` (`q` may be negative — that is how a negative radical coefficient is encoded); `continued_fraction_reduce_periodic_ex` builds the same value as an `Ex`, which canonicalises it.
 
 ```rust
-use num_bigint::BigInt;
 use symplex::ntheory::*;
 use symplex::prelude::*;
+use symplex::num::Integer;
 
 fn main() {
-    let cf: Vec<BigInt> = [4, 2, 6, 7].iter().map(|&t| BigInt::from(t)).collect();
+    let cf: Vec<Integer> = [4, 2, 6, 7].iter().map(|&t| Integer::from(t)).collect();
     println!("{:?}", continued_fraction_reduce(&cf));                        // Some(415/93)
 
     let cf = continued_fraction_periodic(23).unwrap();                       // [4; (1, 3, 1, 8)]
     let surd = continued_fraction_reduce_periodic(&cf.pre_period, &cf.period).unwrap();
     println!("({} + √{})/{}", surd.p, surd.d, surd.q);                       // (0 + √23)/1  = √23
-    let one: Vec<BigInt> = vec![BigInt::from(1)];
+    let one: Vec<Integer> = vec![Integer::from(1)];
     let phi = continued_fraction_reduce_periodic(&[], &one).unwrap();
     println!("({} + √{})/{}", phi.p, phi.d, phi.q);                          // (1 + √5)/2
 
     let ctx = Context::new();
-    let pre: Vec<BigInt> = [1, 2, 3].iter().map(|&t| BigInt::from(t)).collect();
-    let per: Vec<BigInt> = [4, 5].iter().map(|&t| BigInt::from(t)).collect();
+    let pre: Vec<Integer> = [1, 2, 3].iter().map(|&t| Integer::from(t)).collect();
+    let per: Vec<Integer> = [4, 5].iter().map(|&t| Integer::from(t)).collect();
     println!("{}", continued_fraction_reduce_periodic_ex(&ctx, &pre, &per).unwrap());   // -1/52*sqrt(30) + 20/13  = (80 − √30)/52
 }
 ```
 
 ### Discrete transforms (`symplex::discrete`)
 
-Everything in `symplex::discrete` is exact: sequences are `Ratio<BigInt>` (or `BigInt` residues for the NTT). There is deliberately no floating-point FFT and no symbolic DFT over `Ex` roots of unity — `convolution` *is* exact polynomial multiplication, and `convolution_ex` does the same on symbolic `Ex` coefficients. Power-of-two transforms zero-pad their input like SymPy.
+Everything in `symplex::discrete` is exact: sequences are `Rational` (or `Integer` residues for the NTT). There is deliberately no floating-point FFT and no symbolic DFT over `Ex` roots of unity — `convolution` *is* exact polynomial multiplication, and `convolution_ex` does the same on symbolic `Ex` coefficients. Power-of-two transforms zero-pad their input like SymPy.
 
 ```rust
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::discrete::*;
+use symplex::num::{Integer, Rational};
 
 fn main() {
-    let q = |v: &[i64]| -> Vec<Ratio<BigInt>> { v.iter().map(|&t| Ratio::from_integer(BigInt::from(t))).collect() };
-    let b = |v: &[i64]| -> Vec<BigInt> { v.iter().map(|&t| BigInt::from(t)).collect() };
+    let q = |v: &[i64]| -> Vec<Rational> { v.iter().map(|&t| Rational::from(Integer::from(t))).collect() };
+    let b = |v: &[i64]| -> Vec<Integer> { v.iter().map(|&t| Integer::from(t)).collect() };
 
     println!("{:?}", convolution(&q(&[1, 2, 3]), &q(&[4, 5, 6])));            // [4, 13, 28, 27, 18]
     println!("{:?}", convolution_cyclic(&q(&[1, 2, 3]), &q(&[4, 5, 6]), 3));  // [31, 31, 28]
@@ -226,7 +224,7 @@ fn main() {
 
 ## The library's own number types
 
-`symplex::num` (since 0.61) has `Integer`, `Rational`, `Decimal` and `Complex64`. The functions on this page still take and return `BigInt` and `Ratio<BigInt>`: nothing in the library uses the new types yet, and later releases move the interface onto them. `/` and `%` by zero panic, as for Rust's integers, and each has a `checked_` form; a fraction with a zero denominator is an error.
+`symplex::num` has `Integer`, `Rational`, `Decimal` and `Complex64`: the numbers of the whole library, in its functions and in its expressions. `/` and `%` by zero panic, as for Rust's integers, and each has a `checked_` form; a fraction with a zero denominator is an error.
 
 ```rust
 use symplex::num::{Decimal, Integer, Rational};

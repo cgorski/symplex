@@ -39,12 +39,11 @@
 //! roundings are part of the bound that is checked against the precision.
 
 use astro_float::BigFloat;
-use num_bigint::BigInt;
-use num_traits::One;
 
 use super::accuracy;
 use super::ball::RBall;
 use crate::base::numeric::Q;
+use crate::num::Integer;
 
 /// Most terms of the expansion.
 const MAX_TERMS: usize = 300;
@@ -91,7 +90,7 @@ pub(super) fn far_below_sum(
     let rho = s.mul(&inv_d, iwp).mul(&inv_d, iwp);
 
     // `e_{k,·}` of the current `k` (empty for `k = 0`).
-    let mut e: Vec<BigInt> = Vec::new();
+    let mut e: Vec<Integer> = Vec::new();
     let mut scale = inv_d;
     let mut sum = RBall::zero(iwp);
     let mut previous = f64::INFINITY;
@@ -103,7 +102,7 @@ pub(super) fn far_below_sum(
             for c in e.iter().rev() {
                 acc = acc
                     .mul(&lambda, iwp)
-                    .add(&RBall::from_q(&Q::from_integer(c.clone()), iwp), iwp);
+                    .add(&RBall::from_q(&Q::from(c.clone()), iwp), iwp);
             }
             acc.mul(&lambda, iwp)
         };
@@ -125,21 +124,21 @@ pub(super) fn far_below_sum(
             sum.add(&term.neg(), iwp)
         };
         // `e_{k+1,j} = (j + 1) e_{k,j} + (2k + 1 − j) e_{k,j−1}`, `j ≤ k`.
-        let mut next: Vec<BigInt> = Vec::new();
+        let mut next: Vec<Integer> = Vec::new();
         for j in 0..=k {
-            let mut c = BigInt::from(0);
+            let mut c = Integer::from(0);
             if let Some(same) = e.get(j) {
-                c += same * BigInt::from(j + 1);
+                c += same * Integer::from(j + 1);
             }
             if j > 0
                 && let Some(before) = e.get(j - 1)
             {
-                c += before * BigInt::from(2 * k + 1 - j);
+                c += before * Integer::from(2 * k + 1 - j);
             }
             next.push(c);
         }
         if k == 0 {
-            next = vec![BigInt::one()];
+            next = vec![Integer::one()];
         }
         e = next;
         scale = scale.mul(&rho, iwp);

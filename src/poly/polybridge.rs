@@ -23,16 +23,13 @@
 //! (by collecting negative-exponent factors), converts both to `Poly`,
 //! divides out their GCD, and rebuilds the expression.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 use crate::poly::Poly;
 use crate::poly::multipoly::{GrevLex, MultiPoly};
 
@@ -87,7 +84,7 @@ pub(crate) fn expr_to_poly(arena: &Arena, expr: ExprId, var: ExprId) -> Option<P
 /// `(c, k)` for a term written `c·varᵏ` with a number `c` (`c`, `var`,
 /// `varᵏ`, `c·varᵏ` and their negatives) of degree at most
 /// [`MAX_EXPR_POLY_DEGREE`]; `None` for any other node.
-fn monomial(arena: &Arena, id: ExprId, var: ExprId) -> Option<(Ratio<BigInt>, usize)> {
+fn monomial(arena: &Arena, id: ExprId, var: ExprId) -> Option<(Rational, usize)> {
     let power = |id: ExprId| -> Option<usize> {
         if id == var {
             return Some(1);
@@ -98,11 +95,11 @@ fn monomial(arena: &Arena, id: ExprId, var: ExprId) -> Option<(Ratio<BigInt>, us
         let n = arena
             .as_num(exp)
             .filter(|n| base == var && n.is_integer())?;
-        usize::try_from(n.to_integer())
+        usize::try_from(n.trunc())
             .ok()
             .filter(|&n| n <= MAX_EXPR_POLY_DEGREE)
     };
-    let term = |id: ExprId| -> Option<(Ratio<BigInt>, usize)> {
+    let term = |id: ExprId| -> Option<(Rational, usize)> {
         if let Some(c) = arena.as_num(id) {
             return Some((c.clone(), 0));
         }
@@ -115,7 +112,7 @@ fn monomial(arena: &Arena, id: ExprId, var: ExprId) -> Option<(Ratio<BigInt>, us
                 _ => None,
             };
         }
-        Some((Ratio::one(), power(id)?))
+        Some((Rational::one(), power(id)?))
     };
     match *arena.node(id) {
         ExprNode::Neg(inner) => term(inner).map(|(c, k)| (-c, k)),
@@ -124,8 +121,8 @@ fn monomial(arena: &Arena, id: ExprId, var: ExprId) -> Option<(Ratio<BigInt>, us
 }
 
 /// `c·xᵏ`.
-fn monomial_poly(c: Ratio<BigInt>, k: usize) -> Poly {
-    let mut coeffs = vec![Ratio::zero(); k + 1];
+fn monomial_poly(c: Rational, k: usize) -> Poly {
+    let mut coeffs = vec![Rational::zero(); k + 1];
     coeffs[k] = c;
     Poly::from_coeffs(coeffs)
 }
@@ -158,7 +155,7 @@ fn convert_node(
                 // treat it as a parameter.  For univariate polynomials,
                 // other symbols make conversion fail.
                 // Exception: if it doesn't depend on var, treat as a
-                // "constant" but we can't represent it as Ratio<BigInt>.
+                // "constant" but we can't represent it as Rational.
                 None
             } else {
                 // This IS the variable (caught above), shouldn't reach here.
@@ -180,10 +177,10 @@ fn convert_node(
 
         // Add: sum of child polynomials.
         ExprNode::Add(children) => {
-            let mut sum: Vec<Ratio<BigInt>> = Vec::new();
-            let mut add = |k: usize, c: &Ratio<BigInt>| {
+            let mut sum: Vec<Rational> = Vec::new();
+            let mut add = |k: usize, c: &Rational| {
                 if sum.len() <= k {
-                    sum.resize(k + 1, Ratio::zero());
+                    sum.resize(k + 1, Rational::zero());
                 }
                 sum[k] += c;
             };
@@ -238,7 +235,7 @@ fn convert_node(
                 return None; // x^(1/2) is not polynomial
             }
 
-            let n: i64 = exp_val.to_integer().try_into().ok()?;
+            let n: i64 = exp_val.trunc().try_into().ok()?;
             if n < 0 {
                 return None; // x^(-1) is not polynomial
             }
@@ -288,7 +285,7 @@ fn convert_node(
         | ExprNode::Ceiling(_) => {
             // If the function argument doesn't contain var, the whole
             // thing is a constant — but we can't represent transcendentals
-            // as Ratio<BigInt>, so we fail.
+            // as Rational, so we fail.
             None
         }
 
@@ -366,7 +363,7 @@ fn convert_node(
 
 /// Try to extract a rational number from an expression that is a
 /// pure numeric constant (no symbols, no transcendentals).
-fn expr_to_rational(arena: &Arena, id: ExprId) -> Option<Ratio<BigInt>> {
+fn expr_to_rational(arena: &Arena, id: ExprId) -> Option<Rational> {
     match arena.node(id) {
         ExprNode::Num(nid) => Some(arena.num(*nid).clone()),
         // For Add/Mul/Pow/Neg of pure numbers, the canonical form
@@ -525,7 +522,7 @@ pub(crate) fn expr_to_multipoly(
                 if !exp_val.is_integer() {
                     return None;
                 }
-                let n: u32 = exp_val.to_integer().try_into().ok()?;
+                let n: u32 = exp_val.trunc().try_into().ok()?;
                 // The degree cap of `expr_to_poly`: `x^1000000000` was a
                 // billion multiplications (`groebner` hung on it).
                 let base_degree = base_poly.total_degree().unwrap_or(0);
@@ -768,7 +765,7 @@ fn accumulate_factor(
             if !n.is_integer() || n.is_negative() {
                 return None;
             }
-            let d: u32 = n.to_integer().try_into().ok()?;
+            let d: u32 = n.trunc().try_into().ok()?;
             if let Some(i) = gens.iter().position(|&g| g == base) {
                 exps[i] = exps[i].checked_add(d)?;
                 return Some(());
@@ -931,9 +928,9 @@ pub(crate) fn cancel(arena: &mut Arena, expr: ExprId, var: ExprId) -> ExprId {
     if !n_content.is_zero() && !d_content.is_zero() {
         let numer_gcd = n_content.numer().gcd(d_content.numer());
         let denom_lcm = n_content.denom().lcm(d_content.denom());
-        let content_gcd = Ratio::new(numer_gcd, denom_lcm);
+        let content_gcd = Rational::from_parts(numer_gcd, denom_lcm);
         if !content_gcd.is_one() {
-            let inv = Ratio::one() / content_gcd;
+            let inv = Rational::one() / content_gcd;
             new_numer = new_numer.scale(&inv);
             new_denom = new_denom.scale(&inv);
             changed = true;
@@ -1131,13 +1128,13 @@ fn fraction_parts_tracked(
                         // Opaque base with a plain integer power: keep as is
                         // (negative exponents are the denominator).
                         if k.is_negative() {
-                            let m = arena.big_int(-k.to_integer());
+                            let m = arena.big_int(-k.trunc());
                             (one, arena.pow(base, m))
                         } else {
                             (id, one)
                         }
                     } else {
-                        let m = arena.big_int(k.to_integer().abs());
+                        let m = arena.big_int(k.trunc().abs());
                         let bn_m = arena.pow(bn, m);
                         let bd_m = arena.pow(bd, m);
                         if k.is_negative() {
@@ -1397,7 +1394,6 @@ fn residue_unit(key: u64) -> u64 {
 /// `exp(−46/11)·exp(−13/7) = exp(−465/77)` holds among the residues.
 /// `None` otherwise (a denominator with a factor `16`, `31`, …).
 fn residue_exponent(q: &crate::base::numeric::Q) -> Option<u64> {
-    use num_traits::ToPrimitive;
     let order = RESIDUE_PRIME - 1;
     // An integer `n` (the common coefficient): `n·D mod N`, the value of
     // the general formula with `d = 1`, without big integers.
@@ -1407,8 +1403,8 @@ fn residue_exponent(q: &crate::base::numeric::Q) -> Option<u64> {
         let n = n.rem_euclid(i128::from(order)) as u128;
         return Some(((n * u128::from(RESIDUE_ROOT_SCALE)) % u128::from(order)) as u64);
     }
-    let order_big = BigInt::from(order);
-    let scale = BigInt::from(RESIDUE_ROOT_SCALE);
+    let order_big = Integer::from(order);
+    let scale = Integer::from(RESIDUE_ROOT_SCALE);
     let g = q.denom().gcd(&scale);
     let rest = (q.denom() / &g).mod_floor(&order_big).to_u64()?;
     let inv = inverse_modulo(rest, order)?;
@@ -1498,12 +1494,11 @@ fn residue_sqrt(s: u64) -> Residue {
 /// `√n = Π √qᵉ` over the primes `q < 1000` dividing `n` (with `e` reduced:
 /// `√(q²·m) = q·√m`) times the root of the cofactor, so that `√2·√3` and
 /// `√6` agree (`(√2 + √3)² − 5 − 2√6` has residue 0).  `√n² = n` always.
-fn residue_integer_sqrt(n: &BigInt) -> Residue {
-    use num_traits::ToPrimitive;
+fn residue_integer_sqrt(n: &Integer) -> Residue {
     let p = RESIDUE_PRIME;
     let Some(mut rest) = n.to_u64() else {
         // Beyond 64 bits: the root of the residue (still `√n² = n`).
-        return residue_sqrt(n.mod_floor(&BigInt::from(p)).to_u64().unwrap_or(0));
+        return residue_sqrt(n.mod_floor(&Integer::from(p)).to_u64().unwrap_or(0));
     };
     let mut value: Residue = (1, 0);
     let mut q: u64 = 2;
@@ -1636,8 +1631,7 @@ fn numeric_radical_residue(
     n: &crate::base::numeric::Q,
     q: &crate::base::numeric::Q,
 ) -> Option<Residue> {
-    use num_traits::ToPrimitive;
-    if !n.is_integer() || !n.is_positive() || *q.denom() != BigInt::from(2) {
+    if !n.is_integer() || !n.is_positive() || *q.denom() != 2 {
         return None;
     }
     let root = residue_integer_sqrt(n.numer());
@@ -1693,8 +1687,8 @@ fn log_residue(arena: &Arena, u: ExprId) -> Option<u64> {
     {
         return None;
     }
-    let p = BigInt::from(RESIDUE_PRIME);
-    let modp = |n: &BigInt| num_traits::ToPrimitive::to_u64(&n.mod_floor(&p));
+    let p = Integer::from(RESIDUE_PRIME);
+    let modp = |n: &Integer| n.mod_floor(&p).to_u64();
     let (num, den) = (modp(c.numer())?, modp(c.denom())?);
     if den == 0 {
         return None;
@@ -1837,10 +1831,8 @@ pub(crate) fn may_have_vanishing_denominator(arena: &Arena, expr: ExprId) -> boo
 fn residues_at_random_point(arena: &Arena, expr: ExprId) -> FxHashMap<ExprId, Option<Residue>> {
     let p = RESIDUE_PRIME;
     let inv = |a: u64| (a != 0).then(|| residue_pow(a, p - 2));
-    let big_mod = |n: &BigInt, m: u64| -> u64 {
-        use num_traits::ToPrimitive;
-        n.mod_floor(&BigInt::from(m)).to_u64().unwrap_or(0)
-    };
+    let big_mod =
+        |n: &Integer, m: u64| -> u64 { n.mod_floor(&Integer::from(m)).to_u64().unwrap_or(0) };
     let integer_exponent = |e: ExprId| arena.as_num(e).filter(|q| q.is_integer());
     let structural = |id: ExprId| match arena.node(id) {
         ExprNode::Num(_) | ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_) => true,
@@ -1883,7 +1875,7 @@ fn residues_at_random_point(arena: &Arena, expr: ExprId) -> FxHashMap<ExprId, Op
             ExprNode::Neg(c) => get(c).map(residue2_neg),
             ExprNode::Pow(base, e) => match (get(base), integer_exponent(*e)) {
                 (Some(b), Some(k)) => {
-                    let n = k.to_integer();
+                    let n = k.trunc();
                     let b = if n.is_negative() {
                         residue2_inv(b)
                     } else {
@@ -1894,12 +1886,10 @@ fn residues_at_random_point(arena: &Arena, expr: ExprId) -> FxHashMap<ExprId, Op
                         (_, true) => (1, 0),
                         ((0, 0), false) => (0, 0),
                         _ => {
-                            let e =
-                                num_traits::ToPrimitive::to_u128(&n.abs()).unwrap_or_else(|| {
-                                    let order = BigInt::from(p) * BigInt::from(p) - BigInt::one();
-                                    num_traits::ToPrimitive::to_u128(&n.abs().mod_floor(&order))
-                                        .unwrap_or(0)
-                                });
+                            let e = n.abs().to_u128().unwrap_or_else(|| {
+                                let order = Integer::from(p) * Integer::from(p) - Integer::one();
+                                n.abs().mod_floor(&order).to_u128().unwrap_or(0)
+                            });
                             residue2_pow(b, e)
                         }
                     })
@@ -2034,7 +2024,7 @@ fn try_together_poly_lcm(
     let common_denom_expr = poly_to_expr(arena, &lcm, var);
 
     // Build scaled numerators: numer_i * (lcm / denom_i).
-    let one_poly = Poly::constant(Ratio::one());
+    let one_poly = Poly::constant(Rational::one());
     let mut scaled_numers: SmallVec<[ExprId; 6]> = SmallVec::new();
     for &(n, d) in parts {
         let d_poly = if d == arena.one {
@@ -2165,8 +2155,8 @@ mod tests {
         let p = expr_to_poly(&a, expr, x).unwrap();
         assert_eq!(p.degree(), Some(2));
         // Evaluate at x=3: should be 16.
-        let val = p.eval(&Ratio::from_integer(BigInt::from(3)));
-        assert_eq!(val, Ratio::from_integer(BigInt::from(16)));
+        let val = p.eval(&Rational::from(3));
+        assert_eq!(val, Rational::from(16));
     }
 
     #[test]
@@ -2209,8 +2199,8 @@ mod tests {
         let p = expr_to_poly(&a, expr, x).unwrap();
         assert_eq!(p.degree(), Some(2));
         // Check roots.
-        let val_1 = p.eval(&Ratio::from_integer(BigInt::from(1)));
-        let val_neg1 = p.eval(&Ratio::from_integer(BigInt::from(-1)));
+        let val_1 = p.eval(&Rational::from(1));
+        let val_neg1 = p.eval(&Rational::from(-1));
         assert!(val_1.is_zero(), "x²-1 at x=1 should be 0");
         assert!(val_neg1.is_zero(), "x²-1 at x=-1 should be 0");
     }
@@ -2230,10 +2220,7 @@ mod tests {
     fn poly_to_expr_linear() {
         let mut a = Arena::new();
         let x = sym(&mut a, "x");
-        let p = Poly::from_coeffs(vec![
-            Ratio::from_integer(BigInt::from(3)),
-            Ratio::from_integer(BigInt::from(2)),
-        ]);
+        let p = Poly::from_coeffs(vec![Rational::from(3), Rational::from(2)]);
         let expr = poly_to_expr(&mut a, &p, x);
         assert_eq!(display(&a, expr), "2*x + 3");
     }
@@ -2252,9 +2239,9 @@ mod tests {
         let mut a = Arena::new();
         let x = sym(&mut a, "x");
         let p = Poly::from_coeffs(vec![
-            Ratio::from_integer(BigInt::from(1)),
-            Ratio::from_integer(BigInt::from(2)),
-            Ratio::from_integer(BigInt::from(1)),
+            Rational::from(1),
+            Rational::from(2),
+            Rational::from(1),
         ]);
         let expr = poly_to_expr(&mut a, &p, x);
         assert_eq!(display(&a, expr), "x^2 + 2*x + 1");

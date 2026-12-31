@@ -90,7 +90,7 @@ cargo add symplex
 - You need geometry, tensor algebra, quantum mechanics, or PDE solving — these are not available (geometry is the first item planned after 1.0). Hypergeometric `pFq` and Meijer G functions are missing too, and with them the integrals, sums and transforms that need them; systems of nonlinear equations are solved symbolically only when they are polynomial with finitely many solutions (`solve_numeric_system` is a Newton iteration from a starting point). See [Known limitations](book/src/reference/known-limitations.md).
 - You need interactive notebook-style exploration — symplex is a library, not an application. (Though see `cargo run --example repl` for a basic REPL.)
 - You need results verified against extensive known-answer databases — symplex has about 16,200 tests including SymPy cross-validation fixtures, and the test suites written since 0.9 name the oracle behind their expected values (SymPy, mpmath, SciPy, exact arithmetic), but SymPy has had far more users and far more years of testing.
-- You need large-scale or sparse numerical optimisation — the exact simplex is dense (`O(m·n)` integer operations per pivot, in `i64`/`i128`/256-bit/`BigInt` as the numbers grow; hundreds of rows, not hundreds of thousands), and the `f64` routines are the classic derivative-free methods, not a replacement for a dedicated optimisation library.
+- You need large-scale or sparse numerical optimisation — the exact simplex is dense (`O(m·n)` integer operations per pivot, in `i64`/`i128`/256-bit/`Integer` as the numbers grow; hundreds of rows, not hundreds of thousands), and the `f64` routines are the classic derivative-free methods, not a replacement for a dedicated optimisation library.
 
 ---
 
@@ -451,7 +451,7 @@ matrix![ctx, [0, 1, 0], [0, 0, 1], [1, 1, 0]].eigenvals().unwrap();   // [RootOf
 
 // Index-list extraction, exact rationals in and out, three-valued structure tests
 m.extract(&[1, 0], &[0]).unwrap();                    // [[1], [2]]
-Matrix::from_ratio(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();   // [[1/2, 3]]
+Matrix::from_rational_rows(&ctx, &[vec![q(1, 2), q(3, 1)]]).unwrap();   // [[1/2, 3]]
 (&m - &m.transpose()).is_zero();               // Some(true)   (m is symmetric)
 
 // QMatrix / ZMatrix — plain exact matrices over ℚ / ℤ, no expression arena.
@@ -479,11 +479,11 @@ matrix![ctx, [1, 2], [3, 4]].inv_mod(5).unwrap();            // [[3, 1], [4, 2]]
 ZMatrix::from_i64(&[&[1, 1, 1], &[-1, 0, 2], &[3, 5, 6]]).unwrap().lll_default().unwrap();   // [[0, 1, 0], [1, 0, 1], [-1, 0, 2]]
 ```
 
-Also: LU, LDLᵀ, Gram–Schmidt, Jordan form, `matrix_log`, Kronecker product, rank/nullspace/rowspace, norms, least squares, Hessian, Wronskian, Casoratian, `hessenberg`, `companion`, `jordan_block`, row/column insert/delete/permute, quaternions, vector calculus in Cartesian/cylindrical/spherical coordinates, state-space ↔ transfer function; `select_rows`/`select_cols`, `from_bigint`/`from_f64_rows`, `to_rational_rows`/`to_bigint_rows`, `is_integer_matrix`, `subs_map`, `nnz`.
+Also: LU, LDLᵀ, Gram–Schmidt, Jordan form, `matrix_log`, Kronecker product, rank/nullspace/rowspace, norms, least squares, Hessian, Wronskian, Casoratian, `hessenberg`, `companion`, `jordan_block`, row/column insert/delete/permute, quaternions, vector calculus in Cartesian/cylindrical/spherical coordinates, state-space ↔ transfer function; `select_rows`/`select_cols`, `from_integer_rows`/`from_f64_rows`, `to_rational_rows`/`to_integer_rows`, `is_integer_matrix`, `subs_map`, `nnz`.
 
 ### Exact Optimization and Integer Lattices
 
-Linear programs are solved over ℚ by a two-phase simplex: optima, shadow prices and Farkas infeasibility certificates are exact rationals; there is no tolerance, so no "infeasible to within tolerance". The tableau is fraction-free (integers with a common denominator) and runs on `i64`, then `i128`, then 256-bit, then `BigInt` cells as the numbers grow — the same pivot path in every width, so results are identical, and the fixed-width runs allocate nothing per arithmetic operation. Dantzig's rule is used until twelve consecutive degenerate pivots, then Bland's until the next improving step (finite, and not condemned to Bland's slow walk on the degenerate certificate LPs). A `Budget` (deadline and/or pivot cap, checked at every pivot) turns a runaway solve into `LpStatus::BudgetExhausted`. Integer matrices get Hermite and Smith normal forms with unimodular transforms, ℤ-bases of integer kernels, and exact LLL reduction.
+Linear programs are solved over ℚ by a two-phase simplex: optima, shadow prices and Farkas infeasibility certificates are exact rationals; there is no tolerance, so no "infeasible to within tolerance". The tableau is fraction-free (integers with a common denominator) and runs on `i64`, then `i128`, then 256-bit, then `Integer` cells as the numbers grow — the same pivot path in every width, so results are identical, and the fixed-width runs allocate nothing per arithmetic operation. Dantzig's rule is used until twelve consecutive degenerate pivots, then Bland's until the next improving step (finite, and not condemned to Bland's slow walk on the degenerate certificate LPs). A `Budget` (deadline and/or pivot cap, checked at every pivot) turns a runaway solve into `LpStatus::BudgetExhausted`. Integer matrices get Hermite and Smith normal forms with unimodular transforms, ℤ-bases of integer kernels, and exact LLL reduction.
 
 ```rust
 # use symplex::prelude::*;
@@ -617,7 +617,7 @@ use symplex::ntheory::*;
 use symplex::diophantine;
 use symplex::combinatorics::*;
 use symplex::linprog::qi;
-use symplex::num_bigint::BigInt;
+use symplex::num::Integer;
 
 isprime(561);                                         // false (Carmichael number)
 factorint(1_099_532_599_387u64);                      // [(1048583, 1), (1048589, 1)]
@@ -630,15 +630,15 @@ diophantine::sum_of_two_squares(65);                  // Some((4, 7))
 stirling2(10, 4);                                     // Some(34105)
 partition_count(100);                                 // Some(190569292)
 crt_i64(&[2, 3, 2], &[3, 5, 7]);                      // Some(23)
-igcd(&[12i64, 18, 30]);                               // 6    (gcd_many / lcm_many take BigInt slices)
+igcd(&[12i64, 18, 30]);                               // 6    (gcd_many / lcm_many take Integer slices)
 ilcm(&[4i64, 6, 10]);                                 // 60
 
 // n-th roots and polynomial congruences for any modulus, and exact discrete transforms
 nthroot_mod(11, 4, 19, true);                         // Some([8, 11])
-polynomial_congruence(&[1, 0, -3, 5].map(BigInt::from), 1000003);   // [488045, 745229, 766732]  (x³ − 3x + 5 mod p)
+polynomial_congruence(&[1, 0, -3, 5].map(Integer::from), 1000003);   // [488045, 745229, 766732]  (x³ − 3x + 5 mod p)
 is_carmichael(561);                                   // true
 symplex::discrete::convolution(&[qi(1), qi(2), qi(3)], &[qi(4), qi(5), qi(6)]);       // [4, 13, 28, 27, 18]
-symplex::discrete::ntt(&[1, 2, 3, 4].map(BigInt::from), BigInt::from(998244353));    // Ok([10, 173167434, 998244351, 825076915])
+symplex::discrete::ntt(&[1, 2, 3, 4].map(Integer::from), Integer::from(998244353));    // Ok([10, 173167434, 998244351, 825076915])
 ```
 
 Also: `quadratic_residues`, `is_nthpow_residue`, `multiplicity`, `primenu`/`primeomega`, `primorial`, `continued_fraction_reduce` (finite and periodic → quadratic surd), `is_amicable`, `binomial_coefficients`; `discrete::{convolution_cyclic, convolution_subset, intt, fwht, mobius_transform}`.
@@ -807,7 +807,7 @@ The book chapter [Physical Quantities](book/src/guide/quantities.md) is the intr
 
 ## Design Principles
 
-1. **Exact by default.** Every number in an expression is a `Ratio<BigInt>`; there is no floating-point node. The parser reads `0.1 + 0.2` as `3/10`, not `0.30000000000000004`. Floats appear only where you ask for them: `eval_f64()`, `compile()`, `integrate_numeric()`, and the routines documented as `f64` (numerical optimisation, sampling, plots, `numdist`, logistic and Cox regression). `Context::from_f64` converts a float to its exact dyadic rational; `from_f64_approx` to the nearest bounded-denominator rational.
+1. **Exact by default.** Every number in an expression is a `Rational`; there is no floating-point node. The parser reads `0.1 + 0.2` as `3/10`, not `0.30000000000000004`. Floats appear only where you ask for them: `eval_f64()`, `compile()`, `integrate_numeric()`, and the routines documented as `f64` (numerical optimisation, sampling, plots, `numdist`, logistic and Cox regression). `Context::from_f64` converts a float to its exact dyadic rational; `from_f64_approx` to the nearest bounded-denominator rational.
 
 2. **Explicit contexts.** Every expression belongs to a `Context`. No hidden global state. Combining expressions from two contexts is a programming error, like an out-of-range index: it panics at once with a message naming both contexts, instead of corrupting either (the handle's fields are private, so there is no way around the check).
 
@@ -827,7 +827,7 @@ The book chapter [Physical Quantities](book/src/guide/quantities.md) is the intr
 
 10. **Types that keep bug classes out.** Internal decisions are three-valued (`Truth`) and a decision is made only on exact or certified evidence (`Evidence`), never on a float that happens to be near 0; every function has one identity and one table of facts (`Func`: names, conjugation, real domain, parity, poles) instead of facts copied into twenty consumers; the solvers carry the domain of the unknown explicitly (`SolveCx`) and return `Complete`, `Partial` or `Refused` (`Solutions`), so a refusal can never be merged into "no solution"; expression identifiers have no order, so no result depends on the order symbols were created in; nodes are built only through their canonical constructors; the engines' budgets count work, never wall-clock time (the only clock is a deadline the caller sets). Most of these rules are enforced by the compiler or by a ratchet test; the evidence rule is a review rule with known remaining exceptions — see CONTRIBUTING.md, "Type rules that keep bug classes out".
 
-11. **Named positions, not tuples.** Where two values share a type, the API says which is which: `Interval { lower, upper, kind }` rather than `(f64, f64)`, `Qr { q, r }` rather than `(Matrix, Matrix)`, `ExtendedGcd { gcd, x, y }` rather than `(BigInt, BigInt, BigInt)`, `DhLink { theta, d, a, alpha }`, `Bounds::at_least(0)` for an LP variable. Universal conventions stay tuples (`(x, y)` points, `(re, im)`, `(numer, denom)`, `(quotient, remainder)`, `shape() -> (rows, cols)`). Polynomial coefficient vectors are ascending (`c[i]` multiplies `x^i`) everywhere except `Poly::all_coeffs`, which is SymPy's highest-first by name. A ratchet test keeps new same-typed tuples off the public surface — see CONTRIBUTING.md, "Tuples versus structs".
+11. **Named positions, not tuples.** Where two values share a type, the API says which is which: `Interval { lower, upper, kind }` rather than `(f64, f64)`, `Qr { q, r }` rather than `(Matrix, Matrix)`, `ExtendedGcd { gcd, x, y }` rather than `(Integer, Integer, Integer)`, `DhLink { theta, d, a, alpha }`, `Bounds::at_least(0)` for an LP variable. Universal conventions stay tuples (`(x, y)` points, `(re, im)`, `(numer, denom)`, `(quotient, remainder)`, `shape() -> (rows, cols)`). Polynomial coefficient vectors are ascending (`c[i]` multiplies `x^i`) everywhere except `Poly::all_coeffs`, which is SymPy's highest-first by name. A ratchet test keeps new same-typed tuples off the public surface — see CONTRIBUTING.md, "Tuples versus structs".
 
 ---
 
@@ -875,7 +875,7 @@ Operations that always succeed (`simplify`, `expand`, `eval`, `factor`, `subs`, 
 
 | Feature | symplex 0.65 | SymPy 1.14 |
 |---------|--------------|------------|
-| Arithmetic | Exact `Ratio<BigInt>` | Exact (similar) |
+| Arithmetic | Exact `Rational` | Exact (similar) |
 | Differentiation | Complete, incl. Bessel/Airy/orthogonal/polygamma/erf family | Complete |
 | Indefinite integration | Rule-based strategies, Risch for `exp`/`ln` towers, LRT log-to-real, a heuristic ansatz; results in `erf`/`erfi`/`Si`/`Shi`/`Ei`/…; of the 72,254 Rubi integrands 31,383 are answered and verified by differentiation, 0 wrong, most of the rest left unevaluated | Risch + heurisch + Meijer G (broader) |
 | Definite / improper integration | Singularity detection, a table of classical improper integrals, residue sums, divergence reported as `Err` | Meijer G-based; much broader table |
@@ -888,7 +888,7 @@ Operations that always succeed (`simplify`, `expand`, `eval`, `factor`, `subs`, 
 | Polynomial algebra | `Poly` with symbolic coefficients, `MultiPoly` over ℚ (heuristic gcd, and Brown's modular gcd for dense inputs with large coefficients), coefficient domains as values (`CoeffDomain`: ℚ, ℤ, GF(p), ℚ(i)), resultants/discriminants (also with symbolic coefficients), `gcd_all`, `factor_mod` over GF(p), `minimal_polynomial` | `Poly` with domains, algebraic extensions, `primitive_element` (broader) |
 | Function analysis | `singularities`, `stationary_points`, `maximum`/`minimum`, monotonicity/convexity (exact via Sturm), `periodicity`, `function_range` | `calculus.util` (similar) |
 | Rational simplification | `ratsimp`/`cancel`: heuristic multivariate GCD | `cancel`, `ratsimp`, `together`, `apart` (similar) |
-| Linear programming | Exact simplex on hybrid `i64`/`i128`/256-bit/`BigInt` cells; duals, Farkas certificates, budgets | `sympy.solvers.simplex` (exact; optimum and argmin only) |
+| Linear programming | Exact simplex on hybrid `i64`/`i128`/256-bit/`Integer` cells; duals, Farkas certificates, budgets | `sympy.solvers.simplex` (exact; optimum and argmin only) |
 | Polynomial inequalities | Handelman (boxes), Pólya (half-lines), parametric polyhedra with a goal multiplier, sums of squares (built-in SDP + exact rounding); every certificate re-verified in exact arithmetic before it is returned; Lean export | — |
 | Integer normal forms | Row/column HNF with transform, SNF with transforms, integer nullspace, lattice index, exact LLL | `hermite_normal_form`, `smith_normal_form`, `smith_normal_decomp` (with transforms), `lll` |
 | Polytopes | Exact vertices (integer arithmetic, tight sets), `clip`, volume in any dimension, parametric families | — |
@@ -1027,7 +1027,7 @@ cargo run --example physics_constants       # Physical constants (symbolic + exa
 
 The dependency graph (dev-dependencies included) carries permissive licences only: MIT, Apache-2.0 (some with the LLVM exception), BSD-2-Clause and Unicode-3.0 — the list `deny.toml` allows and `cargo deny` checks in CI. No C bindings. No LGPL.
 
-Core: `num-bigint`, `num-rational`, `num-complex`, `num-traits`, `num-integer`, `smallvec`, `rustc-hash`, `bitflags`, `parking_lot`, `thiserror`, `astro-float`, `serde`, `serde_json`, `tracing`, `typenum`.
+Core: `num-bigint` (behind `symplex::num::Integer`, in no signature), `num-traits`, `num-integer`, `smallvec`, `rustc-hash`, `bitflags`, `parking_lot`, `thiserror`, `astro-float`, `serde`, `serde_json`, `tracing`, `typenum`.
 
 Proc macros: `syn`, `quote`, `proc-macro2`.
 

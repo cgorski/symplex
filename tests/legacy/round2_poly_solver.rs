@@ -7,11 +7,9 @@
 
 use super::common;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Zero;
 use symplex::groebner::{groebner_basis, is_groebner_basis, is_zero_dimensional};
 use symplex::multipoly::{GrevLex, MultiPoly, multipoly_vars};
+use symplex::num::Rational;
 use symplex::polysys::{solve_polynomial_system, solve_system_ex};
 use symplex::prelude::*;
 
@@ -19,12 +17,12 @@ use symplex::prelude::*;
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn rat(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn rat(n: i64) -> Rational {
+    Rational::from(n)
 }
 
 /// Sort solutions for order-independent comparison.
-fn sorted(mut sols: Vec<Vec<Ratio<BigInt>>>) -> Vec<Vec<Ratio<BigInt>>> {
+fn sorted(mut sols: Vec<Vec<Rational>>) -> Vec<Vec<Rational>> {
     sols.sort_by(|a, b| {
         for (ai, bi) in a.iter().zip(b.iter()) {
             match ai.cmp(bi) {
@@ -38,7 +36,7 @@ fn sorted(mut sols: Vec<Vec<Ratio<BigInt>>>) -> Vec<Vec<Ratio<BigInt>>> {
 }
 
 /// Verify that a point is a common zero of all polynomials.
-fn verify_solution(polys: &[MultiPoly<GrevLex>], point: &[Ratio<BigInt>]) {
+fn verify_solution(polys: &[MultiPoly<GrevLex>], point: &[Rational]) {
     for (i, p) in polys.iter().enumerate() {
         let val = p.eval(point).unwrap();
         assert!(

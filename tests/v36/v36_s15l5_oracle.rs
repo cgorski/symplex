@@ -24,7 +24,7 @@ use std::str::FromStr;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use symplex::linprog::Q;
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 use symplex::stats::anova::anova_one_way;
@@ -138,15 +138,15 @@ fn f64_result(r: Result<f64, SymplexError>) -> String {
     }
 }
 
-fn exact(v: &Q) -> String {
+fn exact(v: &Rational) -> String {
     format!("Q:{}/{}", v.numer(), v.denom())
 }
 
-fn rational(s: &str) -> Result<Q, String> {
-    Q::from_str(s.trim()).map_err(|e| format!("bad rational {s:?}: {e}"))
+fn rational(s: &str) -> Result<Rational, String> {
+    Rational::from_str(s.trim()).map_err(|e| format!("bad rational {s:?}: {e}"))
 }
 
-fn rationals(s: &str) -> Result<Vec<Q>, String> {
+fn rationals(s: &str) -> Result<Vec<Rational>, String> {
     if s.is_empty() {
         return Ok(Vec::new());
     }
@@ -380,7 +380,7 @@ fn count(s: &str) -> Result<usize, String> {
 }
 
 /// Rows separated by `:`, entries by `,`.
-fn table(s: &str) -> Result<Vec<Vec<Q>>, String> {
+fn table(s: &str) -> Result<Vec<Vec<Rational>>, String> {
     s.split(':').map(rationals).collect()
 }
 
@@ -531,7 +531,7 @@ fn model_row(r: &Row) -> Result<Outputs, String> {
     if cols.iter().any(|c| c.len() != y.len()) {
         return Err("every column needs one entry per observation".into());
     }
-    let x: Vec<Vec<Q>> = (0..y.len())
+    let x: Vec<Vec<Rational>> = (0..y.len())
         .map(|i| cols.iter().map(|c| c[i].clone()).collect())
         .collect();
     let fit = match ols(&y, &x, flag(field(&f, "intercept")?)?) {

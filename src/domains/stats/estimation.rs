@@ -48,9 +48,6 @@
 //!   the result contains an [`Ex`] (a `Distribution`, a symbolic interval),
 //!   so the `f64` intervals take none.
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::budget;
@@ -65,6 +62,7 @@ use super::data::{self, Ddof, Q};
 use super::discrete::Finite;
 use super::family::{Distribution, fresh_symbol};
 use super::numdist;
+use crate::num::{Integer, Rational};
 
 /// `data` non-empty, for the function `op`.
 fn nonempty(op: &'static str, data: &[Q]) -> Result<(), SymplexError> {
@@ -105,7 +103,7 @@ fn require_positive_param(op: &'static str, x: &Q, what: &str) -> Result<(), Sym
 
 /// `√v` as an exact expression (simplified, so `√(147/50)` is `7√6/10`).
 fn sqrt_q(ctx: &Context, v: Q) -> Ex {
-    ctx.from_ratio(v).sqrt().simplify()
+    ctx.from_rational(v).sqrt().simplify()
 }
 
 /// `√v` for a numeric (parameter-free) expression `v ≥ 0`, with the
@@ -144,7 +142,7 @@ fn log_atom_count(data: &[Q]) -> usize {
         for side in [x.numer(), x.denom()] {
             let (factors, cofactor) = crate::domains::ntheory::factorint_bounded(side, 64);
             atoms.extend(factors.into_iter().map(|(p, _)| p));
-            if cofactor > BigInt::one() {
+            if cofactor > Integer::one() {
                 atoms.insert(cofactor);
             }
         }
@@ -153,14 +151,14 @@ fn log_atom_count(data: &[Q]) -> usize {
 }
 
 fn ln_q(ctx: &Context, x: &Q) -> Ex {
-    let side = |n: &BigInt, sign: i64| -> Ex {
+    let side = |n: &Integer, sign: i64| -> Ex {
         let (factors, cofactor) = crate::domains::ntheory::factorint_bounded(n, 64);
         let mut acc = ctx.zero();
         for (p, e) in factors {
-            acc += ctx.int(sign * i64::from(e)) * ctx.from_bigint(p).ln();
+            acc += ctx.int(sign * i64::from(e)) * ctx.from_integer(p).ln();
         }
-        if cofactor > BigInt::one() {
-            acc += ctx.int(sign) * ctx.from_bigint(cofactor).ln();
+        if cofactor > Integer::one() {
+            acc += ctx.int(sign) * ctx.from_integer(cofactor).ln();
         }
         acc
     };
@@ -308,7 +306,7 @@ pub fn fit_normal(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexErro
     if var.is_zero() {
         return Err(invalid(OP, "constant data give σ̂ = 0"));
     }
-    Distribution::try_normal(ctx.from_ratio(mean), sqrt_q(ctx, var))
+    Distribution::try_normal(ctx.from_rational(mean), sqrt_q(ctx, var))
 }
 
 /// MLE of `Exponential(λ)`: `λ̂ = 1/x̄ = n / Σ xᵢ`, exact.
@@ -323,7 +321,7 @@ pub fn fit_normal(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexErro
 pub fn fit_exponential(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexError> {
     const OP: &str = "fit_exponential";
     nonempty(OP, data)?;
-    if data.iter().any(Signed::is_negative) {
+    if data.iter().any(Rational::is_negative) {
         return Err(invalid(
             OP,
             "fit_exponential needs non-negative observations",
@@ -333,8 +331,8 @@ pub fn fit_exponential(ctx: &Context, data: &[Q]) -> Result<Distribution, Symple
     if mean.is_zero() {
         return Err(invalid(OP, "all-zero data give λ̂ = ∞"));
     }
-    let rate = mean.recip();
-    Distribution::try_exponential(ctx.from_ratio(rate))
+    let rate = mean.inverse();
+    Distribution::try_exponential(ctx.from_rational(rate))
 }
 
 /// MLE of `Poisson(λ)`: `λ̂ = x̄`, exact.
@@ -350,7 +348,7 @@ pub fn fit_poisson(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexErr
     if rate.is_zero() {
         return Err(invalid(OP, "all-zero counts give λ̂ = 0"));
     }
-    Distribution::try_poisson(ctx.from_ratio(rate))
+    Distribution::try_poisson(ctx.from_rational(rate))
 }
 
 /// MLE of `Bernoulli(p)`: `p̂ = x̄`, the fraction of ones, exact.
@@ -367,7 +365,7 @@ pub fn fit_bernoulli(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexE
             format!("fit_bernoulli needs observations in {{0, 1}}, got {x}"),
         ));
     }
-    Distribution::try_bernoulli(ctx.from_ratio(data::mean(data)?))
+    Distribution::try_bernoulli(ctx.from_rational(data::mean(data)?))
 }
 
 /// MLE of the success probability of `Binomial(n, p)` with `n` known:
@@ -391,7 +389,7 @@ pub fn fit_binomial_p(ctx: &Context, n: usize, data: &[Q]) -> Result<Distributio
         ));
     }
     let p = data::mean(data)? / &nq;
-    Distribution::try_binomial(ctx.from_ratio(nq), ctx.from_ratio(p))
+    Distribution::try_binomial(ctx.from_rational(nq), ctx.from_rational(p))
 }
 
 /// MLE of `Geometric(p)` (trials up to the first success, support `1, 2, …`):
@@ -412,7 +410,7 @@ pub fn fit_geometric(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexE
             ),
         ));
     }
-    Distribution::try_geometric(ctx.from_ratio(data::mean(data)?.recip()))
+    Distribution::try_geometric(ctx.from_rational(data::mean(data)?.inverse()))
 }
 
 /// MLE of `Uniform(a, b)`: the sample minimum and maximum, exact.
@@ -428,7 +426,10 @@ pub fn fit_uniform(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexErr
     if range.lower == range.upper {
         return Err(invalid(OP, "constant data give a zero-width interval"));
     }
-    Distribution::try_uniform(ctx.from_ratio(range.lower), ctx.from_ratio(range.upper))
+    Distribution::try_uniform(
+        ctx.from_rational(range.lower),
+        ctx.from_rational(range.upper),
+    )
 }
 
 /// MLE of `LogNormal(μ, σ)`: the normal MLE of `ln xᵢ`, so
@@ -486,7 +487,7 @@ pub fn fit_log_normal(ctx: &Context, data: &[Q]) -> Result<Distribution, Symplex
         };
         let ratios: Vec<Ex> = data
             .iter()
-            .map(|x| ctx.from_ratio(x / first).ln())
+            .map(|x| ctx.from_rational(x / first).ln())
             .collect();
         let sum = ratios.iter().fold(ctx.zero(), |acc, r| acc + r);
         let squares = ratios.iter().fold(ctx.zero(), |acc, r| acc + r.powi(2));
@@ -527,7 +528,7 @@ pub fn fit_gamma_moments(ctx: &Context, data: &[Q]) -> Result<Distribution, Symp
     let (m, v) = two_moments(OP, data)?;
     let shape = &m * &m / &v;
     let scale = &v / &m;
-    Distribution::try_gamma(ctx.from_ratio(shape), ctx.from_ratio(scale))
+    Distribution::try_gamma(ctx.from_rational(shape), ctx.from_rational(scale))
 }
 
 /// Method of moments for `Beta(α, β)` on data in `(0, 1)`: with
@@ -557,7 +558,7 @@ pub fn fit_beta_moments(ctx: &Context, data: &[Q]) -> Result<Distribution, Sympl
             "the variance is too large for a Beta law (x̄(1 − x̄)/s² ≤ 1)",
         ));
     }
-    Distribution::try_beta(ctx.from_ratio(&m * &c), ctx.from_ratio(one_minus * c))
+    Distribution::try_beta(ctx.from_rational(&m * &c), ctx.from_rational(one_minus * c))
 }
 
 /// Method of moments for `NegativeBinomial(r, p)` (failures before the
@@ -588,7 +589,7 @@ pub fn fit_negative_binomial_moments(
     }
     let p = &m / &v;
     let r = &m * &m / (&v - &m);
-    Distribution::try_negative_binomial(ctx.from_ratio(r), ctx.from_ratio(p))
+    Distribution::try_negative_binomial(ctx.from_rational(r), ctx.from_rational(p))
 }
 
 /// Method of moments for `Uniform(a, b)`: `a, b = x̄ ∓ √(3 s²)`, exact
@@ -600,7 +601,7 @@ pub fn fit_negative_binomial_moments(
 pub fn fit_uniform_moments(ctx: &Context, data: &[Q]) -> Result<Distribution, SymplexError> {
     let (m, v) = two_moments("fit_uniform_moments", data)?;
     let half_width = sqrt_q(ctx, v * qu(3));
-    let m = ctx.from_ratio(m);
+    let m = ctx.from_rational(m);
     Distribution::try_uniform((&m - &half_width).simplify(), (m + half_width).simplify())
 }
 
@@ -615,8 +616,8 @@ pub fn fit_log_normal_moments(ctx: &Context, data: &[Q]) -> Result<Distribution,
     const OP: &str = "fit_log_normal_moments";
     require_positive_data(OP, data)?;
     let (m, v) = two_moments(OP, data)?;
-    let var = ctx.from_ratio(Q::one() + &v / (&m * &m)).ln();
-    let mu = (ctx.from_ratio(m).ln() - &var / ctx.int(2)).simplify();
+    let var = ctx.from_rational(Q::one() + &v / (&m * &m)).ln();
+    let mu = (ctx.from_rational(m).ln() - &var / ctx.int(2)).simplify();
     Distribution::try_log_normal(mu, positive_root(&var))
 }
 
@@ -649,7 +650,7 @@ pub fn log_likelihood(dist: &Distribution, data: &[Q]) -> Ex {
     let ctx = dist.context();
     data.iter()
         .fold(ctx.zero(), |acc, x| {
-            acc + dist.density(&ctx.from_ratio(x.clone())).ln()
+            acc + dist.density(&ctx.from_rational(x.clone())).ln()
         })
         .expand_log()
         .simplify()
@@ -728,8 +729,8 @@ pub fn beta_binomial_posterior(
     require_positive_param(OP, prior_alpha, "the prior α")?;
     require_positive_param(OP, prior_beta, "the prior β")?;
     Distribution::try_beta(
-        ctx.from_ratio(prior_alpha + qu(successes)),
-        ctx.from_ratio(prior_beta + qu(failures)),
+        ctx.from_rational(prior_alpha + qu(successes)),
+        ctx.from_rational(prior_beta + qu(failures)),
     )
 }
 
@@ -770,7 +771,10 @@ pub fn gamma_poisson_posterior(
     let total: Q = counts.iter().fold(Q::zero(), |acc, &c| acc + qu(c));
     let n = qu(counts.len());
     let post_scale = scale / (Q::one() + n * scale);
-    Distribution::try_gamma(ctx.from_ratio(shape + total), ctx.from_ratio(post_scale))
+    Distribution::try_gamma(
+        ctx.from_rational(shape + total),
+        ctx.from_rational(post_scale),
+    )
 }
 
 /// The Normal posterior of a mean with the observation standard deviation
@@ -810,12 +814,12 @@ pub fn normal_known_variance_posterior(
     require_positive_param(OP, sigma0, "the prior standard deviation")?;
     require_positive_param(OP, sigma, "the observation standard deviation")?;
     nonempty(OP, data)?;
-    let prior_prec = (sigma0 * sigma0).recip();
-    let obs_prec = (sigma * sigma).recip();
+    let prior_prec = (sigma0 * sigma0).inverse();
+    let obs_prec = (sigma * sigma).inverse();
     let n = qu(data.len());
     let precision = &prior_prec + &n * &obs_prec;
     let mean = (mu0 * &prior_prec + data::sum(data) * &obs_prec) / &precision;
-    Distribution::try_normal(ctx.from_ratio(mean), sqrt_q(ctx, precision.recip()))
+    Distribution::try_normal(ctx.from_rational(mean), sqrt_q(ctx, precision.inverse()))
 }
 
 /// The Dirichlet posterior parameters of multinomial probabilities:
@@ -971,10 +975,10 @@ pub fn posterior_predictive_beta_binomial(
         let next = &mass * ratio;
         table.push((
             ex_usize(ctx, k),
-            ctx.from_ratio(std::mem::replace(&mut mass, next)),
+            ctx.from_rational(std::mem::replace(&mut mass, next)),
         ));
     }
-    table.push((ex_usize(ctx, n), ctx.from_ratio(mass)));
+    table.push((ex_usize(ctx, n), ctx.from_rational(mass)));
     Ok(Distribution::from_law(Finite::new(ctx, table)))
 }
 
@@ -982,8 +986,8 @@ pub fn posterior_predictive_beta_binomial(
 /// with `a = p/q`, `Π (p + i q) / qᵐ`, reduced once.
 fn rising_factorial(a: &Q, m: usize) -> Q {
     let (p, q) = (a.numer(), a.denom());
-    let numer = (0..m).fold(BigInt::one(), |acc, i| acc * (p + q * BigInt::from(i)));
-    Q::new(numer, num_traits::pow(q.clone(), m))
+    let numer = (0..m).fold(Integer::one(), |acc, i| acc * (p + q * Integer::from(i)));
+    Q::from_parts(numer, q.pow_u64(m as u64))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1005,7 +1009,7 @@ pub fn standard_error_mean(ctx: &Context, sigma: &Q, n: usize) -> Result<Ex, Sym
             "the standard error needs at least one observation",
         ));
     }
-    Ok((ctx.from_ratio(sigma.clone()) / ex_usize(ctx, n).sqrt()).simplify())
+    Ok((ctx.from_rational(sigma.clone()) / ex_usize(ctx, n).sqrt()).simplify())
 }
 
 /// The `confidence` interval for the mean with unknown `σ`,
@@ -1115,7 +1119,7 @@ pub fn confidence_interval_mean_z_symbolic(
 ) -> Result<Interval<Ex>, SymplexError> {
     nonempty("confidence_interval_mean_z_symbolic", data)?;
     let se = standard_error_mean(ctx, sigma, data.len())?;
-    let mean = ctx.from_ratio(data::mean(data)?);
+    let mean = ctx.from_rational(data::mean(data)?);
     let half = z * se;
     Ok(Interval::closed(&mean - &half, &mean + &half))
 }
@@ -1347,7 +1351,7 @@ pub fn proportion_interval(
 /// [`SymplexError::InvalidArgument`] unless `0 < confidence < 1`.
 pub fn z_for_confidence(ctx: &Context, confidence: &Q) -> Result<Ex, SymplexError> {
     check_confidence_q("z_for_confidence", confidence)?;
-    Ok(ctx.int(2).sqrt() * ctx.from_ratio(confidence.clone()).erfinv())
+    Ok(ctx.int(2).sqrt() * ctx.from_rational(confidence.clone()).erfinv())
 }
 
 /// A confidence interval for the success probability behind `successes`
@@ -1408,7 +1412,7 @@ pub fn proportion_interval_symbolic(
     const OP: &str = "proportion_interval_symbolic";
     check_trials(OP, successes, trials)?;
     let n = ex_usize(ctx, trials);
-    let p_hat = ctx.from_ratio(qu(successes) / qu(trials));
+    let p_hat = ctx.from_rational(qu(successes) / qu(trials));
     let z2 = z.powi(2);
     // p̂(1 − p̂)/n
     let var = &p_hat * (ctx.one() - &p_hat) / &n;
@@ -1468,11 +1472,11 @@ fn binomial_tail_root(
     let one_minus_p = ctx.one() - &p;
     let range = if upper_tail { k..=n } else { 0..=k };
     let tail = range.fold(ctx.zero(), |acc, j| {
-        acc + ctx.from_ratio(data::binomial_q(n, j))
+        acc + ctx.from_rational(data::binomial_q(n, j))
             * p.powi(j as i64)
             * one_minus_p.powi((n - j) as i64)
     });
-    let poly = (tail - ctx.from_ratio(half_alpha.clone())).expand();
+    let poly = (tail - ctx.from_rational(half_alpha.clone())).expand();
     let (zero, one) = (ctx.zero(), ctx.one());
     // `[0, 1]` closed, but neither end is a root: the tail is 0 or 1 there
     // and 0 < α/2 < 1/2.
@@ -1554,7 +1558,9 @@ fn binomial_tail_root_outward(
     // The distance of the tail from α/2 at `p`, as a fraction of α/2.
     let excess = |p: &Q| -> Result<Q, SymplexError> {
         let t = if upper_tail { p.clone() } else { Q::one() - p };
-        let tail = ctx.from_ratio(t).betainc_regularized(&a, &b, &ctx.zero());
+        let tail = ctx
+            .from_rational(t)
+            .betainc_regularized(&a, &b, &ctx.zero());
         Ok(decimal(tail)? / half_alpha - Q::one())
     };
     let mut p = crate::base::numeric::f64_to_ratio_exact(start)
@@ -1564,14 +1570,17 @@ fn binomial_tail_root_outward(
     let exponent = crate::base::cast::f64_to_i64(start.log10().floor())
         .and_then(|e| i32::try_from(e - i64::from(OUTWARD_DIGITS) + 1).ok())
         .ok_or_else(|| failed(format!("no f64 value of an end at n = {n}, k = {k}")))?;
-    let unit = qu(10).pow(exponent);
+    let unit = qu(10).powi(exponent);
     // d(tail)/dp = ± n!/(j!·(n−1−j)!)·pʲ·(1 − p)^(n−1−j), j = k − 1 or k
     let j = if upper_tail { k - 1 } else { k };
     let ln_factor = ex_usize(ctx, n + 1).log_gamma()
         - ex_usize(ctx, j + 1).log_gamma()
         - ex_usize(ctx, n - j).log_gamma();
     for _ in 0..NEWTON_STEPS {
-        let (pe, qe) = (ctx.from_ratio(p.clone()), ctx.from_ratio(Q::one() - &p));
+        let (pe, qe) = (
+            ctx.from_rational(p.clone()),
+            ctx.from_rational(Q::one() - &p),
+        );
         let ln_slope = &ln_factor + ex_usize(ctx, j) * pe.ln() + ex_usize(ctx, n - 1 - j) * qe.ln();
         let slope = decimal(ln_slope.exp())? / half_alpha;
         let step = excess(&p)? / slope;
@@ -1585,14 +1594,14 @@ fn binomial_tail_root_outward(
     } else {
         (&p / &unit).ceil()
     };
-    let inward = if upper_tail { Q::one() } else { -Q::one() };
+    let inward = Integer::from(if upper_tail { 1 } else { -1 });
     for _ in 0..MOVES {
-        if excess(&(&at * &unit))?.is_positive() {
+        if excess(&(&unit * &at))?.is_positive() {
             at -= &inward;
-        } else if !excess(&((&at + &inward) * &unit))?.is_positive() {
+        } else if !excess(&(&unit * (&at + &inward)))?.is_positive() {
             at += &inward;
         } else {
-            return Ok(ctx.from_ratio(at * unit));
+            return Ok(ctx.from_rational(unit * at));
         }
     }
     Err(failed(format!(
@@ -1691,7 +1700,7 @@ pub fn proportion_interval_exact(
     let half_alpha = (Q::one() - confidence) / qu(2);
     // k = 0 or k = n: the tail is a single power, (1 − p)ⁿ = α/2 or pⁿ = α/2.
     let boundary = ctx
-        .from_ratio(half_alpha.clone())
+        .from_rational(half_alpha.clone())
         .pow(&(ctx.one() / ex_usize(ctx, trials)));
     if successes == 0 {
         return Ok(Interval::closed(ctx.zero(), ctx.one() - boundary));

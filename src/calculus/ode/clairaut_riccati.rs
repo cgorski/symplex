@@ -282,7 +282,6 @@ impl RatFn {
 
 /// The first `count` power-series coefficients of `p/q` at 0 (`q(0) ≠ 0`).
 fn power_series(p: &crate::poly::Poly, q: &crate::poly::Poly, count: usize) -> Option<Vec<Q>> {
-    use num_traits::Zero;
     let q0 = q.coeff(0);
     if q0.is_zero() {
         return None;
@@ -302,7 +301,6 @@ fn power_series(p: &crate::poly::Poly, q: &crate::poly::Poly, count: usize) -> O
 /// The Laurent coefficients of `f` at the pole `p` of order `m`: entry `i`
 /// is the coefficient of `(x − p)^{i − m}`, `i < count`.
 fn laurent_at_pole(f: &RatFn, p: &Q, m: usize, count: usize) -> Option<Vec<Q>> {
-    use num_traits::Zero;
     let num = f.num.taylor_shift(p);
     let den = f.den.taylor_shift(p);
     if (0..m).any(|k| !den.coeff(k).is_zero()) {
@@ -329,8 +327,8 @@ fn rational_sqrt(q: &Q) -> Option<Q> {
         return None;
     }
     let (n, d) = (q.numer(), q.denom());
-    let (rn, rd) = (n.sqrt(), d.sqrt());
-    (&rn * &rn == *n && &rd * &rd == *d).then(|| Q::new(rn, rd))
+    let (rn, rd) = (n.floor_sqrt(), d.floor_sqrt());
+    (&rn * &rn == *n && &rd * &rd == *d).then(|| Q::from_parts(rn, rd))
 }
 
 /// Most finite poles of `a(x)` whose choices [`rational_riccati_particulars`]
@@ -353,9 +351,8 @@ const MAX_RICCATI_AUX_DEGREE: i64 = 24;
 /// handled too (`y′ + y² = x² + 1` has `y = x`).
 fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
     use crate::poly::Poly;
-    use num_traits::{ToPrimitive, Zero};
     let one = Q::one();
-    let two = Q::from_integer(2.into());
+    let two = Q::from(2);
     // Poles and their orders.
     let mut poles: Vec<(Q, usize)> = Vec::new();
     if !a.den.is_constant() {
@@ -385,7 +382,7 @@ fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
             choices.push(vec![one.clone()]);
         } else if *m == 2 {
             let ser = laurent_at_pole(a, p, 2, 1)?;
-            let disc = &one + Q::from_integer(4.into()) * &ser[0];
+            let disc = &one + Q::from(4) * &ser[0];
             if disc.is_zero() {
                 choices.push(vec![&one / &two]);
             } else if let Some(s) = rational_sqrt(&disc) {
@@ -419,7 +416,7 @@ fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
                     }
                     s_last = s;
                 }
-                let ri_q = Q::from_integer(ri.into());
+                let ri_q = Q::from(ri);
                 c[0] = (ser(ri + s_last) - &sm - &ri_q * &c[ri - 1]) / (&two * &c[ri - 1]);
                 if !choices.contains(&c) {
                     choices.push(c);
@@ -462,7 +459,7 @@ fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
                         d[su] = (ser(n_i + s) - &sm) / (&two * &d[n]);
                     }
                 }
-                let n_q = Q::from_integer(n.into());
+                let n_q = Q::from(n);
                 let dm1 = (ser(n_i - 1) - &n_q * &d[n] - &sm) / (&two * &d[n]);
                 if !d_choices.iter().any(|(v, w)| *v == d && *w == dm1) {
                     d_choices.push((d, dm1));
@@ -486,7 +483,7 @@ fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
         } else {
             Q::zero()
         };
-        let disc = &one + Q::from_integer(4.into()) * &s_inf;
+        let disc = &one + Q::from(4) * &s_inf;
         if disc.is_zero() {
             d_choices.push((Vec::new(), &one / &two));
         } else if let Some(s) = rational_sqrt(&disc) {
@@ -507,7 +504,7 @@ fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
                 m -= &ch[idx[k]][0];
             }
             if m.is_integer() && !m.is_negative() {
-                let m = m.to_integer().to_i64()?;
+                let m = m.trunc().to_i64()?;
                 if m <= MAX_RICCATI_AUX_DEGREE {
                     // ȳ
                     let mut ybar = RatFn::poly(Poly::from_coeffs(d.clone()));
@@ -549,9 +546,8 @@ fn rational_riccati_particulars(a: &RatFn) -> Option<Vec<RatFn>> {
 /// it solves `y′ + y² = a` (checked exactly).
 fn riccati_aux_solution(a: &RatFn, ybar: &RatFn, m: usize) -> Option<RatFn> {
     use crate::poly::Poly;
-    use num_traits::Zero;
     let a0 = ybar.deriv()?.add(&ybar.mul(ybar)?)?.sub(a)?;
-    let a1 = ybar.scale(&Q::from_integer(2.into()));
+    let a1 = ybar.scale(&Q::from(2));
     // Clear denominators: D·P″ + B₁·P′ + B₀·P = 0.
     let lcm = {
         let g = Poly::gcd(&a0.den, &a1.den);
@@ -657,7 +653,7 @@ pub(super) fn try_rational_riccati(
         return None;
     }
     // a = −b₀b₂ + b₁²/4 − b₁′/2 + 3b₂′²/(4b₂²) + b₁b₂′/(2b₂) − b₂″/(2b₂)
-    let q = |n: i64, d: i64| Q::new(n.into(), d.into());
+    let q = |n: i64, d: i64| Q::from_parts(n.into(), d.into());
     let b1p = b1.deriv()?;
     let b2p = b2.deriv()?;
     let b2pp = b2p.deriv()?;

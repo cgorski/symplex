@@ -14,9 +14,7 @@ use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
+use crate::num::Rational;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -30,7 +28,7 @@ fn try_as_integer(arena: &Arena, id: ExprId) -> Option<i64> {
     if let ExprNode::Num(nid) = arena.node(id) {
         let r = arena.num(*nid);
         if r.is_integer() {
-            r.to_integer().try_into().ok()
+            r.trunc().try_into().ok()
         } else {
             None
         }
@@ -42,13 +40,13 @@ fn try_as_integer(arena: &Arena, id: ExprId) -> Option<i64> {
 /// Raise a rational to an integer power.
 fn pow_rational(r: &Q, n: i64) -> Q {
     if n == 0 {
-        return Ratio::one();
+        return Rational::one();
     }
     if n == 1 {
         return r.clone();
     }
     if n < 0 {
-        let inv = Ratio::new(r.denom().clone(), r.numer().clone());
+        let inv = Rational::from_parts(r.denom().clone(), r.numer().clone());
         return pow_rational(&inv, -n);
     }
     let mut result = r.clone();
@@ -125,7 +123,7 @@ fn extract_add_content(arena: &mut Arena, base: ExprId, exp: i64) -> (Q, ExprId)
             return (content_powered, primitive);
         }
     }
-    (Ratio::one(), base)
+    (Rational::one(), base)
 }
 
 /// Compute the GCD of multiple factor maps.
@@ -209,7 +207,7 @@ fn numeric_factor_terms_pair(arena: &mut Arena, expr: ExprId) -> (Q, ExprId) {
     let node = arena.node(expr).clone();
     let children = match node {
         ExprNode::Add(ref children) if children.len() >= 2 => children.clone(),
-        _ => return (Ratio::one(), expr),
+        _ => return (Rational::one(), expr),
     };
 
     let mut pairs: Vec<(Q, ExprId)> = Vec::new();
@@ -222,7 +220,7 @@ fn numeric_factor_terms_pair(arena: &mut Arena, expr: ExprId) -> (Q, ExprId) {
     let gcd = rational_gcd_multi(&coeffs);
 
     if gcd.is_one() || gcd.is_zero() {
-        return (Ratio::one(), expr);
+        return (Rational::one(), expr);
     }
 
     let mut new_terms: SmallVec<[ExprId; 6]> = SmallVec::new();
@@ -372,7 +370,7 @@ pub(crate) fn signsimp(arena: &mut Arena, expr: ExprId) -> ExprId {
                 let exp_int = arena
                     .as_num(exp)
                     .filter(|r| r.is_integer())
-                    .map(|r| r.to_integer());
+                    .map(|r| r.trunc());
                 match exp_int {
                     Some(n) if add_has_negative_leading_term(arena, base) => {
                         let neg_base = arena.neg(base);
@@ -616,7 +614,7 @@ fn collect_by_vars_term(arena: &mut Arena, term: ExprId, var: ExprId, rest: &[Ex
 /// Compute the GCD of a list of rational numbers.
 fn rational_gcd_multi(values: &[&Q]) -> Q {
     if values.is_empty() {
-        return Ratio::one();
+        return Rational::one();
     }
     let mut result = values[0].clone();
     if result.is_negative() {
@@ -648,13 +646,13 @@ fn rational_gcd(a: &Q, b: &Q) -> Q {
     }
     let numer = a_abs.numer().gcd(b_abs.numer());
     let denom = a_abs.denom().lcm(b_abs.denom());
-    Ratio::new(numer, denom)
+    Rational::from_parts(numer, denom)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
+    use crate::num::Integer;
 
     fn sym(a: &mut Arena, name: &str) -> ExprId {
         a.symbol(name)
@@ -688,7 +686,7 @@ mod tests {
         let two_y = a.mul(&[two, y]);
         let expr = a.add(&[two_x, two_y]);
         let (gcd, inner) = factor_terms_pair(&mut a, expr);
-        assert_eq!(gcd, Ratio::from_integer(BigInt::from(2)));
+        assert_eq!(gcd, Rational::from(2));
         let inner_s = display(&a, inner);
         assert!(
             inner_s.contains("x") && inner_s.contains("y"),
@@ -724,7 +722,7 @@ mod tests {
         let six_x = a.mul(&[six, x]);
         let expr = a.add(&[three_x2, six_x]);
         let (gcd, inner) = factor_terms_pair(&mut a, expr);
-        assert_eq!(gcd, Ratio::from_integer(BigInt::from(3)));
+        assert_eq!(gcd, Rational::from(3));
         let inner_s = display(&a, inner);
         assert!(inner_s.contains("x"), "inner should contain x: {inner_s}");
     }
@@ -784,7 +782,7 @@ mod tests {
         let t2 = a.mul(&[neg_six, y]);
         let expr = a.add(&[t1, t2]);
         let (gcd, inner) = factor_terms_pair(&mut a, expr);
-        assert_eq!(gcd, Ratio::from_integer(BigInt::from(2)));
+        assert_eq!(gcd, Rational::from(2));
         let inner_s = display(&a, inner);
         assert!(
             inner_s.contains("x") && inner_s.contains("y"),
@@ -821,7 +819,7 @@ mod tests {
         let (gcd, inner) = factor_terms_pair(&mut a, expr);
         assert_eq!(
             gcd,
-            Ratio::new(BigInt::from(1), BigInt::from(2)),
+            Rational::from_parts(Integer::from(1), Integer::from(2)),
             "gcd should be 1/2"
         );
         let inner_s = display(&a, inner);

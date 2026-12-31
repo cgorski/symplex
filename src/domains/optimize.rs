@@ -61,10 +61,8 @@ use crate::base::errors::SymplexError;
 use crate::base::interval::{Bounds, Interval, IntervalKind};
 use crate::base::node::ExprNode;
 use crate::base::rng::SplitMix64;
+use crate::num::{Integer, Rational};
 use crate::output::lambdify::CompiledFn;
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Shared helpers
@@ -2128,27 +2126,24 @@ pub fn poly_fit(xs: &[f64], ys: &[f64], degree: usize) -> Result<Vec<f64>, Sympl
     let q: Vec<f64> = q.iter().zip(&scale).map(|(c, s)| c / s).collect();
     // Expand q((x − centre)/half) in powers of x exactly, then round once:
     // c_j = Σ_{k ≥ j} q_k·C(k, j)·(−centre)^(k−j) / half^k.
-    let exact = |v: f64| Ratio::<BigInt>::from_float(v).unwrap_or_else(Ratio::zero);
-    let (neg_centre, inv_half) = (-exact(centre), exact(half).recip());
-    let mut coeffs = vec![Ratio::<BigInt>::zero(); ncols];
-    let mut inv_half_k = Ratio::<BigInt>::one();
+    let exact = |v: f64| Rational::from_f64_exact(v).unwrap_or_else(Rational::zero);
+    let (neg_centre, inv_half) = (-exact(centre), exact(half).inverse());
+    let mut coeffs = vec![Rational::zero(); ncols];
+    let mut inv_half_k = Rational::one();
     for (k, &qk) in q.iter().enumerate() {
         // q_k·(x − centre)^k / half^k, by the binomial theorem.
         let lead = exact(qk) * &inv_half_k;
-        let mut binom = BigInt::one();
-        let mut centre_pow = Ratio::<BigInt>::one();
+        let mut binom = Integer::one();
+        let mut centre_pow = Rational::one();
         for j in (0..=k).rev() {
-            coeffs[j] += &lead * Ratio::from_integer(binom.clone()) * &centre_pow;
+            coeffs[j] += &lead * Rational::from(binom.clone()) * &centre_pow;
             // C(k, j−1) = C(k, j)·j / (k − j + 1)
-            binom = binom * BigInt::from(j) / BigInt::from(k - j + 1);
+            binom = binom * Integer::from(j) / Integer::from(k - j + 1);
             centre_pow *= &neg_centre;
         }
         inv_half_k *= &inv_half;
     }
-    let out: Vec<f64> = coeffs
-        .iter()
-        .map(|c| num_traits::ToPrimitive::to_f64(c).unwrap_or(f64::NAN))
-        .collect();
+    let out: Vec<f64> = coeffs.iter().map(|c| c.to_f64()).collect();
     if out.iter().any(|c| !c.is_finite()) {
         return Err(failed(
             OP,
@@ -2174,11 +2169,10 @@ pub fn poly_fit(xs: &[f64], ys: &[f64], degree: usize) -> Result<Vec<f64>, Sympl
 /// # Examples
 ///
 /// ```
-/// use num_bigint::BigInt;
-/// use num_rational::Ratio;
 /// use symplex::optimize::poly_fit_exact;
+/// use symplex::num::{Integer, Rational};
 ///
-/// let q = |p: i64, d: i64| Ratio::new(BigInt::from(p), BigInt::from(d));
+/// let q = |p: i64, d: i64| Rational::new(Integer::from(p), Integer::from(d)).unwrap();
 /// // y = x²/3 − x/2 + 1/7 sampled at x = 0, 1, 2, 3, 4 (five points, degree 2).
 /// let pts = [
 ///     (q(0, 1), q(1, 7)),
@@ -2191,9 +2185,9 @@ pub fn poly_fit(xs: &[f64], ys: &[f64], degree: usize) -> Result<Vec<f64>, Sympl
 /// assert_eq!(c, vec![q(1, 7), q(-1, 2), q(1, 3)]);
 /// ```
 pub fn poly_fit_exact(
-    points: &[(Ratio<BigInt>, Ratio<BigInt>)],
+    points: &[(Rational, Rational)],
     degree: usize,
-) -> Result<Vec<Ratio<BigInt>>, SymplexError> {
+) -> Result<Vec<Rational>, SymplexError> {
     const OP: &str = "poly_fit_exact";
     let m = points.len();
     if degree >= m {
@@ -2207,10 +2201,10 @@ pub fn poly_fit_exact(
     }
     let ncols = degree + 1;
     // Power sums S_p = Σ xᵖ (p ≤ 2d) and moments T_j = Σ xʲ·y (j ≤ d).
-    let mut power_sums = vec![Ratio::<BigInt>::zero(); 2 * degree + 1];
-    let mut moments = vec![Ratio::<BigInt>::zero(); ncols];
+    let mut power_sums = vec![Rational::zero(); 2 * degree + 1];
+    let mut moments = vec![Rational::zero(); ncols];
     for (x, y) in points {
-        let mut pow = Ratio::<BigInt>::one();
+        let mut pow = Rational::one();
         for (p, s) in power_sums.iter_mut().enumerate() {
             *s += &pow;
             if let Some(t) = moments.get_mut(p) {
@@ -2221,7 +2215,7 @@ pub fn poly_fit_exact(
             }
         }
     }
-    let normal: Vec<Vec<Ratio<BigInt>>> = (0..ncols)
+    let normal: Vec<Vec<Rational>> = (0..ncols)
         .map(|j| (0..ncols).map(|k| power_sums[j + k].clone()).collect())
         .collect();
     solve_exact(normal, moments).ok_or_else(|| {
@@ -2234,10 +2228,7 @@ pub fn poly_fit_exact(
 
 /// Exact Gaussian elimination for the square system `a·x = b` over ℚ.
 /// `None` if the matrix is singular.
-fn solve_exact(
-    mut a: Vec<Vec<Ratio<BigInt>>>,
-    mut b: Vec<Ratio<BigInt>>,
-) -> Option<Vec<Ratio<BigInt>>> {
+fn solve_exact(mut a: Vec<Vec<Rational>>, mut b: Vec<Rational>) -> Option<Vec<Rational>> {
     let n = b.len();
     if a.len() != n || a.iter().any(|row| row.len() != n) {
         return None;
@@ -2259,7 +2250,7 @@ fn solve_exact(
             b[r] -= &factor * &pivot_b;
         }
     }
-    let mut x = vec![Ratio::<BigInt>::zero(); n];
+    let mut x = vec![Rational::zero(); n];
     for r in (0..n).rev() {
         let mut s = b[r].clone();
         for c in (r + 1)..n {
@@ -2690,7 +2681,7 @@ impl Ex {
     ) -> Result<Ex, SymplexError> {
         const OP: &str = "poly_fit_points";
         let _ = ctx.own_id(var);
-        let to_ratio = |e: &Ex| -> Result<Ratio<BigInt>, SymplexError> {
+        let to_ratio = |e: &Ex| -> Result<Rational, SymplexError> {
             let _ = var.checked_id(e);
             e.eval().as_rational().ok_or_else(|| {
                 invalid(
@@ -2699,7 +2690,7 @@ impl Ex {
                 )
             })
         };
-        let mut pts: Vec<(Ratio<BigInt>, Ratio<BigInt>)> = Vec::with_capacity(points.len());
+        let mut pts: Vec<(Rational, Rational)> = Vec::with_capacity(points.len());
         for (px, py) in points {
             pts.push((to_ratio(px)?, to_ratio(py)?));
         }
@@ -2711,7 +2702,7 @@ impl Ex {
             }
             let power =
                 i64::try_from(i).map_err(|_| invalid(OP, format!("degree {i} is too large")))?;
-            terms.push(ctx.from_ratio(c) * var.powi(power));
+            terms.push(ctx.from_rational(c) * var.powi(power));
         }
         Ok(ctx.sum(&terms))
     }
@@ -2740,11 +2731,17 @@ mod tests {
 
     #[test]
     fn exact_solver_basic_and_singular() {
-        let q = |n: i64| Ratio::from_integer(BigInt::from(n));
+        let q = |n: i64| Rational::from(n);
         let a = vec![vec![q(2), q(1)], vec![q(1), q(3)]];
         let x = solve_exact(a, vec![q(3), q(5)]).unwrap();
-        assert_eq!(x[0], Ratio::new(BigInt::from(4), BigInt::from(5)));
-        assert_eq!(x[1], Ratio::new(BigInt::from(7), BigInt::from(5)));
+        assert_eq!(
+            x[0],
+            Rational::from_parts(Integer::from(4), Integer::from(5))
+        );
+        assert_eq!(
+            x[1],
+            Rational::from_parts(Integer::from(7), Integer::from(5))
+        );
         let s = vec![vec![q(1), q(2)], vec![q(2), q(4)]];
         assert!(solve_exact(s, vec![q(1), q(2)]).is_none());
     }

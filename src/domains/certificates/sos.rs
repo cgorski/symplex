@@ -40,9 +40,6 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
-
 use crate::api::context::Context;
 use crate::api::eq::Equation;
 use crate::api::expr::Ex;
@@ -56,6 +53,7 @@ use crate::domains::certificates::serial::{
 use crate::domains::certificates::{Certificate, Outcome};
 use crate::domains::exact_matrix::QMatrix;
 use crate::domains::linprog::{Budget, BudgetHit, LpProblem, LpStatus, Q};
+use crate::num::{Integer, Rational};
 use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, wrap_lean};
 use crate::output::tree::{Declarations, ExprTree};
 
@@ -317,7 +315,7 @@ impl SosCertificate {
         let ctx = self.goal.context();
         let mut rhs = ctx.zero();
         for (d, p) in &self.squares {
-            rhs += ctx.from_ratio(d.clone()) * p.to_ex().powi(2);
+            rhs += ctx.from_rational(d.clone()) * p.to_ex().powi(2);
         }
         Equation::new(self.goal.to_ex(), rhs)
     }
@@ -342,7 +340,7 @@ impl SosCertificate {
             let Ok(sq) = p.mul(p) else {
                 return false;
             };
-            let Ok(scaled) = sq.scale(&ctx.from_ratio(d.clone())) else {
+            let Ok(scaled) = sq.scale(&ctx.from_rational(d.clone())) else {
                 return false;
             };
             let Ok(sum) = acc.add(&scaled) else {
@@ -365,7 +363,7 @@ impl SosCertificate {
                     continue;
                 }
                 let mono = self.monomial(&self.basis[i]) * self.monomial(&self.basis[j]);
-                let Some(mp) = Poly::new(&(ctx.from_ratio(q.clone()) * mono), &gens) else {
+                let Some(mp) = Poly::new(&(ctx.from_rational(q.clone()) * mono), &gens) else {
                     return false;
                 };
                 let Ok(sum) = gram_sum.add(&mp) else {
@@ -431,7 +429,7 @@ impl SosCertificate {
                 let coef = self
                     .goal
                     .context()
-                    .from_ratio(d.clone())
+                    .from_rational(d.clone())
                     .to_lean_with(opts)?;
                 terms.push(format!("{coef} * {sq}"));
             }
@@ -558,7 +556,7 @@ impl SosCertificate {
             for i in 0..n {
                 let lik = &l[(i, k)];
                 if !lik.is_zero() {
-                    p += ctx.from_ratio(lik.clone()) * cert.monomial(&cert.basis[i]);
+                    p += ctx.from_rational(lik.clone()) * cert.monomial(&cert.basis[i]);
                 }
             }
             let poly = Poly::new(&p, &gens).ok_or_else(|| invalid("internal: square"))?;
@@ -711,11 +709,7 @@ impl Constraint {
 }
 
 fn q_to_f64(q: &Q) -> f64 {
-    q.to_f64().unwrap_or_else(|| {
-        let n = q.numer().to_f64().unwrap_or(0.0);
-        let d = q.denom().to_f64().unwrap_or(1.0);
-        n / d
-    })
+    q.to_f64()
 }
 
 /// All exponent vectors in `nvars` variables with total degree ≤ `deg`,
@@ -764,11 +758,8 @@ fn newton_pruned_basis(
         // coordinate plus Σλ = 1.
         let mut lp = LpProblem::minimize(vec![Q::zero(); k]);
         for (c, &target) in e.iter().enumerate() {
-            let row: Vec<Q> = support
-                .iter()
-                .map(|v| Q::from_integer(BigInt::from(v[c])))
-                .collect();
-            lp = lp.eq(row, Q::from_integer(BigInt::from(2 * target)));
+            let row: Vec<Q> = support.iter().map(|v| Q::from(v[c])).collect();
+            lp = lp.eq(row, Q::from(2 * target));
         }
         lp = lp.eq(vec![Q::one(); k], Q::one());
         if let Some(at) = deadline {
@@ -825,11 +816,7 @@ impl SosProblem {
             for &k in &idx {
                 // Entry (i, j) with i < j appears twice in mᵀ Q m.
                 let (i, j) = tri_pair(k, n);
-                coeffs[k] = if i == j {
-                    Q::one()
-                } else {
-                    Q::from_integer(BigInt::from(2))
-                };
+                coeffs[k] = if i == j { Q::one() } else { Q::from(2) };
             }
             let target = goal
                 .coeff_monomial(&m)?
@@ -852,22 +839,14 @@ impl SosProblem {
             let a = QMatrix::from_fn(n, n, |i, j| {
                 let (lo, hi) = if i <= j { (i, j) } else { (j, i) };
                 let v = &c.coeffs[tri_index(lo, hi, n)];
-                if i == j {
-                    v.clone()
-                } else {
-                    v / Q::from_integer(BigInt::from(2))
-                }
+                if i == j { v.clone() } else { v / Q::from(2) }
             })?;
             let bab = &(&b.transpose() * &a) * b; // r × r symmetric
             let mut coeffs = vec![Q::zero(); tri_r];
             for i in 0..r {
                 for j in i..r {
                     let v = &bab[(i, j)];
-                    coeffs[tri_index(i, j, r)] = if i == j {
-                        v.clone()
-                    } else {
-                        v * Q::from_integer(BigInt::from(2))
-                    };
+                    coeffs[tri_index(i, j, r)] = if i == j { v.clone() } else { v * Q::from(2) };
                 }
             }
             constraints.push(Constraint {
@@ -1124,17 +1103,17 @@ impl SosProblem {
     fn round_and_project(&self, x: &[f64], digits: u32) -> Option<QMatrix> {
         let n = self.n;
         let w = n * (n + 1) / 2;
-        let denom = BigInt::from(10u32).pow(digits);
+        let denom = Integer::from(10u32).pow(digits);
         let mut q = vec![Q::zero(); w];
         for i in 0..n {
             for j in i..n {
                 let v = 0.5 * (x[i * n + j] + x[j * n + i]);
-                let scaled = (v * q_to_f64(&Q::from_integer(denom.clone()))).round();
+                let scaled = (v * q_to_f64(&Q::from(denom.clone()))).round();
                 if !scaled.is_finite() {
                     return None;
                 }
-                let num = BigInt::from(scaled as i128);
-                q[tri_index(i, j, n)] = Q::new(num, denom.clone());
+                let num = Integer::from(scaled as i128);
+                q[tri_index(i, j, n)] = Q::from_parts(num, denom.clone());
             }
         }
         // Residual r = b − A q.
@@ -1152,7 +1131,7 @@ impl SosProblem {
                 s
             })
             .collect();
-        if residual.iter().all(Zero::is_zero) {
+        if residual.iter().all(Rational::is_zero) {
             return self.expand(&q);
         }
         // Δq = W⁻¹ Aᵀ ν with (A W⁻¹ Aᵀ) ν = r,  W = diag(1 on diag, 2 off).
@@ -1161,7 +1140,7 @@ impl SosProblem {
             if i == j {
                 Q::one()
             } else {
-                Q::new(BigInt::one(), BigInt::from(2))
+                Q::from_parts(Integer::one(), Integer::from(2))
             }
         };
         let gram = QMatrix::from_fn(m, m, |a, b| {
@@ -1238,7 +1217,7 @@ fn rationalize(v: f64, max_den: u64, tol: f64) -> Option<Q> {
         k1 = k2;
         let approx = h1 as f64 / k1 as f64;
         if (approx - v).abs() <= tol {
-            return Some(Q::new(BigInt::from(h1), BigInt::from(k1)));
+            return Some(Q::from_parts(Integer::from(h1), Integer::from(k1)));
         }
         let frac = x - a;
         // Float evidence: the end of an f64 continued fraction (a rounding guess).
@@ -1372,16 +1351,16 @@ fn in_span(v: &[f64], rows: &[Vec<f64>], tol: f64) -> bool {
 /// (dimension ≤ 60, entries ≲ 10⁹), well inside `f64`'s exact range for
 /// the size-reduction quotients; relations found are re-checked exactly
 /// downstream.
-fn lll_reduce(mut b: Vec<Vec<BigInt>>) -> Vec<Vec<BigInt>> {
+fn lll_reduce(mut b: Vec<Vec<Integer>>) -> Vec<Vec<Integer>> {
     let n = b.len();
     if n <= 1 {
         return b;
     }
     let dim = b[0].len();
-    let to_f = |u: &[BigInt]| -> Vec<f64> { u.iter().map(|v| v.to_f64().unwrap_or(0.0)).collect() };
+    let to_f = |u: &[Integer]| -> Vec<f64> { u.iter().map(|v| v.to_f64()).collect() };
     let dot = |u: &[f64], v: &[f64]| -> f64 { u.iter().zip(v).map(|(a, c)| a * c).sum() };
     // Gram–Schmidt: (μ, ‖b*ᵢ‖²).
-    let gram_schmidt = |b: &[Vec<BigInt>]| -> (Vec<Vec<f64>>, Vec<f64>) {
+    let gram_schmidt = |b: &[Vec<Integer>]| -> (Vec<Vec<f64>>, Vec<f64>) {
         let mut bstar: Vec<Vec<f64>> = Vec::with_capacity(n);
         let mut norms: Vec<f64> = Vec::with_capacity(n);
         let mut mu: Vec<Vec<f64>> = vec![vec![0.0; n]; n];
@@ -1416,7 +1395,7 @@ fn lll_reduce(mut b: Vec<Vec<BigInt>>) -> Vec<Vec<BigInt>> {
                 if !qf.is_finite() {
                     return b;
                 }
-                let q = BigInt::from(qf as i128);
+                let q = Integer::from(qf as i128);
                 let bj = b[j].clone();
                 for (bk, v) in b[k].iter_mut().zip(&bj) {
                     *bk -= &q * v;
@@ -1445,24 +1424,24 @@ fn lll_reduce(mut b: Vec<Vec<BigInt>>) -> Vec<Vec<BigInt>> {
 /// with `K ℓ ≈ 0`, found by LLL on the lattice `[I | N·Kᵀ]`, sorted by how
 /// well they annihilate the (unrounded) kernel.  Their span approximates
 /// the largest rational subspace of `K⊥`.
-fn integer_relations(rows: &[Vec<f64>], n: usize, accuracy: f64) -> Vec<Vec<BigInt>> {
+fn integer_relations(rows: &[Vec<f64>], n: usize, accuracy: f64) -> Vec<Vec<Integer>> {
     // Scale the kernel so that a genuine relation's residual coordinate is
     // O(1) while coincidental near-relations (residual ≫ accuracy) become
     // long lattice vectors that LLL pushes to the back.
     let scale = (0.1 / accuracy).clamp(1e6, 1e12);
-    let basis: Vec<Vec<BigInt>> = (0..n)
+    let basis: Vec<Vec<Integer>> = (0..n)
         .map(|i| {
-            let mut v: Vec<BigInt> = (0..n)
+            let mut v: Vec<Integer> = (0..n)
                 .map(|j| {
                     if i == j {
-                        BigInt::one()
+                        Integer::one()
                     } else {
-                        BigInt::zero()
+                        Integer::zero()
                     }
                 })
                 .collect();
             for row in rows {
-                v.push(BigInt::from((row[i] * scale).round() as i128));
+                v.push(Integer::from((row[i] * scale).round() as i128));
             }
             v
         })
@@ -1472,9 +1451,9 @@ fn integer_relations(rows: &[Vec<f64>], n: usize, accuracy: f64) -> Vec<Vec<BigI
     // unrounded kernel to its numerical accuracy; near-relations with larger
     // residuals are not kept (the exact consistency check downstream weeds
     // out anything that slips through).  Shortest first.
-    let mut scored: Vec<(f64, Vec<BigInt>)> = Vec::new();
+    let mut scored: Vec<(f64, Vec<Integer>)> = Vec::new();
     for v in reduced {
-        let lf: Vec<f64> = v[..n].iter().map(|x| x.to_f64().unwrap_or(0.0)).collect();
+        let lf: Vec<f64> = v[..n].iter().map(|x| x.to_f64()).collect();
         let lnorm = lf.iter().map(|a| a * a).sum::<f64>().sqrt();
         // Float evidence: candidate relations only (see the comment above).
         if lnorm == 0.0 || lnorm > 1e4 {
@@ -1739,8 +1718,7 @@ fn rational_face_candidates(x: &[f64], n: usize, goal: &Poly, basis: &[Vec<u32>]
     }
     if cands.is_empty() {
         for rel in integer_relations(&rows, n, accuracy) {
-            let Ok(col) =
-                QMatrix::col_vector(rel.iter().map(|v| Q::from_integer(v.clone())).collect())
+            let Ok(col) = QMatrix::col_vector(rel.iter().map(|v| Q::from(v.clone())).collect())
             else {
                 continue;
             };
@@ -1766,7 +1744,7 @@ fn rational_face_candidates(x: &[f64], n: usize, goal: &Poly, basis: &[Vec<u32>]
 /// Exact evaluation of `goal` at a rational point.
 fn value_at(goal: &Poly, point: &[Q]) -> Option<Q> {
     let ctx = goal.context();
-    let vals: Vec<Ex> = point.iter().map(|q| ctx.from_ratio(q.clone())).collect();
+    let vals: Vec<Ex> = point.iter().map(|q| ctx.from_rational(q.clone())).collect();
     let refs: Vec<&Ex> = vals.iter().collect();
     goal.eval(&refs).ok()?.as_rational()
 }
@@ -1815,10 +1793,10 @@ fn refute(goal: &Poly) -> Option<(Vec<Q>, Q)> {
 fn refutation_grid() -> Vec<Q> {
     [-3i64, -1, 0, 1, 3]
         .iter()
-        .map(|&v| Q::from_integer(BigInt::from(v)))
+        .map(|&v| Q::from(v))
         .chain([
-            Q::new(BigInt::from(1), BigInt::from(2)),
-            Q::new(BigInt::from(-1), BigInt::from(2)),
+            Q::from_parts(Integer::from(1), Integer::from(2)),
+            Q::from_parts(Integer::from(-1), Integer::from(2)),
         ])
         .collect()
 }
@@ -1858,13 +1836,13 @@ fn refute_by_descent(goal: &Poly, best: Option<(Vec<Q>, Q)>) -> Option<(Vec<Q>, 
     if res.fun < -1e-9 {
         // Rationalise the minimiser and check exactly.
         for digits in [2u32, 4, 6, 9] {
-            let den = BigInt::from(10u32).pow(digits);
+            let den = Integer::from(10u32).pow(digits);
             let point: Vec<Q> = res
                 .x
                 .iter()
                 .map(|&v| {
-                    Q::new(
-                        BigInt::from((v * q_to_f64(&Q::from_integer(den.clone()))).round() as i128),
+                    Q::from_parts(
+                        Integer::from((v * q_to_f64(&Q::from(den.clone()))).round() as i128),
                         den.clone(),
                     )
                 })

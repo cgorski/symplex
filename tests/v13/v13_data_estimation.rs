@@ -4,8 +4,10 @@
 //! exactly; roots and logarithms are checked as expressions and to 1e-12.
 
 use symplex::linprog::{q, qi};
+use symplex::num::Rational;
 use symplex::prelude::*;
-use symplex::stats::data::{self, Ddof, Q, QuantileMethod};
+use symplex::stats::data;
+use symplex::stats::data::{Ddof, QuantileMethod};
 use symplex::stats::estimation::{
     FamilyKind, aic, beta_binomial_posterior, bic, confidence_interval_mean_z, credible_interval,
     dirichlet_multinomial_posterior, dirichlet_posterior_alphas, fit, fit_bernoulli,
@@ -34,21 +36,21 @@ fn ex_close(actual: &Ex, expected: f64, label: &str) {
     close(v, expected, label);
 }
 
-fn ints(v: &[i64]) -> Vec<Q> {
+fn ints(v: &[i64]) -> Vec<Rational> {
     data::from_i64(v)
 }
 
 /// `[1/2, 3/2, 2, 7/2, 5, 5]`: the descriptive-statistics sample.
-fn sample_d() -> Vec<Q> {
+fn sample_d() -> Vec<Rational> {
     vec![q(1, 2), q(3, 2), qi(2), q(7, 2), qi(5), qi(5)]
 }
 
 /// `[2, 4, 4, 4, 5, 5, 7, 9]`: the classic textbook sample.
-fn sample_d2() -> Vec<Q> {
+fn sample_d2() -> Vec<Rational> {
     ints(&[2, 4, 4, 4, 5, 5, 7, 9])
 }
 
-fn qmatrix(rows: Vec<Vec<Q>>) -> QMatrix {
+fn qmatrix(rows: Vec<Vec<Rational>>) -> QMatrix {
     QMatrix::new(rows).expect("well-formed matrix")
 }
 
@@ -63,8 +65,8 @@ fn chain_three() -> MarkovChain {
 }
 
 /// Gambler's ruin on `0..=4`, winning a round with probability `p`.
-fn gambler(p: Q) -> MarkovChain {
-    let lose = Q::from_integer(1.into()) - &p;
+fn gambler(p: Rational) -> MarkovChain {
+    let lose = Rational::from(1) - &p;
     let mut rows = vec![vec![qi(0); 5]; 5];
     rows[0][0] = qi(1);
     rows[4][4] = qi(1);
@@ -325,10 +327,7 @@ fn data_from_f64_is_exact_and_to_f64_round_trips() -> Result<(), SymplexError> {
     let v = data::from_f64(&[0.1, 0.25, -1.5])?;
     assert_eq!(
         v[0],
-        Q::new(
-            "3602879701896397".parse().expect("literal"),
-            "36028797018963968".parse().expect("literal")
-        )
+        Rational::new(3602879701896397_i64, 36028797018963968_i64).unwrap()
     );
     assert_eq!(v[1], q(1, 4));
     assert_eq!(v[2], q(-3, 2));
@@ -357,7 +356,7 @@ fn data_modes_frequencies_and_min_max() -> Result<(), SymplexError> {
 #[test]
 fn data_error_cases() {
     let ctx = Context::new();
-    let empty: Vec<Q> = vec![];
+    let empty: Vec<Rational> = vec![];
     let constant = ints(&[4, 4, 4]);
     assert!(data::mean(&empty).is_err());
     assert!(data::median(&empty).is_err());
@@ -384,7 +383,7 @@ fn data_error_cases() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// `[2, 3.5, 4, 5.5, 7]`: the normal sample.
-fn normal_data() -> Vec<Q> {
+fn normal_data() -> Vec<Rational> {
     vec![qi(2), q(7, 2), qi(4), q(11, 2), qi(7)]
 }
 
@@ -594,7 +593,7 @@ fn fit_dispatches_by_family_and_rejects_closed_form_less_mles() -> Result<(), Sy
 #[test]
 fn fit_error_cases() {
     let ctx = Context::new();
-    let empty: Vec<Q> = vec![];
+    let empty: Vec<Rational> = vec![];
     assert!(fit_normal(&ctx, &empty).is_err());
     assert!(fit_normal(&ctx, &ints(&[3, 3, 3])).is_err());
     assert!(fit_exponential(&ctx, &ints(&[1, -2])).is_err());
@@ -800,7 +799,7 @@ fn posterior_predictive_beta_binomial_masses_are_exact() -> Result<(), SymplexEr
     for (k, e) in expected.iter().enumerate() {
         assert_eq!(
             pred.density(&ctx.int(k as i64)).simplify(),
-            ctx.from_ratio(e.clone())
+            ctx.from_rational(e.clone())
         );
     }
     close(

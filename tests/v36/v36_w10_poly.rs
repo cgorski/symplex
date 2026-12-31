@@ -7,10 +7,8 @@ use symplex::prelude::*;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use symplex::multipoly::{GrLex, GrevLex, Lex, Monomial, MonomialOrd, MultiPoly};
+use symplex::num::{Integer, Rational};
 
 /// All exponent vectors in `nv` variables with entries below `top`.
 fn vectors(nv: usize, top: u32) -> Vec<Vec<u32>> {
@@ -83,11 +81,11 @@ fn graded_degree_does_not_wrap() {
 
 /// The schoolbook product over `BTreeMap<Vec<u32>, Ratio>`: the oracle.
 fn schoolbook(a: &MultiPoly, b: &MultiPoly) -> MultiPoly {
-    let mut acc: BTreeMap<Vec<u32>, Ratio<BigInt>> = BTreeMap::new();
+    let mut acc: BTreeMap<Vec<u32>, Rational> = BTreeMap::new();
     for (ea, ca) in a.terms() {
         for (eb, cb) in b.terms() {
             let e: Vec<u32> = ea.iter().zip(eb).map(|(x, y)| x + y).collect();
-            *acc.entry(e).or_insert_with(Ratio::zero) += ca * cb;
+            *acc.entry(e).or_insert_with(Rational::zero) += ca * cb;
         }
     }
     MultiPoly::from_terms(a.num_vars(), acc.into_iter().collect()).unwrap()
@@ -127,7 +125,7 @@ fn hashed_product_large_coefficients() {
                 .enumerate()
                 .map(|(k, (e, x))| {
                     let s = if k % 3 == 0 { -c } else { c - k as i64 };
-                    (e.to_vec(), x * Ratio::from_integer(BigInt::from(s)))
+                    (e.to_vec(), x * Rational::from(s))
                 })
                 .collect(),
         )
@@ -141,11 +139,8 @@ fn hashed_product_large_coefficients() {
 /// (the product runs over a common denominator).
 #[test]
 fn hashed_product_rational_coefficients() {
-    let p = fateman_base().scale(&Ratio::new(BigInt::from(2), BigInt::from(3)));
-    let q = p.add(&MultiPoly::constant(
-        4,
-        Ratio::new(BigInt::from(1), BigInt::from(7)),
-    ));
+    let p = fateman_base().scale(&Rational::new(2, 3).unwrap());
+    let q = p.add(&MultiPoly::constant(4, Rational::new(1, 7).unwrap()));
     assert_eq!(p.mul(&q), schoolbook(&p, &q));
 }
 
@@ -159,7 +154,7 @@ fn hashed_product_rational_coefficients() {
 #[test]
 fn dense_gcd_by_the_modular_route() {
     let [x, y, z, w]: [MultiPoly; 4] = std::array::from_fn(|i| MultiPoly::var(4, i));
-    let a = Ratio::from_integer((BigInt::one() << 4000u32) + 12345);
+    let a = Rational::from((Integer::one() << 4000u32) + 12345);
     let base = x
         .scale(&a)
         .add(&y.pow(2))

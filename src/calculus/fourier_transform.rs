@@ -47,9 +47,6 @@
 //!
 //! Results containing `δ(ω − c)·g(ω)` are simplified to `δ(ω − c)·g(c)`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -61,6 +58,7 @@ use crate::calculus::transform_util::{
     Factors, Linear, depends_on, fail, for_each_child_in_scope, linear_in, need_sign, param_sign,
     rebuild_in_scope, require_symbol, scope_post_order, split_factors,
 };
+use crate::num::{Integer, Rational};
 
 /// Maximum nesting of rule applications (shift → scale → shift …).
 const MAX_RULE_DEPTH: usize = 6;
@@ -582,11 +580,11 @@ fn split_real_imag(arena: &mut Arena, c: ExprId) -> (ExprId, ExprId) {
 
 /// `n!` as an expression.
 fn factorial_expr(arena: &mut Arena, n: u64) -> ExprId {
-    let mut result = BigInt::from(1u64);
+    let mut result = Integer::from(1u64);
     for i in 2..=n {
-        result *= BigInt::from(i);
+        result *= Integer::from(i);
     }
-    let nid = arena.intern_num(Ratio::from_integer(result));
+    let nid = arena.intern_num(Rational::from(result));
     arena.intern(ExprNode::Num(nid))
 }
 
@@ -601,7 +599,7 @@ fn power_of(arena: &Arena, factor: ExprId, v: ExprId) -> Option<u64> {
         && r.is_integer()
         && r.is_positive()
     {
-        return r.to_integer().to_u64();
+        return r.trunc().to_u64();
     }
     None
 }
@@ -2164,7 +2162,7 @@ fn inverse_rational(
             && r.is_negative()
             && pow_part.is_none()
         {
-            let n = (-r.to_integer()).to_u64().unwrap_or(0);
+            let n = (-r.trunc()).to_u64().unwrap_or(0);
             pow_part = Some((base, n));
             continue;
         }

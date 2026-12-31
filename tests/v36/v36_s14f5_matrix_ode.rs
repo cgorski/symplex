@@ -2,6 +2,7 @@
 //! Every test says what was wrong before and cites its oracle.
 
 #![allow(unused_imports)]
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 fn parse(ctx: &Context, s: &str) -> Ex {
@@ -36,8 +37,9 @@ fn decimal(e: &Ex, digits: u32) -> f64 {
 /// (a debug build takes minutes for these matrices).
 #[test]
 fn num_bigint_keeps_one_digit_values_inline() {
-    const ONE: num_bigint::BigInt = num_bigint::BigInt::ONE;
-    assert_eq!(ONE, num_bigint::BigInt::from(1));
+    use num_bigint::BigInt as Backend;
+    const ONE: Backend = Backend::ONE;
+    assert_eq!(ONE, Backend::from(1));
 }
 
 /// R2.  `y′ = 1/(2x + y + 2)`, `y(5/2) = 2/3` failed ("could not solve

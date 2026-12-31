@@ -2,15 +2,14 @@
 //! Every test says what was wrong before and cites its oracle.
 
 #![allow(unused_imports)]
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::factor_zassenhaus::GenPoly;
 use symplex::factor_zassenhaus::domain::{CoeffDomain, GaussQ, GaussQQ, QQ, ZZ};
 use symplex::factor_zassenhaus::modpoly::{DensePoly, Fp64, PolyIn, RingOps};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn q(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn q(n: i64) -> Rational {
+    Rational::from(n)
 }
 
 /// Before: `Fp64::inv` was Fermat's `a^(p−2)`, which for a modulus that
@@ -69,7 +68,7 @@ fn dense_poly_resultant_and_squarefree_over_q_and_q_i() {
 /// multiple of it.
 #[test]
 fn dense_poly_gcd_over_a_ring_terminates() {
-    let z = |c: &[i64]| DensePoly::from_coeffs(ZZ, c.iter().map(|&n| BigInt::from(n)).collect());
+    let z = |c: &[i64]| DensePoly::from_coeffs(ZZ, c.iter().map(|&n| Integer::from(n)).collect());
     let (a, b) = (z(&[2, 2]), z(&[1, 3]));
     assert_eq!(a.try_gcd(&b), None);
     assert_eq!(a.gcd(&b), b);

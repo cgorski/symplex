@@ -7,11 +7,10 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
-use num_traits::Pow;
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::Integer;
 
 /// Generous for a debug build on a loaded CI machine: the release times
 /// are milliseconds.
@@ -22,27 +21,27 @@ fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
 }
 
 /// `7^k + c`, a deterministic stand-in for a random huge integer.
-fn big(k: u32, c: i64) -> BigInt {
-    Pow::pow(BigInt::from(7), k) + c
+fn big(k: u32, c: i64) -> Integer {
+    Integer::from(7).pow(k) + c
 }
 
 /// `Σ_{k=1}^{10} 1/(x + n_k)` with 3,000-digit `n_k`.
-fn fraction_sum(ctx: &Context) -> (Ex, Vec<BigInt>) {
+fn fraction_sum(ctx: &Context) -> (Ex, Vec<Integer>) {
     let x = ctx.symbol("x");
-    let ns: Vec<BigInt> = (1..=10).map(|k| big(3550 + k, 11 * i64::from(k))).collect();
+    let ns: Vec<Integer> = (1..=10).map(|k| big(3550 + k, 11 * i64::from(k))).collect();
     let mut sum = ctx.int(0);
     for n in &ns {
-        sum = &sum + &(&x + &ctx.from_bigint(n.clone())).powi(-1);
+        sum = &sum + &(&x + &ctx.from_integer(n.clone())).powi(-1);
     }
     (sum, ns)
 }
 
 /// The value of the fraction sum at `x = 1/3`, exactly.
-fn fraction_sum_at_third(ctx: &Context, ns: &[BigInt]) -> Ex {
+fn fraction_sum_at_third(ctx: &Context, ns: &[Integer]) -> Ex {
     let third = ctx.rational(1, 3);
     let mut v = ctx.int(0);
     for n in ns {
-        v = &v + &(&third + &ctx.from_bigint(n.clone())).powi(-1);
+        v = &v + &(&third + &ctx.from_integer(n.clone())).powi(-1);
     }
     v
 }
@@ -51,7 +50,7 @@ fn fraction_sum_at_third(ctx: &Context, ns: &[BigInt]) -> Ex {
 /// with leading coefficient 10, `deg q = 10`, and the value at `1/3`.
 /// SymPy: `cancel(Σ 1/(x + n_k))` is `(10*x**9 + …)/(x**10 + …)`, the
 /// numerator and denominator coprime (`gcd` → 1).
-fn check_single_fraction(ctx: &Context, r: &Ex, ns: &[BigInt]) {
+fn check_single_fraction(ctx: &Context, r: &Ex, ns: &[Integer]) {
     let x = ctx.symbol("x");
     let (p, q) = r.as_numer_denom();
     assert_eq!(p.degree(&x), Some(9));
@@ -135,8 +134,8 @@ fn factor_of_a_product_with_5000_digit_coefficients() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let (a, b, c) = (big(5900, 1), big(5901, -2), big(5902, 3));
-    let product = &(&(&x + &ctx.from_bigint(a)) * &(&x + &ctx.from_bigint(b)))
-        * &(&x.powi(2) + &ctx.from_bigint(c));
+    let product = &(&(&x + &ctx.from_integer(a)) * &(&x + &ctx.from_integer(b)))
+        * &(&x.powi(2) + &ctx.from_integer(c));
     let f = product.expand();
     let r = timed("factor", || f.factor(&x));
     assert_eq!(r, product);
@@ -153,13 +152,13 @@ fn factor_of_a_product_with_5000_digit_coefficients() {
 fn sign_of_a_quartic_with_3000_digit_coefficients() {
     let ctx = Context::new();
     let x = ctx.symbol_with("x", &[Assumption::Real]).unwrap();
-    let f = &(&(&(&x.powi(4) - &(&ctx.from_bigint(big(3551, 0)) * &x.powi(3)))
-        + &(&ctx.from_bigint(big(3550, 1)) * &x.powi(2)))
-        - &(&ctx.from_bigint(big(3550, 3)) * &x))
-        + &ctx.from_bigint(big(3550, 5));
+    let f = &(&(&(&x.powi(4) - &(&ctx.from_integer(big(3551, 0)) * &x.powi(3)))
+        + &(&ctx.from_integer(big(3550, 1)) * &x.powi(2)))
+        - &(&ctx.from_integer(big(3550, 3)) * &x))
+        + &ctx.from_integer(big(3550, 5));
     assert_eq!(timed("is_positive", || f.is_positive()), None);
     // A positive definite one is decided: (x² − a)² + 1.
-    let g = &(&x.powi(2) - &ctx.from_bigint(big(3550, 0))).powi(2) + &ctx.int(1);
+    let g = &(&x.powi(2) - &ctx.from_integer(big(3550, 0))).powi(2) + &ctx.int(1);
     assert_eq!(
         timed("is_positive", || g.expand().is_positive()),
         Some(true)
@@ -177,13 +176,13 @@ fn extended_gcd_with_30_digit_rational_coefficients() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let mut state: u64 = 0x2545_F491_4F6C_DD1D;
-    let mut digit30 = || -> BigInt {
-        let mut v = BigInt::from(0);
+    let mut digit30 = || -> Integer {
+        let mut v = Integer::from(0);
         for _ in 0..30 {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            v = v * 10 + BigInt::from(state % 10);
+            v = v * 10 + Integer::from(state % 10);
         }
         v + 1
     };
@@ -192,7 +191,7 @@ fn extended_gcd_with_30_digit_rational_coefficients() {
         for i in 0..=deg {
             let (n, d) = (digit30(), digit30());
             let sign = if i % 3 == 1 { -1 } else { 1 };
-            let c = &ctx.from_bigint(n * sign) / &ctx.from_bigint(d);
+            let c = &ctx.from_integer(n * sign) / &ctx.from_integer(d);
             p = &p + &(&c * &x.powi(i as i64));
         }
         p

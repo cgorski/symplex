@@ -15,15 +15,13 @@ use symplex::prelude::*;
 
 /// Check that a rational coefficient equals p/q.
 fn assert_coeff_eq(series: &symplex::formal_series::FormalPowerSeries, k: usize, p: i64, q: i64) {
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
     let actual = series.coefficient_rational(k).unwrap_or_else(|| {
         panic!(
             "coefficient a_{k} is not rational: {}",
             series.coefficient(k)
         )
     });
-    let expected = Ratio::new(BigInt::from(p), BigInt::from(q));
+    let expected = Rational::new(Integer::from(p), Integer::from(q)).unwrap();
     assert_eq!(
         actual,
         expected,
@@ -41,7 +39,7 @@ fn assert_coeff_zero(series: &symplex::formal_series::FormalPowerSeries, k: usiz
     );
 }
 
-use num_traits::Zero;
+use symplex::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // exp(x)
@@ -276,10 +274,8 @@ fn fps_coefficient_access_exp_5() {
     let x = ctx.symbol("x");
     let series = x.exp().fps_maclaurin(&x);
     // coefficient(5) = 1/120
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
     let c5 = series.coefficient_rational(5);
-    assert_eq!(c5, Some(Ratio::new(BigInt::from(1), BigInt::from(120))));
+    assert_eq!(c5, Some(Rational::new(1, 120).unwrap()));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -330,10 +326,8 @@ fn fps_non_elementary_falls_back_to_truncated() {
     assert!(!series.has_closed_form());
     // But should still provide coefficients via Taylor:
     // a_0 = exp(0) + sin(0) = 1
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
     let c0 = series.coefficient_rational(0);
-    assert_eq!(c0, Some(Ratio::from_integer(BigInt::from(1))));
+    assert_eq!(c0, Some(Rational::from(1)));
     // a_1 = exp(0) + cos(0) = 2
     assert_eq!(series.coefficient(1).to_string(), "2");
 }

@@ -52,11 +52,16 @@ assert_impl_all!(ExtendedGcd<Integer>: Send, Sync, Clone, Eq, Debug);
 assert_impl_all!(DivRem<Integer>: Send, Sync, Clone, Eq, Debug);
 assert_impl_all!(RationalParts: Send, Sync, Clone, Eq, Debug);
 
-// Absent on purpose: no foreign type in a conversion, no silent `f64` to exact, no total order or hash
-// of `f64` parts, no equality across types (so none that `Hash` and `Ord` could disagree with).
-assert_not_impl_any!(Integer: Copy, From<num_bigint::BigInt>, From<f64>, PartialEq<i64>, PartialEq<Rational>);
+// Comparison with a literal and between the two exact types is by value (0.66), as `Ord` is.
+assert_impl_all!(Integer: PartialEq<i64>, PartialOrd<i64>, PartialEq<u128>, PartialEq<Rational>);
+assert_impl_all!(Rational: PartialEq<i64>, PartialOrd<i64>, PartialEq<u128>, PartialEq<Integer>);
+assert_impl_all!(i64: PartialEq<Integer>, PartialOrd<Integer>, PartialEq<Rational>, PartialOrd<Rational>);
+
+// Absent on purpose: no foreign type in a conversion, no silent `f64` to exact, no comparison of an exact
+// number with an `f64`, no total order or hash of `f64` parts.
+assert_not_impl_any!(Integer: Copy, From<num_bigint::BigInt>, From<f64>, PartialEq<f64>);
 assert_not_impl_any!(Rational: Copy, From<num_rational::Ratio<num_bigint::BigInt>>, From<f64>);
-assert_not_impl_any!(Rational: PartialEq<i64>, PartialEq<Integer>);
+assert_not_impl_any!(Rational: PartialEq<f64>, PartialOrd<f64>);
 assert_not_impl_any!(Decimal: Copy, From<f64>, PartialEq<i64>, Add<Decimal>);
 assert_not_impl_any!(Complex64: Eq, Hash, PartialOrd, PartialEq<f64>);
 
@@ -183,8 +188,8 @@ fn the_three_roundings_of_a_quotient() {
             (x.div_floor(&y), x.mod_floor(&y)),
             (floor.0.into(), floor.1.into())
         );
-        assert_eq!(x.div_euclid(&y), p.div_euclid(q).into());
-        assert_eq!(x.rem_euclid(&y), p.rem_euclid(q).into());
+        assert_eq!(x.div_euclid(&y), p.div_euclid(q));
+        assert_eq!(x.rem_euclid(&y), p.rem_euclid(q));
     }
 }
 
@@ -230,7 +235,7 @@ fn a_zero_divisor_panics_exactly_where_it_is_documented() {
     assert!(panics(|| half() / Integer::zero()));
     assert_eq!(half().checked_div(&Rational::zero()), None);
     assert_eq!(Rational::zero().recip(), None);
-    assert_eq!(Rational::zero().pow(-1), None);
+    assert_eq!(Rational::zero().checked_pow(-1), None);
     assert!(Rational::new(1, 0).is_err());
     // Two doubles: no panic, as for `f64`.
     assert!(!(Complex64::I / 0.0).is_finite());

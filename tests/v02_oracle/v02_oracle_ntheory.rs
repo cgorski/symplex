@@ -5,12 +5,10 @@
 
 use super::v02_oracle_common;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
 use symplex::combinatorics;
 use symplex::diophantine;
 use symplex::ntheory;
+use symplex::num::{Integer, Rational};
 use v02_oracle_common::*;
 
 const KNOWN_BUGS: &[KnownBug] = &[];
@@ -50,7 +48,7 @@ fn ntheory_factorint() {
             .collect();
         got.sort_by_key(|(p, _)| bigint(p));
         // Every reported factor must be prime and the product must be n.
-        let mut prod = BigInt::one();
+        let mut prod = Integer::one();
         for (p, e) in &got {
             let pb = bigint(p);
             if !ntheory::isprime(pb.clone()) {
@@ -89,10 +87,10 @@ fn ntheory_sqrt_mod() {
     run_with_known_bugs("ntheory", "sqrt_mod", KNOWN_BUGS, |_ctx, fx| {
         let a = bigint(fx.str("a").unwrap_or("0"));
         let m = bigint(fx.str("modulus").unwrap_or("1"));
-        let want: Vec<BigInt> = fx.str_list("roots").iter().map(|s| bigint(s)).collect();
+        let want: Vec<Integer> = fx.str_list("roots").iter().map(|s| bigint(s)).collect();
         match ntheory::sqrt_mod(a.clone(), m.clone()) {
             Some(r) => {
-                if (&r * &r - &a).mod_floor(&m) != BigInt::zero() {
+                if (&r * &r - &a).mod_floor(&m) != Integer::zero() {
                     return Status::Fail(format!("{r}^2 != {a} (mod {m})"));
                 }
                 if want.is_empty() {
@@ -200,7 +198,7 @@ fn ntheory_continued_fraction() {
             .and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|v| v.as_i64()).collect())
             .unwrap_or_default();
-        let r = num_rational::Ratio::new(p, q);
+        let r = Rational::new(p, q).unwrap();
         let got: Vec<String> = ntheory::continued_fraction(&r)
             .iter()
             .map(ToString::to_string)
@@ -214,7 +212,7 @@ fn ntheory_continued_fraction() {
     });
 }
 
-fn unary_bigint(fx: &Fixture, f: impl Fn(BigInt) -> Option<String>) -> Status {
+fn unary_bigint(fx: &Fixture, f: impl Fn(Integer) -> Option<String>) -> Status {
     let n = bigint(fx.str("input").unwrap_or("0"));
     let Some(want) = want_str(fx, "value") else {
         return Status::SkippedOracle("no value".into());
@@ -289,8 +287,8 @@ fn ntheory_bernoulli_numbers() {
         // B₁ is +1/2 in SymPy ≥ 1.12 and −1/2 in the classical convention
         // used by symplex; both are accepted for n = 1 only.
         if fx.str("input") == Some("1") {
-            return match ntheory::bernoulli(BigInt::one()) {
-                Some(r) if r.denom() == &BigInt::from(2) && r.numer().abs().is_one() => {
+            return match ntheory::bernoulli(Integer::one()) {
+                Some(r) if r.denom() == &Integer::from(2) && r.numer().abs().is_one() => {
                     Status::Pass
                 }
                 Some(r) => Status::Fail(format!("B1 = {r}, expected ±1/2")),
@@ -361,7 +359,10 @@ fn diophantine_linear() {
         let b = bigint(fx.str("b").unwrap_or("0"));
         let c = bigint(fx.str("c").unwrap_or("0"));
         let solvable = fx.bool("solvable").unwrap_or(false);
-        let g = fx.i64("gcd").map(BigInt::from).unwrap_or_else(|| a.gcd(&b));
+        let g = fx
+            .i64("gcd")
+            .map(Integer::from)
+            .unwrap_or_else(|| a.gcd(&b));
         match diophantine::linear_diophantine(a.clone(), b.clone(), c.clone()) {
             Some(diophantine::LinearDiophantine {
                 x: x0,
@@ -411,7 +412,7 @@ fn diophantine_pell_fundamental_solution() {
         };
         match diophantine::pell(d.clone()) {
             Some((x, y)) => {
-                if &x * &x - &d * &y * &y != BigInt::one() {
+                if &x * &x - &d * &y * &y != Integer::one() {
                     return Status::Fail(format!("({x}, {y}) does not satisfy x² − {d}y² = 1"));
                 }
                 if x.to_string() == wx && y.to_string() == wy {

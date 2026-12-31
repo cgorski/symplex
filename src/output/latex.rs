@@ -16,9 +16,6 @@
 
 use std::fmt;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Signed;
 use smallvec::SmallVec;
 
 use crate::base::arena::Arena;
@@ -32,6 +29,7 @@ use super::common::{
     beyond_print, display_sort_key, extract_negative_power, is_neg_coeff_mul, is_neg_one_mul,
     oversize_note,
 };
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Greek letter table
@@ -291,12 +289,12 @@ fn render_mul(arena: &Arena, children: &[ExprId]) -> String {
     // Check for leading -1 or 1
     let first_node = arena.node(children[0]);
     let is_neg_one = if let ExprNode::Num(nid) = first_node {
-        *arena.num(*nid) == Ratio::from(BigInt::from(-1))
+        *arena.num(*nid) == -1
     } else {
         false
     };
     let is_pos_one = if let ExprNode::Num(nid) = first_node {
-        *arena.num(*nid) == Ratio::from(BigInt::from(1))
+        *arena.num(*nid) == 1
     } else {
         false
     };
@@ -396,7 +394,7 @@ fn render_neg_coeff_mul_as_subtraction(arena: &Arena, id: ExprId) -> String {
             .map(|&c| render_mul_factor(arena, c))
             .collect();
 
-        if pos_r == Ratio::from(BigInt::from(1)) {
+        if pos_r == 1 {
             // Coefficient is 1 after negation → just render rest
             if rest_factors.is_empty() {
                 return "1".to_string();
@@ -671,21 +669,21 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
             // Special case: exp = 1/2 → \sqrt{base}
             if let ExprNode::Num(nid) = arena.node(exp) {
                 let r = arena.num(*nid);
-                if *r == Ratio::new(BigInt::from(1), BigInt::from(2)) {
+                if *r == Rational::from_parts(Integer::from(1), Integer::from(2)) {
                     stack.push(LatexItem::Lit("}"));
                     stack.push(LatexItem::Expr(base));
                     stack.push(LatexItem::Lit(r"\sqrt{"));
                     return;
                 }
                 // exp = 1/3 → \sqrt[3]{base}
-                if *r == Ratio::new(BigInt::from(1), BigInt::from(3)) {
+                if *r == Rational::from_parts(Integer::from(1), Integer::from(3)) {
                     stack.push(LatexItem::Lit("}"));
                     stack.push(LatexItem::Expr(base));
                     stack.push(LatexItem::Lit(r"\sqrt[3]{"));
                     return;
                 }
                 // exp = 1/n → \sqrt[n]{base}
-                if !r.is_integer() && !r.is_negative() && *r.numer() == BigInt::from(1) {
+                if !r.is_integer() && !r.is_negative() && *r.numer() == 1 {
                     let n = r.denom();
                     stack.push(LatexItem::Lit("}"));
                     stack.push(LatexItem::Expr(base));
@@ -693,14 +691,14 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
                     return;
                 }
                 // exp = -1/2 → \frac{1}{\sqrt{base}}
-                if *r == Ratio::new(BigInt::from(-1), BigInt::from(2)) {
+                if *r == Rational::from_parts(Integer::from(-1), Integer::from(2)) {
                     stack.push(LatexItem::Lit("}}"));
                     stack.push(LatexItem::Expr(base));
                     stack.push(LatexItem::Lit(r"\frac{1}{\sqrt{"));
                     return;
                 }
                 // exp = -1 → \frac{1}{base}
-                if *r == Ratio::from(BigInt::from(-1)) {
+                if *r == -1 {
                     let base_latex = render_pow_base(arena, base);
                     stack.push(LatexItem::Owned(format!("\\frac{{1}}{{{}}}", base_latex)));
                     return;
@@ -813,7 +811,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
             let bare = matches!(arena.node(point), ExprNode::Symbol(_))
                 || arena
                     .as_num(point)
-                    .is_some_and(|q| q.is_integer() && q.numer().sign() != num_bigint::Sign::Minus);
+                    .is_some_and(|q| q.is_integer() && !q.is_negative());
             stack.push(LatexItem::Expr(body));
             stack.push(LatexItem::Lit("} "));
             if let Some(mark) = mark {

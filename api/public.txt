@@ -231,7 +231,7 @@ impl     Not for symplex::Truth { type Output = Truth }
 impls    symplex::Truth: Clone + Copy + Debug + Default + Display + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::XorShift64Star(_)
 method   symplex::XorShift64Star::new(seed: u64) -> Self  [const]
-method   symplex::XorShift64Star::next_big_below(&mut self, n: &BigInt) -> BigInt
+method   symplex::XorShift64Star::next_big_below(&mut self, n: &symplex::num::Integer) -> symplex::num::Integer
 method   symplex::XorShift64Star::next_u64(&mut self) -> u64
 impls    symplex::XorShift64Star: Clone + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 mod      symplex::__macro_support  #[doc(hidden)]
@@ -1000,17 +1000,17 @@ const    symplex::combinatorics::MAX_RESULT_BITS: u64
 struct   symplex::combinatorics::PartitionIter  [private fields]
 impl     Iterator for symplex::combinatorics::PartitionIter { type Item = Vec<u64> }
 impls    symplex::combinatorics::PartitionIter: Clone + Debug + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-fn       symplex::combinatorics::bell(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::combinatorics::binomial(n: impl Into<BigInt>, k: impl Into<BigInt>) -> BigInt
-fn       symplex::combinatorics::catalan(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::combinatorics::derangements(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::combinatorics::factorial(n: u64) -> BigInt
-fn       symplex::combinatorics::multinomial(n: impl Into<BigInt>, ks: &[impl Into<BigInt> + Clone]) -> Option<BigInt>
-fn       symplex::combinatorics::npartitions(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::combinatorics::partition_count(n: impl Into<BigInt>) -> Option<BigInt>
+fn       symplex::combinatorics::bell(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::combinatorics::binomial(n: impl Into<symplex::num::Integer>, k: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::combinatorics::catalan(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::combinatorics::derangements(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::combinatorics::factorial(n: u64) -> symplex::num::Integer
+fn       symplex::combinatorics::multinomial(n: impl Into<symplex::num::Integer>, ks: &[impl Into<symplex::num::Integer> + Clone]) -> Option<symplex::num::Integer>
+fn       symplex::combinatorics::npartitions(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::combinatorics::partition_count(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
 fn       symplex::combinatorics::partitions(n: u64) -> PartitionIter
-fn       symplex::combinatorics::stirling1(n: impl Into<BigInt>, k: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::combinatorics::stirling2(n: impl Into<BigInt>, k: impl Into<BigInt>) -> Option<BigInt>
+fn       symplex::combinatorics::stirling1(n: impl Into<symplex::num::Integer>, k: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::combinatorics::stirling2(n: impl Into<symplex::num::Integer>, k: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
 mod      symplex::config
 const    symplex::config::EXPRESSION_BUDGET: usize
 struct   symplex::config::EvalConfig
@@ -1036,16 +1036,14 @@ method   symplex::context::Context::e(&self) -> Ex
 method   symplex::context::Context::empty_set(&self) -> SetEx
 method   symplex::context::Context::euler_gamma(&self) -> Ex
 method   symplex::context::Context::finite_set(&self, elements: &[Ex]) -> SetEx
-method   symplex::context::Context::from_bigint(&self, n: BigInt) -> Ex
 method   symplex::context::Context::from_f64(&self, v: f64) -> Result<Ex, SymplexError>
 method   symplex::context::Context::from_f64_approx(&self, v: f64, max_denominator: u64) -> Result<Ex, SymplexError>
 method   symplex::context::Context::from_f64_nice(&self, v: f64) -> Result<Ex, SymplexError>
-method   symplex::context::Context::from_i128(&self, n: i128) -> Ex
+method   symplex::context::Context::from_integer(&self, n: impl Into<symplex::num::Integer>) -> Ex
 method   symplex::context::Context::from_json(&self, json: &str) -> Result<Ex, serde_json::error::Error>
 method   symplex::context::Context::from_json_any(&self, json: &str) -> Result<AnyExpr, SymplexError>
-method   symplex::context::Context::from_ratio(&self, r: Q) -> Ex
+method   symplex::context::Context::from_rational(&self, r: impl Into<Rational>) -> Ex
 method   symplex::context::Context::from_tree(&self, tree: &ExprTree) -> Ex
-method   symplex::context::Context::from_u64(&self, n: u64) -> Ex
 method   symplex::context::Context::function(&self, name: &str) -> Result<FunctionSymbol, SymplexError>
 method   symplex::context::Context::golden_ratio(&self) -> Ex
 method   symplex::context::Context::i_unit(&self) -> Ex
@@ -1292,34 +1290,34 @@ fn       symplex::definite::quadrature(f: &dyn Fn(f64) -> f64, a: f64, b: f64, o
 use      symplex::dim! = ::symplex_macros::dim!  [extern macro]
 mod      symplex::diophantine
 struct   symplex::diophantine::LinearDiophantine
-field    symplex::diophantine::LinearDiophantine::x: BigInt
-field    symplex::diophantine::LinearDiophantine::x_step: BigInt
-field    symplex::diophantine::LinearDiophantine::y: BigInt
-field    symplex::diophantine::LinearDiophantine::y_step: BigInt
+field    symplex::diophantine::LinearDiophantine::x: symplex::num::Integer
+field    symplex::diophantine::LinearDiophantine::x_step: symplex::num::Integer
+field    symplex::diophantine::LinearDiophantine::y: symplex::num::Integer
+field    symplex::diophantine::LinearDiophantine::y_step: symplex::num::Integer
 impls    symplex::diophantine::LinearDiophantine: Clone + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 fn       symplex::diophantine::frobenius_number(values: &[u64]) -> Option<i128>
-fn       symplex::diophantine::linear_diophantine(a: impl Into<BigInt>, b: impl Into<BigInt>, c: impl Into<BigInt>) -> Option<LinearDiophantine>
-fn       symplex::diophantine::linear_diophantine_n(coeffs: &[impl Into<BigInt> + Clone], c: impl Into<BigInt>) -> Option<Vec<BigInt>>
-fn       symplex::diophantine::pell(d: impl Into<BigInt>) -> Option<(BigInt, BigInt)>
-fn       symplex::diophantine::pell_negative(d: impl Into<BigInt>) -> Option<(BigInt, BigInt)>
-fn       symplex::diophantine::pell_solutions(d: impl Into<BigInt>, count: usize) -> Vec<(BigInt, BigInt)>
+fn       symplex::diophantine::linear_diophantine(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>, c: impl Into<symplex::num::Integer>) -> Option<LinearDiophantine>
+fn       symplex::diophantine::linear_diophantine_n(coeffs: &[impl Into<symplex::num::Integer> + Clone], c: impl Into<symplex::num::Integer>) -> Option<Vec<symplex::num::Integer>>
+fn       symplex::diophantine::pell(d: impl Into<symplex::num::Integer>) -> Option<(symplex::num::Integer, symplex::num::Integer)>
+fn       symplex::diophantine::pell_negative(d: impl Into<symplex::num::Integer>) -> Option<(symplex::num::Integer, symplex::num::Integer)>
+fn       symplex::diophantine::pell_solutions(d: impl Into<symplex::num::Integer>, count: usize) -> Vec<(symplex::num::Integer, symplex::num::Integer)>
 fn       symplex::diophantine::pythagorean_triples(limit: u64) -> Vec<(u64, u64, u64)>
-fn       symplex::diophantine::sum_of_four_squares(n: impl Into<BigInt>) -> Option<(BigInt, BigInt, BigInt, BigInt)>
-fn       symplex::diophantine::sum_of_two_squares(n: impl Into<BigInt>) -> Option<(BigInt, BigInt)>
+fn       symplex::diophantine::sum_of_four_squares(n: impl Into<symplex::num::Integer>) -> Option<(symplex::num::Integer, symplex::num::Integer, symplex::num::Integer, symplex::num::Integer)>
+fn       symplex::diophantine::sum_of_two_squares(n: impl Into<symplex::num::Integer>) -> Option<(symplex::num::Integer, symplex::num::Integer)>
 mod      symplex::discrete
 fn       symplex::discrete::convolution(a: &[Q], b: &[Q]) -> Vec<Q>
 fn       symplex::discrete::convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Vec<Q>
 fn       symplex::discrete::convolution_ex(a: &[Ex], b: &[Ex]) -> Vec<Ex>
-fn       symplex::discrete::convolution_ntt(a: &[BigInt], b: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
+fn       symplex::discrete::convolution_ntt(a: &[symplex::num::Integer], b: &[symplex::num::Integer], prime: impl Into<symplex::num::Integer>) -> Result<Vec<symplex::num::Integer>, SymplexError>
 fn       symplex::discrete::convolution_subset(a: &[Q], b: &[Q]) -> Vec<Q>
 fn       symplex::discrete::fwht(a: &[Q]) -> Vec<Q>
 fn       symplex::discrete::ifwht(a: &[Q]) -> Vec<Q>
-fn       symplex::discrete::intt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
+fn       symplex::discrete::intt(a: &[symplex::num::Integer], prime: impl Into<symplex::num::Integer>) -> Result<Vec<symplex::num::Integer>, SymplexError>
 fn       symplex::discrete::inverse_mobius_transform(a: &[Q]) -> Vec<Q>
 fn       symplex::discrete::inverse_mobius_transform_superset(a: &[Q]) -> Vec<Q>
 fn       symplex::discrete::mobius_transform(a: &[Q]) -> Vec<Q>
 fn       symplex::discrete::mobius_transform_superset(a: &[Q]) -> Vec<Q>
-fn       symplex::discrete::ntt(a: &[BigInt], prime: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
+fn       symplex::discrete::ntt(a: &[symplex::num::Integer], prime: impl Into<symplex::num::Integer>) -> Result<Vec<symplex::num::Integer>, SymplexError>
 fn       symplex::discrete::try_convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Result<Vec<Q>, SymplexError>
 mod      symplex::dynamics
 struct   symplex::dynamics::GeneralizedCoordinate<'a>
@@ -1389,7 +1387,6 @@ impl     ZeroForm for symplex::eq::Equation
 impls    symplex::eq::Equation: Clone + Debug + Display + Eq + PartialEq + Send + Sync + Unpin
 trait    symplex::eq::Scalar: symplex::api::expr_ops::private::Sealed + Clone  [sealed]
 method   symplex::eq::Scalar::scalar_to_id(self, arena: &mut Arena) -> ExprId  [required] #[doc(hidden)]
-impl     Scalar for BigInt
 impl     Scalar for f64
 impl     Scalar for i128
 impl     Scalar for i32
@@ -1542,16 +1539,15 @@ method   symplex::expr::Expr<Boolean>::and(&self, other: &BoolEx) -> BoolEx  #[m
 method   <S: Sort> symplex::expr::Expr<S>::apply_until_stable<F>(&self, max_iterations: usize, f: F) -> (Expr<S>, usize) where F: Fn(&Expr<S>) -> Expr<S>  #[must_use]
 method   symplex::expr::Expr<Numeric>::arg(&self) -> Ex  #[must_use]
 method   <S: Sort> symplex::expr::Expr<S>::args(&self) -> Vec<Expr<S>>  #[must_use]
-method   symplex::expr::Expr<Numeric>::as_bigint(&self) -> Option<BigInt>  #[must_use]
 method   symplex::expr::Expr<Boolean>::as_ex(&self) -> Ex
 method   symplex::expr::Expr<SetValued>::as_ex(&self) -> Ex
 method   symplex::expr::Expr<SetValued>::as_finite_set(&self) -> Option<Vec<Ex>>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_i64(&self) -> Option<i64>  #[must_use]
+method   symplex::expr::Expr<Numeric>::as_integer(&self) -> Option<symplex::num::Integer>  #[must_use]
 method   symplex::expr::Expr<SetValued>::as_intervals(&self) -> Option<Vec<Interval<Ex>>>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_numer_denom(&self) -> (Ex, Ex)  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_poly(&self, gens: &[&Ex]) -> Option<symplex::poly_ex::Poly>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_ratio_i128(&self) -> Option<(i128, i128)>  #[must_use]
-method   symplex::expr::Expr<Numeric>::as_ratio_parts(&self) -> Option<(BigInt, BigInt)>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_rational(&self) -> Option<Q>  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_real_imag(&self) -> (Ex, Ex)  #[must_use]
 method   symplex::expr::Expr<Numeric>::as_symbol(&self) -> Option<Symbol>  #[must_use]
@@ -1650,7 +1646,7 @@ method   symplex::expr::Expr<Boolean>::eval(&self) -> BoolEx  #[must_use]
 method   symplex::expr::Expr<Numeric>::eval(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<SetValued>::eval(&self) -> SetEx  #[must_use]
 method   symplex::expr::Expr<Numeric>::eval_at(&self, pairs: &[(&Ex, &Ex)]) -> Ex  #[must_use]
-method   symplex::expr::Expr<Numeric>::eval_complex64(&self) -> Result<num_complex::Complex64, SymplexError>
+method   symplex::expr::Expr<Numeric>::eval_complex64(&self) -> Result<Complex64, SymplexError>
 method   symplex::expr::Expr<Numeric>::eval_decimal(&self, digits: u32) -> Result<String, SymplexError>  #[must_use]
 method   symplex::expr::Expr<Numeric>::eval_derivatives(&self) -> Ex
 method   symplex::expr::Expr<Numeric>::eval_f64(&self) -> Result<f64, SymplexError>
@@ -1679,7 +1675,7 @@ method   symplex::expr::Expr<Numeric>::factor_mod(&self, var: &Ex, p: u64) -> Re
 method   symplex::expr::Expr<Numeric>::factor_terms(&self) -> (Ex, Ex)  #[must_use]
 method   symplex::expr::Expr<Numeric>::factorial(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::factorial2(&self) -> Ex  #[must_use]
-method   symplex::expr::Expr<Numeric>::factorize(&self) -> Option<Vec<(BigInt, u32)>>
+method   symplex::expr::Expr<Numeric>::factorize(&self) -> Option<Vec<(symplex::num::Integer, u32)>>
 method   symplex::expr::Expr<Numeric>::falling_factorial(&self, n: &Ex) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::fibonacci(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::find_root_bracket(&self, var: &Ex, a: f64, b: f64) -> Result<f64, SymplexError>
@@ -1823,7 +1819,7 @@ method   symplex::expr::Expr<Boolean>::nand(&self, other: &BoolEx) -> BoolEx  #[
 method   symplex::expr::Expr<Numeric>::ne_expr(&self, other: &Ex) -> BoolEx  #[must_use]
 method   symplex::expr::Expr<Boolean>::nor(&self, other: &BoolEx) -> BoolEx  #[must_use]
 method   symplex::expr::Expr<Boolean>::not(&self) -> BoolEx  #[must_use]
-method   symplex::expr::Expr<Numeric>::nroots(&self, var: &Ex, digits: u32) -> Result<Vec<num_complex::Complex64>, SymplexError>
+method   symplex::expr::Expr<Numeric>::nroots(&self, var: &Ex, digits: u32) -> Result<Vec<Complex64>, SymplexError>
 method   symplex::expr::Expr<Numeric>::nsimplify(&self, tolerance: f64) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::nsimplify_with_constants(&self, constants: &[&Ex], tolerance: f64) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::nthroot(&self, n: i64) -> Ex  #[must_use]
@@ -1840,7 +1836,7 @@ method   symplex::expr::Expr<Numeric>::poly_compose(&self, other: &Ex, var: &Ex)
 method   symplex::expr::Expr<Numeric>::poly_div(&self, other: &Ex, var: &Ex) -> Option<(Ex, Ex)>  #[must_use]
 method   symplex::expr::Expr<Numeric>::poly_fit_points(ctx: &Context, points: &[(Ex, Ex)], var: &Ex, degree: usize) -> Result<Ex, SymplexError>
 method   symplex::expr::Expr<Numeric>::poly_gcd(&self, other: &Ex, var: &Ex) -> Option<Ex>  #[must_use]
-method   symplex::expr::Expr<Numeric>::poly_gcdex(&self, other: &Ex, var: &Ex) -> Option<num_integer::ExtendedGcd<Ex>>  #[must_use]
+method   symplex::expr::Expr<Numeric>::poly_gcdex(&self, other: &Ex, var: &Ex) -> Option<symplex::num::ExtendedGcd<Ex>>  #[must_use]
 method   symplex::expr::Expr<Numeric>::poly_interpolate(points: &[(Ex, Ex)], var: &Ex) -> Option<Ex>  #[must_use]
 method   symplex::expr::Expr<Numeric>::poly_is_nonnegative_on(&self, var: &Ex, lo: &Ex, hi: &Ex) -> Option<bool>  #[must_use]
 method   symplex::expr::Expr<Numeric>::poly_is_positive_on(&self, var: &Ex, lo: &Ex, hi: &Ex) -> Option<bool>  #[must_use]
@@ -2015,20 +2011,18 @@ method   symplex::expr::Expr<Boolean>::xor(&self, other: &BoolEx) -> BoolEx  #[m
 method   symplex::expr::Expr<Numeric>::z_transform(&self, n: &Ex, z: &Ex) -> Result<Ex, SymplexError>  #[must_use]
 method   symplex::expr::Expr<Numeric>::zeta(&self) -> Ex  #[must_use]
 impl     Add<&Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Add<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Add<&Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<&Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for symplex::expr::Ex { type Output = Quantity<Ratio> }
 impl     Add<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Add<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Add<Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K>> for symplex::expr::Ex { type Output = Quantity<Ratio> }
 impl     Add<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Add<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     AddAssign<&Expr<Numeric>> for symplex::expr::Ex
@@ -2039,14 +2033,12 @@ impl     <S: Clone + Sort> Clone for symplex::expr::Expr<S>
 impl     <S: Sort> Debug for symplex::expr::Expr<S>
 impl     <S: Sort> Display for symplex::expr::Expr<S>
 impl     Div<&Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Div<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Div<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Div<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Div<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Div<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
@@ -2060,7 +2052,6 @@ impl     From<Symbol> for symplex::expr::Ex
 impl     <S: Sort> Hash for symplex::expr::Expr<S>
 impl     KeptExact for symplex::expr::Ex
 impl     Mul<&Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Mul<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Mul<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Mul<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Mul<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
@@ -2071,7 +2062,6 @@ impl     Mul<&Quaternion> for symplex::expr::Ex { type Output = Quaternion }
 impl     Mul<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Mul<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Mul<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Mul<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Mul<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Mul<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Mul<Matrix> for &symplex::expr::Ex { type Output = Matrix }
@@ -2099,20 +2089,18 @@ impl     <S> !RefUnwindSafe for symplex::expr::Expr<S>
 impl     <S> Send for symplex::expr::Expr<S> where PhantomData<S>: Send
 impl     Storage for symplex::expr::Ex
 impl     Sub<&Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Sub<&Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Sub<&Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<&Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for symplex::expr::Ex { type Output = Quantity<Ratio> }
 impl     Sub<&Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for &symplex::expr::Ex { type Output = Expr<Numeric> }
-impl     Sub<Expr<Numeric>> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for f64 { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for i64 { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Sub<Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<Quantity<K>> for symplex::expr::Ex { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for &symplex::expr::Ex { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for symplex::expr::Ex { type Output = Quantity<Ratio> }
 impl     Sub<Symbol> for &symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     Sub<Symbol> for symplex::expr::Ex { type Output = Expr<Numeric> }
 impl     SubAssign<&Expr<Numeric>> for symplex::expr::Ex
@@ -2190,8 +2178,8 @@ method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::coeff(&self, i: usize
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::coeffs(&self) -> &[C]
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::compose(&self, g: &Self) -> Self
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::constant(c: C) -> Self
-method   symplex::factor_zassenhaus::GenPoly<BigInt>::content(&self) -> BigInt
-method   symplex::factor_zassenhaus::GenPoly<num_rational::Ratio<BigInt>>::content(&self) -> num_rational::Ratio<BigInt>
+method   symplex::factor_zassenhaus::GenPoly<Rational>::content(&self) -> Rational
+method   symplex::factor_zassenhaus::GenPoly<symplex::num::Integer>::content(&self) -> symplex::num::Integer
 method   <C: Field + IntegralCoeff> symplex::factor_zassenhaus::GenPoly<C>::decompose(&self) -> Vec<Self>
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::degree(&self) -> Option<usize>
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::derivative(&self) -> Self
@@ -2203,32 +2191,32 @@ method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::euclidean_prs(a: &Se
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::euclidean_prs_normalized(a: &Self, b: &Self, stop_at: Option<usize>, normalize: impl Fn(Self) -> Self) -> BTreeMap<usize, Self>
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::euclidean_prs_until(a: &Self, b: &Self, stop_at: Option<usize>) -> BTreeMap<usize, Self>
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::eval(&self, x: &C) -> C
-method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::extended_gcd(a: &Self, b: &Self) -> num_integer::ExtendedGcd<Self>
-method   symplex::factor_zassenhaus::GenPoly<num_rational::Ratio<BigInt>>::factor_over_z(&self) -> (num_rational::Ratio<BigInt>, Vec<(symplex::factor_zassenhaus::Poly, u32)>)
+method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::extended_gcd(a: &Self, b: &Self) -> symplex::num::ExtendedGcd<Self>
+method   symplex::factor_zassenhaus::GenPoly<Rational>::factor_over_z(&self) -> (Rational, Vec<(symplex::factor_zassenhaus::Poly, u32)>)
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::from_coeffs(coeffs: Vec<C>) -> Self
 method   <C: IntegralCoeff> symplex::factor_zassenhaus::GenPoly<C>::from_int(n: i64) -> Self
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::gcd(a: &Self, b: &Self) -> Self
-method   symplex::factor_zassenhaus::GenPoly<num_rational::Ratio<BigInt>>::has_integer_coeffs(&self) -> bool
+method   symplex::factor_zassenhaus::GenPoly<Rational>::has_integer_coeffs(&self) -> bool
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::is_constant(&self) -> bool
-method   symplex::factor_zassenhaus::GenPoly<num_rational::Ratio<BigInt>>::is_squarefree(&self) -> Option<bool>
+method   symplex::factor_zassenhaus::GenPoly<Rational>::is_squarefree(&self) -> Option<bool>
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::is_zero(&self) -> bool
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::leading_coeff(&self) -> Option<&C>
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::make_monic(&self) -> Self
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::monomial(c: C, degree: usize) -> Self
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::mul(&self, rhs: &Self) -> Self
-method   symplex::factor_zassenhaus::GenPoly<BigInt>::mul_mod(&self, rhs: &Self, m: &BigInt) -> Self  #[must_use]
+method   symplex::factor_zassenhaus::GenPoly<symplex::num::Integer>::mul_mod(&self, rhs: &Self, m: &symplex::num::Integer) -> Self  #[must_use]
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::neg(&self) -> Self
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::normalize(&mut self)
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::one() -> Self
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::pow(&self, n: usize) -> Self
-method   symplex::factor_zassenhaus::GenPoly<BigInt>::primitive_part(&self) -> Self  #[must_use]
-method   symplex::factor_zassenhaus::GenPoly<num_rational::Ratio<BigInt>>::primitive_part(&self) -> Self  #[must_use]
+method   symplex::factor_zassenhaus::GenPoly<Rational>::primitive_part(&self) -> Self  #[must_use]
+method   symplex::factor_zassenhaus::GenPoly<symplex::num::Integer>::primitive_part(&self) -> Self  #[must_use]
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::rem(&self, divisor: &Self) -> Self
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::resultant(a: &Self, b: &Self) -> C
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::resultant_poly(f: &Self, g: &Self, h: &Self) -> Self where C: Field + IntegralCoeff
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::reverse(&self) -> Self
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::scale(&self, c: &C) -> Self
-method   symplex::factor_zassenhaus::GenPoly<num_rational::Ratio<BigInt>>::sqf_list(&self) -> (num_rational::Ratio<BigInt>, Vec<(symplex::factor_zassenhaus::Poly, u32)>)
+method   symplex::factor_zassenhaus::GenPoly<Rational>::sqf_list(&self) -> (Rational, Vec<(symplex::factor_zassenhaus::Poly, u32)>)
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::square_free_part(&self) -> Self
 method   <C: Field> symplex::factor_zassenhaus::GenPoly<C>::squarefree_factors(&self) -> Vec<(Self, usize)>
 method   <C: Ring> symplex::factor_zassenhaus::GenPoly<C>::sub(&self, rhs: &Self) -> Self
@@ -2267,14 +2255,14 @@ const    symplex::factor_zassenhaus::MAX_KRONECKER_SUBSTITUTION_DEGREE: usize
 const    symplex::factor_zassenhaus::MAX_PRIME: u64
 const    symplex::factor_zassenhaus::MAX_RECOMBINATION_SUBSETS: usize
 type     symplex::factor_zassenhaus::ModPFactorization = (u64, Vec<(Vec<u64>, u32)>)
-type     symplex::factor_zassenhaus::MultiFactorization<O> = (num_rational::Ratio<BigInt>, Vec<(MultiPoly<O>, u32)>)
+type     symplex::factor_zassenhaus::MultiFactorization<O> = (Rational, Vec<(MultiPoly<O>, u32)>)
 const    symplex::factor_zassenhaus::PRIMES_TO_TRY: usize
-type     symplex::factor_zassenhaus::Poly = GenPoly<num_rational::Ratio<BigInt>>
+type     symplex::factor_zassenhaus::Poly = GenPoly<Rational>
 mod      symplex::factor_zassenhaus::domain
 trait    symplex::factor_zassenhaus::domain::CoeffDomain: Clone + Debug
 type     symplex::factor_zassenhaus::domain::CoeffDomain::El: Clone + PartialEq + Debug  [required]
 method   symplex::factor_zassenhaus::domain::CoeffDomain::add(&self, a: &<Self as CoeffDomain>::El, b: &<Self as CoeffDomain>::El) -> <Self as CoeffDomain>::El  [required]
-method   symplex::factor_zassenhaus::domain::CoeffDomain::dense_extended_gcd(&self, a: &[<Self as CoeffDomain>::El], b: &[<Self as CoeffDomain>::El]) -> Option<num_integer::ExtendedGcd<Vec<<Self as CoeffDomain>::El>>>  [provided]
+method   symplex::factor_zassenhaus::domain::CoeffDomain::dense_extended_gcd(&self, a: &[<Self as CoeffDomain>::El], b: &[<Self as CoeffDomain>::El]) -> Option<symplex::num::ExtendedGcd<Vec<<Self as CoeffDomain>::El>>>  [provided]
 method   symplex::factor_zassenhaus::domain::CoeffDomain::dense_gcd(&self, a: &[<Self as CoeffDomain>::El], b: &[<Self as CoeffDomain>::El]) -> Option<Vec<<Self as CoeffDomain>::El>>  [provided]
 method   symplex::factor_zassenhaus::domain::CoeffDomain::dense_mul(&self, a: &[<Self as CoeffDomain>::El], b: &[<Self as CoeffDomain>::El]) -> Option<Vec<<Self as CoeffDomain>::El>>  [provided]
 method   symplex::factor_zassenhaus::domain::CoeffDomain::dense_resultant(&self, a: &[<Self as CoeffDomain>::El], b: &[<Self as CoeffDomain>::El]) -> Option<<Self as CoeffDomain>::El>  [provided]
@@ -2315,16 +2303,16 @@ struct   symplex::factor_zassenhaus::domain::GaussQQ  [unit]
 impl     CoeffDomain for symplex::factor_zassenhaus::domain::GaussQQ { type El = GaussQ }
 impls    symplex::factor_zassenhaus::domain::GaussQQ: Clone + Copy + Debug + Default + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::factor_zassenhaus::domain::QQ  [unit]
-impl     CoeffDomain for symplex::factor_zassenhaus::domain::QQ { type El = num_rational::Ratio<BigInt> }
+impl     CoeffDomain for symplex::factor_zassenhaus::domain::QQ { type El = Rational }
 impls    symplex::factor_zassenhaus::domain::QQ: Clone + Copy + Debug + Default + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::factor_zassenhaus::domain::ZZ  [unit]
-impl     CoeffDomain for symplex::factor_zassenhaus::domain::ZZ { type El = BigInt }
+impl     CoeffDomain for symplex::factor_zassenhaus::domain::ZZ { type El = symplex::num::Integer }
 impls    symplex::factor_zassenhaus::domain::ZZ: Clone + Copy + Debug + Default + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 fn       symplex::factor_zassenhaus::factor_mod_p(f: &symplex::factor_zassenhaus::Poly, p: u64) -> Option<ModPFactorization>  #[must_use]
 fn       symplex::factor_zassenhaus::factor_multivariate<O: MonomialOrd>(f: &MultiPoly<O>) -> Option<MultiFactorization<O>>  #[must_use]
-fn       symplex::factor_zassenhaus::factor_squarefree_z(f: &[BigInt]) -> Vec<Vec<BigInt>>  #[must_use]
+fn       symplex::factor_zassenhaus::factor_squarefree_z(f: &[symplex::num::Integer]) -> Vec<Vec<symplex::num::Integer>>  #[must_use]
 fn       symplex::factor_zassenhaus::factor_zassenhaus(f: &symplex::factor_zassenhaus::Poly) -> Vec<(symplex::factor_zassenhaus::Poly, u32)>  #[must_use]
-fn       symplex::factor_zassenhaus::factor_zassenhaus_with_content(f: &symplex::factor_zassenhaus::Poly) -> (num_rational::Ratio<BigInt>, Vec<(symplex::factor_zassenhaus::Poly, u32)>)  #[must_use]
+fn       symplex::factor_zassenhaus::factor_zassenhaus_with_content(f: &symplex::factor_zassenhaus::Poly) -> (Rational, Vec<(symplex::factor_zassenhaus::Poly, u32)>)  #[must_use]
 fn       symplex::factor_zassenhaus::is_irreducible_z(f: &symplex::factor_zassenhaus::Poly) -> Option<bool>  #[must_use]
 mod      symplex::factor_zassenhaus::modpoly
 struct   symplex::factor_zassenhaus::modpoly::DensePoly<R: CoeffDomain>  [private fields]
@@ -2353,7 +2341,7 @@ method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::neg
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::one(ring: R) -> Self
 method   symplex::factor_zassenhaus::modpoly::DensePoly<Fp64>::over_prime(p: u64, coeffs: Vec<u64>) -> Self
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::powmod(&self, exp: u64, m: &Self) -> Self  #[must_use]
-method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::powmod_big(&self, exp: &BigUint, m: &Self) -> Self  #[must_use]
+method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::powmod_big(&self, exp: &symplex::num::Integer, m: &Self) -> Self  #[must_use]
 method   symplex::factor_zassenhaus::modpoly::DensePoly<Fp64>::pth_root(&self) -> Self  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::rem(&self, b: &Self) -> Self  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::resultant(&self, other: &Self) -> Option<<R as CoeffDomain>::El>
@@ -2419,27 +2407,20 @@ variant  symplex::factor_zassenhaus::traits::BindingStrength::Weakest
 impls    symplex::factor_zassenhaus::traits::BindingStrength: Clone + Copy + Debug + Eq + Ord + PartialEq + PartialOrd + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 trait    symplex::factor_zassenhaus::traits::CoeffDisplay  [dyn-compatible]
 method   symplex::factor_zassenhaus::traits::CoeffDisplay::fmt_coeff(&self, f: &mut Formatter<'_>, env: BindingStrength) -> core::fmt::Result  [required]
-impl     CoeffDisplay for BigInt
-impl     CoeffDisplay for num_rational::Ratio<BigInt>
 trait    symplex::factor_zassenhaus::traits::EuclideanDomain: Ring
 method   symplex::factor_zassenhaus::traits::EuclideanDomain::div_rem(&self, other: &Self) -> (Self, Self)  [required]
 method   symplex::factor_zassenhaus::traits::EuclideanDomain::gcd(a: &Self, b: &Self) -> Self  [provided]
-impl     EuclideanDomain for BigInt
-impl     EuclideanDomain for num_rational::Ratio<BigInt>
 trait    symplex::factor_zassenhaus::traits::Field: EuclideanDomain
 method   symplex::factor_zassenhaus::traits::Field::div(&self, other: &Self) -> Self  [required]
 method   symplex::factor_zassenhaus::traits::Field::inv(&self) -> Self  [required]
-method   symplex::factor_zassenhaus::traits::Field::poly_extended_gcd(a: &[Self], b: &[Self]) -> Option<num_integer::ExtendedGcd<Vec<Self>>>  [provided]
+method   symplex::factor_zassenhaus::traits::Field::poly_extended_gcd(a: &[Self], b: &[Self]) -> Option<symplex::num::ExtendedGcd<Vec<Self>>>  [provided]
 method   symplex::factor_zassenhaus::traits::Field::poly_gcd(a: &[Self], b: &[Self]) -> Option<Vec<Self>>  [provided]
 method   symplex::factor_zassenhaus::traits::Field::poly_resultant(a: &[Self], b: &[Self]) -> Option<Self>  [provided]
-impl     Field for num_rational::Ratio<BigInt>
 trait    symplex::factor_zassenhaus::traits::IntegralCoeff: Ring
 method   symplex::factor_zassenhaus::traits::IntegralCoeff::from_i64(n: i64) -> Self  [provided]
-method   symplex::factor_zassenhaus::traits::IntegralCoeff::from_integer(n: BigInt) -> Self  [required]
+method   symplex::factor_zassenhaus::traits::IntegralCoeff::from_integer(n: symplex::num::Integer) -> Self  [required]
 method   symplex::factor_zassenhaus::traits::IntegralCoeff::is_integer(&self) -> bool  [required]
-method   symplex::factor_zassenhaus::traits::IntegralCoeff::to_integer(&self) -> Option<BigInt>  [required]
-impl     IntegralCoeff for BigInt
-impl     IntegralCoeff for num_rational::Ratio<BigInt>
+method   symplex::factor_zassenhaus::traits::IntegralCoeff::to_integer(&self) -> Option<symplex::num::Integer>  [required]
 trait    symplex::factor_zassenhaus::traits::Ring: Clone + PartialEq + Debug + Sized
 method   symplex::factor_zassenhaus::traits::Ring::add(&self, rhs: &Self) -> Self  [required]
 method   symplex::factor_zassenhaus::traits::Ring::is_one(&self) -> bool  [provided]
@@ -2452,8 +2433,6 @@ method   symplex::factor_zassenhaus::traits::Ring::poly_mul(a: &[Self], b: &[Sel
 method   symplex::factor_zassenhaus::traits::Ring::pow_usize(&self, n: usize) -> Self  [provided]
 method   symplex::factor_zassenhaus::traits::Ring::sub(&self, rhs: &Self) -> Self  [required]
 method   symplex::factor_zassenhaus::traits::Ring::zero() -> Self  [required]
-impl     Ring for BigInt
-impl     Ring for num_rational::Ratio<BigInt>
 mod      symplex::finite_diff
 fn       symplex::finite_diff::apply_finite_diff(order: usize, x_list: &[Ex], y_list: &[Ex], x0: &Ex) -> Result<Ex, SymplexError>
 fn       symplex::finite_diff::equispaced_grid(center: &Ex, h: &Ex, half_width: usize) -> Vec<Ex>  #[must_use]
@@ -2628,25 +2607,7 @@ enum     symplex::linprog::Objective
 variant  symplex::linprog::Objective::Maximize
 variant  symplex::linprog::Objective::Minimize
 impls    symplex::linprog::Objective: Clone + Debug + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-type     symplex::linprog::Q = num_rational::Ratio<BigInt>
-impl     Add<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Add<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Add<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Add<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Div<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Div<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Div<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Div<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     ExactScalar for symplex::linprog::Q
-impl     Mul<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Mul<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Mul<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Mul<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Scalar for symplex::linprog::Q
-impl     Sub<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Sub<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Sub<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
-impl     Sub<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
+type     symplex::linprog::Q = Rational
 fn       symplex::linprog::feasible_nonneg(a_eq: &[Vec<Q>], b_eq: &[Q]) -> Result<Option<Vec<Q>>, SymplexError>
 fn       symplex::linprog::feasible_nonneg_certified(a_eq: &[Vec<Q>], b_eq: &[Q]) -> Result<Feasibility, SymplexError>
 fn       symplex::linprog::linprog(c: &[Q], a_ub: &[Vec<Q>], b_ub: &[Q], a_eq: &[Vec<Q>], b_eq: &[Q], bounds: &[Bounds<Q>]) -> Result<LpSolution, SymplexError>
@@ -2745,15 +2706,15 @@ use      symplex::matrix::EXPRESSION_BUDGET = symplex::config::EXPRESSION_BUDGET
 struct   symplex::matrix::ExactMatrix<T: ExactScalar>  [private fields]
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::add(&self, other: &Self) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::as_slice(&self) -> &[T]
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::char_poly_coeffs(&self) -> Result<Vec<Q>, SymplexError>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::clear_denominators(&self) -> (ZMatrix, BigInt)
+method   symplex::matrix::ExactMatrix<Rational>::char_poly_coeffs(&self) -> Result<Vec<Q>, SymplexError>
+method   symplex::matrix::ExactMatrix<Rational>::clear_denominators(&self) -> (ZMatrix, symplex::num::Integer)
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::col(&self, j: usize) -> Vec<T>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::col_vector(entries: Vec<T>) -> Result<Self, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::column_hermite_normal_form(&self) -> ZMatrix
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::columnspace(&self) -> Vec<QMatrix>
-method   symplex::matrix::ExactMatrix<BigInt>::content(&self) -> BigInt
-method   symplex::matrix::ExactMatrix<BigInt>::det(&self) -> Result<BigInt, SymplexError>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::det(&self) -> Result<Q, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::column_hermite_normal_form(&self) -> ZMatrix
+method   symplex::matrix::ExactMatrix<Rational>::columnspace(&self) -> Vec<QMatrix>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::content(&self) -> symplex::num::Integer
+method   symplex::matrix::ExactMatrix<Rational>::det(&self) -> Result<Q, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::det(&self) -> Result<symplex::num::Integer, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::diag(entries: &[T]) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::diagonal(&self) -> Vec<T>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::from_flat(nrows: usize, ncols: usize, data: Vec<T>) -> Result<Self, SymplexError>
@@ -2761,59 +2722,59 @@ method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::from_fn(nrows: usize,
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::from_i64(rows: &[&[i64]]) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::get(&self, i: usize, j: usize) -> &T
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::get_mut(&mut self, i: usize, j: usize) -> &mut T
-method   symplex::matrix::ExactMatrix<BigInt>::hermite_normal_form(&self) -> ZMatrix
-method   symplex::matrix::ExactMatrix<BigInt>::hermite_normal_form_with_transform(&self) -> HermiteNormalForm<ZMatrix>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::hessenberg(&self) -> Result<Hessenberg<QMatrix>, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::hermite_normal_form(&self) -> ZMatrix
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::hermite_normal_form_with_transform(&self) -> HermiteNormalForm<ZMatrix>
+method   symplex::matrix::ExactMatrix<Rational>::hessenberg(&self) -> Result<Hessenberg<QMatrix>, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::hstack(parts: &[&Self]) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::identity(n: usize) -> Result<Self, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::integer_nullspace(&self) -> Vec<ZMatrix>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::integer_nullspace(&self) -> Vec<ZMatrix>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::into_flat(self) -> Vec<T>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::inv(&self) -> Result<QMatrix, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::inv_mod(&self, m: &BigInt) -> Result<ZMatrix, SymplexError>
+method   symplex::matrix::ExactMatrix<Rational>::inv(&self) -> Result<QMatrix, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::inv_mod(&self, m: &symplex::num::Integer) -> Result<ZMatrix, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::is_identity(&self) -> bool
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::is_integer(&self) -> bool
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::is_positive_semidefinite(&self) -> bool
+method   symplex::matrix::ExactMatrix<Rational>::is_integer(&self) -> bool
+method   symplex::matrix::ExactMatrix<Rational>::is_positive_semidefinite(&self) -> bool
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::is_square(&self) -> bool
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::is_symmetric(&self) -> bool
-method   symplex::matrix::ExactMatrix<BigInt>::is_unimodular(&self) -> bool
+method   symplex::matrix::ExactMatrix<Rational>::is_symmetric(&self) -> bool
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::is_unimodular(&self) -> bool
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::is_zero(&self) -> bool
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::iter(&self) -> impl Iterator<Item = &T> + '_
-method   symplex::matrix::ExactMatrix<BigInt>::lattice_determinant(&self) -> Result<BigInt, SymplexError>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::ldl_psd(&self) -> Option<(QMatrix, Vec<Q>)>
-method   symplex::matrix::ExactMatrix<BigInt>::lll(&self, delta: Rational64) -> Result<ZMatrix, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::lll_default(&self) -> Result<ZMatrix, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::lll_with_transform(&self, delta: Rational64) -> Result<LllReduction<ZMatrix>, SymplexError>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::lu(&self) -> Result<Lu<QMatrix>, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::lattice_determinant(&self) -> Result<symplex::num::Integer, SymplexError>
+method   symplex::matrix::ExactMatrix<Rational>::ldl_psd(&self) -> Option<(QMatrix, Vec<Q>)>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::lll(&self, delta: &Rational) -> Result<ZMatrix, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::lll_default(&self) -> Result<ZMatrix, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::lll_with_transform(&self, delta: &Rational) -> Result<LllReduction<ZMatrix>, SymplexError>
+method   symplex::matrix::ExactMatrix<Rational>::lu(&self) -> Result<Lu<QMatrix>, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::map<U: ExactScalar>(&self, f: impl FnMut(&T) -> U) -> ExactMatrix<U>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::matmul(&self, other: &Self) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::ncols(&self) -> usize
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::neg(&self) -> Self
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::new(rows: Vec<Vec<T>>) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::nrows(&self) -> usize
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::nullspace(&self) -> Vec<QMatrix>
+method   symplex::matrix::ExactMatrix<Rational>::nullspace(&self) -> Vec<QMatrix>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::permanent(&self) -> Result<T, SymplexError>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::pinv(&self) -> Result<QMatrix, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::rank(&self) -> usize
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::rank(&self) -> usize
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::rank_decomposition(&self) -> Result<RankDecomposition<QMatrix>, SymplexError>
+method   symplex::matrix::ExactMatrix<Rational>::pinv(&self) -> Result<QMatrix, SymplexError>
+method   symplex::matrix::ExactMatrix<Rational>::rank(&self) -> usize
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::rank(&self) -> usize
+method   symplex::matrix::ExactMatrix<Rational>::rank_decomposition(&self) -> Result<RankDecomposition<QMatrix>, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::row(&self, i: usize) -> &[T]
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::row_vector(entries: Vec<T>) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::rows(&self) -> impl Iterator<Item = &[T]> + '_
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::rowspace(&self) -> Vec<QMatrix>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::rref(&self) -> (QMatrix, Vec<usize>)
+method   symplex::matrix::ExactMatrix<Rational>::rowspace(&self) -> Vec<QMatrix>
+method   symplex::matrix::ExactMatrix<Rational>::rref(&self) -> (QMatrix, Vec<usize>)
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::scale(&self, k: &T) -> Self
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::set(&mut self, i: usize, j: usize, value: T)
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::shape(&self) -> (usize, usize)
-method   symplex::matrix::ExactMatrix<BigInt>::smith_normal_form(&self) -> ZMatrix
-method   symplex::matrix::ExactMatrix<BigInt>::smith_normal_form_with_transforms(&self) -> SmithNormalForm<ZMatrix>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::solve(&self, b: &QMatrix) -> Result<QMatrix, SymplexError>
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::smith_normal_form(&self) -> ZMatrix
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::smith_normal_form_with_transforms(&self) -> SmithNormalForm<ZMatrix>
+method   symplex::matrix::ExactMatrix<Rational>::solve(&self, b: &QMatrix) -> Result<QMatrix, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::sub(&self, other: &Self) -> Result<Self, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::submatrix(&self, rows: Range<usize>, cols: Range<usize>) -> Result<Self, SymplexError>
-method   symplex::matrix::ExactMatrix<BigInt>::to_matrix(&self, ctx: &Context) -> Matrix
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::to_matrix(&self, ctx: &Context) -> Matrix
-method   symplex::matrix::ExactMatrix<BigInt>::to_qmatrix(&self) -> QMatrix
+method   symplex::matrix::ExactMatrix<Rational>::to_matrix(&self, ctx: &Context) -> Matrix
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::to_matrix(&self, ctx: &Context) -> Matrix
+method   symplex::matrix::ExactMatrix<symplex::num::Integer>::to_qmatrix(&self) -> QMatrix
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::to_rows(&self) -> Vec<Vec<T>>
-method   symplex::matrix::ExactMatrix<num_rational::Ratio<BigInt>>::to_zmatrix(&self) -> Option<ZMatrix>
+method   symplex::matrix::ExactMatrix<Rational>::to_zmatrix(&self) -> Option<ZMatrix>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::trace(&self) -> Result<T, SymplexError>
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::transpose(&self) -> Self
 method   <T: ExactScalar> symplex::matrix::ExactMatrix<T>::try_col(&self, j: usize) -> Option<Vec<T>>
@@ -2830,8 +2791,8 @@ impl     <T: Clone + ExactScalar> Clone for symplex::matrix::ExactMatrix<T>
 impl     <T: ExactScalar> Debug for symplex::matrix::ExactMatrix<T>
 impl     <T: ExactScalar> Display for symplex::matrix::ExactMatrix<T>
 impl     <T: Eq + ExactScalar> Eq for symplex::matrix::ExactMatrix<T>
-impl     From<&ExactMatrix<BigInt>> for symplex::matrix::QMatrix
-impl     From<ExactMatrix<BigInt>> for symplex::matrix::QMatrix
+impl     From<&ExactMatrix<symplex::num::Integer>> for symplex::matrix::QMatrix
+impl     From<ExactMatrix<symplex::num::Integer>> for symplex::matrix::QMatrix
 impl     <T: Hash + ExactScalar> Hash for symplex::matrix::ExactMatrix<T>
 impl     <T: ExactScalar> Index<(usize, usize)> for symplex::matrix::ExactMatrix<T> { type Output = T }
 impl     <T: ExactScalar> IndexMut<(usize, usize)> for symplex::matrix::ExactMatrix<T>
@@ -2854,11 +2815,9 @@ impl     TryFrom<&Matrix> for symplex::matrix::QMatrix { type Error = SymplexErr
 impl     TryFrom<&Matrix> for symplex::matrix::ZMatrix { type Error = SymplexError }
 impl     <T> Unpin for symplex::matrix::ExactMatrix<T> where Vec<T>: Unpin
 impl     <T> UnwindSafe for symplex::matrix::ExactMatrix<T> where Vec<T>: UnwindSafe
-trait    symplex::matrix::ExactScalar: symplex::domains::exact_matrix::sealed::Sealed + Ring + IntegralCoeff + Ord + Hash + Display + Signed  [sealed]
+trait    symplex::matrix::ExactScalar: symplex::domains::exact_matrix::sealed::Sealed + Ring + IntegralCoeff + Ord + Hash + Display  [sealed]
 method   symplex::matrix::ExactScalar::matmul(a: &ExactMatrix<Self>, b: &ExactMatrix<Self>) -> ExactMatrix<Self>  [provided] #[doc(hidden)]
 method   symplex::matrix::ExactScalar::matrix_name() -> &'static str  [required]
-impl     ExactScalar for BigInt
-const    symplex::matrix::LLL_DEFAULT_DELTA: Rational64
 use      symplex::matrix::MathBackend = symplex::codegen::MathBackend
 struct   symplex::matrix::Matrix  [private fields]
 method   symplex::matrix::Matrix::__from_literal<const R: usize, const C: usize>(rows: [[Ex; C]; R]) -> Matrix  #[doc(hidden)]
@@ -2895,11 +2854,11 @@ method   symplex::matrix::Matrix::eval_f64(&self) -> Result<Vec<Vec<f64>>, Sympl
 method   symplex::matrix::Matrix::exp_series(&self, order: usize) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::expand(&self) -> Matrix
 method   symplex::matrix::Matrix::extract(&self, rows: &[usize], cols: &[usize]) -> Result<Matrix, SymplexError>
-method   symplex::matrix::Matrix::from_bigint(ctx: &Context, rows: &[Vec<BigInt>]) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::from_f64_rows(ctx: &Context, rows: &[Vec<f64>]) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::from_fn(n: usize, m: usize, f: impl FnMut(usize, usize) -> Ex) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::from_i64(ctx: &Context, rows: &[&[i64]]) -> Result<Matrix, SymplexError>
-method   symplex::matrix::Matrix::from_ratio(ctx: &Context, rows: &[Vec<Q>]) -> Result<Matrix, SymplexError>
+method   symplex::matrix::Matrix::from_integer_rows(ctx: &Context, rows: &[Vec<symplex::num::Integer>]) -> Result<Matrix, SymplexError>
+method   symplex::matrix::Matrix::from_rational_rows(ctx: &Context, rows: &[Vec<Q>]) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::get(&self, i: usize, j: usize) -> &Ex
 method   symplex::matrix::Matrix::get_mut(&mut self, i: usize, j: usize) -> &mut Ex
 method   symplex::matrix::Matrix::hadamard(&self, other: &Matrix) -> Result<Matrix, SymplexError>
@@ -2934,7 +2893,7 @@ method   symplex::matrix::Matrix::jordan_form(&self) -> Result<JordanForm<Matrix
 method   symplex::matrix::Matrix::kronecker(&self, other: &Matrix) -> Matrix
 method   symplex::matrix::Matrix::ldl(&self) -> Result<Ldl<Matrix>, SymplexError>
 method   symplex::matrix::Matrix::left_nullspace(&self) -> Vec<Matrix>
-method   symplex::matrix::Matrix::lll(&self, delta: Rational64) -> Result<Matrix, SymplexError>
+method   symplex::matrix::Matrix::lll(&self, delta: &Rational) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::lll_default(&self) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::lu(&self) -> Result<Lu<Matrix>, SymplexError>
 method   symplex::matrix::Matrix::map(&self, f: impl FnMut(&Ex) -> Ex) -> Matrix
@@ -2985,7 +2944,7 @@ method   symplex::matrix::Matrix::sub(&self, other: &Matrix) -> Result<Matrix, S
 method   symplex::matrix::Matrix::submatrix(&self, rows: Range<usize>, cols: Range<usize>) -> Result<Matrix, SymplexError>
 method   symplex::matrix::Matrix::subs(&self, old: &Ex, new: &Ex) -> Matrix
 method   symplex::matrix::Matrix::subs_map(&self, replacements: &[(&Ex, &Ex)]) -> Matrix
-method   symplex::matrix::Matrix::to_bigint_rows(&self) -> Option<Vec<Vec<BigInt>>>
+method   symplex::matrix::Matrix::to_integer_rows(&self) -> Option<Vec<Vec<symplex::num::Integer>>>
 method   symplex::matrix::Matrix::to_latex(&self) -> String
 method   symplex::matrix::Matrix::to_rational_rows(&self) -> Option<Vec<Vec<Q>>>
 method   symplex::matrix::Matrix::to_rust_fn(&self, name: &str, params: &[&str]) -> Result<String, SymplexError>
@@ -3044,7 +3003,7 @@ impl     !UnwindSafe for symplex::matrix::Matrix
 impls    symplex::matrix::Matrix: Clone + Debug + Display + Eq + PartialEq + Send + Sync + Unpin
 use      symplex::matrix::Precision = symplex::codegen::Precision
 type     symplex::matrix::QMatrix = ExactMatrix<Q>
-type     symplex::matrix::ZMatrix = ExactMatrix<BigInt>
+type     symplex::matrix::ZMatrix = ExactMatrix<symplex::num::Integer>
 fn       symplex::matrix::cross(a: &Matrix, b: &Matrix) -> Result<Matrix, SymplexError>
 fn       symplex::matrix::dot(a: &Matrix, b: &Matrix) -> Result<Ex, SymplexError>
 fn       symplex::matrix::jacobian(funcs: &[&Ex], vars: &[&Ex]) -> Result<Matrix, SymplexError>
@@ -3105,31 +3064,31 @@ variant  symplex::multipoly::MonomialOrder::Lex
 impls    symplex::multipoly::MonomialOrder: Clone + Copy + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::multipoly::MultiPoly<O: MonomialOrd = GrevLex>  [private fields]
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::add(&self, other: &MultiPoly<O>) -> MultiPoly<O>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::affine_form(&self) -> Option<(Vec<num_rational::Ratio<BigInt>>, num_rational::Ratio<BigInt>)>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::as_constant(&self) -> Option<num_rational::Ratio<BigInt>>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::clear_denominators(&self) -> (BigInt, Self)
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::coeff(&self, exp: &[u32]) -> Option<&num_rational::Ratio<BigInt>>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::constant(num_vars: usize, c: num_rational::Ratio<BigInt>) -> Self
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::affine_form(&self) -> Option<(Vec<Rational>, Rational)>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::as_constant(&self) -> Option<Rational>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::clear_denominators(&self) -> (symplex::num::Integer, Self)
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::coeff(&self, exp: &[u32]) -> Option<&Rational>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::constant(num_vars: usize, c: Rational) -> Self
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::convert_order<B: MonomialOrd>(&self) -> MultiPoly<B>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::degree_in(&self, var_index: usize) -> u32
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::div_exact(&self, divisor: &MultiPoly<O>) -> Option<MultiPoly<O>>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::eval(&self, values: &[num_rational::Ratio<BigInt>]) -> Result<num_rational::Ratio<BigInt>, SymplexError>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::eval_var(&self, var_index: usize, value: &num_rational::Ratio<BigInt>) -> MultiPoly<O>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::eval(&self, values: &[Rational]) -> Result<Rational, SymplexError>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::eval_var(&self, var_index: usize, value: &Rational) -> MultiPoly<O>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::from_int(num_vars: usize, n: i64) -> Self
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::from_terms(num_vars: usize, terms: Vec<(Vec<u32>, num_rational::Ratio<BigInt>)>) -> Option<Self>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::from_terms(num_vars: usize, terms: Vec<(Vec<u32>, Rational)>) -> Option<Self>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::gcd(a: &Self, b: &Self) -> Self
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::integer_content(&self) -> BigInt
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::integer_content(&self) -> symplex::num::Integer
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::is_zero(&self) -> bool
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::lcm(a: &Self, b: &Self) -> Self
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::leading_coeff(&self) -> Option<&num_rational::Ratio<BigInt>>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::leading_coeff(&self) -> Option<&Rational>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::leading_monomial(&self) -> Option<&[u32]>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::leading_term(&self) -> Option<(&[u32], &num_rational::Ratio<BigInt>)>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::map_coeffs(&self, f: impl FnMut(&num_rational::Ratio<BigInt>) -> num_rational::Ratio<BigInt>) -> Self
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::leading_term(&self) -> Option<(&[u32], &Rational)>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::map_coeffs(&self, f: impl FnMut(&Rational) -> Rational) -> Self
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::monic(&self) -> Self
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::monomial(c: num_rational::Ratio<BigInt>, exponents: symplex::multipoly::Exponent) -> Self
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::monomial(c: Rational, exponents: symplex::multipoly::Exponent) -> Self
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::monomial_content(&self) -> Vec<u32>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::mul(&self, other: &MultiPoly<O>) -> MultiPoly<O>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::mul_monomial(&self, coeff: &num_rational::Ratio<BigInt>, exp: &[u32]) -> Self
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::mul_monomial(&self, coeff: &Rational, exp: &[u32]) -> Self
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::neg(&self) -> MultiPoly<O>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::num_terms(&self) -> usize
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::num_vars(&self) -> usize
@@ -3137,20 +3096,20 @@ method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::partial_derivative(&
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::pow(&self, n: u32) -> MultiPoly<O>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::primitive_part_q(&self) -> Self
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::reduce(&self, divisors: &[&MultiPoly<O>]) -> MultiPoly<O>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::scale(&self, c: &num_rational::Ratio<BigInt>) -> MultiPoly<O>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::scale(&self, c: &Rational) -> MultiPoly<O>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::sub(&self, other: &MultiPoly<O>) -> MultiPoly<O>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::substitute(&self, var_index: usize, value: &num_rational::Ratio<BigInt>) -> MultiPoly<O>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::terms(&self) -> impl DoubleEndedIterator<Item = (&[u32], &num_rational::Ratio<BigInt>)> + ExactSizeIterator
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::substitute(&self, var_index: usize, value: &Rational) -> MultiPoly<O>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::terms(&self) -> impl DoubleEndedIterator<Item = (&[u32], &Rational)> + ExactSizeIterator
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::to_ex(&self, ctx: &Context, gens: &[&Ex]) -> Result<Ex, SymplexError>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::total_degree(&self) -> Option<u32>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_add(&self, other: &MultiPoly<O>) -> Option<MultiPoly<O>>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_gcd(a: &Self, b: &Self) -> Option<Self>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_lcm(a: &Self, b: &Self) -> Option<Self>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_mul(&self, other: &MultiPoly<O>) -> Option<MultiPoly<O>>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_mul_monomial(&self, coeff: &num_rational::Ratio<BigInt>, exp: &[u32]) -> Option<Self>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_mul_monomial(&self, coeff: &Rational, exp: &[u32]) -> Option<Self>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_pow(&self, n: u32) -> Option<MultiPoly<O>>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_sub(&self, other: &MultiPoly<O>) -> Option<MultiPoly<O>>
-method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_substitute(&self, var_index: usize, value: &num_rational::Ratio<BigInt>) -> Option<MultiPoly<O>>
+method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_substitute(&self, var_index: usize, value: &Rational) -> Option<MultiPoly<O>>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::try_var(num_vars: usize, var_index: usize) -> Option<Self>
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::var(num_vars: usize, var_index: usize) -> Self
 method   <O: MonomialOrd> symplex::multipoly::MultiPoly<O>::variables_present(&self) -> Vec<usize>
@@ -3170,15 +3129,15 @@ impl     <O: MonomialOrd> Mul<i64> for symplex::multipoly::MultiPoly<O> { type O
 impl     <O: MonomialOrd> Neg for &symplex::multipoly::MultiPoly<O> { type Output = MultiPoly<O> }
 impl     <O: MonomialOrd> Neg for symplex::multipoly::MultiPoly<O> { type Output = MultiPoly<O> }
 impl     <O: MonomialOrd> PartialEq for symplex::multipoly::MultiPoly<O>
-impl     <O> RefUnwindSafe for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, num_rational::Ratio<BigInt>>: RefUnwindSafe
-impl     <O> Send for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, num_rational::Ratio<BigInt>>: Send
+impl     <O> RefUnwindSafe for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, Rational>: RefUnwindSafe
+impl     <O> Send for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, Rational>: Send
 impl     <O: MonomialOrd> Sub for &symplex::multipoly::MultiPoly<O> { type Output = MultiPoly<O> }
 impl     <O: MonomialOrd> Sub for symplex::multipoly::MultiPoly<O> { type Output = MultiPoly<O> }
 impl     <O: MonomialOrd> Sub<i64> for &symplex::multipoly::MultiPoly<O> { type Output = MultiPoly<O> }
 impl     <O: MonomialOrd> Sub<i64> for symplex::multipoly::MultiPoly<O> { type Output = MultiPoly<O> }
-impl     <O> Sync for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, num_rational::Ratio<BigInt>>: Sync
-impl     <O> Unpin for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, num_rational::Ratio<BigInt>>: Unpin
-impl     <O> UnwindSafe for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, num_rational::Ratio<BigInt>>: UnwindSafe
+impl     <O> Sync for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, Rational>: Sync
+impl     <O> Unpin for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, Rational>: Unpin
+impl     <O> UnwindSafe for symplex::multipoly::MultiPoly<O> where BTreeMap<Monomial<O>, Rational>: UnwindSafe
 fn       symplex::multipoly::monomial_coprime(a: &[u32], b: &[u32]) -> bool
 fn       symplex::multipoly::monomial_div(a: &[u32], b: &[u32]) -> Option<Vec<u32>>
 fn       symplex::multipoly::monomial_divides(a: &[u32], b: &[u32]) -> bool
@@ -3193,194 +3152,213 @@ fn       symplex::normalforms::hermite_normal_form(m: &Matrix) -> Result<Matrix,
 fn       symplex::normalforms::hermite_normal_form_with_transform(m: &Matrix) -> Result<HermiteNormalForm<Matrix>, SymplexError>
 fn       symplex::normalforms::integer_nullspace(m: &Matrix) -> Result<Vec<Matrix>, SymplexError>
 fn       symplex::normalforms::is_unimodular(m: &Matrix) -> Result<bool, SymplexError>
-fn       symplex::normalforms::lattice_determinant(m: &Matrix) -> Result<BigInt, SymplexError>
-fn       symplex::normalforms::lll(m: &Matrix, delta: Rational64) -> Result<Matrix, SymplexError>
-fn       symplex::normalforms::lll_with_transform(m: &Matrix, delta: Rational64) -> Result<LllReduction<Matrix>, SymplexError>
+fn       symplex::normalforms::lattice_determinant(m: &Matrix) -> Result<symplex::num::Integer, SymplexError>
+fn       symplex::normalforms::lll(m: &Matrix, delta: &Rational) -> Result<Matrix, SymplexError>
+fn       symplex::normalforms::lll_with_transform(m: &Matrix, delta: &Rational) -> Result<LllReduction<Matrix>, SymplexError>
 fn       symplex::normalforms::smith_normal_form(m: &Matrix) -> Result<Matrix, SymplexError>
 fn       symplex::normalforms::smith_normal_form_with_transforms(m: &Matrix) -> Result<SmithNormalForm<Matrix>, SymplexError>
 mod      symplex::ntheory
 use      symplex::ntheory::PartitionIter = symplex::combinatorics::PartitionIter
 struct   symplex::ntheory::PeriodicContinuedFraction
-field    symplex::ntheory::PeriodicContinuedFraction::period: Vec<BigInt>
-field    symplex::ntheory::PeriodicContinuedFraction::pre_period: Vec<BigInt>
+field    symplex::ntheory::PeriodicContinuedFraction::period: Vec<symplex::num::Integer>
+field    symplex::ntheory::PeriodicContinuedFraction::pre_period: Vec<symplex::num::Integer>
 impls    symplex::ntheory::PeriodicContinuedFraction: Clone + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::ntheory::QuadraticSurd
-field    symplex::ntheory::QuadraticSurd::d: BigInt
-field    symplex::ntheory::QuadraticSurd::p: BigInt
-field    symplex::ntheory::QuadraticSurd::q: BigInt
+field    symplex::ntheory::QuadraticSurd::d: symplex::num::Integer
+field    symplex::ntheory::QuadraticSurd::p: symplex::num::Integer
+field    symplex::ntheory::QuadraticSurd::q: symplex::num::Integer
 impls    symplex::ntheory::QuadraticSurd: Clone + Debug + Eq + Hash + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 use      symplex::ntheory::bell = symplex::combinatorics::bell
-fn       symplex::ntheory::bernoulli(n: impl Into<BigInt>) -> Option<Q>
+fn       symplex::ntheory::bernoulli(n: impl Into<symplex::num::Integer>) -> Option<Q>
 use      symplex::ntheory::binomial = symplex::combinatorics::binomial
-fn       symplex::ntheory::binomial_coefficients(n: u32) -> Vec<((u32, u32), BigInt)>
-fn       symplex::ntheory::binomial_coefficients_list(n: u32) -> Vec<BigInt>
-fn       symplex::ntheory::carmichael_lambda(n: impl Into<BigInt>) -> BigInt
+fn       symplex::ntheory::binomial_coefficients(n: u32) -> Vec<((u32, u32), symplex::num::Integer)>
+fn       symplex::ntheory::binomial_coefficients_list(n: u32) -> Vec<symplex::num::Integer>
+fn       symplex::ntheory::carmichael_lambda(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
 use      symplex::ntheory::catalan = symplex::combinatorics::catalan
-fn       symplex::ntheory::continued_fraction(r: &Q) -> Vec<BigInt>
-fn       symplex::ntheory::continued_fraction_convergents(terms: &[BigInt]) -> Vec<Q>
-fn       symplex::ntheory::continued_fraction_periodic(d: impl Into<BigInt>) -> Option<PeriodicContinuedFraction>
-fn       symplex::ntheory::continued_fraction_reduce(terms: &[BigInt]) -> Option<Q>
-fn       symplex::ntheory::continued_fraction_reduce_periodic(pre: &[BigInt], period: &[BigInt]) -> Option<QuadraticSurd>
-fn       symplex::ntheory::continued_fraction_reduce_periodic_ex(ctx: &Context, pre: &[BigInt], period: &[BigInt]) -> Option<Ex>
-fn       symplex::ntheory::crt(remainders: &[BigInt], moduli: &[BigInt]) -> Option<BigInt>
+fn       symplex::ntheory::continued_fraction(r: &Q) -> Vec<symplex::num::Integer>
+fn       symplex::ntheory::continued_fraction_convergents(terms: &[symplex::num::Integer]) -> Vec<Q>
+fn       symplex::ntheory::continued_fraction_periodic(d: impl Into<symplex::num::Integer>) -> Option<PeriodicContinuedFraction>
+fn       symplex::ntheory::continued_fraction_reduce(terms: &[symplex::num::Integer]) -> Option<Q>
+fn       symplex::ntheory::continued_fraction_reduce_periodic(pre: &[symplex::num::Integer], period: &[symplex::num::Integer]) -> Option<QuadraticSurd>
+fn       symplex::ntheory::continued_fraction_reduce_periodic_ex(ctx: &Context, pre: &[symplex::num::Integer], period: &[symplex::num::Integer]) -> Option<Ex>
+fn       symplex::ntheory::crt(remainders: &[symplex::num::Integer], moduli: &[symplex::num::Integer]) -> Option<symplex::num::Integer>
 fn       symplex::ntheory::crt_i64(remainders: &[i64], moduli: &[i64]) -> Option<i64>
 use      symplex::ntheory::derangements = symplex::combinatorics::derangements
-fn       symplex::ntheory::digits(n: impl Into<BigInt>, base: u32) -> Result<Vec<u32>, SymplexError>
-fn       symplex::ntheory::discrete_log(a: impl Into<BigInt>, b: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::divisor_count(n: impl Into<BigInt>) -> usize
-fn       symplex::ntheory::divisor_sigma(n: impl Into<BigInt>, k: u32) -> BigInt
-fn       symplex::ntheory::divisor_sum(n: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::divisors(n: impl Into<BigInt>) -> Vec<BigInt>
-fn       symplex::ntheory::egyptian_fraction(r: &Q) -> Option<Vec<BigInt>>
-fn       symplex::ntheory::euler_number(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::factorint(n: impl Into<BigInt>) -> Vec<(BigInt, u32)>
-fn       symplex::ntheory::factorint_bounded(n: &BigInt, max_bits: u64) -> (Vec<(BigInt, u32)>, BigInt)
-fn       symplex::ntheory::fibonacci(n: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::gcd(a: impl Into<BigInt>, b: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::gcd_many(values: &[BigInt]) -> BigInt
-fn       symplex::ntheory::gcdex(a: impl Into<BigInt>, b: impl Into<BigInt>) -> num_integer::ExtendedGcd<BigInt>
-fn       symplex::ntheory::harmonic(n: impl Into<BigInt>) -> Option<Q>
-fn       symplex::ntheory::igcd<I: Into<BigInt> + Clone>(values: &[I]) -> BigInt
-fn       symplex::ntheory::ilcm<I: Into<BigInt> + Clone>(values: &[I]) -> BigInt
-fn       symplex::ntheory::iroot(n: impl Into<BigInt>, k: u32) -> Option<BigInt>
-fn       symplex::ntheory::is_abundant(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_amicable(a: impl Into<BigInt>, b: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_carmichael(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_coprime(a: impl Into<BigInt>, b: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_deficient(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_mersenne_prime(p: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_nthpow_residue(a: impl Into<BigInt>, n: impl Into<BigInt>, m: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_palindromic(n: impl Into<BigInt>, base: u32) -> bool
-fn       symplex::ntheory::is_perfect(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_perfect_power(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_primitive_root(g: impl Into<BigInt>, n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_probable_prime(n: impl Into<BigInt>, rounds: u32) -> bool
-fn       symplex::ntheory::is_quad_residue(a: impl Into<BigInt>, n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::is_square(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::isprime(n: impl Into<BigInt>) -> bool
-fn       symplex::ntheory::isqrt(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::jacobi_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Result<i8, SymplexError>
-fn       symplex::ntheory::kronecker_symbol(a: impl Into<BigInt>, n: impl Into<BigInt>) -> i8
-fn       symplex::ntheory::lcm(a: impl Into<BigInt>, b: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::lcm_many(values: &[BigInt]) -> BigInt
-fn       symplex::ntheory::legendre_symbol(a: impl Into<BigInt>, p: impl Into<BigInt>) -> Result<i8, SymplexError>
-fn       symplex::ntheory::lucas(n: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::mobius(n: impl Into<BigInt>) -> i8
-fn       symplex::ntheory::mod_inverse(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::mod_pow(base: impl Into<BigInt>, exp: impl Into<BigInt>, modulus: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::multiplicative_order(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::multiplicity(p: impl Into<BigInt>, n: impl Into<BigInt>) -> u32
-fn       symplex::ntheory::n_order(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::nextprime(n: impl Into<BigInt>) -> BigInt
+fn       symplex::ntheory::digits(n: impl Into<symplex::num::Integer>, base: u32) -> Result<Vec<u32>, SymplexError>
+fn       symplex::ntheory::discrete_log(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::divisor_count(n: impl Into<symplex::num::Integer>) -> usize
+fn       symplex::ntheory::divisor_sigma(n: impl Into<symplex::num::Integer>, k: u32) -> symplex::num::Integer
+fn       symplex::ntheory::divisor_sum(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::divisors(n: impl Into<symplex::num::Integer>) -> Vec<symplex::num::Integer>
+fn       symplex::ntheory::egyptian_fraction(r: &Q) -> Option<Vec<symplex::num::Integer>>
+fn       symplex::ntheory::euler_number(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::factorint(n: impl Into<symplex::num::Integer>) -> Vec<(symplex::num::Integer, u32)>
+fn       symplex::ntheory::factorint_bounded(n: &symplex::num::Integer, max_bits: u64) -> (Vec<(symplex::num::Integer, u32)>, symplex::num::Integer)
+fn       symplex::ntheory::fibonacci(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::gcd(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::gcd_many(values: &[symplex::num::Integer]) -> symplex::num::Integer
+fn       symplex::ntheory::gcdex(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>) -> symplex::num::ExtendedGcd<symplex::num::Integer>
+fn       symplex::ntheory::harmonic(n: impl Into<symplex::num::Integer>) -> Option<Q>
+fn       symplex::ntheory::igcd<I: Into<symplex::num::Integer> + Clone>(values: &[I]) -> symplex::num::Integer
+fn       symplex::ntheory::ilcm<I: Into<symplex::num::Integer> + Clone>(values: &[I]) -> symplex::num::Integer
+fn       symplex::ntheory::iroot(n: impl Into<symplex::num::Integer>, k: u32) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::is_abundant(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_amicable(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_carmichael(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_coprime(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_deficient(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_mersenne_prime(p: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_nthpow_residue(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>, m: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_palindromic(n: impl Into<symplex::num::Integer>, base: u32) -> bool
+fn       symplex::ntheory::is_perfect(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_perfect_power(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_primitive_root(g: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_probable_prime(n: impl Into<symplex::num::Integer>, rounds: u32) -> bool
+fn       symplex::ntheory::is_quad_residue(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::is_square(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::isprime(n: impl Into<symplex::num::Integer>) -> bool
+fn       symplex::ntheory::isqrt(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::jacobi_symbol(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Result<i8, SymplexError>
+fn       symplex::ntheory::kronecker_symbol(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> i8
+fn       symplex::ntheory::lcm(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::lcm_many(values: &[symplex::num::Integer]) -> symplex::num::Integer
+fn       symplex::ntheory::legendre_symbol(a: impl Into<symplex::num::Integer>, p: impl Into<symplex::num::Integer>) -> Result<i8, SymplexError>
+fn       symplex::ntheory::lucas(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::mobius(n: impl Into<symplex::num::Integer>) -> i8
+fn       symplex::ntheory::mod_inverse(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::mod_pow(base: impl Into<symplex::num::Integer>, exp: impl Into<symplex::num::Integer>, modulus: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::multiplicative_order(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::multiplicity(p: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> u32
+fn       symplex::ntheory::n_order(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::nextprime(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
 use      symplex::ntheory::npartitions = symplex::combinatorics::npartitions
-fn       symplex::ntheory::nthroot_mod(a: impl Into<BigInt>, n: impl Into<BigInt>, m: impl Into<BigInt>, all_roots: bool) -> Option<Vec<BigInt>>
+fn       symplex::ntheory::nthroot_mod(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>, m: impl Into<symplex::num::Integer>, all_roots: bool) -> Option<Vec<symplex::num::Integer>>
 use      symplex::ntheory::partitions = symplex::combinatorics::partitions
-fn       symplex::ntheory::perfect_power(n: impl Into<BigInt>) -> Option<(BigInt, u32)>
-fn       symplex::ntheory::polynomial_congruence(coeffs: &[BigInt], m: impl Into<BigInt>) -> Vec<BigInt>
-fn       symplex::ntheory::prevprime(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::prime(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::primenu(n: impl Into<BigInt>) -> u32
-fn       symplex::ntheory::primeomega(n: impl Into<BigInt>) -> u32
-fn       symplex::ntheory::primepi(n: impl Into<BigInt>) -> Option<u64>
-fn       symplex::ntheory::primerange(a: impl Into<BigInt>, b: impl Into<BigInt>) -> Vec<BigInt>
+fn       symplex::ntheory::perfect_power(n: impl Into<symplex::num::Integer>) -> Option<(symplex::num::Integer, u32)>
+fn       symplex::ntheory::polynomial_congruence(coeffs: &[symplex::num::Integer], m: impl Into<symplex::num::Integer>) -> Vec<symplex::num::Integer>
+fn       symplex::ntheory::prevprime(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::prime(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::primenu(n: impl Into<symplex::num::Integer>) -> u32
+fn       symplex::ntheory::primeomega(n: impl Into<symplex::num::Integer>) -> u32
+fn       symplex::ntheory::primepi(n: impl Into<symplex::num::Integer>) -> Option<u64>
+fn       symplex::ntheory::primerange(a: impl Into<symplex::num::Integer>, b: impl Into<symplex::num::Integer>) -> Vec<symplex::num::Integer>
 fn       symplex::ntheory::primes_up_to(limit: i64) -> Vec<i64>
-fn       symplex::ntheory::primitive_root(n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::primorial(n: u64) -> BigInt
-fn       symplex::ntheory::primorial_up_to(n: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::quadratic_residues(n: impl Into<BigInt>) -> Vec<BigInt>
-fn       symplex::ntheory::rational_lcm_of_denominators(values: &[Q]) -> BigInt
-fn       symplex::ntheory::sqrt_mod(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Option<BigInt>
-fn       symplex::ntheory::sqrt_mod_all(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Vec<BigInt>
-fn       symplex::ntheory::totient(n: impl Into<BigInt>) -> BigInt
-fn       symplex::ntheory::try_binomial_coefficients_list(n: u32) -> Result<Vec<BigInt>, SymplexError>
-fn       symplex::ntheory::try_fibonacci(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
-fn       symplex::ntheory::try_lucas(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
-fn       symplex::ntheory::try_polynomial_congruence(coeffs: &[BigInt], m: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
+fn       symplex::ntheory::primitive_root(n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::primorial(n: u64) -> symplex::num::Integer
+fn       symplex::ntheory::primorial_up_to(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::quadratic_residues(n: impl Into<symplex::num::Integer>) -> Vec<symplex::num::Integer>
+fn       symplex::ntheory::rational_lcm_of_denominators(values: &[Q]) -> symplex::num::Integer
+fn       symplex::ntheory::sqrt_mod(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Option<symplex::num::Integer>
+fn       symplex::ntheory::sqrt_mod_all(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Vec<symplex::num::Integer>
+fn       symplex::ntheory::totient(n: impl Into<symplex::num::Integer>) -> symplex::num::Integer
+fn       symplex::ntheory::try_binomial_coefficients_list(n: u32) -> Result<Vec<symplex::num::Integer>, SymplexError>
+fn       symplex::ntheory::try_fibonacci(n: impl Into<symplex::num::Integer>) -> Result<symplex::num::Integer, SymplexError>
+fn       symplex::ntheory::try_lucas(n: impl Into<symplex::num::Integer>) -> Result<symplex::num::Integer, SymplexError>
+fn       symplex::ntheory::try_polynomial_congruence(coeffs: &[symplex::num::Integer], m: impl Into<symplex::num::Integer>) -> Result<Vec<symplex::num::Integer>, SymplexError>
 fn       symplex::ntheory::try_primes_up_to(limit: i64) -> Result<Vec<i64>, SymplexError>
-fn       symplex::ntheory::try_primorial(n: u64) -> Result<BigInt, SymplexError>
-fn       symplex::ntheory::try_primorial_up_to(n: impl Into<BigInt>) -> Result<BigInt, SymplexError>
-fn       symplex::ntheory::try_quadratic_residues(n: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
-fn       symplex::ntheory::try_sqrt_mod_all(a: impl Into<BigInt>, n: impl Into<BigInt>) -> Result<Vec<BigInt>, SymplexError>
+fn       symplex::ntheory::try_primorial(n: u64) -> Result<symplex::num::Integer, SymplexError>
+fn       symplex::ntheory::try_primorial_up_to(n: impl Into<symplex::num::Integer>) -> Result<symplex::num::Integer, SymplexError>
+fn       symplex::ntheory::try_quadratic_residues(n: impl Into<symplex::num::Integer>) -> Result<Vec<symplex::num::Integer>, SymplexError>
+fn       symplex::ntheory::try_sqrt_mod_all(a: impl Into<symplex::num::Integer>, n: impl Into<symplex::num::Integer>) -> Result<Vec<symplex::num::Integer>, SymplexError>
 mod      symplex::num
 struct   symplex::num::Complex64
 field    symplex::num::Complex64::im: f64
 field    symplex::num::Complex64::re: f64
-const    symplex::num::Complex64::I: symplex::num::Complex64
+const    symplex::num::Complex64::I: Complex64
+method   symplex::num::Complex64::acos(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::acosh(self) -> Complex64  #[must_use]
 method   symplex::num::Complex64::arg(self) -> f64  #[must_use]
-method   symplex::num::Complex64::conj(self) -> symplex::num::Complex64  #[must_use]
+method   symplex::num::Complex64::asin(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::asinh(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::atan(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::atanh(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::conj(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::cos(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::cosh(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::exp(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::from_polar(r: f64, theta: f64) -> Complex64  #[must_use]
 method   symplex::num::Complex64::is_finite(self) -> bool  #[must_use]
 method   symplex::num::Complex64::is_nan(self) -> bool  #[must_use]
-method   symplex::num::Complex64::new(re: f64, im: f64) -> symplex::num::Complex64  [const] #[must_use]
+method   symplex::num::Complex64::ln(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::new(re: f64, im: f64) -> Complex64  [const] #[must_use]
 method   symplex::num::Complex64::norm(self) -> f64  #[must_use]
 method   symplex::num::Complex64::norm_sqr(self) -> f64  #[must_use]
-impl     Add for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Add<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
-impl     Add<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Add<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Add<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+method   symplex::num::Complex64::powc(self, exp: Complex64) -> Complex64  #[must_use]
+method   symplex::num::Complex64::powf(self, exp: f64) -> Complex64  #[must_use]
+method   symplex::num::Complex64::powi(self, exp: i32) -> Complex64  #[must_use]
+method   symplex::num::Complex64::sin(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::sinh(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::sqrt(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::tan(self) -> Complex64  #[must_use]
+method   symplex::num::Complex64::tanh(self) -> Complex64  #[must_use]
+impl     Add for symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<&Complex64> for &f64 { type Output = Complex64 }
+impl     Add<&Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<&Complex64> for f64 { type Output = Complex64 }
+impl     Add<&Complex64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<&f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<&f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<Complex64> for &f64 { type Output = Complex64 }
+impl     Add<Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<Complex64> for f64 { type Output = Complex64 }
+impl     Add<f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Add<f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     AddAssign<&Complex64> for symplex::num::Complex64
 impl     AddAssign<&f64> for symplex::num::Complex64
-impl     AddAssign<&symplex::num::Complex64> for symplex::num::Complex64
 impl     AddAssign<f64> for symplex::num::Complex64
 impl     <'de> Deserialize<'de> for symplex::num::Complex64
-impl     Div for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Div<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
-impl     Div<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Div<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Div<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Div for symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<&Complex64> for &f64 { type Output = Complex64 }
+impl     Div<&Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<&Complex64> for f64 { type Output = Complex64 }
+impl     Div<&Complex64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<&f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<&f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<Complex64> for &f64 { type Output = Complex64 }
+impl     Div<Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<Complex64> for f64 { type Output = Complex64 }
+impl     Div<f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Div<f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     DivAssign<&Complex64> for symplex::num::Complex64
 impl     DivAssign<&f64> for symplex::num::Complex64
-impl     DivAssign<&symplex::num::Complex64> for symplex::num::Complex64
 impl     DivAssign<f64> for symplex::num::Complex64
 impl     From<(f64, f64)> for symplex::num::Complex64
+impl     From<Complex64> for (f64, f64)
 impl     From<f64> for symplex::num::Complex64
-impl     From<symplex::num::Complex64> for (f64, f64)
-impl     Mul for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Mul<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
-impl     Mul<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Mul<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Mul<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Mul for symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<&Complex64> for &f64 { type Output = Complex64 }
+impl     Mul<&Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<&Complex64> for f64 { type Output = Complex64 }
+impl     Mul<&Complex64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<&f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<&f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<Complex64> for &f64 { type Output = Complex64 }
+impl     Mul<Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<Complex64> for f64 { type Output = Complex64 }
+impl     Mul<f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Mul<f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     MulAssign<&Complex64> for symplex::num::Complex64
 impl     MulAssign<&f64> for symplex::num::Complex64
-impl     MulAssign<&symplex::num::Complex64> for symplex::num::Complex64
 impl     MulAssign<f64> for symplex::num::Complex64
-impl     Neg for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Neg for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     <'a> Product<&'a symplex::num::Complex64> for symplex::num::Complex64
-impl     Sub for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<&f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<&f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<&symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Sub<&symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<&symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
-impl     Sub<&symplex::num::Complex64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<f64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<f64> for symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<symplex::num::Complex64> for &f64 { type Output = symplex::num::Complex64 }
-impl     Sub<symplex::num::Complex64> for &symplex::num::Complex64 { type Output = symplex::num::Complex64 }
-impl     Sub<symplex::num::Complex64> for f64 { type Output = symplex::num::Complex64 }
+impl     Neg for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Neg for symplex::num::Complex64 { type Output = Complex64 }
+impl     <'a> Product<&'a Complex64> for symplex::num::Complex64
+impl     Sub for symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<&Complex64> for &f64 { type Output = Complex64 }
+impl     Sub<&Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<&Complex64> for f64 { type Output = Complex64 }
+impl     Sub<&Complex64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<&f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<&f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<Complex64> for &f64 { type Output = Complex64 }
+impl     Sub<Complex64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<Complex64> for f64 { type Output = Complex64 }
+impl     Sub<f64> for &symplex::num::Complex64 { type Output = Complex64 }
+impl     Sub<f64> for symplex::num::Complex64 { type Output = Complex64 }
+impl     SubAssign<&Complex64> for symplex::num::Complex64
 impl     SubAssign<&f64> for symplex::num::Complex64
-impl     SubAssign<&symplex::num::Complex64> for symplex::num::Complex64
 impl     SubAssign<f64> for symplex::num::Complex64
-impl     <'a> Sum<&'a symplex::num::Complex64> for symplex::num::Complex64
+impl     <'a> Sum<&'a Complex64> for symplex::num::Complex64
 impls    symplex::num::Complex64: AddAssign + Clone + Copy + Debug + Default + Display + DivAssign + MulAssign + PartialEq + Product + RefUnwindSafe + Send + Serialize + SubAssign + Sum + Sync + Unpin + UnwindSafe
 struct   symplex::num::Decimal  [private fields]
 method   symplex::num::Decimal::coefficient(&self) -> &symplex::num::Integer  #[must_use]
@@ -3452,24 +3430,38 @@ method   symplex::num::Integer::is_negative(&self) -> bool  #[must_use]
 method   symplex::num::Integer::is_odd(&self) -> bool  #[must_use]
 method   symplex::num::Integer::is_one(&self) -> bool  #[must_use]
 method   symplex::num::Integer::is_positive(&self) -> bool  #[must_use]
+method   symplex::num::Integer::is_power_of_two(&self) -> bool  #[must_use]
 method   symplex::num::Integer::is_zero(&self) -> bool  #[must_use]
 method   symplex::num::Integer::lcm(&self, other: &symplex::num::Integer) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Integer::mod_floor(&self, divisor: &symplex::num::Integer) -> symplex::num::Integer  #[must_use]
+method   symplex::num::Integer::nth_root(&self, n: u32) -> Option<symplex::num::Integer>  #[must_use]
 method   symplex::num::Integer::one() -> symplex::num::Integer  #[must_use]
 method   symplex::num::Integer::pow(&self, exp: u32) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Integer::rem_euclid(&self, divisor: &symplex::num::Integer) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Integer::signum(&self) -> symplex::num::Integer  #[must_use]
+method   symplex::num::Integer::sqrt(&self) -> Option<symplex::num::Integer>  #[must_use]
 method   symplex::num::Integer::to_f64(&self) -> f64  #[must_use]
 method   symplex::num::Integer::to_i128(&self) -> Option<i128>  #[must_use]
+method   symplex::num::Integer::to_i16(&self) -> Option<i16>  #[must_use]
+method   symplex::num::Integer::to_i32(&self) -> Option<i32>  #[must_use]
 method   symplex::num::Integer::to_i64(&self) -> Option<i64>  #[must_use]
+method   symplex::num::Integer::to_i8(&self) -> Option<i8>  #[must_use]
+method   symplex::num::Integer::to_isize(&self) -> Option<isize>  #[must_use]
 method   symplex::num::Integer::to_signed_bytes_le(&self) -> Vec<u8>  #[must_use]
 method   symplex::num::Integer::to_string_radix(&self, radix: u32) -> String  #[must_use]
+method   symplex::num::Integer::to_u128(&self) -> Option<u128>  #[must_use]
+method   symplex::num::Integer::to_u16(&self) -> Option<u16>  #[must_use]
+method   symplex::num::Integer::to_u32(&self) -> Option<u32>  #[must_use]
 method   symplex::num::Integer::to_u64(&self) -> Option<u64>  #[must_use]
+method   symplex::num::Integer::to_u8(&self) -> Option<u8>  #[must_use]
 method   symplex::num::Integer::to_usize(&self) -> Option<usize>  #[must_use]
+method   symplex::num::Integer::trailing_zeros(&self) -> Option<u64>  #[must_use]
 method   symplex::num::Integer::zero() -> symplex::num::Integer  #[must_use]
 impl     Add for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Add<&Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Add<&Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Add<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Add<&Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Add<&i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Add<&i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Add<&i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3520,8 +3512,10 @@ impl     Add<&u8> for &symplex::num::Integer { type Output = symplex::num::Integ
 impl     Add<&u8> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Add<&usize> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Add<&usize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Add<Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Add<Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Add<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Add<Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Add<i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Add<i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Add<i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3596,10 +3590,13 @@ impl     AddAssign<u32> for symplex::num::Integer
 impl     AddAssign<u64> for symplex::num::Integer
 impl     AddAssign<u8> for symplex::num::Integer
 impl     AddAssign<usize> for symplex::num::Integer
+impl     CoeffDisplay for symplex::num::Integer
 impl     <'de> Deserialize<'de> for symplex::num::Integer
 impl     Div for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Div<&Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Div<&Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Div<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Div<&Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Div<&i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Div<&i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Div<&i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3650,8 +3647,10 @@ impl     Div<&u8> for &symplex::num::Integer { type Output = symplex::num::Integ
 impl     Div<&u8> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Div<&usize> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Div<&usize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Div<Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Div<Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Div<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Div<Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Div<i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Div<i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Div<i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3726,6 +3725,9 @@ impl     DivAssign<u32> for symplex::num::Integer
 impl     DivAssign<u64> for symplex::num::Integer
 impl     DivAssign<u8> for symplex::num::Integer
 impl     DivAssign<usize> for symplex::num::Integer
+impl     EuclideanDomain for symplex::num::Integer
+impl     ExactScalar for symplex::num::Integer
+impl     From<&symplex::num::Integer> for symplex::num::Integer
 impl     From<i128> for symplex::num::Integer
 impl     From<i16> for symplex::num::Integer
 impl     From<i32> for symplex::num::Integer
@@ -3739,9 +3741,12 @@ impl     From<u64> for symplex::num::Integer
 impl     From<u8> for symplex::num::Integer
 impl     From<usize> for symplex::num::Integer
 impl     FromStr for symplex::num::Integer { type Err = SymplexError }
+impl     IntegralCoeff for symplex::num::Integer
 impl     Mul for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Mul<&Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Mul<&Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Mul<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Mul<&Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Mul<&i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Mul<&i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Mul<&i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3792,8 +3797,10 @@ impl     Mul<&u8> for &symplex::num::Integer { type Output = symplex::num::Integ
 impl     Mul<&u8> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Mul<&usize> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Mul<&usize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Mul<Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Mul<Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Mul<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Mul<Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Mul<i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Mul<i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Mul<i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3870,6 +3877,56 @@ impl     MulAssign<u8> for symplex::num::Integer
 impl     MulAssign<usize> for symplex::num::Integer
 impl     Neg for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Neg for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     PartialEq<Rational> for symplex::num::Integer
+impl     PartialEq<i128> for symplex::num::Integer
+impl     PartialEq<i16> for symplex::num::Integer
+impl     PartialEq<i32> for symplex::num::Integer
+impl     PartialEq<i64> for symplex::num::Integer
+impl     PartialEq<i8> for symplex::num::Integer
+impl     PartialEq<isize> for symplex::num::Integer
+impl     PartialEq<symplex::num::Integer> for i128
+impl     PartialEq<symplex::num::Integer> for i16
+impl     PartialEq<symplex::num::Integer> for i32
+impl     PartialEq<symplex::num::Integer> for i64
+impl     PartialEq<symplex::num::Integer> for i8
+impl     PartialEq<symplex::num::Integer> for isize
+impl     PartialEq<symplex::num::Integer> for u128
+impl     PartialEq<symplex::num::Integer> for u16
+impl     PartialEq<symplex::num::Integer> for u32
+impl     PartialEq<symplex::num::Integer> for u64
+impl     PartialEq<symplex::num::Integer> for u8
+impl     PartialEq<symplex::num::Integer> for usize
+impl     PartialEq<u128> for symplex::num::Integer
+impl     PartialEq<u16> for symplex::num::Integer
+impl     PartialEq<u32> for symplex::num::Integer
+impl     PartialEq<u64> for symplex::num::Integer
+impl     PartialEq<u8> for symplex::num::Integer
+impl     PartialEq<usize> for symplex::num::Integer
+impl     PartialOrd<Rational> for symplex::num::Integer
+impl     PartialOrd<i128> for symplex::num::Integer
+impl     PartialOrd<i16> for symplex::num::Integer
+impl     PartialOrd<i32> for symplex::num::Integer
+impl     PartialOrd<i64> for symplex::num::Integer
+impl     PartialOrd<i8> for symplex::num::Integer
+impl     PartialOrd<isize> for symplex::num::Integer
+impl     PartialOrd<symplex::num::Integer> for i128
+impl     PartialOrd<symplex::num::Integer> for i16
+impl     PartialOrd<symplex::num::Integer> for i32
+impl     PartialOrd<symplex::num::Integer> for i64
+impl     PartialOrd<symplex::num::Integer> for i8
+impl     PartialOrd<symplex::num::Integer> for isize
+impl     PartialOrd<symplex::num::Integer> for u128
+impl     PartialOrd<symplex::num::Integer> for u16
+impl     PartialOrd<symplex::num::Integer> for u32
+impl     PartialOrd<symplex::num::Integer> for u64
+impl     PartialOrd<symplex::num::Integer> for u8
+impl     PartialOrd<symplex::num::Integer> for usize
+impl     PartialOrd<u128> for symplex::num::Integer
+impl     PartialOrd<u16> for symplex::num::Integer
+impl     PartialOrd<u32> for symplex::num::Integer
+impl     PartialOrd<u64> for symplex::num::Integer
+impl     PartialOrd<u8> for symplex::num::Integer
+impl     PartialOrd<usize> for symplex::num::Integer
 impl     <'a> Product<&'a symplex::num::Integer> for symplex::num::Integer
 impl     Rem for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Rem<&i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -3996,9 +4053,85 @@ impl     RemAssign<u32> for symplex::num::Integer
 impl     RemAssign<u64> for symplex::num::Integer
 impl     RemAssign<u8> for symplex::num::Integer
 impl     RemAssign<usize> for symplex::num::Integer
+impl     Ring for symplex::num::Integer
+impl     Scalar for symplex::num::Integer
+impl     Shl<i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i128> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i16> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i32> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i32> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i64> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i64> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i8> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<i8> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<isize> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<isize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u128> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u128> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u16> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u16> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u32> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u32> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u64> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u64> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u8> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<u8> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<usize> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shl<usize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     ShlAssign<i128> for symplex::num::Integer
+impl     ShlAssign<i16> for symplex::num::Integer
+impl     ShlAssign<i32> for symplex::num::Integer
+impl     ShlAssign<i64> for symplex::num::Integer
+impl     ShlAssign<i8> for symplex::num::Integer
+impl     ShlAssign<isize> for symplex::num::Integer
+impl     ShlAssign<u128> for symplex::num::Integer
+impl     ShlAssign<u16> for symplex::num::Integer
+impl     ShlAssign<u32> for symplex::num::Integer
+impl     ShlAssign<u64> for symplex::num::Integer
+impl     ShlAssign<u8> for symplex::num::Integer
+impl     ShlAssign<usize> for symplex::num::Integer
+impl     Shr<i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i128> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i16> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i32> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i32> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i64> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i64> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i8> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<i8> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<isize> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<isize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u128> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u128> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u16> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u16> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u32> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u32> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u64> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u64> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u8> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<u8> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<usize> for &symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Shr<usize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     ShrAssign<i128> for symplex::num::Integer
+impl     ShrAssign<i16> for symplex::num::Integer
+impl     ShrAssign<i32> for symplex::num::Integer
+impl     ShrAssign<i64> for symplex::num::Integer
+impl     ShrAssign<i8> for symplex::num::Integer
+impl     ShrAssign<isize> for symplex::num::Integer
+impl     ShrAssign<u128> for symplex::num::Integer
+impl     ShrAssign<u16> for symplex::num::Integer
+impl     ShrAssign<u32> for symplex::num::Integer
+impl     ShrAssign<u64> for symplex::num::Integer
+impl     ShrAssign<u8> for symplex::num::Integer
+impl     ShrAssign<usize> for symplex::num::Integer
 impl     Sub for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Sub<&Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Sub<&Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Sub<&Rational> for symplex::num::Integer { type Output = Rational }
+impl     Sub<&Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Sub<&i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Sub<&i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Sub<&i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -4049,8 +4182,10 @@ impl     Sub<&u8> for &symplex::num::Integer { type Output = symplex::num::Integ
 impl     Sub<&u8> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Sub<&usize> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Sub<&usize> for symplex::num::Integer { type Output = symplex::num::Integer }
+impl     Sub<Expr<Numeric>> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Sub<Rational> for &symplex::num::Integer { type Output = Rational }
 impl     Sub<Rational> for symplex::num::Integer { type Output = Rational }
+impl     Sub<Symbol> for symplex::num::Integer { type Output = Expr<Numeric> }
 impl     Sub<i128> for &symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Sub<i128> for symplex::num::Integer { type Output = symplex::num::Integer }
 impl     Sub<i16> for &symplex::num::Integer { type Output = symplex::num::Integer }
@@ -4156,6 +4291,7 @@ method   symplex::num::Rational::abs(&self) -> Rational  #[must_use]
 method   symplex::num::Rational::best_approximation(&self, max_denominator: &symplex::num::Integer) -> Rational  #[must_use]
 method   symplex::num::Rational::ceil(&self) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Rational::checked_div(&self, divisor: &Rational) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::checked_pow(&self, exp: i32) -> Option<Rational>  #[must_use]
 method   symplex::num::Rational::denom(&self) -> &symplex::num::Integer  #[must_use]
 method   symplex::num::Rational::floor(&self) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Rational::fract(&self) -> Rational  #[must_use]
@@ -4170,7 +4306,7 @@ method   symplex::num::Rational::is_zero(&self) -> bool  #[must_use]
 method   symplex::num::Rational::new(numer: impl Into<symplex::num::Integer>, denom: impl Into<symplex::num::Integer>) -> Result<Rational, SymplexError>
 method   symplex::num::Rational::numer(&self) -> &symplex::num::Integer  #[must_use]
 method   symplex::num::Rational::one() -> Rational  #[must_use]
-method   symplex::num::Rational::pow(&self, exp: i32) -> Option<Rational>  #[must_use]
+method   symplex::num::Rational::pow(&self, exp: u32) -> Rational  #[must_use]
 method   symplex::num::Rational::recip(&self) -> Option<Rational>  #[must_use]
 method   symplex::num::Rational::round(&self) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Rational::signum(&self) -> Rational  #[must_use]
@@ -4179,6 +4315,7 @@ method   symplex::num::Rational::to_integer(&self) -> Option<symplex::num::Integ
 method   symplex::num::Rational::trunc(&self) -> symplex::num::Integer  #[must_use]
 method   symplex::num::Rational::zero() -> Rational  #[must_use]
 impl     Add for symplex::num::Rational { type Output = Rational }
+impl     Add<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Add<&Rational> for &i128 { type Output = Rational }
 impl     Add<&Rational> for &i16 { type Output = Rational }
 impl     Add<&Rational> for &i32 { type Output = Rational }
@@ -4205,6 +4342,7 @@ impl     Add<&Rational> for u32 { type Output = Rational }
 impl     Add<&Rational> for u64 { type Output = Rational }
 impl     Add<&Rational> for u8 { type Output = Rational }
 impl     Add<&Rational> for usize { type Output = Rational }
+impl     Add<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Add<&i128> for &symplex::num::Rational { type Output = Rational }
 impl     Add<&i128> for symplex::num::Rational { type Output = Rational }
 impl     Add<&i16> for &symplex::num::Rational { type Output = Rational }
@@ -4231,6 +4369,7 @@ impl     Add<&u8> for &symplex::num::Rational { type Output = Rational }
 impl     Add<&u8> for symplex::num::Rational { type Output = Rational }
 impl     Add<&usize> for &symplex::num::Rational { type Output = Rational }
 impl     Add<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Add<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Add<Rational> for &i128 { type Output = Rational }
 impl     Add<Rational> for &i16 { type Output = Rational }
 impl     Add<Rational> for &i32 { type Output = Rational }
@@ -4256,6 +4395,7 @@ impl     Add<Rational> for u32 { type Output = Rational }
 impl     Add<Rational> for u64 { type Output = Rational }
 impl     Add<Rational> for u8 { type Output = Rational }
 impl     Add<Rational> for usize { type Output = Rational }
+impl     Add<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Add<i128> for &symplex::num::Rational { type Output = Rational }
 impl     Add<i128> for symplex::num::Rational { type Output = Rational }
 impl     Add<i16> for &symplex::num::Rational { type Output = Rational }
@@ -4309,8 +4449,10 @@ impl     AddAssign<u32> for symplex::num::Rational
 impl     AddAssign<u64> for symplex::num::Rational
 impl     AddAssign<u8> for symplex::num::Rational
 impl     AddAssign<usize> for symplex::num::Rational
+impl     CoeffDisplay for symplex::num::Rational
 impl     <'de> Deserialize<'de> for symplex::num::Rational
 impl     Div for symplex::num::Rational { type Output = Rational }
+impl     Div<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Div<&Rational> for &i128 { type Output = Rational }
 impl     Div<&Rational> for &i16 { type Output = Rational }
 impl     Div<&Rational> for &i32 { type Output = Rational }
@@ -4337,6 +4479,7 @@ impl     Div<&Rational> for u32 { type Output = Rational }
 impl     Div<&Rational> for u64 { type Output = Rational }
 impl     Div<&Rational> for u8 { type Output = Rational }
 impl     Div<&Rational> for usize { type Output = Rational }
+impl     Div<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Div<&i128> for &symplex::num::Rational { type Output = Rational }
 impl     Div<&i128> for symplex::num::Rational { type Output = Rational }
 impl     Div<&i16> for &symplex::num::Rational { type Output = Rational }
@@ -4363,6 +4506,7 @@ impl     Div<&u8> for &symplex::num::Rational { type Output = Rational }
 impl     Div<&u8> for symplex::num::Rational { type Output = Rational }
 impl     Div<&usize> for &symplex::num::Rational { type Output = Rational }
 impl     Div<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Div<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Div<Rational> for &i128 { type Output = Rational }
 impl     Div<Rational> for &i16 { type Output = Rational }
 impl     Div<Rational> for &i32 { type Output = Rational }
@@ -4388,6 +4532,7 @@ impl     Div<Rational> for u32 { type Output = Rational }
 impl     Div<Rational> for u64 { type Output = Rational }
 impl     Div<Rational> for u8 { type Output = Rational }
 impl     Div<Rational> for usize { type Output = Rational }
+impl     Div<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Div<i128> for &symplex::num::Rational { type Output = Rational }
 impl     Div<i128> for symplex::num::Rational { type Output = Rational }
 impl     Div<i16> for &symplex::num::Rational { type Output = Rational }
@@ -4441,6 +4586,11 @@ impl     DivAssign<u32> for symplex::num::Rational
 impl     DivAssign<u64> for symplex::num::Rational
 impl     DivAssign<u8> for symplex::num::Rational
 impl     DivAssign<usize> for symplex::num::Rational
+impl     EuclideanDomain for symplex::num::Rational
+impl     ExactScalar for symplex::linprog::Q
+impl     Field for symplex::num::Rational
+impl     From<&Rational> for symplex::num::Rational
+impl     From<&symplex::num::Integer> for symplex::num::Rational
 impl     From<i128> for symplex::num::Rational
 impl     From<i16> for symplex::num::Rational
 impl     From<i32> for symplex::num::Rational
@@ -4455,7 +4605,9 @@ impl     From<u64> for symplex::num::Rational
 impl     From<u8> for symplex::num::Rational
 impl     From<usize> for symplex::num::Rational
 impl     FromStr for symplex::num::Rational { type Err = SymplexError }
+impl     IntegralCoeff for symplex::num::Rational
 impl     Mul for symplex::num::Rational { type Output = Rational }
+impl     Mul<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Mul<&Rational> for &i128 { type Output = Rational }
 impl     Mul<&Rational> for &i16 { type Output = Rational }
 impl     Mul<&Rational> for &i32 { type Output = Rational }
@@ -4482,6 +4634,7 @@ impl     Mul<&Rational> for u32 { type Output = Rational }
 impl     Mul<&Rational> for u64 { type Output = Rational }
 impl     Mul<&Rational> for u8 { type Output = Rational }
 impl     Mul<&Rational> for usize { type Output = Rational }
+impl     Mul<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Mul<&i128> for &symplex::num::Rational { type Output = Rational }
 impl     Mul<&i128> for symplex::num::Rational { type Output = Rational }
 impl     Mul<&i16> for &symplex::num::Rational { type Output = Rational }
@@ -4508,6 +4661,7 @@ impl     Mul<&u8> for &symplex::num::Rational { type Output = Rational }
 impl     Mul<&u8> for symplex::num::Rational { type Output = Rational }
 impl     Mul<&usize> for &symplex::num::Rational { type Output = Rational }
 impl     Mul<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Mul<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Mul<Rational> for &i128 { type Output = Rational }
 impl     Mul<Rational> for &i16 { type Output = Rational }
 impl     Mul<Rational> for &i32 { type Output = Rational }
@@ -4533,6 +4687,7 @@ impl     Mul<Rational> for u32 { type Output = Rational }
 impl     Mul<Rational> for u64 { type Output = Rational }
 impl     Mul<Rational> for u8 { type Output = Rational }
 impl     Mul<Rational> for usize { type Output = Rational }
+impl     Mul<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Mul<i128> for &symplex::num::Rational { type Output = Rational }
 impl     Mul<i128> for symplex::num::Rational { type Output = Rational }
 impl     Mul<i16> for &symplex::num::Rational { type Output = Rational }
@@ -4588,8 +4743,61 @@ impl     MulAssign<u8> for symplex::num::Rational
 impl     MulAssign<usize> for symplex::num::Rational
 impl     Neg for &symplex::num::Rational { type Output = Rational }
 impl     Neg for symplex::num::Rational { type Output = Rational }
+impl     PartialEq<Rational> for i128
+impl     PartialEq<Rational> for i16
+impl     PartialEq<Rational> for i32
+impl     PartialEq<Rational> for i64
+impl     PartialEq<Rational> for i8
+impl     PartialEq<Rational> for isize
+impl     PartialEq<Rational> for u128
+impl     PartialEq<Rational> for u16
+impl     PartialEq<Rational> for u32
+impl     PartialEq<Rational> for u64
+impl     PartialEq<Rational> for u8
+impl     PartialEq<Rational> for usize
+impl     PartialEq<i128> for symplex::num::Rational
+impl     PartialEq<i16> for symplex::num::Rational
+impl     PartialEq<i32> for symplex::num::Rational
+impl     PartialEq<i64> for symplex::num::Rational
+impl     PartialEq<i8> for symplex::num::Rational
+impl     PartialEq<isize> for symplex::num::Rational
+impl     PartialEq<symplex::num::Integer> for symplex::num::Rational
+impl     PartialEq<u128> for symplex::num::Rational
+impl     PartialEq<u16> for symplex::num::Rational
+impl     PartialEq<u32> for symplex::num::Rational
+impl     PartialEq<u64> for symplex::num::Rational
+impl     PartialEq<u8> for symplex::num::Rational
+impl     PartialEq<usize> for symplex::num::Rational
+impl     PartialOrd<Rational> for i128
+impl     PartialOrd<Rational> for i16
+impl     PartialOrd<Rational> for i32
+impl     PartialOrd<Rational> for i64
+impl     PartialOrd<Rational> for i8
+impl     PartialOrd<Rational> for isize
+impl     PartialOrd<Rational> for u128
+impl     PartialOrd<Rational> for u16
+impl     PartialOrd<Rational> for u32
+impl     PartialOrd<Rational> for u64
+impl     PartialOrd<Rational> for u8
+impl     PartialOrd<Rational> for usize
+impl     PartialOrd<i128> for symplex::num::Rational
+impl     PartialOrd<i16> for symplex::num::Rational
+impl     PartialOrd<i32> for symplex::num::Rational
+impl     PartialOrd<i64> for symplex::num::Rational
+impl     PartialOrd<i8> for symplex::num::Rational
+impl     PartialOrd<isize> for symplex::num::Rational
+impl     PartialOrd<symplex::num::Integer> for symplex::num::Rational
+impl     PartialOrd<u128> for symplex::num::Rational
+impl     PartialOrd<u16> for symplex::num::Rational
+impl     PartialOrd<u32> for symplex::num::Rational
+impl     PartialOrd<u64> for symplex::num::Rational
+impl     PartialOrd<u8> for symplex::num::Rational
+impl     PartialOrd<usize> for symplex::num::Rational
 impl     <'a> Product<&'a Rational> for symplex::num::Rational
+impl     Ring for symplex::num::Rational
+impl     Scalar for symplex::linprog::Q
 impl     Sub for symplex::num::Rational { type Output = Rational }
+impl     Sub<&Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Sub<&Rational> for &i128 { type Output = Rational }
 impl     Sub<&Rational> for &i16 { type Output = Rational }
 impl     Sub<&Rational> for &i32 { type Output = Rational }
@@ -4616,6 +4824,7 @@ impl     Sub<&Rational> for u32 { type Output = Rational }
 impl     Sub<&Rational> for u64 { type Output = Rational }
 impl     Sub<&Rational> for u8 { type Output = Rational }
 impl     Sub<&Rational> for usize { type Output = Rational }
+impl     Sub<&Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Sub<&i128> for &symplex::num::Rational { type Output = Rational }
 impl     Sub<&i128> for symplex::num::Rational { type Output = Rational }
 impl     Sub<&i16> for &symplex::num::Rational { type Output = Rational }
@@ -4642,6 +4851,7 @@ impl     Sub<&u8> for &symplex::num::Rational { type Output = Rational }
 impl     Sub<&u8> for symplex::num::Rational { type Output = Rational }
 impl     Sub<&usize> for &symplex::num::Rational { type Output = Rational }
 impl     Sub<&usize> for symplex::num::Rational { type Output = Rational }
+impl     Sub<Expr<Numeric>> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Sub<Rational> for &i128 { type Output = Rational }
 impl     Sub<Rational> for &i16 { type Output = Rational }
 impl     Sub<Rational> for &i32 { type Output = Rational }
@@ -4667,6 +4877,7 @@ impl     Sub<Rational> for u32 { type Output = Rational }
 impl     Sub<Rational> for u64 { type Output = Rational }
 impl     Sub<Rational> for u8 { type Output = Rational }
 impl     Sub<Rational> for usize { type Output = Rational }
+impl     Sub<Symbol> for symplex::linprog::Q { type Output = Expr<Numeric> }
 impl     Sub<i128> for &symplex::num::Rational { type Output = Rational }
 impl     Sub<i128> for symplex::num::Rational { type Output = Rational }
 impl     Sub<i16> for &symplex::num::Rational { type Output = Rational }
@@ -4726,20 +4937,17 @@ struct   symplex::num::RationalParts
 field    symplex::num::RationalParts::denom: symplex::num::Integer
 field    symplex::num::RationalParts::numer: symplex::num::Integer
 impls    symplex::num::RationalParts: Clone + Debug + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
-use      symplex::num_bigint = ::num_bigint  [extern module]
-use      symplex::num_complex = ::num_complex  [extern module]
-use      symplex::num_integer = ::num_integer  [extern module]
-use      symplex::num_rational = ::num_rational  [extern module]
-use      symplex::num_traits = ::num_traits  [extern module]
+use      symplex::num::q = symplex::linprog::q
+use      symplex::num::qi = symplex::linprog::qi
 mod      symplex::numeric
 use      symplex::numeric::Q = symplex::linprog::Q
-fn       symplex::numeric::best_rational_approx(target: &num_rational::Ratio<BigInt>, max_denom: &BigInt) -> num_rational::Ratio<BigInt>  #[must_use]
-fn       symplex::numeric::f64_to_ratio_approx(x: f64, max_denom: u64) -> Option<num_rational::Ratio<BigInt>>  #[must_use]
-fn       symplex::numeric::f64_to_ratio_exact(x: f64) -> Option<num_rational::Ratio<BigInt>>  #[must_use]
-fn       symplex::numeric::is_perfect_square(n: &BigInt) -> bool  #[must_use]
+fn       symplex::numeric::best_rational_approx(target: &Rational, max_denom: &symplex::num::Integer) -> Rational  #[must_use]
+fn       symplex::numeric::f64_to_ratio_approx(x: f64, max_denom: u64) -> Option<Rational>  #[must_use]
+fn       symplex::numeric::f64_to_ratio_exact(x: f64) -> Option<Rational>  #[must_use]
+fn       symplex::numeric::is_perfect_square(n: &symplex::num::Integer) -> bool  #[must_use]
 use      symplex::numeric::q = symplex::linprog::q
 use      symplex::numeric::qi = symplex::linprog::qi
-fn       symplex::numeric::ratio_to_f64(r: &num_rational::Ratio<BigInt>) -> Option<f64>  #[must_use]
+fn       symplex::numeric::ratio_to_f64(r: &Rational) -> Option<f64>  #[must_use]
 mod      symplex::ode
 struct   symplex::ode::OdeResult
 field    symplex::ode::OdeResult::branches: Vec<ExprId>
@@ -4820,7 +5028,7 @@ fn       symplex::optimize::nelder_mead(f: impl FnMut(&[f64]) -> f64, x0: &[f64]
 fn       symplex::optimize::newton_root(f: impl Fn(f64) -> f64, df: impl Fn(f64) -> f64, x0: f64, opts: &RootOpts) -> Result<f64, SymplexError>
 fn       symplex::optimize::partition_point_by(lo: usize, hi: usize, pred: impl FnMut(usize) -> bool) -> usize
 fn       symplex::optimize::poly_fit(xs: &[f64], ys: &[f64], degree: usize) -> Result<Vec<f64>, SymplexError>
-fn       symplex::optimize::poly_fit_exact(points: &[(num_rational::Ratio<BigInt>, num_rational::Ratio<BigInt>)], degree: usize) -> Result<Vec<num_rational::Ratio<BigInt>>, SymplexError>
+fn       symplex::optimize::poly_fit_exact(points: &[(Rational, Rational)], degree: usize) -> Result<Vec<Rational>, SymplexError>
 fn       symplex::optimize::trapezoid(ys: &[f64], xs: &[f64]) -> Result<f64, SymplexError>
 mod      symplex::parse
 struct   symplex::parse::ParseError
@@ -4838,7 +5046,7 @@ method   symplex::poly_ex::Poly::all_coeffs(&self) -> Option<Vec<Ex>>  #[must_us
 method   symplex::poly_ex::Poly::coeff_monomial(&self, exps: &[u32]) -> Result<Ex, SymplexError>
 method   symplex::poly_ex::Poly::coefficient_matrix(polys: &[&symplex::poly_ex::Poly], monos: &[Vec<u32>]) -> Result<Matrix, SymplexError>
 method   symplex::poly_ex::Poly::coeffs(&self) -> Vec<Ex>  #[must_use]
-method   symplex::poly_ex::Poly::coeffs_rational(&self) -> Option<Vec<num_rational::Ratio<BigInt>>>  #[must_use]
+method   symplex::poly_ex::Poly::coeffs_rational(&self) -> Option<Vec<Rational>>  #[must_use]
 method   symplex::poly_ex::Poly::constant(ctx: &Context, gens: &[&Ex], c: &Ex) -> Result<symplex::poly_ex::Poly, SymplexError>
 method   symplex::poly_ex::Poly::content_and_primitive(&self) -> Option<(Ex, symplex::poly_ex::Poly)>  #[must_use]
 method   symplex::poly_ex::Poly::context(&self) -> Context  #[must_use]
@@ -4871,7 +5079,7 @@ method   symplex::poly_ex::Poly::monoms(&self) -> Vec<Vec<u32>>  #[must_use]
 method   symplex::poly_ex::Poly::mul(&self, other: &symplex::poly_ex::Poly) -> Result<symplex::poly_ex::Poly, SymplexError>
 method   symplex::poly_ex::Poly::neg(&self) -> symplex::poly_ex::Poly  #[must_use]
 method   symplex::poly_ex::Poly::new(expr: &Ex, gens: &[&Ex]) -> Option<symplex::poly_ex::Poly>  #[must_use]
-method   symplex::poly_ex::Poly::nroots(&self, digits: u32) -> Result<Vec<num_complex::Complex64>, SymplexError>
+method   symplex::poly_ex::Poly::nroots(&self, digits: u32) -> Result<Vec<Complex64>, SymplexError>
 method   symplex::poly_ex::Poly::num_gens(&self) -> usize  #[must_use]
 method   symplex::poly_ex::Poly::num_terms(&self) -> usize  #[must_use]
 method   symplex::poly_ex::Poly::one(ctx: &Context, gens: &[&Ex]) -> Result<symplex::poly_ex::Poly, SymplexError>
@@ -4921,7 +5129,7 @@ fn       symplex::polysys::linsolve<E: ZeroForm>(eqs: &[E], vars: &[Ex]) -> Resu
 fn       symplex::polysys::linsolve_matrix(a: &Matrix, b: &Matrix) -> Result<LinearSolution, SymplexError>
 fn       symplex::polysys::solve_numeric_system(eqs: &[Ex], vars: &[Ex], x0: &[f64]) -> Result<Vec<f64>, SymplexError>
 fn       symplex::polysys::solve_numeric_system_with(eqs: &[Ex], vars: &[Ex], x0: &[f64], opts: &NewtonOpts) -> Result<Vec<f64>, SymplexError>
-fn       symplex::polysys::solve_polynomial_system(polys: &[MultiPoly<GrevLex>]) -> Result<Vec<Vec<num_rational::Ratio<BigInt>>>, String>
+fn       symplex::polysys::solve_polynomial_system(polys: &[MultiPoly<GrevLex>]) -> Result<Vec<Vec<Rational>>, String>
 fn       symplex::polysys::solve_system_ex(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>, SymplexError>
 mod      symplex::polytope
 type     symplex::polytope::BoundingBox = Vec<Bounds<Q>>
@@ -5003,7 +5211,7 @@ use      symplex::prelude::Bounds = symplex::Bounds
 use      symplex::prelude::CodegenOptions = symplex::codegen::CodegenOptions
 use      symplex::prelude::CompiledFn = symplex::lambdify::CompiledFn
 use      symplex::prelude::CompiledFnVec = symplex::lambdify::CompiledFnVec
-use      symplex::prelude::Complex64 = ::num_complex::Complex64  [extern type_alias]
+use      symplex::prelude::Complex64 = symplex::num::Complex64
 use      symplex::prelude::Context = symplex::context::Context
 use      symplex::prelude::CoordinateSystem = symplex::vector::CoordinateSystem
 use      symplex::prelude::Diagonalization = symplex::decompositions::Diagonalization
@@ -5313,17 +5521,17 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::abov
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::abs(&self) -> Self where K: Opposite
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::absolute<D: QuantityKind>(&self) -> Quantity<D, V> where K: Point<AboveZero = D>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::acos(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::acosh(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: SineOrTangent
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::acosh(&self) -> Quantity<Ratio, V> where K: SineOrTangent
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::asin(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::asinh(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: SineOrTangent
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::asinh(&self) -> Quantity<Ratio, V> where K: SineOrTangent
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atan(&self) -> Quantity<symplex::quantities::kind::Angle, V> where K: SineOrTangent
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atan2<B>(&self, x: &Quantity<B, V>) -> Quantity<symplex::quantities::kind::Angle, V> where K: Factor + Compatible<B>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atanh(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: SineOrTangent
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::atanh(&self) -> Quantity<Ratio, V> where K: SineOrTangent
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::choose(q: Quantity<<K as QuantityKind>::Dim, V>) -> Self where K: Choice
 method   <K> symplex::quantities::Quantity<K, f64>::clamp(self, low: Self, high: Self) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::compile<In>(&self, args: impl Quantities<Fast = In>) -> Result<Compiled<In, Quantity<K, f64>>, SymplexError>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::cos(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::cosh(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::cos(&self) -> Quantity<Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::cosh(&self) -> Quantity<Ratio, V> where K: PureNumber
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::Frequency, V>::cycles(q: Quantity<Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <V: Storage> symplex::quantities::Quantity<Activity, V>::decays(q: Quantity<Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::diff<X: QuantityKind>(&self, var: &Quantity<X>) -> Quantity<<<K as QuantityKind>::Dim as DimDiv<<X as QuantityKind>::Dim>>::Out> where <K as QuantityKind>::Dim: DimDiv<<X as QuantityKind>::Dim>  #[must_use]
@@ -5331,7 +5539,7 @@ method   <K: QuantityKind> symplex::quantities::Quantity<K>::dimension() -> DimV
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::equals<B>(&self, other: &Quantity<B>) -> Truth where K: Compatible<B>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::equation<B>(&self, rhs: &Quantity<B>) -> Equation where K: Compatible<B>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::eval_f64(&self) -> Result<Quantity<K, f64>, SymplexError>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::exp(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::exp(&self) -> Quantity<Ratio, V> where K: PureNumber
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::from_si(value: V) -> Self  [const]
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::function<X>(ctx: &Context, name: &str, of: &Quantity<X>) -> Result<Self, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::ge<B>(&self, other: &Quantity<B>) -> BoolEx where K: Compatible<B>  #[must_use]
@@ -5346,7 +5554,7 @@ method   <K: QuantityKind> symplex::quantities::Quantity<K>::is_greater_than<B>(
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::is_less_than<B>(&self, other: &Quantity<B>) -> Truth where K: Compatible<B>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::kind_name(&self) -> Option<&'static str>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::le<B>(&self, other: &Quantity<B>) -> BoolEx where K: Compatible<B>  #[must_use]
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::ln(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::ln(&self) -> Quantity<Ratio, V> where K: PureNumber
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::lt<B>(&self, other: &Quantity<B>) -> BoolEx where K: Compatible<B>  #[must_use]
 method   <K> symplex::quantities::Quantity<K, f64>::max(self, other: Self) -> Self
 method   <K> symplex::quantities::Quantity<K, f64>::min(self, other: Self) -> Self
@@ -5355,7 +5563,7 @@ method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::of<A
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::parse_in(ctx: &Context, text: &str) -> Result<Self, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::piecewise(arms: &[(&Self, &BoolEx)]) -> Result<Self, SymplexError>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::pow<const N: i8>(&self) -> Quantity<<<K as QuantityKind>::Dim as DimPow<Exp<N>>>::Out, V> where K: Factor, <K as QuantityKind>::Dim: DimPow<Exp<N>>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::powf(&self, exponent: &V) -> Quantity<symplex::quantities::kind::Ratio, V> where K: symplex::quantities::kinds::AnyPower
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::powf(&self, exponent: &V) -> Quantity<Ratio, V> where K: symplex::quantities::kinds::AnyPower
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularAcceleration, V>::radians(q: Quantity<Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::AngularVelocity, V>::radians(q: Quantity<Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>, V>) -> Self
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::rewrite(&self, f: impl FnOnce(&Ex) -> Ex) -> Self  #[must_use]
@@ -5366,16 +5574,16 @@ method   <K: QuantityKind> symplex::quantities::Quantity<K, f64>::show<U>(&self,
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::show<U>(&self, unit: Unit<U>, digits: u32) -> Result<String, SymplexError> where K: MeasuredIn<U>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::si(&self) -> &V
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::simplify(&self) -> Self  #[must_use]
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sin(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sinh(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sin(&self) -> Quantity<Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sinh(&self) -> Quantity<Ratio, V> where K: PureNumber
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::solve(&self, equation: &Equation) -> Result<Vec<Self>, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::solve_ode<X: QuantityKind>(&self, ode: &Equation, var: &Quantity<X>, start: &[Initial<K, X>]) -> Result<Self, SymplexError>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::sqrt<O: QuantityKind>(&self) -> Quantity<O, V> where K: Factor, <K as QuantityKind>::Dim: DimRoot<Out = O>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::subs<T, B: StandsFor<T>>(&self, var: &T, by: &B) -> Self  #[must_use]
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::symbol(ctx: &Context, name: &str) -> Result<Self, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::symbol_with(ctx: &Context, name: &str, assumptions: &[Assumption]) -> Result<Self, SymplexError>
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::tan(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
-method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::tanh(&self) -> Quantity<symplex::quantities::kind::Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::tan(&self) -> Quantity<Ratio, V> where K: PureNumber
+method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::tanh(&self) -> Quantity<Ratio, V> where K: PureNumber
 method   <V: Storage> symplex::quantities::Quantity<symplex::quantities::kind::Frequency, V>::to_angular_velocity(&self) -> symplex::quantities::AngularVelocity<V>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::to_c_fn(&self, name: &str, args: impl Quantities) -> Result<String, SymplexError>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::to_c_fn_with_options(&self, name: &str, args: impl Quantities, options: &CodegenOptions) -> Result<String, SymplexError>
@@ -5393,26 +5601,26 @@ method   <K: QuantityKind> symplex::quantities::Quantity<K>::try_limit<X, A>(&se
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::try_series<X, A>(&self, var: &Quantity<X>, at: &Quantity<A>, order: u32) -> Result<Self, SymplexError> where A: Compatible<X>
 method   <K: QuantityKind, V: Storage> symplex::quantities::Quantity<K, V>::unnamed(self) -> Quantity<<K as QuantityKind>::Dim, V>
 method   <K: QuantityKind> symplex::quantities::Quantity<K>::zero(ctx: &Context) -> Self
-impl     <K: PlusNumber> Add<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<&Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<&Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Add<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Add<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
-impl     <K: PlusNumber> Add<&Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Add<&Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<&Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<&Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K, f64>> for f64 { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for i64 { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<&Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<&Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Add<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Add<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: AddKind<B> + QuantityKind { type Output = Quantity<<A as AddKind<B>>::Out, V> }
-impl     <K: PlusNumber> Add<Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Add<Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Add<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Add<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K, f64>> for f64 { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Add<Quantity<K>> for i64 { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Add<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Add<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
 impl     <A, B, V: Storage> AddAssign<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: AddKind<B, Out = A>
 impl     <K, V: Clone> Clone for symplex::quantities::Quantity<K, V>
 impl     <K> Copy for symplex::quantities::Quantity<K, f64>
@@ -5423,14 +5631,14 @@ impl     <K: QuantityKind> Display for symplex::quantities::Quantity<K, f64>
 impl     <K: QuantityKind> Display for symplex::quantities::Quantity<K>
 impl     <A, B, V: Storage> Div<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
 impl     <A, B, V: Storage> Div<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <K: QuantityKind + Factor> Div<&Quantity<K, f64>> for f64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
-impl     <K: QuantityKind + Factor> Div<&Quantity<K>> for i64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
+impl     <K: QuantityKind + Factor> Div<&Quantity<K, f64>> for f64 where <Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
+impl     <K: QuantityKind + Factor> Div<&Quantity<K>> for i64 where <Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
 impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<&Unit<B>> for &symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
 impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<&Unit<B>> for symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
 impl     <A, B, V: Storage> Div<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
 impl     <A, B, V: Storage> Div<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: Factor + QuantityKind, B: Factor + QuantityKind, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }
-impl     <K: QuantityKind + Factor> Div<Quantity<K, f64>> for f64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
-impl     <K: QuantityKind + Factor> Div<Quantity<K>> for i64 where <symplex::quantities::kind::Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<symplex::quantities::kind::Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
+impl     <K: QuantityKind + Factor> Div<Quantity<K, f64>> for f64 where <Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out, f64> }
+impl     <K: QuantityKind + Factor> Div<Quantity<K>> for i64 where <Ratio as QuantityKind>::Dim: DimDiv<<K as QuantityKind>::Dim> { type Output = Quantity<<<Ratio as QuantityKind>::Dim as DimDiv<<K as QuantityKind>::Dim>>::Out> }
 impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<Unit<B>> for &symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
 impl     <A: QuantityKind, B: QuantityKind, V: Storage> Div<Unit<B>> for symplex::quantities::Quantity<A, V> where Unit<B>: UnitUnderQuantity, <A as QuantityKind>::Dim: DimDiv<<B as QuantityKind>::Dim> { type Output = Quantity<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out, V> }  #[doc(hidden)]
 impl     <K: QuantityKind + Factor> Div<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<K, f64> }
@@ -5475,26 +5683,26 @@ impl     <K: QuantityKind> Quantities for &symplex::quantities::Quantity<K> { ty
 impl     <K, V> RefUnwindSafe for symplex::quantities::Quantity<K, V> where V: RefUnwindSafe, PhantomData<fn() -> K>: RefUnwindSafe
 impl     <K, V> Send for symplex::quantities::Quantity<K, V> where V: Send, PhantomData<fn() -> K>: Send
 impl     <K: QuantityKind> Serialize for symplex::quantities::Quantity<K, f64>
-impl     <K: PlusNumber> Sub<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<&Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<&Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Sub<&Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Sub<&Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
-impl     <K: PlusNumber> Sub<&Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Sub<&Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<&Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<&Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K, f64>> for f64 { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for i64 { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<&Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<&Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<Expr<Numeric>> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<Expr<Numeric>> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
 impl     <A, B: QuantityKind, V: Storage> Sub<Quantity<B, V>> for &symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
 impl     <A, B: QuantityKind, V: Storage> Sub<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B> + QuantityKind { type Output = Quantity<<A as SubKind<B>>::Out, V> }
-impl     <K: PlusNumber> Sub<Quantity<K, f64>> for f64 { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Sub<Quantity<K>> for i64 { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Sub<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<symplex::quantities::kind::Ratio, f64> }
-impl     <K: PlusNumber> Sub<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K, f64>> for f64 { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for i64 { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<Symbol> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<Symbol> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<f64> for &symplex::quantities::Quantity<K, f64> { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Sub<f64> for symplex::quantities::Quantity<K, f64> { type Output = Quantity<Ratio, f64> }
+impl     <K: PlusNumber> Sub<i64> for &symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<i64> for symplex::quantities::Quantity<K, Ex> { type Output = Quantity<Ratio> }
 impl     <A, B, V: Storage> SubAssign<Quantity<B, V>> for symplex::quantities::Quantity<A, V> where A: SubKind<B, Out = A>
 impl     <K: AddKind<K, Out = K>> Sum for symplex::quantities::Quantity<K, f64>
 impl     <'a, K: AddKind<K, Out = K>> Sum<&'a Quantity<K, f64>> for symplex::quantities::Quantity<K, f64>
@@ -5544,7 +5752,7 @@ method   symplex::quantities::QuantityMatrix::try_sub(&self, other: &Self) -> Re
 impl     !RefUnwindSafe for symplex::quantities::QuantityMatrix
 impl     !UnwindSafe for symplex::quantities::QuantityMatrix
 impls    symplex::quantities::QuantityMatrix: Clone + Debug + Display + Send + Sync + Unpin
-type     symplex::quantities::Ratio<V = Ex> = Quantity<symplex::quantities::kind::Ratio, V>
+type     symplex::quantities::Ratio<V = Ex> = Quantity<Ratio, V>
 type     symplex::quantities::Resistance<V = Ex> = Quantity<Resistance, V>
 type     symplex::quantities::Resistivity<V = Ex> = Quantity<Resistivity, V>
 type     symplex::quantities::SolidAngle<V = Ex> = Quantity<SolidAngle, V>
@@ -5766,7 +5974,7 @@ trait    symplex::quantities::__private::formula::FastName  [dyn-compatible]
 type     symplex::quantities::__private::formula::FastName::Kind: QuantityKind  [required]
 method   symplex::quantities::__private::formula::FastName::get(&self) -> Quantity<<Self as FastName>::Kind, f64>  [required]
 impl     <T: FastName + ?Sized> FastName for &T { type Kind = <T as FastName>::Kind }
-impl     FastName for f64 { type Kind = symplex::quantities::kind::Ratio }
+impl     FastName for f64 { type Kind = Ratio }
 trait    symplex::quantities::__private::formula::KeptExact  [dyn-compatible]
 method   symplex::quantities::__private::formula::KeptExact::kept(&self) -> Ex  [required]
 trait    symplex::quantities::__private::formula::KeptFast  [dyn-compatible]
@@ -5775,8 +5983,8 @@ impl     KeptFast for f64
 type     symplex::quantities::__private::formula::KindOf<Q> = <Q as IsQuantity>::Kind
 fn       symplex::quantities::__private::formula::exact_name<T: ExactName + ?Sized>(name: &T) -> Quantity<<T as ExactName>::Kind>
 fn       symplex::quantities::__private::formula::fast_name<T: FastName + ?Sized>(name: &T) -> Quantity<<T as FastName>::Kind, f64>
-fn       symplex::quantities::__private::formula::power<A: symplex::quantities::__private::formula::AnyPower, B: symplex::quantities::__private::formula::Exponent, V: Storage>(base: &Quantity<A, V>, exponent: &Quantity<B, V>) -> Quantity<symplex::quantities::kind::Ratio, V>
-fn       symplex::quantities::__private::untyped(part: Part) -> Unit<symplex::quantities::kind::Ratio>  [const]
+fn       symplex::quantities::__private::formula::power<A: symplex::quantities::__private::formula::AnyPower, B: symplex::quantities::__private::formula::Exponent, V: Storage>(base: &Quantity<A, V>, exponent: &Quantity<B, V>) -> Quantity<Ratio, V>
+fn       symplex::quantities::__private::untyped(part: Part) -> Unit<Ratio>  [const]
 mod      symplex::quantities::as_text
 fn       symplex::quantities::as_text::deserialize<'de, Q, D>(d: D) -> Result<Q, <D as Deserializer>::Error> where Q: Deserialize<'de>, D: Deserializer<'de>
 fn       symplex::quantities::as_text::serialize<Q, S>(quantity: &Q, s: S) -> Result<<S as Serializer>::Ok, <S as Serializer>::Error> where Q: Clone + Into<AnyQuantity<f64>>, S: Serializer
@@ -6552,17 +6760,17 @@ const    symplex::quantities::unit::NAUTICAL_MILE: Unit<symplex::quantities::kin
 const    symplex::quantities::unit::NEUTRON_MASS: Unit<Mass>
 const    symplex::quantities::unit::NEWTON: Unit<Force>
 const    symplex::quantities::unit::OHM: Unit<Resistance>
-const    symplex::quantities::unit::ONE: Unit<symplex::quantities::kind::Ratio>
+const    symplex::quantities::unit::ONE: Unit<Ratio>
 const    symplex::quantities::unit::OUNCE: Unit<Mass>
 const    symplex::quantities::unit::PARSEC: Unit<symplex::quantities::kind::Length>
 const    symplex::quantities::unit::PASCAL: Unit<Pressure>
-const    symplex::quantities::unit::PERCENT: Unit<symplex::quantities::kind::Ratio>
-const    symplex::quantities::unit::PER_MILLE: Unit<symplex::quantities::kind::Ratio>
+const    symplex::quantities::unit::PERCENT: Unit<Ratio>
+const    symplex::quantities::unit::PER_MILLE: Unit<Ratio>
 const    symplex::quantities::unit::PICOFARAD: Unit<Capacitance>
 const    symplex::quantities::unit::PLANCK: Unit<Action>
 const    symplex::quantities::unit::POUND: Unit<Mass>
 const    symplex::quantities::unit::POUND_FORCE: Unit<Force>
-const    symplex::quantities::unit::PPM: Unit<symplex::quantities::kind::Ratio>
+const    symplex::quantities::unit::PPM: Unit<Ratio>
 const    symplex::quantities::unit::PROTON_MASS: Unit<Mass>
 const    symplex::quantities::unit::PSI: Unit<Pressure>
 const    symplex::quantities::unit::RADIAN: Unit<symplex::quantities::kind::Angle>
@@ -8257,19 +8465,17 @@ method   symplex::symbol::Symbol::name(&self) -> String  #[must_use]
 impl     Add for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Add<&Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<&Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<&Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<Ratio> }
 impl     Add<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Add<&Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for i64 { type Output = Expr<Numeric> }
 impl     Add<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Add<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Add<Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Add<Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Add<Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<Ratio> }
 impl     Add<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Add<Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Add<Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Add<Symbol> for i64 { type Output = Expr<Numeric> }
 impl     <T: Scalar> Add<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
@@ -8282,14 +8488,12 @@ impl     Div for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Div<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Div<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Div<&Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Div<&Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Div<&Symbol> for i64 { type Output = Expr<Numeric> }
 impl     Div<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Div<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Div<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Div<Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Div<Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Div<Symbol> for i64 { type Output = Expr<Numeric> }
 impl     <T: Scalar> Div<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
@@ -8302,7 +8506,6 @@ impl     Mul<&Matrix> for symplex::symbol::Symbol { type Output = Matrix }
 impl     Mul<&Quaternion> for &symplex::symbol::Symbol { type Output = Quaternion }
 impl     Mul<&Quaternion> for symplex::symbol::Symbol { type Output = Quaternion }
 impl     Mul<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Mul<&Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Mul<&Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Mul<&Symbol> for i64 { type Output = Expr<Numeric> }
 impl     Mul<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
@@ -8313,7 +8516,6 @@ impl     Mul<Matrix> for symplex::symbol::Symbol { type Output = Matrix }
 impl     Mul<Quaternion> for &symplex::symbol::Symbol { type Output = Quaternion }
 impl     Mul<Quaternion> for symplex::symbol::Symbol { type Output = Quaternion }
 impl     Mul<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Mul<Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Mul<Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Mul<Symbol> for i64 { type Output = Expr<Numeric> }
 impl     <T: Scalar> Mul<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
@@ -8328,19 +8530,17 @@ impl     !RefUnwindSafe for symplex::symbol::Symbol
 impl     Sub for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<&Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Sub<&Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<&Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<&Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<Ratio> }
 impl     Sub<&Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Sub<&Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for i64 { type Output = Expr<Numeric> }
 impl     Sub<&Symbol> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
 impl     Sub<Expr<Numeric>> for symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     <K: PlusNumber> Sub<Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
-impl     <K: PlusNumber> Sub<Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<symplex::quantities::kind::Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for &symplex::symbol::Symbol { type Output = Quantity<Ratio> }
+impl     <K: PlusNumber> Sub<Quantity<K>> for symplex::symbol::Symbol { type Output = Quantity<Ratio> }
 impl     Sub<Symbol> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }
-impl     Sub<Symbol> for BigInt { type Output = Expr<Numeric> }
 impl     Sub<Symbol> for f64 { type Output = Expr<Numeric> }
 impl     Sub<Symbol> for i64 { type Output = Expr<Numeric> }
 impl     <T: Scalar> Sub<T> for &symplex::symbol::Symbol { type Output = Expr<Numeric> }

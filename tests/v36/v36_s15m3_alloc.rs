@@ -2,6 +2,7 @@
 //! Every test says what was wrong before and cites its oracle.
 
 #![allow(unused_imports)]
+use symplex::num::Integer;
 use symplex::prelude::*;
 
 fn parse(ctx: &Context, s: &str) -> Ex {
@@ -149,7 +150,6 @@ fn p_series_with_a_huge_even_exponent() {
 /// `C(10, 5) = 252`.
 #[test]
 fn ntheory_lists_refuse_beyond_their_bounds() {
-    use num_bigint::BigInt;
     use symplex::ntheory::{
         binomial_coefficients_list, primes_up_to, quadratic_residues,
         try_binomial_coefficients_list, try_primes_up_to, try_quadratic_residues,
@@ -157,13 +157,13 @@ fn ntheory_lists_refuse_beyond_their_bounds() {
     assert_eq!(try_primes_up_to(10_000).unwrap().len(), 1229);
     assert!(try_primes_up_to((1 << 32) + 1).is_err());
     assert!(primes_up_to(1 << 53).is_empty());
-    let b = |v: &[i64]| v.iter().map(|&x| BigInt::from(x)).collect::<Vec<_>>();
+    let b = |v: &[i64]| v.iter().map(|&x| Integer::from(x)).collect::<Vec<_>>();
     assert_eq!(try_quadratic_residues(7).unwrap(), b(&[0, 1, 2, 4]));
     assert!(try_quadratic_residues((1u64 << 31) - 1).is_err());
-    assert!(quadratic_residues(BigInt::from(1u64 << 62)).is_empty());
+    assert!(quadratic_residues(Integer::from(1u64 << 62)).is_empty());
     assert_eq!(
         try_binomial_coefficients_list(10).unwrap()[5],
-        BigInt::from(252)
+        Integer::from(252)
     );
     assert!(try_binomial_coefficients_list((1 << 31) - 1).is_err());
     assert!(binomial_coefficients_list(u32::MAX).is_empty());

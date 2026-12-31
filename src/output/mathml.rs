@@ -26,8 +26,6 @@
 //! `DSolve`) yield
 //! [`SymplexError::NotImplemented`] rather than a guess.
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed};
 use rustc_hash::FxHashMap;
 
 use crate::api::expr::{Expr, Sort};
@@ -501,10 +499,10 @@ fn render_pow(
     cache: &Cache,
 ) -> Result<String, SymplexError> {
     if let Some(r) = arena.as_num(exp) {
-        let one = BigInt::one();
+        let one = Integer::one();
         if !r.is_integer() && !r.is_negative() && *r.numer() == one {
             let base_xml = cached(cache, base)?;
-            if *r.denom() == BigInt::from(2) {
+            if *r.denom() == 2 {
                 return Ok(format!("<msqrt>{base_xml}</msqrt>"));
             }
             return Ok(format!(
@@ -576,6 +574,7 @@ fn big_op(op: &str, var: &str, lo: &str, hi: &str, body: &str) -> String {
     ))
 }
 
+use crate::num::Integer;
 /// Describe a node kind for error messages.
 use crate::output::common::{check_printable, describe};
 

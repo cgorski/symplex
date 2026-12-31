@@ -390,7 +390,7 @@ mod tests {
 
     /// `n·2^(−k)` for a big integer `n` (an oracle value scaled by `2^k`).
     fn scaled(n: &str, k: i32) -> BigFloat {
-        let mut x = bigint_to_bigfloat(&n.parse::<BigInt>().unwrap(), 512);
+        let mut x = bigint_to_bigfloat(&n.parse::<Integer>().unwrap(), 512);
         x.set_exponent(x.exponent().unwrap_or(0) - k);
         x
     }

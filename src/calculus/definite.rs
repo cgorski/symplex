@@ -70,9 +70,6 @@
 
 use std::cmp::Ordering;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::base::arena::Arena;
@@ -98,6 +95,7 @@ mod known_values;
 mod linear_factors;
 mod special_integrands;
 mod symmetry;
+use crate::num::{Complex64, Integer, Rational};
 use branch_cuts::*;
 use endpoints::*;
 pub use gauss_kronrod::*;
@@ -454,7 +452,7 @@ fn contradicted_by_quadrature(
     x: ExprId,
     a: ExprId,
     b: ExprId,
-    value: Option<num_complex::Complex64>,
+    value: Option<Complex64>,
 ) -> bool {
     if walk::free_symbols(arena, f).iter().any(|&s| s != x)
         || contains_node(arena, f, |n| matches!(n, ExprNode::DiracDelta(..)))
@@ -550,7 +548,7 @@ fn contradicted_by_quadrature(
 /// The value as `evalf_f64` reads it: real when the imaginary part is below
 /// the 16th digit of the real part.  (The two comparisons with a quadrature
 /// can only refuse a closed form, so an `f64` reading is enough.)
-fn real_reading(value: Option<num_complex::Complex64>) -> Option<f64> {
+fn real_reading(value: Option<Complex64>) -> Option<f64> {
     value
         .filter(|z| z.im == 0.0 || z.im.abs() <= 1e-16 * z.re.abs())
         .map(|z| z.re)
@@ -588,7 +586,7 @@ fn contradicted_by_double_exponential(
     x: ExprId,
     a: ExprId,
     b: ExprId,
-    value: Option<num_complex::Complex64>,
+    value: Option<Complex64>,
 ) -> bool {
     let Some(v) = real_reading(value).filter(|v| v.is_finite()) else {
         return false;
@@ -1426,7 +1424,7 @@ fn cmp_values(
 /// (zero), `Greater` (positive), or `None` if unknown.
 fn sign_of(arena: &mut Arena, id: ExprId) -> Option<Ordering> {
     if let Some(r) = arena.as_num(id) {
-        return Some(r.cmp(&Ratio::zero()));
+        return Some(r.cmp(&Rational::zero()));
     }
     match real_infinity(arena, id) {
         Some(Sign::Positive) => return Some(Ordering::Greater),
@@ -1519,7 +1517,7 @@ fn is_finite_value(arena: &mut Arena, v: ExprId, x: ExprId) -> bool {
 /// [`is_finite_value`] with the numeric value of a constant that is not a
 /// literal number: `None` when `v` is not a finite value, `Some(Some(z))`
 /// for such a constant, `Some(None)` otherwise.
-fn finite_value(arena: &mut Arena, v: ExprId, x: ExprId) -> Option<Option<num_complex::Complex64>> {
+fn finite_value(arena: &mut Arena, v: ExprId, x: ExprId) -> Option<Option<Complex64>> {
     if walk::contains(arena, v, x) || has_bad_atom(arena, v) || walk::has_unevaluated(arena, v) {
         return None;
     }
@@ -1552,7 +1550,7 @@ fn non_real_for_real_integrand(
     x: ExprId,
     a: ExprId,
     b: ExprId,
-    value: Option<num_complex::Complex64>,
+    value: Option<Complex64>,
 ) -> bool {
     if walk::free_symbols(arena, f).iter().any(|&s| s != x) {
         return false;
@@ -1750,7 +1748,6 @@ fn exp_rational_scan(
     x: ExprId,
     range: Option<ScanRange>,
 ) -> Option<BreakScan> {
-    use num_integer::Integer;
     let mut exps: Vec<(ExprId, LinearCoeffs<ExprId>)> = Vec::new();
     for id in walk::post_order_ids(arena, f) {
         let (arg, base) = match *arena.node(id) {
@@ -1796,8 +1793,8 @@ fn exp_rational_scan(
             arena, l.slope, alpha,
         )?);
     }
-    let mut num_gcd = BigInt::zero();
-    let mut den_lcm = BigInt::one();
+    let mut num_gcd = Integer::zero();
+    let mut den_lcm = Integer::one();
     for r in &ratios {
         num_gcd = num_gcd.gcd(r.numer());
         den_lcm = den_lcm.lcm(r.denom());
@@ -1805,7 +1802,7 @@ fn exp_rational_scan(
     if num_gcd.is_zero() {
         return None;
     }
-    let g = Q::new(num_gcd, den_lcm);
+    let g = Q::from_parts(num_gcd, den_lcm);
     let g_id = arena.num_ratio(g.clone());
     let lambda = arena.mul(&[g_id, alpha]);
     let lambda = eval::eval(arena, lambda);
@@ -1885,7 +1882,7 @@ fn exp_rational_scan(
                     MAX_CIRCLE_POLES,
                 )?;
                 for k in ks {
-                    let k = arena.num_ratio(Q::from_integer(k));
+                    let k = arena.num_ratio(Q::from(k));
                     let sk = arena.mul(&[step, k]);
                     let at = arena.add(&[offset, sk]);
                     let at = eval::eval(arena, at);
@@ -2315,7 +2312,7 @@ fn pole_divergence_in(
                         cell.upper
                     ));
                 }
-                let width = (&cell.upper - &cell.lower) / Q::from_integer(BigInt::from(256));
+                let width = (&cell.upper - &cell.lower) / Q::from(256);
                 cell = chain.refine_interval(&cell, &width);
             }
         }
@@ -3473,13 +3470,13 @@ mod tests {
         let minus_one = a.int(-1);
         let f = a.pow(den, minus_one);
         let (three, four) = (a.int(3), a.int(4));
-        let wrong = a.num_ratio(Ratio::new(
-            BigInt::from(-27_125_201_627_i64),
-            BigInt::from(10_000_000_000_i64),
+        let wrong = a.num_ratio(Rational::from_parts(
+            Integer::from(-27_125_201_627_i64),
+            Integer::from(10_000_000_000_i64),
         ));
-        let right = a.num_ratio(Ratio::new(
-            BigInt::from(9_150_785_657_604_i64),
-            BigInt::from(10_000_000_000_000_i64),
+        let right = a.num_ratio(Rational::from_parts(
+            Integer::from(9_150_785_657_604_i64),
+            Integer::from(10_000_000_000_000_i64),
         ));
         let num = |a: &mut Arena, e: ExprId| evalf::evalf_complex64(a, e).ok();
         let (wrong, right) = (num(&mut a, wrong), num(&mut a, right));
@@ -3492,7 +3489,7 @@ mod tests {
         assert!(!contradicted_by_quadrature(
             &mut a, g, x, three, four, wrong
         ));
-        let complex = right.map(|z| z + num_complex::Complex64::new(0.0, 1.0));
+        let complex = right.map(|z| z + Complex64::new(0.0, 1.0));
         assert!(!contradicted_by_quadrature(
             &mut a, f, x, three, four, complex
         ));
@@ -3501,10 +3498,10 @@ mod tests {
     #[test]
     fn gamma_exact_half_integers() {
         let mut a = Arena::new();
-        let r = Ratio::new(BigInt::from(3), BigInt::from(2));
+        let r = Rational::from_parts(Integer::from(3), Integer::from(2));
         let g = gamma_exact(&mut a, &r).unwrap();
         assert_eq!(show(&a, g), "1/2*sqrt(pi)");
-        let r = Ratio::new(BigInt::from(-1), BigInt::from(2));
+        let r = Rational::from_parts(Integer::from(-1), Integer::from(2));
         let g = gamma_exact(&mut a, &r).unwrap();
         assert_eq!(show(&a, g), "-2*sqrt(pi)");
     }

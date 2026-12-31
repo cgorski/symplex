@@ -1,6 +1,7 @@
 //! Riemann zeta function (part of [`evalf`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Riemann zeta function
@@ -98,19 +99,18 @@ pub(super) struct TrivialZeroOffset {
 
 /// [`TrivialZeroOffset`] of the node `c`, when it is such a literal.
 pub(super) fn trivial_zero_offset(arena: &Arena, c: ExprId) -> Option<TrivialZeroOffset> {
-    use num_traits::Signed;
     let q = arena.as_num(c)?;
     if !q.is_negative() {
         return None;
     }
-    let half = q / crate::base::numeric::Q::from_integer(BigInt::from(2));
+    let half = q / crate::base::numeric::Q::from(2);
     let n = half.round();
     let d = &half - &n;
     // `abs(d) < 2⁻¹⁰`, from the bit lengths (`abs(d) < 2^(bits(p) − bits(q) + 1)`).
     if d.is_zero() || n.is_zero() || d.numer().bits() + 11 > d.denom().bits() {
         return None;
     }
-    let odd = !(n.to_integer() % BigInt::from(2)).is_zero();
+    let odd = !(n % Integer::from(2)).is_zero();
     Some(TrivialZeroOffset { odd, d })
 }
 
@@ -236,7 +236,7 @@ pub(super) fn one_minus_pow2(t: &BigFloat, w: &mut Wp<'_>) -> BigFloat {
 }
 
 /// A table of [`borwein_d`], shared with its memo.
-type BorweinTable = std::rc::Rc<Vec<Ratio<BigInt>>>;
+type BorweinTable = std::rc::Rc<Vec<Rational>>;
 
 /// A table of [`borwein_d`] kept for its `n`.
 struct BorweinMemo {
@@ -268,19 +268,20 @@ pub(super) fn borwein_d(n: usize) -> BorweinTable {
     }) {
         return d;
     }
-    let mut d: Vec<Ratio<BigInt>> = Vec::with_capacity(n + 1);
-    let mut acc = BigInt::zero();
+    let mut d: Vec<Rational> = Vec::with_capacity(n + 1);
+    let mut acc = Integer::zero();
     // t_0 = n·(n−1)!/n! = 1.
-    let mut term = BigInt::from(1);
+    let mut term = Integer::from(1);
     for i in 0..=n {
         if i > 0 {
-            let numer = BigInt::from(4u64 * (n + i - 1) as u64) * BigInt::from((n - i + 1) as u64);
-            let denom = BigInt::from((2 * i - 1) as u64 * (2 * i) as u64);
+            let numer =
+                Integer::from(4u64 * (n + i - 1) as u64) * Integer::from((n - i + 1) as u64);
+            let denom = Integer::from((2 * i - 1) as u64 * (2 * i) as u64);
             // The quotient is exact (`t_i` is an integer).
             term = term * numer / denom;
         }
         acc += &term;
-        d.push(Ratio::from_integer(acc.clone()));
+        d.push(Rational::from(acc.clone()));
     }
     let d = std::rc::Rc::new(d);
     BORWEIN_D.with(|memo| {
@@ -427,9 +428,7 @@ pub(super) fn arb_polygamma(
 /// `Ratio`'s product gives, with gcds against the denominator of `q` only
 /// (of `r` modulo it) — not a binary gcd of `r` with 1, which takes a step
 /// per bit of `r` (see [`factorial_exact`]).
-pub(super) fn times_integer(q: &Ratio<BigInt>, r: &BigInt) -> Ratio<BigInt> {
-    use num_integer::Integer;
-    use num_traits::One;
+pub(super) fn times_integer(q: &Rational, r: &Integer) -> Rational {
     let mut num = r.clone();
     let mut den = q.denom().clone();
     loop {
@@ -440,7 +439,7 @@ pub(super) fn times_integer(q: &Ratio<BigInt>, r: &BigInt) -> Ratio<BigInt> {
         num /= &g;
         den /= &g;
     }
-    Ratio::new_raw(q.numer() * num, den)
+    Rational::new_raw_reduced(q.numer() * num, den)
 }
 
 /// `ψ⁽ⁿ⁾(x)` at working precision `wp` (see [`arb_polygamma`]) and the
@@ -452,7 +451,7 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
 
     // n! and (n−1)! as BigFloats (exact integers first: see `factorial_exact`).
     let nm1_fact = factorial_exact(n_us.saturating_sub(1));
-    let n_fact = Ratio::from_integer(nm1_fact.numer() * BigInt::from(n_us as u64));
+    let n_fact = Rational::from(nm1_fact.numer() * Integer::from(n_us as u64));
     let n_fact_bf = ratio_to_bigfloat(&n_fact, wp);
     let nm1_fact_bf = ratio_to_bigfloat(&nm1_fact, wp);
     // (−1)^{n+1}
@@ -509,7 +508,7 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
     // (2k+n−1)!/(2k)! = (2k+1)⋯(2k+n−1), an integer: start k=1 → (n+1)!/2!
     // (exact integer steps, the same values as the `Ratio` steps before
     // 0.34 without their gcds).
-    let mut ratio_fact = n_fact.numer() * BigInt::from(n_us as u64 + 1) / BigInt::from(2);
+    let mut ratio_fact = n_fact.numer() * Integer::from(n_us as u64 + 1) / Integer::from(2);
     let mut prev_term_exp: Option<i32> = None;
     let max_terms = wp / 2 + 20;
     for k in 1..=max_terms {
@@ -517,8 +516,8 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
         if k > 1 {
             // multiply by (2k+n−2)(2k+n−1) / ((2k−1)(2k))
             let a =
-                BigInt::from((2 * k + n_us - 2) as u64) * BigInt::from((2 * k + n_us - 1) as u64);
-            let b = BigInt::from((2 * k - 1) as u64) * BigInt::from((2 * k) as u64);
+                Integer::from((2 * k + n_us - 2) as u64) * Integer::from((2 * k + n_us - 1) as u64);
+            let b = Integer::from((2 * k - 1) as u64) * Integer::from((2 * k) as u64);
             ratio_fact = ratio_fact * a / b;
             x_pow = x_pow.mul(&x2, wp, RM);
         }

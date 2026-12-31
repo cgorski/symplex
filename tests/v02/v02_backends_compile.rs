@@ -8,7 +8,6 @@
 // Reference constants are quoted with more digits than f64 holds on purpose.
 #![allow(clippy::excessive_precision, clippy::approx_constant)]
 
-use num_traits::ToPrimitive;
 use symplex::prelude::*;
 
 /// The exact rational value of a finite `f64`, as an expression.

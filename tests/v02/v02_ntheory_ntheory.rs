@@ -1,9 +1,6 @@
 //! Integration tests for the 0.2 number-theory, combinatorics and
 //! Diophantine APIs, cross-checked against known tables (OEIS).
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
 use proptest::prelude::*;
 use symplex::combinatorics::{bell, binomial, catalan, derangements, npartitions, partitions};
 use symplex::diophantine::{
@@ -22,13 +19,14 @@ use symplex::ntheory::{
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
-fn bi(n: i64) -> BigInt {
-    BigInt::from(n)
+fn bi(n: i64) -> Integer {
+    Integer::from(n)
 }
 
-fn big(s: &str) -> BigInt {
-    BigInt::parse_bytes(s.as_bytes(), 10).unwrap()
+fn big(s: &str) -> Integer {
+    Integer::from_str_radix(s, 10).unwrap()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -121,7 +119,7 @@ fn oeis_a000110_a000108_a000166_bell_catalan_derangements() {
     }
     // Bell numbers = row sums of Stirling2 (cross-module consistency).
     for n in 0..12i64 {
-        let sum: BigInt = (0..=n)
+        let sum: Integer = (0..=n)
             .map(|k| symplex::combinatorics::stirling2(n, k).unwrap())
             .sum();
         assert_eq!(bell(n), Some(sum));
@@ -134,7 +132,7 @@ fn oeis_a000041_partitions_count_matches_enumeration() {
         1u64, 1, 2, 3, 5, 7, 11, 15, 22, 30, 42, 56, 77, 101, 135, 176, 231, 297, 385, 490, 627,
     ];
     for (n, &count) in p.iter().enumerate() {
-        assert_eq!(npartitions(n as i64), Some(BigInt::from(count)));
+        assert_eq!(npartitions(n as i64), Some(Integer::from(count)));
         let parts: Vec<Vec<u64>> = partitions(n as u64).collect();
         assert_eq!(parts.len() as u64, count, "p({n})");
         for part in &parts {
@@ -171,7 +169,7 @@ fn oeis_a000364_euler_and_a027641_bernoulli() {
     for (i, &e) in euler.iter().enumerate() {
         assert_eq!(euler_number(2 * i as i64), Some(bi(e)));
     }
-    let r = |p: i64, q: i64| Ratio::new(bi(p), bi(q));
+    let r = |p: i64, q: i64| Rational::new(bi(p), bi(q)).unwrap();
     // A027641 has `B₁ = −1/2`; the crate's convention since 0.50 is
     // `B₁ = +1/2` (A164555 / A027642, SymPy 1.14's `bernoulli(1)`), the
     // only number where the two differ.
@@ -242,7 +240,7 @@ fn oeis_a000396_perfect_numbers_and_mersenne_exponents() {
 
 #[test]
 fn factorint_required_inputs() {
-    let two_64_plus_1: BigInt = (BigInt::one() << 64usize) + 1;
+    let two_64_plus_1: Integer = (Integer::one() << 64usize) + 1;
     assert_eq!(
         factorint(two_64_plus_1),
         vec![(bi(274177), 1), (big("67280421310721"), 1)]
@@ -264,9 +262,9 @@ fn factorint_roundtrip_random_u64_products() {
     let primes = [65537u64, 999_983, 1_000_003, 2_147_483_647, 4_294_967_291];
     for i in 0..primes.len() {
         for j in i..primes.len() {
-            let n = BigInt::from(primes[i]) * BigInt::from(primes[j]);
+            let n = Integer::from(primes[i]) * Integer::from(primes[j]);
             let f = factorint(n.clone());
-            let back: BigInt = f.iter().map(|(p, e)| p.pow(*e)).product();
+            let back: Integer = f.iter().map(|(p, e)| p.pow(*e)).product();
             assert_eq!(back, n);
             assert!(f.iter().all(|(p, _)| isprime(p.clone())));
         }
@@ -287,7 +285,7 @@ fn ex_level_factorize_and_is_prime_value() {
 
 #[test]
 fn primality_large_values() {
-    let m127: BigInt = (BigInt::one() << 127usize) - 1;
+    let m127: Integer = (Integer::one() << 127usize) - 1;
     assert!(isprime(m127.clone()));
     assert!(is_probable_prime(m127.clone(), 10));
     assert!(!isprime(&m127 * &m127));
@@ -371,7 +369,7 @@ fn digits_and_continued_fractions() {
         vec![1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0]
     );
     assert!(is_palindromic(1_234_321, 10));
-    let pi_approx = Ratio::new(bi(355), bi(113));
+    let pi_approx = Rational::new(bi(355), bi(113)).unwrap();
     let cf: Vec<i64> = continued_fraction(&pi_approx)
         .iter()
         .map(|t| t.try_into().unwrap())
@@ -382,7 +380,7 @@ fn digits_and_continued_fractions() {
     let cf = continued_fraction_periodic(23).unwrap();
     assert_eq!(cf.pre_period, vec![bi(4)]);
     assert_eq!(cf.period, vec![bi(1), bi(3), bi(1), bi(8)]);
-    let eg: Vec<i64> = egyptian_fraction(&Ratio::new(bi(2), bi(3)))
+    let eg: Vec<i64> = egyptian_fraction(&Rational::new(bi(2), bi(3)).unwrap())
         .unwrap()
         .iter()
         .map(|t| t.try_into().unwrap())
@@ -432,7 +430,7 @@ fn diophantine_linear_and_squares() {
     assert_eq!(bi(1071) * &sol.x_step + bi(462) * &sol.y_step, bi(0));
     assert!(linear_diophantine(1071, 462, 20).is_none());
     let sol = linear_diophantine_n(&[3, 5, 7, 11], 1).unwrap();
-    let lhs: BigInt = [3i64, 5, 7, 11]
+    let lhs: Integer = [3i64, 5, 7, 11]
         .iter()
         .zip(&sol)
         .map(|(a, x)| bi(*a) * x)
@@ -467,7 +465,7 @@ proptest! {
     #[test]
     fn prop_factorint_roundtrip(n in 1i64..1_000_000_000_000) {
         let f = factorint(n);
-        let back: BigInt = f.iter().map(|(p, e)| p.pow(*e)).product();
+        let back: Integer = f.iter().map(|(p, e)| p.pow(*e)).product();
         prop_assert_eq!(back, bi(n));
         for (p, _) in &f {
             prop_assert!(isprime(p.clone()));
@@ -497,7 +495,7 @@ proptest! {
     #[test]
     fn prop_sqrt_mod_all_exact(n in 1i64..400, a in 0i64..400) {
         let roots = sqrt_mod_all(a, n);
-        let expected: Vec<BigInt> = (0..n).filter(|x| (x * x) % n == a % n).map(bi).collect();
+        let expected: Vec<Integer> = (0..n).filter(|x| (x * x) % n == a % n).map(bi).collect();
         prop_assert_eq!(roots, expected);
     }
 
@@ -524,7 +522,7 @@ proptest! {
     /// Continued fractions round-trip through convergents.
     #[test]
     fn prop_continued_fraction_roundtrip(p in -10_000i64..10_000, q in 1i64..10_000) {
-        let r = Ratio::new(bi(p), bi(q));
+        let r = Rational::new(bi(p), bi(q)).unwrap();
         let cf = continued_fraction(&r);
         let conv = continued_fraction_convergents(&cf);
         prop_assert_eq!(conv.last().unwrap(), &r);

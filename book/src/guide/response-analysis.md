@@ -37,7 +37,7 @@ let table = RatingTable::from_i64_missing(&[
 ```
 
 `RatingTable` is items × raters with `Option<Q>` cells (`Q` is the exact
-rational `Ratio<BigInt>`; `symplex::linprog::{q, qi}` build literals).
+rational `Rational`; `symplex::linprog::{q, qi}` build literals).
 `from_i64`, `from_rows`, and the raters-first `from_raters_i64` (the
 `krippendorff` package's layout) are the other constructors.
 

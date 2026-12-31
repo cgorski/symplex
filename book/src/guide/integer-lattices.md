@@ -1,10 +1,10 @@
 # Integer Lattices and Normal Forms
 
-`symplex::normalforms` works with matrices over **ℤ**: Hermite normal form (in both the row and the column convention), Smith normal form, integer kernels, unimodularity and lattice determinants. Everything is exact `BigInt` arithmetic. Inputs are ordinary `Matrix` values whose entries must be integer literals — a fraction, a symbol or an unevaluated constant is an `InvalidArgument` error, not a silent rounding — and results come back as integer `Matrix` values in the same context.
+`symplex::normalforms` works with matrices over **ℤ**: Hermite normal form (in both the row and the column convention), Smith normal form, integer kernels, unimodularity and lattice determinants. Everything is exact `Integer` arithmetic. Inputs are ordinary `Matrix` values whose entries must be integer literals — a fraction, a symbol or an unevaluated constant is an `InvalidArgument` error, not a silent rounding — and results come back as integer `Matrix` values in the same context.
 
 The most common operations are also available as methods: `Matrix::hermite_normal_form`, `Matrix::smith_normal_form`, `Matrix::integer_nullspace`.
 
-The algorithms live on [`ZMatrix`](./matrices.md#exact-matrices-over-ℚ-and-ℤ-qmatrix-and-zmatrix), a plain `BigInt` matrix with no expression arena behind it; the `normalforms` functions convert a `Matrix` to a `ZMatrix`, run the same code and convert back. When your data is already integer, call `ZMatrix::hermite_normal_form()` and friends directly — they return `ZMatrix` values and need no `Context`, and the row/column conventions are identical.
+The algorithms live on [`ZMatrix`](./matrices.md#exact-matrices-over-ℚ-and-ℤ-qmatrix-and-zmatrix), a plain `Integer` matrix with no expression arena behind it; the `normalforms` functions convert a `Matrix` to a `ZMatrix`, run the same code and convert back. When your data is already integer, call `ZMatrix::hermite_normal_form()` and friends directly — they return `ZMatrix` values and need no `Context`, and the row/column conventions are identical.
 
 ## Hermite normal form (row style): `H = U·A`
 
@@ -213,18 +213,18 @@ The columns `(2, 0), (0, 3), (1, 1)` generate all of `ℤ²` (index 1) even thou
 `symplex::ntheory` gained the list-valued gcd/lcm functions these algorithms need, which are also handy for clearing denominators in a certificate:
 
 ```rust
-use num_bigint::BigInt;
 use symplex::linprog::q;
 use symplex::ntheory::{gcd_many, igcd, ilcm, lcm_many, rational_lcm_of_denominators};
+use symplex::num::Integer;
 
 fn main() {
-    let v: Vec<BigInt> = [12, 18, 30].iter().map(|&n| BigInt::from(n)).collect();
+    let v: Vec<Integer> = [12, 18, 30].iter().map(|&n| Integer::from(n)).collect();
     println!("{} {}", gcd_many(&v), lcm_many(&v));                        // 6 180
     println!("{} {}", igcd(&[-4i64, 6]), ilcm(&[4i64, 6, 10]));           // 2 60
     println!("{}", rational_lcm_of_denominators(&[q(1, 2), q(2, 3), q(5, 4)]));   // 12
 }
 ```
 
-`gcd_many(&[])` is `0` and `lcm_many(&[])` is `1` (the empty product); `igcd`/`ilcm` accept any integer type convertible to `BigInt`.
+`gcd_many(&[])` is `0` and `lcm_many(&[])` is `1` (the empty product); `igcd`/`ilcm` accept any integer type convertible to `Integer`.
 
 See `cargo run --example integer_lattices` for the complete program.

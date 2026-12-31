@@ -3,6 +3,7 @@
 //! `min`, `max`, `sign`, `|·|`, `arg`, the deltas and `Piecewise`.
 
 use super::*;
+use crate::num::Rational;
 
 /// Most step-like parts [`vanishes_at_step_values`] fixes one inside the
 /// other; an expression with more is taken for one that may vanish (its
@@ -170,7 +171,8 @@ fn step_values(arena: &mut Arena, e: ExprId) -> Option<StepPart> {
                 if step == arena.sub(at_two, at_one) {
                     let root = arena.div(at_zero, step);
                     let root = canon_neg(arena, root);
-                    if arena.as_num(root).is_some_and(Ratio::is_integer) && !values.contains(&root)
+                    if arena.as_num(root).is_some_and(Rational::is_integer)
+                        && !values.contains(&root)
                     {
                         values.push(root);
                     }

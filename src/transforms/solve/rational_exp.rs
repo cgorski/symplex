@@ -1,6 +1,7 @@
 //! Rational equations, exponential and half-angle substitutions, log sums (part of [`solve`](super)).
 
 use super::*;
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Rational equations, exponential and half-angle substitutions, log sums
@@ -630,12 +631,12 @@ pub(super) fn linear_rate(arena: &mut Arena, arg: ExprId, var: ExprId) -> Option
 
 /// `c = r^k` with `r ≥ 2` not a perfect power (`c` a rational > 0 that
 /// is an integer or the reciprocal of one; `k` negative for `c < 1`).
-pub(super) fn perfect_power_base(c: &Q) -> Option<(BigInt, i64)> {
+pub(super) fn perfect_power_base(c: &Q) -> Option<(Integer, i64)> {
     if !c.is_positive() || c.is_one() {
         return None;
     }
     let (n, sign) = if c.is_integer() {
-        (c.to_integer(), 1i64)
+        (c.trunc(), 1i64)
     } else if c.numer().is_one() {
         (c.denom().clone(), -1i64)
     } else {
@@ -644,8 +645,8 @@ pub(super) fn perfect_power_base(c: &Q) -> Option<(BigInt, i64)> {
     let bits = n.bits();
     for k in (2..=bits.min(64)).rev() {
         let k32 = u32::try_from(k).ok()?;
-        let r = n.nth_root(k32);
-        if num_traits::Pow::pow(&r, k32) == n {
+        let r = n.trunc_root(k32);
+        if r.pow(k32) == n {
             return Some((r, sign * i64::try_from(k).ok()?));
         }
     }
@@ -716,7 +717,7 @@ fn exponential_substitution(
         E,
         /// The integer `r ≥ 2`, not a perfect power, the rational bases are
         /// powers of.
-        Root(BigInt),
+        Root(Integer),
         /// A constant proved nonzero, the base of every exponential.
         Constant(ExprId),
     }
@@ -730,12 +731,7 @@ fn exponential_substitution(
                     .cloned()
                     .and_then(|c| perfect_power_base(&c))
                 {
-                    Some((r, k)) => (
-                        Base::Root(r),
-                        arg,
-                        Q::from_integer(BigInt::from(k)),
-                        Some(b),
-                    ),
+                    Some((r, k)) => (Base::Root(r), arg, Q::from(k), Some(b)),
                     None => {
                         let nonzero = match arena.as_num(b) {
                             Some(c) => !c.is_zero(),
@@ -780,21 +776,21 @@ fn exponential_substitution(
         return None;
     }
     // g = gcd of the rates (gcd of numerators over lcm of denominators).
-    let mut gn = BigInt::zero();
-    let mut gd = BigInt::one();
+    let mut gn = Integer::zero();
+    let mut gd = Integer::one();
     for (_, r, _) in &rated {
-        gn = num_integer::Integer::gcd(&gn, r.numer());
-        gd = num_integer::Integer::lcm(&gd, r.denom());
+        gn = gn.gcd(r.numer());
+        gd = gd.lcm(r.denom());
     }
-    let g = Q::new(gn, gd);
+    let g = Q::from_parts(gn, gd);
     if g.is_zero() {
         return None;
     }
     let t = crate::transforms::subs::fresh_symbol(arena, "__t_exp", &[expr, var]);
     let mut sub = expr;
     for (id, r, factor) in &rated {
-        let n = (r / &g).to_integer();
-        if n.abs() > BigInt::from(MAX_SUBSTITUTION_DEGREE) {
+        let n = (r / &g).trunc();
+        if n.abs() > MAX_SUBSTITUTION_DEGREE {
             return None;
         }
         let n_id = arena.big_int(n);
@@ -1274,24 +1270,24 @@ pub(super) fn binomials_as_polynomials(
         let Some(kk) = arena
             .as_num(k)
             .filter(|q| q.is_integer())
-            .map(|q| q.to_integer())
+            .map(|q| q.trunc())
         else {
             continue;
         };
-        let Some(kk) = num_traits::ToPrimitive::to_i64(&kk) else {
+        let Some(kk) = kk.to_i64() else {
             continue;
         };
         let Some(len) = crate::base::cast::bounded_len(kk, MAX_BINOMIAL_POLY) else {
             continue;
         };
         let mut factors: Vec<ExprId> = Vec::with_capacity(len + 1);
-        let mut fact = BigInt::one();
+        let mut fact = Integer::one();
         for j in 0..kk {
             let jj = arena.int(j);
             factors.push(arena.sub(f, jj));
-            fact *= BigInt::from(j + 1);
+            fact *= Integer::from(j + 1);
         }
-        let inv = arena.num_ratio(Q::new(BigInt::one(), fact));
+        let inv = arena.num_ratio(Q::from_parts(Integer::one(), fact));
         factors.push(inv);
         let poly = arena.mul(&factors);
         out = arena.subs_structural(out, id, poly);

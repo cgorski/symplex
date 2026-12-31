@@ -4,9 +4,9 @@
 #![allow(unused_imports)]
 use symplex::prelude::*;
 
-use num_bigint::BigInt;
 use symplex::combinatorics::{stirling1, stirling2};
 use symplex::multipoly::MultiPoly;
+use symplex::num::Integer;
 use symplex::stats::Distribution;
 
 /// `x^(2³¹)·y ± 1` as multivariate polynomials in `(x, y)`.
@@ -62,15 +62,15 @@ fn gcd_all_of_huge_exponents_is_none_not_a_panic() {
 /// `stirling(10, 7) = 5880`, `stirling(10, 7, kind=1, signed=True) = -9450`).
 #[test]
 fn stirling_numbers_with_k_close_to_a_huge_n_are_refused_not_allocated() {
-    let n = BigInt::from(1u64 << 40);
-    let k: BigInt = &n - 2;
+    let n = Integer::from(1u64 << 40);
+    let k: Integer = &n - 2;
     assert_eq!(stirling2(n.clone(), k.clone()), None);
     assert_eq!(stirling1(n, k), None);
-    let n31 = BigInt::from(1u64 << 31);
-    let k31: BigInt = &n31 - 2;
+    let n31 = Integer::from(1u64 << 31);
+    let k31: Integer = &n31 - 2;
     assert_eq!(stirling2(n31, k31), None);
-    assert_eq!(stirling2(10, 7), Some(BigInt::from(5880)));
-    assert_eq!(stirling1(10, 7), Some(BigInt::from(-9450)));
+    assert_eq!(stirling2(10, 7), Some(Integer::from(5880)));
+    assert_eq!(stirling1(10, 7), Some(Integer::from(-9450)));
 }
 
 /// `stats::family::sign_of` read the sign of a constant from the first

@@ -34,10 +34,8 @@
 //! - Bronstein, *Symbolic Integration I*, Chapters 5–6
 //! - SymPy `integrals/rde.py`
 
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
 use crate::base::numeric::Q;
+use crate::num::Rational;
 use crate::poly::dense::Poly;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -333,7 +331,7 @@ fn solve_with_ansatz(
     let mut lhs_polys: Vec<Poly> = Vec::with_capacity(num_unknowns);
     for i in 0..num_unknowns {
         // N = xⁱ (a single monomial)
-        let n_i = Poly::monomial(Ratio::one(), i);
+        let n_i = Poly::monomial(Rational::one(), i);
         let n_i_prime = n_i.derivative();
 
         // term1 = (N'·D_y - N·D_y') · f_d · g_d
@@ -360,7 +358,7 @@ fn solve_with_ansatz(
     let num_equations = rhs_degree.max(max_lhs_degree) + 1;
 
     // Build the coefficient matrix.
-    let mut matrix: Vec<Vec<Q>> = vec![vec![Ratio::zero(); num_unknowns + 1]; num_equations];
+    let mut matrix: Vec<Vec<Q>> = vec![vec![Rational::zero(); num_unknowns + 1]; num_equations];
 
     // Fill the RHS column (last column).
     for j in 0..num_equations {
@@ -449,7 +447,7 @@ fn solve_linear_system(matrix: &mut [Vec<Q>], num_unknowns: usize) -> Option<Vec
     }
 
     // Back substitution.
-    let mut solution = vec![Ratio::zero(); n];
+    let mut solution = vec![Rational::zero(); n];
 
     for row in (0..pivot_row).rev() {
         // Find the pivot column for this row.
@@ -483,10 +481,10 @@ fn solve_linear_system(matrix: &mut [Vec<Q>], num_unknowns: usize) -> Option<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_bigint::BigInt;
+    use crate::num::Integer;
 
     fn rat(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     /// Verify a solution by substituting back: y' + f·y should equal g.

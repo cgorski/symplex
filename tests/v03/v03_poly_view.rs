@@ -2,8 +2,6 @@
 //! and the exact interval sign tests `poly_is_nonnegative_on` /
 //! `poly_is_positive_on`.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use proptest::prelude::*;
 use symplex::matrix::Matrix;
 use symplex::multipoly::MultiPoly;
@@ -12,13 +10,14 @@ use symplex::polysys::linsolve_matrix;
 use symplex::prelude::*;
 
 use crate::perf_assert::CpuTimer;
+use symplex::num::{Integer, Rational};
 
 fn s<T: std::fmt::Display>(e: &T) -> String {
     format!("{e}")
 }
 
-fn rat(p: i64, q: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(p), BigInt::from(q))
+fn rat(p: i64, q: i64) -> Rational {
+    Rational::new(Integer::from(p), Integer::from(q)).unwrap()
 }
 
 fn ctx_xy() -> (Context, Ex, Ex) {
@@ -1134,7 +1133,7 @@ fn sign_tests_agree_with_dense_sampling() {
             let mut all_nonneg = true;
             let mut all_pos = true;
             for k in 0..=200i64 {
-                let t = ctx.from_ratio(rat(lo * 200 + (hi - lo) * k, 200));
+                let t = ctx.from_rational(rat(lo * 200 + (hi - lo) * k, 200));
                 let v = f.subs(&x, &t).eval().as_rational().unwrap();
                 if v < rat(0, 1) {
                     all_nonneg = false;
@@ -1286,8 +1285,8 @@ fn endpoint() -> impl Strategy<Value = End> {
 
 /// Distinct roots with their total multiplicities (`4/4` and `3/3` are the
 /// same root, so their multiplicities add up).
-fn merged_roots(spec: &RootSpec) -> Vec<(Ratio<BigInt>, u32)> {
-    let mut out: Vec<(Ratio<BigInt>, u32)> = Vec::new();
+fn merged_roots(spec: &RootSpec) -> Vec<(Rational, u32)> {
+    let mut out: Vec<(Rational, u32)> = Vec::new();
     for &(n, d, m) in &spec.roots {
         let r = rat(n, d);
         match out.iter_mut().find(|(q, _)| *q == r) {
@@ -1300,14 +1299,14 @@ fn merged_roots(spec: &RootSpec) -> Vec<(Ratio<BigInt>, u32)> {
 
 /// Sign of `f` at a rational point from the root list (independent of the
 /// library): sign(c) · ∏ sign(x − rᵢ)^{mᵢ}.
-fn oracle_sign(spec: &RootSpec, at: &Ratio<BigInt>) -> i32 {
+fn oracle_sign(spec: &RootSpec, at: &Rational) -> i32 {
     let mut s: i32 = if spec.negative { -1 } else { 1 };
     for (r, m) in merged_roots(spec) {
         let diff = at - &r;
-        if diff == Ratio::from(BigInt::from(0)) {
+        if diff == 0 {
             return 0;
         }
-        if diff < Ratio::from(BigInt::from(0)) && m % 2 == 1 {
+        if diff < 0 && m % 2 == 1 {
             s = -s;
         }
     }
@@ -1317,15 +1316,14 @@ fn oracle_sign(spec: &RootSpec, at: &Ratio<BigInt>) -> i32 {
 /// Independent decision: `f ≥ 0` (resp. `> 0`) on `[lo, hi]`.
 fn oracle_nonneg(
     spec: &RootSpec,
-    lo: Option<Ratio<BigInt>>,
-    hi: Option<Ratio<BigInt>>,
+    lo: Option<Rational>,
+    hi: Option<Rational>,
     strict: bool,
 ) -> bool {
     let inside_open =
-        |r: &Ratio<BigInt>| lo.as_ref().is_none_or(|l| r > l) && hi.as_ref().is_none_or(|h| r < h);
-    let inside_closed = |r: &Ratio<BigInt>| {
-        lo.as_ref().is_none_or(|l| r >= l) && hi.as_ref().is_none_or(|h| r <= h)
-    };
+        |r: &Rational| lo.as_ref().is_none_or(|l| r > l) && hi.as_ref().is_none_or(|h| r < h);
+    let inside_closed =
+        |r: &Rational| lo.as_ref().is_none_or(|l| r >= l) && hi.as_ref().is_none_or(|h| r <= h);
     // A root of odd multiplicity strictly inside flips the sign.
     for (r, m) in merged_roots(spec) {
         if m % 2 == 1 && inside_open(&r) {
@@ -1337,18 +1335,18 @@ fn oracle_nonneg(
     }
     // Otherwise the sign is constant on the interval away from roots:
     // sample a point in the interior that is not a root.
-    let roots: Vec<Ratio<BigInt>> = spec.roots.iter().map(|&(n, d, _)| rat(n, d)).collect();
+    let roots: Vec<Rational> = spec.roots.iter().map(|&(n, d, _)| rat(n, d)).collect();
     let mut sample = match (&lo, &hi) {
-        (Some(l), Some(h)) => (l + h) / Ratio::from(BigInt::from(2)),
-        (Some(l), None) => l + Ratio::from(BigInt::from(1)),
-        (None, Some(h)) => h - Ratio::from(BigInt::from(1)),
-        (None, None) => Ratio::from(BigInt::from(0)),
+        (Some(l), Some(h)) => (l + h) / Rational::from(2),
+        (Some(l), None) => l + Rational::from(1),
+        (None, Some(h)) => h - Rational::from(1),
+        (None, None) => Rational::from(0),
     };
     // Nudge off any root (stay inside the interval).
     let mut step = rat(1, 1000);
     while roots.contains(&sample) {
         sample += &step;
-        step /= Ratio::from(BigInt::from(2));
+        step /= Rational::from(2);
     }
     if let (Some(l), Some(h)) = (&lo, &hi)
         && l == h
@@ -1393,8 +1391,8 @@ proptest! {
             (End::Inf, End::Fin(n, d)) => (None, Some(rat(n, d))),
             (End::Inf, End::Inf) => (None, None),
         };
-        let lo_ex = lo.clone().map_or_else(|| ctx.neg_infinity(), |r| ctx.from_ratio(r));
-        let hi_ex = hi.clone().map_or_else(|| ctx.infinity(), |r| ctx.from_ratio(r));
+        let lo_ex = lo.clone().map_or_else(|| ctx.neg_infinity(), |r| ctx.from_rational(r));
+        let hi_ex = hi.clone().map_or_else(|| ctx.infinity(), |r| ctx.from_rational(r));
 
         let got_nonneg = f.poly_is_nonnegative_on(&x, &lo_ex, &hi_ex);
         let got_pos = f.poly_is_positive_on(&x, &lo_ex, &hi_ex);

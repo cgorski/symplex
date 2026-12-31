@@ -60,11 +60,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use num_bigint::BigInt;
-use num_complex::Complex64;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::api::context::Context;
@@ -75,6 +70,7 @@ use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::base::node::{ExprId, ExprNode};
 use crate::domains::matrix::Matrix;
+use crate::num::{Complex64, Integer, Rational};
 use crate::poly::multipoly::{GrevLex, Lex, MultiPoly};
 use crate::poly::polybridge;
 use crate::poly::zpoly::pow_ratio;
@@ -244,14 +240,14 @@ fn validate_gens(
 
 /// The rational literal `r` as an arena node (the node `norm_coeff` would
 /// produce for it: rationals intern to a unique `Num`).
-fn intern_ratio(arena: &mut Arena, r: &Ratio<BigInt>) -> ExprId {
+fn intern_ratio(arena: &mut Arena, r: &Rational) -> ExprId {
     let nid = arena.intern_num(r.clone());
     arena.intern(ExprNode::Num(nid))
 }
 
 /// Digit count of a rational as the arena's numeric guards measure it
 /// (decimal digits of numerator and denominator, sign included).
-fn digits(r: &Ratio<BigInt>) -> usize {
+fn digits(r: &Rational) -> usize {
     r.numer().to_string().len() + r.denom().to_string().len()
 }
 
@@ -259,7 +255,7 @@ fn digits(r: &Ratio<BigInt>) -> usize {
 /// guards of canonical `pow` (`max_pow_exponent`, `max_result_digits`)
 /// conservatively — `true` only when the expression path is certain to
 /// fold the power, so an exact computation returns the identical node.
-fn pow_within_limits(config: &EvalConfig, base: &Ratio<BigInt>, exp: u32) -> bool {
+fn pow_within_limits(config: &EvalConfig, base: &Rational, exp: u32) -> bool {
     if exp <= 1 || base.is_one() {
         return true;
     }
@@ -278,7 +274,7 @@ fn pow_within_limits(config: &EvalConfig, base: &Ratio<BigInt>, exp: u32) -> boo
 /// every `n`, but a table of `2³²` entries for `x^(2³² − 1)` at `x = 1`
 /// did not finish.  Larger degrees take the expression path, where `1ⁿ`
 /// folds without a table.
-fn exact_eval_within_limits(config: &EvalConfig, v: &Ratio<BigInt>, d: u32) -> bool {
+fn exact_eval_within_limits(config: &EvalConfig, v: &Rational, d: u32) -> bool {
     d as usize <= config.max_pow_exponent.max(1) && pow_within_limits(config, v, d)
 }
 
@@ -307,7 +303,7 @@ fn pow_checked(base: &MultiPoly<Lex>, n: u32) -> Option<MultiPoly<Lex>> {
 
 /// Exact value of `mp` at the rational point `vals` (one reduction at the
 /// end; see [`MultiPoly::eval`]).
-fn eval_exact(mp: &MultiPoly<Lex>, vals: &[Ratio<BigInt>]) -> Result<Ratio<BigInt>, SymplexError> {
+fn eval_exact(mp: &MultiPoly<Lex>, vals: &[Rational]) -> Result<Rational, SymplexError> {
     mp.eval(vals)
 }
 
@@ -317,15 +313,11 @@ fn eval_exact(mp: &MultiPoly<Lex>, vals: &[Ratio<BigInt>]) -> Result<Ratio<BigIn
 /// the same inputs and produce the same coefficients: a power of a sum is
 /// expanded only up to `min(max_pow_exponent, 200)`, and a numeric
 /// coefficient is raised only within the `pow` guards.
-fn exact_pow(
-    config: &EvalConfig,
-    base: &MultiPoly<Lex>,
-    exp: &Ratio<BigInt>,
-) -> Option<MultiPoly<Lex>> {
+fn exact_pow(config: &EvalConfig, base: &MultiPoly<Lex>, exp: &Rational) -> Option<MultiPoly<Lex>> {
     if !exp.is_integer() || exp.is_negative() {
         return None;
     }
-    let n: u32 = exp.to_integer().try_into().ok()?;
+    let n: u32 = exp.trunc().try_into().ok()?;
     let nv = base.num_vars();
     match n {
         0 => return (!base.is_zero()).then(|| MultiPoly::from_int(nv, 1)),
@@ -356,7 +348,7 @@ fn flat_factor(
     factor: ExprId,
     gens: &[ExprId],
     exps: &mut [u32],
-    coeff: &mut Option<Ratio<BigInt>>,
+    coeff: &mut Option<Rational>,
 ) -> Option<()> {
     if let Some(i) = gens.iter().position(|&g| g == factor) {
         exps[i] = exps[i].checked_add(1)?;
@@ -377,7 +369,7 @@ fn flat_factor(
             if !k.is_integer() || k.is_negative() {
                 return None;
             }
-            let k: u32 = k.to_integer().try_into().ok()?;
+            let k: u32 = k.trunc().try_into().ok()?;
             exps[i] = exps[i].checked_add(k)?;
             Some(())
         }
@@ -390,7 +382,7 @@ fn flat_factor(
         ExprNode::Neg(inner) => {
             flat_factor(arena, *inner, gens, exps, coeff)?;
             *coeff = Some(match coeff.take() {
-                None => -Ratio::<BigInt>::one(),
+                None => -Rational::one(),
                 Some(acc) => -acc,
             });
             Some(())
@@ -403,11 +395,7 @@ fn flat_factor(
 /// usual shape after canonicalisation — read off as exact terms with no
 /// polynomial arithmetic at all.  `None` if some term is not of that flat
 /// shape; [`exact_multipoly`] then evaluates the tree.
-fn flat_terms(
-    arena: &Arena,
-    expr: ExprId,
-    gens: &[ExprId],
-) -> Option<Vec<(Vec<u32>, Ratio<BigInt>)>> {
+fn flat_terms(arena: &Arena, expr: ExprId, gens: &[ExprId]) -> Option<Vec<(Vec<u32>, Rational)>> {
     let terms: Vec<ExprId> = match arena.node(expr) {
         ExprNode::Add(children) => children.to_vec(),
         _ => vec![expr],
@@ -417,7 +405,7 @@ fn flat_terms(
         let mut exps = vec![0u32; gens.len()];
         let mut coeff = None;
         flat_factor(arena, term, gens, &mut exps, &mut coeff)?;
-        out.push((exps, coeff.unwrap_or_else(Ratio::one)));
+        out.push((exps, coeff.unwrap_or_else(Rational::one)));
     }
     Some(out)
 }
@@ -439,7 +427,7 @@ fn exact_multipoly(arena: &Arena, expr: ExprId, gens: &[ExprId]) -> Option<Multi
         let poly = match arena.node(id) {
             ExprNode::Num(nid) => MultiPoly::constant(nv, arena.num(*nid).clone()),
             ExprNode::Add(children) => {
-                let mut terms: Vec<(Vec<u32>, Ratio<BigInt>)> = Vec::new();
+                let mut terms: Vec<(Vec<u32>, Rational)> = Vec::new();
                 for c in children {
                     terms.extend(cache.get(c)?.terms().map(|(e, r)| (e.to_vec(), r.clone())));
                 }
@@ -466,7 +454,7 @@ fn exact_multipoly(arena: &Arena, expr: ExprId, gens: &[ExprId]) -> Option<Multi
 /// The symbolic term map as an exact polynomial, `None` if some
 /// coefficient is not a rational literal.
 fn rational_multipoly(nv: usize, terms: &BTreeMap<Vec<u32>, Ex>) -> Option<MultiPoly<Lex>> {
-    let mut out: Vec<(Vec<u32>, Ratio<BigInt>)> = Vec::with_capacity(terms.len());
+    let mut out: Vec<(Vec<u32>, Rational)> = Vec::with_capacity(terms.len());
     for (e, c) in terms {
         out.push((e.clone(), c.as_rational()?));
     }
@@ -497,7 +485,7 @@ enum Terms {
 
 /// A coefficient seen through either representation, for printing.
 enum CoeffView<'a> {
-    Rational(&'a Ratio<BigInt>),
+    Rational(&'a Rational),
     Symbolic(&'a Ex),
 }
 
@@ -534,7 +522,7 @@ impl Poly {
     /// Internal constructor from already-normalised arena terms: exact when
     /// every coefficient is a rational literal, symbolic otherwise.
     fn from_normalized(ctx: &Context, gens: Vec<Ex>, ids: Vec<(Vec<u32>, ExprId)>) -> Poly {
-        let rational: Option<Vec<(Vec<u32>, Ratio<BigInt>)>> = {
+        let rational: Option<Vec<(Vec<u32>, Rational)>> = {
             let inner = ctx.inner.read();
             ids.iter()
                 .map(|(e, c)| inner.arena.as_num(*c).map(|r| (e.clone(), r.clone())))
@@ -770,7 +758,7 @@ impl Poly {
         };
         // Fast path: all coefficients rational literals (which cannot
         // mention a generator).
-        let mut rational: Vec<(Vec<u32>, Ratio<BigInt>)> = Vec::with_capacity(terms.len());
+        let mut rational: Vec<(Vec<u32>, Rational)> = Vec::with_capacity(terms.len());
         for (e, c) in &terms {
             if e.len() != gen_ids.len() {
                 return Err(wrong_length(e));
@@ -1093,7 +1081,7 @@ impl Poly {
     /// assert!(Poly::new(&(&a * &x), &[&x]).unwrap().coeffs_rational().is_none());
     /// ```
     #[must_use]
-    pub fn coeffs_rational(&self) -> Option<Vec<Ratio<BigInt>>> {
+    pub fn coeffs_rational(&self) -> Option<Vec<Rational>> {
         match &self.terms {
             Terms::Exact(t) => Some(t.mp.terms().rev().map(|(_, c)| c.clone()).collect()),
             Terms::Symbolic(m) => m.values().rev().map(Ex::as_rational).collect(),
@@ -1145,7 +1133,7 @@ impl Poly {
         Ok(match &self.terms {
             Terms::Exact(t) => match t.ex.get() {
                 Some(m) => m.get(exps).cloned(),
-                None => t.mp.coeff(exps).map(|r| self.ctx.from_ratio(r.clone())),
+                None => t.mp.coeff(exps).map(|r| self.ctx.from_rational(r.clone())),
             },
             Terms::Symbolic(m) => m.get(exps).cloned(),
         }
@@ -1211,7 +1199,7 @@ impl Poly {
                 Some(m) => m.last_key_value().map(|(e, c)| (e.clone(), c.clone())),
                 None => {
                     t.mp.leading_term()
-                        .map(|(e, c)| (e.to_vec(), self.ctx.from_ratio(c.clone())))
+                        .map(|(e, c)| (e.to_vec(), self.ctx.from_rational(c.clone())))
                 }
             },
             Terms::Symbolic(m) => m.last_key_value().map(|(e, c)| (e.clone(), c.clone())),
@@ -1340,7 +1328,7 @@ impl Poly {
         // Fast path: exact polynomial at a rational point, provided every
         // power involved is one the arena would fold to a literal too.
         if let Some(mp) = self.exact() {
-            let rationals: Option<Vec<Ratio<BigInt>>> = {
+            let rationals: Option<Vec<Rational>> = {
                 let inner = self.ctx.inner.read();
                 value_ids
                     .iter()
@@ -1354,7 +1342,7 @@ impl Poly {
                     .zip(&vals)
                     .all(|(&d, v)| exact_eval_within_limits(&config, v, d));
                 if within {
-                    return Ok(self.ctx.from_ratio(eval_exact(mp, &vals)?));
+                    return Ok(self.ctx.from_rational(eval_exact(mp, &vals)?));
                 }
             }
         }
@@ -1915,19 +1903,19 @@ impl Poly {
         if mp.is_zero() {
             return Some((self.ctx.zero(), self.clone()));
         }
-        let mut num = BigInt::zero();
-        let mut den = BigInt::one();
+        let mut num = Integer::zero();
+        let mut den = Integer::one();
         for (_, c) in mp.terms() {
             num = num.gcd(c.numer());
             den = den.lcm(c.denom());
         }
-        let mut content = Ratio::new(num, den);
-        if mp.leading_coeff().is_some_and(Signed::is_negative) {
+        let mut content = Rational::from_parts(num, den);
+        if mp.leading_coeff().is_some_and(Rational::is_negative) {
             content = -content;
         }
-        let inv = Ratio::one() / &content;
+        let inv = Rational::one() / &content;
         let prim = Self::from_exact(&self.ctx, self.gens.clone(), mp.scale(&inv));
-        Some((self.ctx.from_ratio(content), prim))
+        Some((self.ctx.from_rational(content), prim))
     }
 
     /// Divide by the leading coefficient so it becomes `1`.
@@ -2020,7 +2008,7 @@ impl Poly {
 }
 
 /// Sign and printed magnitude of a rational coefficient.
-fn rational_sign_magnitude(r: &Ratio<BigInt>) -> (bool, String) {
+fn rational_sign_magnitude(r: &Rational) -> (bool, String) {
     let abs = r.abs();
     let s = if abs.is_integer() {
         abs.numer().to_string()

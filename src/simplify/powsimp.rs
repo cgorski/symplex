@@ -20,9 +20,7 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::truth::Truth;
 use crate::base::walk;
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Signed;
+use crate::num::{Integer, Rational};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -264,8 +262,8 @@ fn denest_pow_pow(
         _ => return original,
     };
 
-    let half = Ratio::new(BigInt::from(1), BigInt::from(2));
-    let two = Ratio::from_integer(BigInt::from(2));
+    let half = Rational::from_parts(Integer::from(1), Integer::from(2));
+    let two = Rational::from(2);
     let is_sqrt_of_square =
         arena.as_num(exp) == Some(&half) && arena.as_num(inner_exp) == Some(&two);
 

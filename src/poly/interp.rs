@@ -8,12 +8,10 @@
 //! it replaced did — in `O(n²)` field operations instead of the `O(n³)`
 //! of rebuilding each Lagrange basis polynomial.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-
 use super::dense::Poly;
 use super::generic::GenPoly;
 use super::traits::{Field, IntegralCoeff, Ring};
+use crate::num::{Integer, Rational};
 
 /// The unique polynomial of degree `< xs.len()` with `p(xsᵢ) = ysᵢ`, by
 /// Newton's divided differences.
@@ -69,14 +67,11 @@ pub(crate) fn interpolate_at_integers<C: Field + IntegralCoeff>(points: &[(i64, 
 /// Interpolation through integer points, as a polynomial over ℚ (the
 /// coefficients need not be integers — the caller checks).  `None` if two
 /// abscissae coincide.
-pub(crate) fn interpolate_integer_points(points: &[(i64, BigInt)]) -> Option<Poly> {
-    let xs: Vec<Ratio<BigInt>> = points
+pub(crate) fn interpolate_integer_points(points: &[(i64, Integer)]) -> Option<Poly> {
+    let xs: Vec<Rational> = points.iter().map(|(x, _)| Rational::from(*x)).collect();
+    let ys: Vec<Rational> = points
         .iter()
-        .map(|(x, _)| Ratio::from_integer(BigInt::from(*x)))
-        .collect();
-    let ys: Vec<Ratio<BigInt>> = points
-        .iter()
-        .map(|(_, y)| Ratio::from_integer(y.clone()))
+        .map(|(_, y)| Rational::from(y.clone()))
         .collect();
     interpolate(&xs, &ys)
 }
@@ -89,17 +84,17 @@ pub(crate) fn interpolate_integer_points(points: &[(i64, BigInt)]) -> Option<Pol
 mod tests {
     use super::*;
 
-    fn r(n: i64, d: i64) -> Ratio<BigInt> {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+    fn r(n: i64, d: i64) -> Rational {
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
-    fn ri(n: i64) -> Ratio<BigInt> {
-        Ratio::from_integer(BigInt::from(n))
+    fn ri(n: i64) -> Rational {
+        Rational::from(n)
     }
 
     /// The Lagrange-basis construction this module replaced, kept as the
     /// oracle.
-    fn lagrange(points: &[(Ratio<BigInt>, Ratio<BigInt>)]) -> Option<Poly> {
+    fn lagrange(points: &[(Rational, Rational)]) -> Option<Poly> {
         let n = points.len();
         let mut result = Poly::zero();
         for i in 0..n {
@@ -127,7 +122,7 @@ mod tests {
 
     #[test]
     fn empty_and_single_point() {
-        assert_eq!(interpolate::<Ratio<BigInt>>(&[], &[]), Some(Poly::zero()));
+        assert_eq!(interpolate::<Rational>(&[], &[]), Some(Poly::zero()));
         assert_eq!(
             interpolate(&[ri(3)], &[r(7, 2)]),
             Some(Poly::constant(r(7, 2)))
@@ -164,14 +159,14 @@ mod tests {
             s
         };
         for n in 1..=9usize {
-            let mut xs: Vec<Ratio<BigInt>> = Vec::new();
+            let mut xs: Vec<Rational> = Vec::new();
             while xs.len() < n {
                 let x = r((next() % 41) as i64 - 20, (next() % 4) as i64 + 1);
                 if !xs.contains(&x) {
                     xs.push(x);
                 }
             }
-            let ys: Vec<Ratio<BigInt>> = (0..n)
+            let ys: Vec<Rational> = (0..n)
                 .map(|_| r((next() % 61) as i64 - 30, (next() % 6) as i64 + 1))
                 .collect();
             let pts: Vec<_> = xs.iter().cloned().zip(ys.iter().cloned()).collect();
@@ -187,22 +182,22 @@ mod tests {
             Poly::from_coeffs(vec![ri(1), ri(0), ri(1)])
         );
         let zpts = [
-            (0i64, BigInt::from(1)),
-            (1, BigInt::from(2)),
-            (2, BigInt::from(5)),
+            (0i64, Integer::from(1)),
+            (1, Integer::from(2)),
+            (2, Integer::from(5)),
         ];
         assert_eq!(
             interpolate_integer_points(&zpts),
             Some(Poly::from_coeffs(vec![ri(1), ri(0), ri(1)]))
         );
         // Half-integer slope: coefficients need not be integers.
-        let zpts = [(0i64, BigInt::from(0)), (2, BigInt::from(1))];
+        let zpts = [(0i64, Integer::from(0)), (2, Integer::from(1))];
         assert_eq!(
             interpolate_integer_points(&zpts),
             Some(Poly::from_coeffs(vec![ri(0), r(1, 2)]))
         );
         assert!(
-            interpolate_integer_points(&[(1, BigInt::from(0)), (1, BigInt::from(1))]).is_none()
+            interpolate_integer_points(&[(1, Integer::from(0)), (1, Integer::from(1))]).is_none()
         );
     }
 }

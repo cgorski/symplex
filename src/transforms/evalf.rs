@@ -65,13 +65,9 @@
 //! 0.52; `eval_definite_integral`).
 
 use crate::base::bigfloat::{self, is_sign_positive, is_strictly_positive};
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Zero;
 use rustc_hash::FxHashMap;
 
 use astro_float::{BigFloat, Consts, Sign};
-use num_complex::Complex64;
 
 use crate::base::arena::Arena;
 use crate::base::budget;
@@ -1232,9 +1228,8 @@ fn small_part(arena: &Arena, id: ExprId, cache: Cache<'_>, exact: &exact::ExactM
 }
 
 /// `log₂` of `abs(n)` (within `2⁻⁵²` relative, or a bit beyond `f64`).
-fn lg_int(n: &BigInt) -> f64 {
-    use num_traits::{Signed, ToPrimitive};
-    match n.abs().to_f64() {
+fn lg_int(n: &Integer) -> f64 {
+    match Some(n.abs().to_f64()) {
         Some(f) if f.is_finite() && f > 0.0 => f.log2(),
         _ => n.bits() as f64,
     }
@@ -1244,16 +1239,14 @@ fn lg_int(n: &BigInt) -> f64 {
 /// (`k ≤ 64`) or decimal (`k ≤ 8`) digits are `u` and whose rest `h ≠ 0` lies
 /// at least 64 bits below the unit of the `k`-th digit: `10⁴⁰⁰ + 1` is `u =
 /// 10⁴⁰⁰`, `h = 1`.  Integers below 128 bits have no such part.
-fn integer_small_part(n: &BigInt) -> Option<f64> {
-    use num_integer::Integer;
-    use num_traits::Signed;
+fn integer_small_part(n: &Integer) -> Option<f64> {
     let a = n.abs();
     let bits = a.bits();
     if bits < 128 {
         return None;
     }
     // `u = round(a/g)·g` for the unit `g` of the k-th digit.
-    let split = |g: &BigInt| -> Option<Option<f64>> {
+    let split = |g: &Integer| -> Option<Option<f64>> {
         let (quot, rem) = a.div_mod_floor(g);
         let up = &rem + &rem >= *g;
         let u = if up { (quot + 1u32) * g } else { quot * g };
@@ -1265,7 +1258,7 @@ fn integer_small_part(n: &BigInt) -> Option<f64> {
         (lg_int(&h) < lg_int(g) - 64.0).then(|| Some(lg_int(&h) - lg_int(&u)))
     };
     for k in 1..=64u64 {
-        let g = BigInt::from(1u32) << (bits - k);
+        let g = Integer::from(1u32) << (bits - k);
         if let Some(found) = split(&g) {
             return found;
         }
@@ -1275,7 +1268,7 @@ fn integer_small_part(n: &BigInt) -> Option<f64> {
         let Some(e) = digits.checked_sub(k).filter(|&e| e > 0) else {
             break;
         };
-        if let Some(found) = split(&BigInt::from(10u32).pow(e)) {
+        if let Some(found) = split(&Integer::from(10u32).pow(e)) {
             return found;
         }
     }
@@ -1290,7 +1283,6 @@ fn integer_small_part(n: &BigInt) -> Option<f64> {
 /// bit).  `1 + 10⁻³⁰⁰` is `1 + h`, `log₂ abs(h) = −996.6`; `10⁻³⁰⁰` itself
 /// (`u = 0`) and `1234567/7654321` have none.
 fn rational_small_part(x: &crate::base::numeric::Q) -> Option<f64> {
-    use num_integer::Integer;
     if x.is_zero() {
         return None;
     }
@@ -1303,8 +1295,8 @@ fn rational_small_part(x: &crate::base::numeric::Q) -> Option<f64> {
     let lg = lg_int;
     let (mut n, mut d) = (x.numer().clone(), x.denom().clone());
     // The convergents `pₖ/qₖ` and the ones before.
-    let (mut p, mut q) = (BigInt::from(1), BigInt::from(0));
-    let (mut p_prev, mut q_prev) = (BigInt::from(0), BigInt::from(1));
+    let (mut p, mut q) = (Integer::from(1), Integer::from(0));
+    let (mut p_prev, mut q_prev) = (Integer::from(0), Integer::from(1));
     for step in 0..64 {
         if d.is_zero() {
             return digits;
@@ -2162,7 +2154,7 @@ fn erf_complements(arena: &Arena, children: &[ExprId], prec: usize) -> Option<Er
             paired[j] = true;
             constant += q
                 .cloned()
-                .unwrap_or_else(|| crate::base::numeric::Q::from_integer(BigInt::from(1)));
+                .unwrap_or_else(|| crate::base::numeric::Q::from(1));
         }
     }
     if !paired.iter().any(|p| *p) {
@@ -4082,7 +4074,7 @@ fn eval_node(
                 && let ExprNode::Num(nid) = arena.node(*exp)
             {
                 let r = arena.num(*nid);
-                if *r == Ratio::new(BigInt::from(1), BigInt::from(2)) {
+                if *r == Rational::from_parts(Integer::from(1), Integer::from(2)) {
                     return Ok((b.0.sqrt(prec, RM), BigFloat::new(prec)));
                 }
             }
@@ -4172,13 +4164,12 @@ fn eval_node(
             if b_is_real
                 && b.0.is_negative()
                 && let ExprNode::Num(nid) = arena.node(*exp)
-                && *arena.num(*nid).denom() == BigInt::from(2)
+                && *arena.num(*nid).denom() == 2
             {
                 let n = arena.num(*nid).numer();
                 let r = b.0.abs();
                 let magnitude = bf_pow(&r, &e.0, w);
-                let i_power_is_plus_i =
-                    num_integer::Integer::mod_floor(n, &BigInt::from(4)) == BigInt::from(1);
+                let i_power_is_plus_i = n.mod_floor(&Integer::from(4)) == 1;
                 let im = if i_power_is_plus_i {
                     magnitude
                 } else {
@@ -4658,6 +4649,7 @@ mod windowsum;
 pub(crate) use crate::base::bigcomplex::{
     c_abs, c_add, c_div, c_from_real, c_i, c_mul, c_neg, c_one, c_powi, c_sub, c_zero,
 };
+use crate::num::{Complex64, Integer, Rational};
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
@@ -5171,28 +5163,28 @@ mod tests {
     #[test]
     fn exact_coefficients_match_the_ratio_recurrences() {
         for (n, wp) in (1..60usize).flat_map(|n| [(n, 64), (n, 160)]) {
-            let mut f = Ratio::<BigInt>::from_integer(BigInt::from(1));
+            let mut f = Rational::from(1);
             for i in 2..n {
-                f *= Ratio::from_integer(BigInt::from(i as u64));
+                f *= Rational::from(i as u64);
             }
             let mut g = NeumannCoefficients::new(n);
             for k in 0..n {
                 if k > 0 {
-                    f /= Ratio::from_integer(BigInt::from(((n - k) * k) as u64));
+                    f /= Rational::from(((n - k) * k) as u64);
                 }
                 assert_eq!(g.next(wp), ratio_to_bigfloat(&f, wp), "n={n} k={k}");
             }
-            let mut fact = Ratio::<BigInt>::from_integer(BigInt::from(1));
+            let mut fact = Rational::from(1);
             for i in 2..=n {
-                fact *= Ratio::from_integer(BigInt::from(i as u64));
+                fact *= Rational::from(i as u64);
             }
             assert_eq!(factorial_exact(n), fact);
         }
         for k in 1..40 {
             let b = bernoulli::even(k);
             for r in [1u64, 2, 6, 30, 42, 1155, 1_000_003, 510_510] {
-                let r = BigInt::from(r) * BigInt::from(k as u64 * 7 + 1);
-                assert_eq!(times_integer(&b, &r), &b * Ratio::from_integer(r.clone()));
+                let r = Integer::from(r) * Integer::from(k as u64 * 7 + 1);
+                assert_eq!(times_integer(&b, &r), &b * Rational::from(r.clone()));
             }
         }
     }
@@ -5295,7 +5287,7 @@ mod tests {
     #[test]
     fn bigint_to_bigfloat_is_exact_for_huge_integers() {
         // 2^200 + 1 is far beyond i128; its BigFloat must keep all bits.
-        let n = (BigInt::from(1) << 200) + BigInt::from(1);
+        let n = (Integer::from(1) << 200) + Integer::from(1);
         let bf = crate::base::numeric::bigint_to_bigfloat(&n, 256);
         let two200 = BigFloat::from_i32(2, 256).powi(200, 256, RM);
         let diff = bf.sub(&two200, 256, RM);

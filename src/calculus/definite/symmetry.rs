@@ -238,7 +238,7 @@ fn expands_briefly(arena: &Arena, f: ExprId) -> bool {
             ExprNode::Neg(e) => of(*e),
             ExprNode::Pow(base, n) => {
                 let n = arena.as_num(*n).filter(|n| n.is_integer());
-                match (of(*base), n.map(|n| n.to_integer().abs().to_u64())) {
+                match (of(*base), n.map(|n| n.trunc().abs().to_u64())) {
                     (1, _) | (_, None) => 1,
                     (_, Some(None)) => return false,
                     // C(n + k − 1, k − 1) = Π (n + i)/i, each partial product whole

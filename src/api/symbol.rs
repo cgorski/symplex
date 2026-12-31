@@ -35,7 +35,7 @@
 //! | [`ToEx`] for `Symbol` and `&Symbol`; [`ZeroForm`] for `Symbol` | The crate's own bounds that an `Ex` satisfies (rule S-2): "number or expression" parameters, the equations of `linsolve`. |
 //! | `PartialEq`, `Eq`, `Hash`; `PartialEq<Ex>` both ways; `PartialEq<Symbol>` for [`ExprView`] | Structural, as on `Ex`.  The last is for the closure of `replace`: `\|e\| (e == x).then(…)`. |
 //! | `Display` (the name), `Debug` (`Symbol(x)`) | |
-//! | `+ - * /` | `Symbol` / `&Symbol` with `Symbol`, `&Symbol`, `Ex`, `&Ex` on either side; any [`Scalar`] on the right; `i64`, `f64`, `BigInt`, `Ratio<BigInt>` on the left.  The result is always an `Ex`. |
+//! | `+ - * /` | `Symbol` / `&Symbol` with `Symbol`, `&Symbol`, `Ex`, `&Ex` on either side; any [`Scalar`] on the right; `i64`, `f64`, `Integer`, `Rational` on the left.  The result is always an `Ex`. |
 //! | unary `-` | On `Symbol` and `&Symbol`. |
 //! | `Ex += Symbol` (and `-=`, `*=`, `/=`) | With `Symbol` and `&Symbol` on the right. |
 //! | `Sum` and `Product` of `Symbol` and `&Symbol`, for `Ex` and `Option<Ex>` | `xs.iter().sum::<Ex>()` for a list of symbols. |
@@ -82,7 +82,6 @@ use std::iter;
 use std::ops;
 use std::sync::Arc;
 
-use num_bigint::BigInt;
 use smallvec::SmallVec;
 
 use crate::api::context::Context;
@@ -97,6 +96,7 @@ use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::numeric::Q;
 use crate::domains::matrix::Matrix;
 use crate::domains::quaternion::Quaternion;
+use crate::num::Integer;
 use crate::output::parse;
 use crate::transforms::pattern;
 
@@ -589,7 +589,7 @@ macro_rules! impl_symbol_scalar_lhs {
     };
 }
 
-impl_symbol_scalar_lhs!(i64, f64, BigInt, Q);
+impl_symbol_scalar_lhs!(i64, f64, Integer, Q);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Compound assignment on `Ex` with a symbol on the right
@@ -1043,12 +1043,12 @@ mod tests {
                 assert_eq!(&x $op 2, &ex $op 2);
                 assert_eq!(x.clone() $op 2_u64, &ex $op 2_u64);
                 assert_eq!(&x $op 0.5, &ex $op 0.5);
-                assert_eq!(&x $op BigInt::from(7), &ex $op BigInt::from(7));
+                assert_eq!(&x $op Integer::from(7), &ex $op Integer::from(7));
                 assert_eq!(2 $op &x, 2 $op &ex);
                 assert_eq!(2 $op x.clone(), 2 $op &ex);
                 assert_eq!(0.5 $op &x, 0.5 $op &ex);
-                assert_eq!(BigInt::from(7) $op &x, BigInt::from(7) $op &ex);
-                assert_eq!(Q::new(1.into(), 3.into()) $op &x, Q::new(1.into(), 3.into()) $op &ex);
+                assert_eq!(Integer::from(7) $op &x, Integer::from(7) $op &ex);
+                assert_eq!(Q::from_parts(1.into(), 3.into()) $op &x, Q::from_parts(1.into(), 3.into()) $op &ex);
             };
         }
         check!(+);

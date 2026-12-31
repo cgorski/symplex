@@ -1,6 +1,7 @@
 //! Special value tables (part of [`eval`](super)).
 
 use super::*;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Special value tables
@@ -57,8 +58,8 @@ pub(super) fn guarded_num(arena: &mut Arena, r: Q) -> Option<ExprId> {
 }
 
 /// `∏_{i<n} (a + i·d)` for integers `a`, `d`.
-fn progression_product(a: &BigInt, d: &BigInt, n: u64) -> BigInt {
-    let mut acc = BigInt::one();
+fn progression_product(a: &Integer, d: &Integer, n: u64) -> Integer {
+    let mut acc = Integer::one();
     let mut term = a.clone();
     for _ in 0..n {
         acc *= &term;
@@ -71,13 +72,13 @@ fn progression_product(a: &BigInt, d: &BigInt, n: u64) -> BigInt {
 /// factor zero): the factors are distinct non-zero integers `|d|` apart, so
 /// the `j`-th smallest of them is at least `|d|·⌊j/2⌋`, and when they all
 /// have the sign of `a` (`a·d > 0`) the `j`-th is at least `|d|·j` (`j ≥ 1`).
-fn progression_digits_lower(a: &BigInt, d: &BigInt, n: u64) -> f64 {
+fn progression_digits_lower(a: &Integer, d: &Integer, n: u64) -> f64 {
     if n < 2 {
         return 0.0;
     }
     let n = n as f64;
-    let log_d = d.abs().to_f64().unwrap_or(f64::INFINITY).log10();
-    if a.sign() == d.sign() {
+    let log_d = d.abs().to_f64().log10();
+    if a.cmp_zero() == d.cmp_zero() {
         log10_factorial_lower(n - 1.0) + (n - 1.0) * log_d
     } else {
         2.0 * log10_factorial_lower(((n - 1.0) / 2.0).floor()) + (n - 2.0).max(0.0) * log_d
@@ -90,11 +91,11 @@ fn progression_digits_lower(a: &BigInt, d: &BigInt, n: u64) -> f64 {
 /// so no gcd is taken.
 pub(super) fn exact_factorial_power(arena: &mut Arena, x: &Q, n: u64, step: i32) -> Option<ExprId> {
     let (p, q) = (x.numer(), x.denom());
-    let d = q * BigInt::from(step);
+    let d = q * Integer::from(step);
     // A zero factor: x a non-positive (rising) or non-negative (falling)
     // integer within n steps.
     if x.is_integer() {
-        let reach = BigInt::from(n) - BigInt::one();
+        let reach = Integer::from(n) - Integer::one();
         let hits_zero = if step > 0 {
             !p.is_positive() && -p <= reach
         } else {
@@ -104,13 +105,13 @@ pub(super) fn exact_factorial_power(arena: &mut Arena, x: &Q, n: u64, step: i32)
             return Some(arena.zero);
         }
     }
-    let q_digits = (n as f64) * q.to_f64().unwrap_or(f64::INFINITY).log10();
+    let q_digits = (n as f64) * q.to_f64().log10();
     if beyond_digit_guard(arena, progression_digits_lower(p, &d, n) + q_digits) {
         return None;
     }
     let numer = progression_product(p, &d, n);
-    let denom = num_traits::Pow::pow(q.clone(), n);
-    guarded_num(arena, Ratio::new_raw(numer, denom))
+    let denom = q.clone().pow_u64(n);
+    guarded_num(arena, Rational::new_raw_reduced(numer, denom))
 }
 
 /// `n!` for a non-negative integer literal `n`, within the digit guard.
@@ -119,11 +120,11 @@ pub(super) fn eval_factorial(arena: &mut Arena, inner: ExprId) -> Option<ExprId>
     if !r.is_integer() || r.is_negative() {
         return None;
     }
-    let n: u64 = r.to_integer().try_into().ok()?;
+    let n: u64 = r.trunc().try_into().ok()?;
     if beyond_digit_guard(arena, log10_factorial_lower(n as f64)) {
         return None;
     }
-    let result = Ratio::from_integer(crate::base::combinatorics::factorial(n));
+    let result = Rational::from(crate::base::combinatorics::factorial(n));
     guarded_num(arena, result)
 }
 
@@ -138,11 +139,11 @@ pub(super) fn eval_gamma(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
     // Half-integer: Gamma(p/2) for positive odd p.
     // Uses: Gamma((2k+1)/2) = (2k-1)!! / 2^k · √π
     // where (2k-1)!! = 1·3·5·…·(2k-1) (empty product = 1 when k=0).
-    if *r.denom() == BigInt::from(2) && r.is_positive() {
+    if *r.denom() == 2 && r.is_positive() {
         // p is guaranteed odd because the fraction is in lowest terms with denom 2.
         let p = r.numer().clone();
         // k = (p - 1) / 2
-        let k_big = (&p - BigInt::from(1)) / BigInt::from(2);
+        let k_big = (&p - Integer::from(1)) / Integer::from(2);
         let k: u64 = k_big.try_into().ok()?;
         // (2k−1)!! ≥ k!, and the denominator 2^k.
         let kf = k as f64;
@@ -154,14 +155,14 @@ pub(super) fn eval_gamma(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         }
 
         // Compute (2k-1)!! = product of odd numbers 1, 3, 5, …, 2k-1.
-        let mut double_fact = BigInt::from(1);
+        let mut double_fact = Integer::from(1);
         for i in 0..k {
-            double_fact *= BigInt::from(2 * i + 1);
+            double_fact *= Integer::from(2 * i + 1);
         }
 
         // coefficient = (2k-1)!! / 2^k
-        let two_pow_k = BigInt::from(1) << (k as usize);
-        let coeff = Ratio::new(double_fact, two_pow_k);
+        let two_pow_k = Integer::from(1) << (k as usize);
+        let coeff = Rational::from_parts(double_fact, two_pow_k);
 
         if coeff.is_one() {
             let pi = arena.pi;
@@ -177,22 +178,22 @@ pub(super) fn eval_gamma(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
 
     // Positive integer: Gamma(n) = (n-1)!
     if r.is_integer() && r.is_positive() {
-        let n: u64 = r.to_integer().try_into().ok()?;
+        let n: u64 = r.trunc().try_into().ok()?;
         if beyond_digit_guard(arena, log10_factorial_lower((n - 1) as f64)) {
             return None;
         }
-        let result = Ratio::from_integer(crate::base::combinatorics::factorial(n - 1));
+        let result = Rational::from(crate::base::combinatorics::factorial(n - 1));
         return guarded_num(arena, result);
     }
 
     // Gamma recurrence for positive rationals > 1 with denom ∉ {1, 2}:
     // Gamma(frac + n) = rising_factorial(frac, n) * Gamma(frac)
     // where frac ∈ (0,1) and n ≥ 1.
-    if r.is_positive() && !r.is_integer() && *r.denom() != BigInt::from(2) {
-        let n_big = r.to_integer(); // floor for positive values
-        if n_big >= BigInt::from(1) {
+    if r.is_positive() && !r.is_integer() && *r.denom() != 2 {
+        let n_big = r.trunc(); // floor for positive values
+        if n_big >= 1 {
             let n: u64 = n_big.clone().try_into().ok()?;
-            let frac = &r - Ratio::from_integer(n_big);
+            let frac = &r - Rational::from(n_big);
             // rising_factorial(frac, n) = frac * (frac+1) * … * (frac+n-1)
             let prod_node = exact_factorial_power(arena, &frac, n, 1)?;
             let frac_id = {
@@ -216,12 +217,12 @@ pub(super) fn eval_gamma(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         // m = ceil(neg_r); since neg_r is positive and not an integer,
         // ceil = floor + 1 = to_integer + 1.
         let m_big = if neg_r.is_integer() {
-            neg_r.to_integer()
+            neg_r.trunc()
         } else {
-            neg_r.to_integer() + BigInt::from(1)
+            neg_r.trunc() + Integer::from(1)
         };
         let m: u64 = m_big.clone().try_into().ok()?;
-        let frac = &r + Ratio::from_integer(m_big); // frac ∈ (0, 1)
+        let frac = &r + Rational::from(m_big); // frac ∈ (0, 1)
         // Denominator product: x·(x+1)·…·(x+m-1), non-zero as r is not an
         // integer.
         let denom_node = exact_factorial_power(arena, &r, m, 1)?;
@@ -236,7 +237,7 @@ pub(super) fn eval_gamma(arena: &mut Arena, inner: ExprId) -> Option<ExprId> {
         // Try to evaluate the inner Gamma (handles half-integer base, etc.)
         let gamma_frac = eval_gamma(arena, frac_id).unwrap_or_else(|| arena.gamma(frac_id));
         // Gamma(r) = Gamma(frac) / denom_product = (1/denom_product) * Gamma(frac)
-        let inv_denom = Ratio::one() / denom_product;
+        let inv_denom = Rational::one() / denom_product;
         let coeff_nid = arena.intern_num(inv_denom);
         let coeff_node = arena.intern(ExprNode::Num(coeff_nid));
         return Some(arena.mul(&[coeff_node, gamma_frac]));
@@ -384,7 +385,7 @@ pub(crate) fn decide_relation(arena: &mut Arena, rel: ExprId) -> Option<bool> {
 /// was refused (`PrecisionExhausted`).
 fn order_against_zero(arena: &Arena, a: ExprId, b: ExprId, strict: bool) -> Option<bool> {
     use crate::base::assumptions::{AssumptionCache, Props};
-    let is_zero = |id: ExprId| arena.as_num(id).is_some_and(Zero::is_zero);
+    let is_zero = |id: ExprId| arena.as_num(id).is_some_and(Rational::is_zero);
     // `x > 0` / `x ≥ 0` with the sign of `x`; `0 > x` is `−x > 0`.
     let (x, flipped) = if is_zero(b) {
         (a, false)

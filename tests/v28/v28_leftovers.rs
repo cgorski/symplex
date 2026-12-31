@@ -552,7 +552,6 @@ fn spearman_brown_refuses_its_pole() {
 /// (`[[4, 0, 2], [0, 0, 0], [0, 0, 0]]`).
 #[test]
 fn kappa_test_refuses_a_degenerate_null() {
-    use num_traits::Zero;
     use symplex::stats::agreement::{Weights, kappa_from_confusion, kappa_test_from_confusion};
     use symplex::stats::hypothesis::Alternative;
     let ctx = Context::new();

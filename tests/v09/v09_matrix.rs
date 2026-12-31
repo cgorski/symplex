@@ -10,14 +10,12 @@
 //! `simplify` / `eval` where the construction leaves unfolded constants);
 //! radicals are additionally checked numerically.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Signed;
 use symplex::matrix::{QMatrix, ZMatrix};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
-fn q(n: i64, d: i64) -> Ratio<BigInt> {
-    Ratio::new(BigInt::from(n), BigInt::from(d))
+fn q(n: i64, d: i64) -> Rational {
+    Rational::new(Integer::from(n), Integer::from(d)).unwrap()
 }
 
 fn f64_of(e: &Ex) -> f64 {
@@ -585,18 +583,17 @@ fn inv_mod_matches_sympy() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Exact Gram–Schmidt of the rows: `(μ, ‖b*ᵢ‖²)`.
-fn gram_schmidt_q(b: &ZMatrix) -> (Vec<Vec<Ratio<BigInt>>>, Vec<Ratio<BigInt>>) {
+fn gram_schmidt_q(b: &ZMatrix) -> (Vec<Vec<Rational>>, Vec<Rational>) {
     let m = b.nrows();
-    let rows: Vec<Vec<Ratio<BigInt>>> = b
+    let rows: Vec<Vec<Rational>> = b
         .rows()
-        .map(|r| r.iter().map(|v| Ratio::from_integer(v.clone())).collect())
+        .map(|r| r.iter().map(|v| Rational::from(v.clone())).collect())
         .collect();
-    let dot = |u: &[Ratio<BigInt>], v: &[Ratio<BigInt>]| -> Ratio<BigInt> {
-        u.iter().zip(v).map(|(a, c)| a * c).sum()
-    };
-    let mut star: Vec<Vec<Ratio<BigInt>>> = Vec::new();
+    let dot =
+        |u: &[Rational], v: &[Rational]| -> Rational { u.iter().zip(v).map(|(a, c)| a * c).sum() };
+    let mut star: Vec<Vec<Rational>> = Vec::new();
     let mut norms = Vec::new();
-    let mut mu = vec![vec![Ratio::from_integer(BigInt::from(0)); m]; m];
+    let mut mu = vec![vec![Rational::from(0); m]; m];
     for i in 0..m {
         let mut v = rows[i].clone();
         for j in 0..i {
@@ -611,7 +608,7 @@ fn gram_schmidt_q(b: &ZMatrix) -> (Vec<Vec<Ratio<BigInt>>>, Vec<Ratio<BigInt>>) 
     (mu, norms)
 }
 
-fn assert_lll_reduced(b: &ZMatrix, delta: Ratio<BigInt>) {
+fn assert_lll_reduced(b: &ZMatrix, delta: Rational) {
     let (mu, norms) = gram_schmidt_q(b);
     let half = q(1, 2);
     for (i, row) in mu.iter().enumerate() {
@@ -642,7 +639,7 @@ fn lll_matches_sympy_and_is_exactly_reduced() {
         ZMatrix::from_i64(&[&[0, 1, 0], &[1, 0, 1], &[-1, 0, 2]]).unwrap(),
         "got {r:?}"
     );
-    assert_eq!(r, b.lll(Ratio::new(3, 4)).unwrap());
+    assert_eq!(r, b.lll(&Rational::new(3, 4).unwrap()).unwrap());
     // Same lattice (same row-HNF) and exactly LLL-reduced.
     assert_eq!(r.hermite_normal_form(), b.hermite_normal_form());
     assert_lll_reduced(&r, q(3, 4));
@@ -650,7 +647,7 @@ fn lll_matches_sympy_and_is_exactly_reduced() {
     let LllReduction {
         reduced: r2,
         transform: t,
-    } = b.lll_with_transform(Ratio::new(3, 4)).unwrap();
+    } = b.lll_with_transform(&Rational::new(3, 4).unwrap()).unwrap();
     assert_eq!(r2, r);
     assert_eq!(&t * &b, r);
     assert!(t.is_unimodular());
@@ -695,7 +692,7 @@ fn lll_larger_examples_match_sympy() {
     assert_eq!(r.hermite_normal_form(), b.hermite_normal_form());
     assert_lll_reduced(&r, q(3, 4));
     // A stricter δ is still exactly reduced for that δ.
-    let r99 = b.lll(Ratio::new(99, 100)).unwrap();
+    let r99 = b.lll(&Rational::new(99, 100).unwrap()).unwrap();
     assert_lll_reduced(&r99, q(99, 100));
     assert_eq!(r99.hermite_normal_form(), b.hermite_normal_form());
 }
@@ -704,14 +701,13 @@ fn lll_larger_examples_match_sympy() {
 fn lll_rejects_bad_delta_and_dependent_rows() {
     let b = ZMatrix::from_i64(&[&[1, 1, 1], &[-1, 0, 2], &[3, 5, 6]]).unwrap();
     for bad in [
-        Ratio::new(1, 4),
-        Ratio::new(1, 1),
-        Ratio::new(5, 4),
-        Ratio::new(0, 1),
-        Ratio::new_raw(1, 0),
+        Rational::new(1, 4).unwrap(),
+        Rational::new(1, 1).unwrap(),
+        Rational::new(5, 4).unwrap(),
+        Rational::new(0, 1).unwrap(),
     ] {
         assert!(
-            matches!(b.lll(bad), Err(SymplexError::InvalidArgument { .. })),
+            matches!(b.lll(&bad), Err(SymplexError::InvalidArgument { .. })),
             "delta {bad:?}"
         );
     }
@@ -735,7 +731,7 @@ fn lll_rejects_bad_delta_and_dependent_rows() {
         m.lll_default().unwrap(),
         matrix![ctx, [0, 1, 0], [1, 0, 1], [-1, 0, 2]]
     );
-    let lll = symplex::normalforms::lll_with_transform(&m, Ratio::new(3, 4)).unwrap();
+    let lll = symplex::normalforms::lll_with_transform(&m, &Rational::new(3, 4).unwrap()).unwrap();
     assert_eq!((&lll.transform * &m).eval(), lll.reduced);
     let half = Matrix::new(vec![vec![ctx.rational(1, 2), ctx.int(1)]]).unwrap();
     assert!(matches!(

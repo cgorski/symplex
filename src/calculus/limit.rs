@@ -43,9 +43,6 @@
 //! input therefore returns an unevaluated `Limit` node quickly instead of
 //! spinning.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -56,6 +53,7 @@ use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::base::value_class::{self, ValueClass};
 use crate::calculus::calculus_util::{NonzeroExpr, ZeroDecision, div_by, hidden_zero, recip};
+use crate::num::{Integer, Rational};
 
 /// Maximum L'Hôpital iterations to prevent infinite loops.
 const MAX_LHOPITAL: usize = 5;
@@ -1947,14 +1945,14 @@ fn valueless_parts(
             // in its denominator (`1/B(−5/2, 1/2)`), or on a region of its
             // parameters because of a step (`1/(⌊y⌋ − 3)`).
             if constant
-                && arena.as_num(n).is_some_and(Signed::is_negative)
+                && arena.as_num(n).is_some_and(Rational::is_negative)
                 && zero_at_every_gamma_pole(arena, b)
             {
                 return false;
             }
             if constant
                 && !arena.is_symbol_free(b)
-                && arena.as_num(n).is_some_and(Signed::is_negative)
+                && arena.as_num(n).is_some_and(Rational::is_negative)
                 && let Some(region) = nonzero_conditions(arena, b)
             {
                 conditions.extend(region);
@@ -2071,9 +2069,7 @@ pub(crate) fn contains_hidden_singularity(arena: &Arena, root: ExprId) -> bool {
             ExprNode::Lib(crate::base::libfn::LibFn::ExpInt, args)
                 if args.len() == 2
                     && arena.is_zero_structural(args[1])
-                    && arena
-                        .as_num(args[0])
-                        .is_some_and(|n| *n <= Q::from_integer(BigInt::from(1))) =>
+                    && arena.as_num(args[0]).is_some_and(|n| *n <= 1) =>
             {
                 return true;
             }
@@ -2394,10 +2390,7 @@ fn substitute_continuous(
             ExprNode::Lib(crate::base::libfn::LibFn::ExpInt, ref args) if args.len() == 2 => {
                 let zv = val_of(arena, &values, args[1]);
                 let nv = val_of(arena, &values, args[0]);
-                if !is_zero_value(arena, zv).is_false()
-                    && arena
-                        .as_num(nv)
-                        .is_none_or(|n| *n <= Q::from_integer(BigInt::from(1)))
+                if !is_zero_value(arena, zv).is_false() && arena.as_num(nv).is_none_or(|n| *n <= 1)
                 {
                     return None;
                 }
@@ -2425,7 +2418,7 @@ fn substitute_continuous(
                 if !is_zero_value(arena, bv).is_false() {
                     // 0^e is continuous only for a definite positive exponent
                     // (and so is b^e at a base not proved nonzero).
-                    match arena.as_num(ev).map(Signed::is_positive) {
+                    match arena.as_num(ev).map(Rational::is_positive) {
                         Some(true) => {}
                         Some(false) if steps == StepArguments::Generic => {
                             generic.extend(nonzero_conditions(arena, bv)?);
@@ -2740,10 +2733,8 @@ fn nonpositive_integer_place(arena: &mut Arena, v: ExprId) -> IntegerPlace {
             // (`c₀ + g·ℤ` meets the integers exactly when the denominator of
             // the common divisor `g` of the coefficients clears `c₀`)
             Some((Some(c0), cs)) => {
-                let denom = cs.iter().fold(BigInt::from(1), |l, c| {
-                    num_integer::Integer::lcm(&l, c.denom())
-                });
-                (c0 * Q::from_integer(denom)).is_integer()
+                let denom = cs.iter().fold(Integer::from(1), |l, c| l.lcm(c.denom()));
+                (c0 * Q::from(denom)).is_integer()
             }
             Some((None, _)) => false,
             None => true,
@@ -2899,7 +2890,7 @@ fn nonzero_conditions(arena: &mut Arena, d: ExprId) -> Option<Vec<PoleCondition>
                 stack.push(g);
                 continue;
             }
-            ExprNode::Pow(b, n) if arena.as_num(n).is_some_and(Signed::is_positive) => {
+            ExprNode::Pow(b, n) if arena.as_num(n).is_some_and(Rational::is_positive) => {
                 stack.push(b);
                 continue;
             }
@@ -3171,7 +3162,7 @@ fn regular_at_pole_place(arena: &Arena, f: crate::base::func::Func, p: ExprId) -
     let Some(p) = arena.as_num(p) else {
         return false;
     };
-    let one = Q::from_integer(BigInt::from(1));
+    let one = Q::from(1);
     match f {
         Func::BesselJ | Func::BesselI => p.is_integer() || p.is_positive(),
         Func::UpperGamma | Func::LowerGamma => p.is_positive(),
@@ -3203,7 +3194,7 @@ fn expansion_cost_estimate(arena: &Arena, e: ExprId) -> f64 {
             ExprNode::Mul(cs) => cs.iter().map(|&c| t(c)).product(),
             ExprNode::Pow(b, n) => match arena.as_num(*n) {
                 Some(r) if r.is_integer() && r.is_positive() => {
-                    let k = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::INFINITY);
+                    let k = r.to_f64();
                     t(*b).powf(k)
                 }
                 _ => 1.0,
@@ -3350,7 +3341,7 @@ fn const_sign_depth(arena: &mut Arena, e: ExprId, depth: usize) -> Option<i32> {
             let bs = const_sign_depth(arena, base, depth + 1)?;
             if let Some(r) = arena.as_num(exp).cloned() {
                 if r.is_integer() {
-                    let odd = (r.to_integer() % BigInt::from(2)) != BigInt::zero();
+                    let odd = (r.trunc() % Integer::from(2)) != Integer::zero();
                     if bs == 0 {
                         return if r.is_positive() { Some(0) } else { None };
                     }
@@ -3391,7 +3382,7 @@ fn const_sign_depth(arena: &mut Arena, e: ExprId, depth: usize) -> Option<i32> {
             if !r.is_positive() {
                 return None;
             }
-            let one = Ratio::from_integer(BigInt::from(1));
+            let one = Rational::from(1);
             Some(if r > one {
                 1
             } else if r == one {
@@ -3422,7 +3413,7 @@ pub(crate) fn real_bessel_at_imaginary_argument(arena: &mut Arena, c: ExprId) ->
     };
     arena
         .as_num(n)
-        .is_some_and(|q| q.is_integer() && (q.to_integer() % BigInt::from(2)).is_zero())
+        .is_some_and(|q| q.is_integer() && (q.trunc() % Integer::from(2)).is_zero())
         && bessel_at_imaginary_argument(arena, f, n, z).is_some()
 }
 
@@ -3443,8 +3434,6 @@ fn bessel_at_imaginary_argument(
 ) -> Option<ExprId> {
     use crate::base::assumptions::{AssumptionCache, Props};
     use crate::base::libfn::LibFn;
-    use num_integer::Integer;
-    use num_traits::ToPrimitive;
     let other = match f {
         LibFn::BesselJ => LibFn::BesselI,
         LibFn::BesselI => LibFn::BesselJ,
@@ -3453,8 +3442,8 @@ fn bessel_at_imaginary_argument(
     let k = arena
         .as_num(n)
         .filter(|q| q.is_integer())?
-        .to_integer()
-        .mod_floor(&BigInt::from(4))
+        .trunc()
+        .mod_floor(&Integer::from(4))
         .to_i64()?;
     if !arena.is_symbol_free(z)
         || Truth::from(AssumptionCache::new().query(arena, z, Props::REAL)).is_true()
@@ -4174,7 +4163,7 @@ fn pow_of_infinite(
     if r.is_negative() {
         return exact_result(arena.zero());
     }
-    let one = Q::from_integer(BigInt::from(1));
+    let one = Q::from(1);
     let weak_oo = |arena: &Arena| {
         Some(Ok(LimVal {
             value: arena.infinity(),
@@ -4210,7 +4199,7 @@ fn pow_of_infinite(
             }
             // `g^r = |g|^r·e^{iπr}` exactly.
             let d = if r.is_integer() {
-                let odd = (r.to_integer() % BigInt::from(2)) != BigInt::zero();
+                let odd = (r.trunc() % Integer::from(2)) != Integer::zero();
                 if odd { arena.neg_one() } else { arena.one() }
             } else {
                 let i = arena.i_unit();
@@ -4681,7 +4670,7 @@ fn try_compose(
                 return None;
             }
             let l = inner_limit(arena, exp)?;
-            let one = Ratio::from_integer(BigInt::from(1));
+            let one = Rational::from(1);
             match kind_of(arena, l)? {
                 Kind::Finite(l) => {
                     let p = arena.pow(base, l);
@@ -5144,7 +5133,7 @@ fn try_compose(
                         return None;
                     }
                     let v = if is_floor { r.floor() } else { r.ceil() };
-                    let nid = arena.intern_num(v);
+                    let nid = arena.intern_num(Rational::from(v));
                     exact_result(arena.intern(ExprNode::Num(nid)))
                 }
             }
@@ -5257,7 +5246,7 @@ fn special_at_infinity(
         LibFn::BesselI | LibFn::BesselK if imaginary => exact_result(arena.zero()),
         LibFn::BesselI if real && !up => {
             let n = integer_order?;
-            let odd = (n.to_integer() % BigInt::from(2)) != BigInt::zero();
+            let odd = (n.trunc() % Integer::from(2)) != Integer::zero();
             exact_result(if odd {
                 arena.neg_infinity()
             } else {
@@ -5841,11 +5830,10 @@ pub(crate) fn continuation_across_cut(
             let n = match floor_of_negated(arena, l) {
                 Some(n) => n,
                 None if side == 0 => {
-                    use num_traits::ToPrimitive;
                     let m = arena
                         .as_num(l)
                         .filter(|r| r.is_integer() && !r.is_positive())?
-                        .to_integer()
+                        .trunc()
                         .to_i64()?;
                     match along {
                         a if a < 0 => -m,
@@ -5867,10 +5855,7 @@ pub(crate) fn continuation_across_cut(
         // `Ei` continuous across the positive reals): mpmath `e1(−1) =
         // −1.895 − iπ = −Ei(1) − iπ`.
         ExprNode::Lib(crate::base::libfn::LibFn::ExpInt, ref args)
-            if args.len() == 2
-                && arena
-                    .as_num(args[0])
-                    .is_some_and(|n| *n == Q::from_integer(BigInt::from(1))) =>
+            if args.len() == 2 && arena.as_num(args[0]).is_some_and(|n| *n == 1) =>
         {
             let ei = arena.ei(neg_u);
             let nei = arena.neg(ei);
@@ -5890,19 +5875,18 @@ pub(crate) fn continuation_across_cut(
 /// they differ.  Up to 0.52 the floor was that of a 16-digit `f64`, whose
 /// last digit is a unit near `10¹⁵`.
 pub(crate) fn floor_of_negated(arena: &mut Arena, l: ExprId) -> Option<i64> {
-    use num_traits::ToPrimitive;
     if let Some(r) = arena.as_num(l) {
         if r.is_integer() {
             return None;
         }
-        return (-r).floor().to_integer().to_i64();
+        return (-r).floor().to_i64();
     }
     let neg = arena.neg(l);
     let floor = arena.floor(neg);
     let floor = crate::transforms::eval::eval(arena, floor);
     let ceiling = arena.ceiling(neg);
     let ceiling = crate::transforms::eval::eval(arena, ceiling);
-    let integer = |r: &crate::base::numeric::Q| r.is_integer().then(|| r.to_integer());
+    let integer = |r: &crate::base::numeric::Q| r.is_integer().then(|| r.trunc());
     let f = arena.as_num(floor).and_then(integer)?;
     let c = arena.as_num(ceiling).and_then(integer)?;
     if f == c {

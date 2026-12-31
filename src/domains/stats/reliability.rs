@@ -45,8 +45,6 @@
 //!   [`Ex`] built from rational inputs; [`spearman_brown`] takes its
 //!   context from the correlation it is given.
 
-use num_traits::{One, Zero};
-
 use super::agreement::RatingTable;
 use super::common::{ex, ex_usize, invalid, qu};
 use super::data::{self, Ddof, Q};
@@ -507,7 +505,7 @@ pub fn split_half_correlation(
 /// ])?;
 /// // numpy: r(items {0, 3, 4}, items {1, 2}) = 0.523809523809524 = 11/21, 2r/(1+r) = 11/16
 /// let rel = split_half(&ctx, &t, &SplitHalf::Custom(vec![true, false, false, true, true]))?;
-/// assert_eq!(rel.simplify(), ctx.from_ratio(q(11, 16)));
+/// assert_eq!(rel.simplify(), ctx.from_rational(q(11, 16)));
 /// # Ok::<(), SymplexError>(())
 /// ```
 ///
@@ -843,7 +841,7 @@ pub fn item_discrimination_index(table: &RatingTable) -> Result<Vec<Q>, SymplexE
 /// let item = from_i64(&[1, 1, 0, 1, 0, 0, 1, 1, 0, 0]);
 /// let total = from_i64(&[5, 4, 3, 2, 3, 1, 1, 4, 1, 4]);
 /// // scipy: pointbiserialr(item, total).statistic = 0.285714285714286 (= 2/7)
-/// assert_eq!(point_biserial(&ctx, &item, &total)?, ctx.from_ratio(q(2, 7)));
+/// assert_eq!(point_biserial(&ctx, &item, &total)?, ctx.from_rational(q(2, 7)));
 /// # Ok::<(), SymplexError>(())
 /// ```
 ///
@@ -911,7 +909,7 @@ pub fn item_total_correlation(ctx: &Context, table: &RatingTable) -> Result<Vec<
 /// ])?;
 /// // numpy: corrcoef(item 1, total − item 1) = 0.833333333333333 (= 5/6)
 /// let r = corrected_item_total_correlation(&ctx, &t)?;
-/// assert_eq!(r[1], ctx.from_ratio(q(5, 6)));
+/// assert_eq!(r[1], ctx.from_rational(q(5, 6)));
 /// # Ok::<(), SymplexError>(())
 /// ```
 ///

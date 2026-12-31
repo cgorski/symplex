@@ -1,27 +1,47 @@
 //! [`Integer`]: the crate's arbitrary-precision integer.
 
+use std::cmp::Ordering;
 use std::fmt;
+use std::ops::{
+    Add, AddAssign, Div, DivAssign, Mul, MulAssign, Rem, RemAssign, Shl, ShlAssign, Shr, ShrAssign,
+    Sub, SubAssign,
+};
 use std::str::FromStr;
 
-use num_bigint::BigInt;
+use num_bigint::{BigInt, BigUint, Sign};
 use num_integer::Integer as _;
-use num_traits::{Num, One, Signed, ToPrimitive, Zero};
+use num_traits::{FromPrimitive as _, Num, One, Pow, Signed, ToPrimitive, Zero};
 
+use super::gcd::gcd_backend;
 use super::ops::{number_ops, serde_as_text};
 use super::{DivRem, ExtendedGcd};
 use crate::base::errors::SymplexError;
-use crate::base::numeric::gcd_big;
+
+/// `to_i8`, …: the conversions that differ in nothing but the type.
+macro_rules! integer_to_primitive {
+    ($($(#[$doc:meta])* $to:ident -> $t:ident;)+) => {$(
+        $(#[$doc])*
+        #[inline]
+        #[must_use]
+        pub fn $to(&self) -> Option<$t> {
+            self.0.$to()
+        }
+    )+};
+}
 
 /// An arbitrary-precision integer.
 ///
 /// It has the operators of Rust's primitive integers, `+ - * / %` and their
 /// assigning forms, between two `Integer`s and between an `Integer` and any
-/// primitive integer on either side, by value and by reference.  Nothing
-/// overflows.  A value below `2⁶⁴` in magnitude takes no heap allocation.
+/// primitive integer on either side, by value and by reference, and the shifts
+/// `<<`, `>>` by any primitive integer (`>>` rounds toward `-∞`; **a negative
+/// distance panics**).  Nothing overflows.  A value below `2⁶⁴` in magnitude takes no heap allocation.
 ///
 /// `/` and `%` round toward zero and **panic on a zero divisor**, as Rust's
 /// primitive integers do.  [`checked_div`](Self::checked_div) and the other
 /// `checked_` methods return `None` instead.
+///
+/// `==` and `<` compare with every primitive integer, too: `n == 3`, `0 < n`.
 ///
 /// Because a literal may have any of the twelve primitive types, a method
 /// called directly on such a result needs the literal's type: `(&n +
@@ -47,7 +67,11 @@ use crate::base::numeric::gcd_big;
 ///
 /// [`to_signed_bytes_le`](Self::to_signed_bytes_le) and
 /// [`from_signed_bytes_le`](Self::from_signed_bytes_le) exchange values with
-/// any other big-integer library.
+/// any other big-integer library.  With `num-bigint`, whose methods have the
+/// same names, a number comes in as
+/// `Integer::from_signed_bytes_le(&b.to_signed_bytes_le())` and goes out as
+/// `BigInt::from_signed_bytes_le(&n.to_signed_bytes_le())`; its decimal text
+/// does as well.
 ///
 /// # Examples
 ///
@@ -254,9 +278,81 @@ impl Integer {
     /// assert_eq!(Integer::from(2).pow(100).to_string(), "1267650600228229401496703205376");
     /// assert_eq!(Integer::from(0).pow(0), Integer::from(1));
     /// ```
+    #[inline]
     #[must_use]
     pub fn pow(&self, exp: u32) -> Integer {
-        Integer(self.0.pow(exp))
+        Integer(BigInt::pow(&self.0, exp))
+    }
+
+    /// The square root, rounded down; `None` for a negative number.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::num::Integer;
+    ///
+    /// assert_eq!(Integer::from(99).sqrt(), Some(Integer::from(9)));
+    /// assert_eq!(Integer::from(-1).sqrt(), None);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn sqrt(&self) -> Option<Integer> {
+        (!self.is_negative()).then(|| self.floor_sqrt())
+    }
+
+    /// The `n`-th root, rounded toward zero; `None` where there is no real
+    /// one: `n = 0`, or an even `n` and a negative number.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::num::Integer;
+    ///
+    /// assert_eq!(Integer::from(1000).nth_root(3), Some(Integer::from(10)));
+    /// assert_eq!(Integer::from(-30).nth_root(3), Some(Integer::from(-3)));
+    /// assert_eq!(Integer::from(-16).nth_root(4), None);
+    /// assert_eq!(Integer::from(16).nth_root(0), None);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn nth_root(&self, n: u32) -> Option<Integer> {
+        let real = n != 0 && (n % 2 == 1 || !self.is_negative());
+        real.then(|| self.trunc_root(n))
+    }
+
+    /// Is this `2ᵏ` with `k ≥ 0`?
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::num::Integer;
+    ///
+    /// assert!(Integer::from(1).is_power_of_two());
+    /// assert!(Integer::from(2).pow(200).is_power_of_two());
+    /// assert!(!Integer::from(0).is_power_of_two());
+    /// assert!(!Integer::from(-4).is_power_of_two());
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn is_power_of_two(&self) -> bool {
+        self.is_positive() && self.0.trailing_zeros() == Some(self.bits() - 1)
+    }
+
+    /// How often `2` divides this number; `None` for `0`, which every power
+    /// of two divides.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::num::Integer;
+    ///
+    /// assert_eq!(Integer::from(-40).trailing_zeros(), Some(3));
+    /// assert_eq!(Integer::from(0).trailing_zeros(), None);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn trailing_zeros(&self) -> Option<u64> {
+        self.0.trailing_zeros()
     }
 
     /// The greatest common divisor, never negative; `gcd(0, 0) = 0`.
@@ -269,9 +365,10 @@ impl Integer {
     /// assert_eq!(Integer::from(-12).gcd(&Integer::from(18)), Integer::from(6));
     /// assert_eq!(Integer::from(0).gcd(&Integer::from(-5)), Integer::from(5));
     /// ```
+    #[inline]
     #[must_use]
     pub fn gcd(&self, other: &Integer) -> Integer {
-        Integer(gcd_big(&self.0, &other.0))
+        Integer(gcd_backend(&self.0, &other.0))
     }
 
     /// The least common multiple, never negative; `0` when either value is `0`.
@@ -284,12 +381,13 @@ impl Integer {
     /// assert_eq!(Integer::from(-4).lcm(&Integer::from(6)), Integer::from(12));
     /// assert_eq!(Integer::from(0).lcm(&Integer::from(6)), Integer::from(0));
     /// ```
+    #[inline]
     #[must_use]
     pub fn lcm(&self, other: &Integer) -> Integer {
         if self.is_zero() || other.is_zero() {
             return Integer::zero();
         }
-        let g = gcd_big(&self.0, &other.0);
+        let g = gcd_backend(&self.0, &other.0);
         Integer((&self.0 / g * &other.0).abs())
     }
 
@@ -306,6 +404,7 @@ impl Integer {
     /// assert_eq!(e.gcd, Integer::from(2));
     /// assert_eq!(&e.x * &a + &e.y * &b, e.gcd);
     /// ```
+    #[inline]
     #[must_use]
     pub fn extended_gcd(&self, other: &Integer) -> ExtendedGcd<Integer> {
         let e = self.0.extended_gcd(&other.0);
@@ -379,6 +478,7 @@ impl Integer {
     /// assert_eq!(Integer::from(-7).div_floor(&Integer::from(2)), Integer::from(-4));
     /// assert_eq!(Integer::from(7).div_floor(&Integer::from(-2)), Integer::from(-4));
     /// ```
+    #[inline]
     #[must_use]
     pub fn div_floor(&self, divisor: &Integer) -> Integer {
         Integer(self.0.div_floor(&divisor.0))
@@ -399,6 +499,7 @@ impl Integer {
     /// assert_eq!(Integer::from(-7).mod_floor(&Integer::from(2)), Integer::from(1));
     /// assert_eq!(Integer::from(7).mod_floor(&Integer::from(-2)), Integer::from(-1));
     /// ```
+    #[inline]
     #[must_use]
     pub fn mod_floor(&self, divisor: &Integer) -> Integer {
         Integer(self.0.mod_floor(&divisor.0))
@@ -562,6 +663,105 @@ impl Integer {
         self.0.to_usize()
     }
 
+    integer_to_primitive! {
+        /// The value as `i8`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(127_i8).to_i8(), Some(127));
+        /// assert_eq!(Integer::from(128).to_i8(), None);
+        /// ```
+        to_i8 -> i8;
+        /// The value as `i16`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(32767_i16).to_i16(), Some(32767));
+        /// assert_eq!(Integer::from(32768).to_i16(), None);
+        /// ```
+        to_i16 -> i16;
+        /// The value as `i32`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(2147483647_i32).to_i32(), Some(2147483647));
+        /// assert_eq!(Integer::from(2147483648_i64).to_i32(), None);
+        /// ```
+        to_i32 -> i32;
+        /// The value as `isize`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(-1_isize).to_isize(), Some(-1));
+        /// assert_eq!(Integer::from(170141183460469231731687303715884105727_i128).to_isize(), None);
+        /// ```
+        to_isize -> isize;
+        /// The value as `u8`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(255_u8).to_u8(), Some(255));
+        /// assert_eq!(Integer::from(-1).to_u8(), None);
+        /// ```
+        to_u8 -> u8;
+        /// The value as `u16`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(65535_u16).to_u16(), Some(65535));
+        /// assert_eq!(Integer::from(-1).to_u16(), None);
+        /// ```
+        to_u16 -> u16;
+        /// The value as `u32`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(4294967295_u32).to_u32(), Some(4294967295));
+        /// assert_eq!(Integer::from(-1).to_u32(), None);
+        /// ```
+        to_u32 -> u32;
+        /// The value as `u128`, if it fits.  (Every primitive integer type has
+        /// `TryFrom<&Integer>` too, with an error that says so.)
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use symplex::num::Integer;
+        ///
+        /// assert_eq!(Integer::from(340282366920938463463374607431768211455_u128).to_u128(), Some(340282366920938463463374607431768211455));
+        /// assert_eq!(Integer::from(-1).to_u128(), None);
+        /// ```
+        to_u128 -> u128;
+    }
+
     /// The nearest `f64`, ties to even; `±∞` beyond the range.
     ///
     /// # Examples
@@ -672,48 +872,8 @@ impl Integer {
         })
     }
 
-    // The operators' functions, for `number_ops!`.
+    // For `number_ops!`.
 
-    #[inline]
-    fn add_ref(a: &Integer, b: &Integer) -> Integer {
-        Integer(&a.0 + &b.0)
-    }
-    #[inline]
-    fn add_in_place(a: &mut Integer, b: &Integer) {
-        a.0 += &b.0;
-    }
-    #[inline]
-    fn sub_ref(a: &Integer, b: &Integer) -> Integer {
-        Integer(&a.0 - &b.0)
-    }
-    #[inline]
-    fn sub_in_place(a: &mut Integer, b: &Integer) {
-        a.0 -= &b.0;
-    }
-    #[inline]
-    fn mul_ref(a: &Integer, b: &Integer) -> Integer {
-        Integer(&a.0 * &b.0)
-    }
-    #[inline]
-    fn mul_in_place(a: &mut Integer, b: &Integer) {
-        a.0 *= &b.0;
-    }
-    #[inline]
-    fn div_ref(a: &Integer, b: &Integer) -> Integer {
-        Integer(&a.0 / &b.0)
-    }
-    #[inline]
-    fn div_in_place(a: &mut Integer, b: &Integer) {
-        a.0 /= &b.0;
-    }
-    #[inline]
-    fn rem_ref(a: &Integer, b: &Integer) -> Integer {
-        Integer(&a.0 % &b.0)
-    }
-    #[inline]
-    fn rem_in_place(a: &mut Integer, b: &Integer) {
-        a.0 %= &b.0;
-    }
     #[inline]
     fn neg_owned(a: Integer) -> Integer {
         Integer(-a.0)
@@ -730,19 +890,19 @@ impl Integer {
 impl Integer {
     /// The wrapped backend integer.
     #[inline]
-    pub(crate) fn from_bigint(n: BigInt) -> Integer {
+    pub(crate) fn from_backend(n: BigInt) -> Integer {
         Integer(n)
     }
 
     /// The backend integer.
     #[inline]
-    pub(crate) fn into_bigint(self) -> BigInt {
+    pub(crate) fn into_backend(self) -> BigInt {
         self.0
     }
 
     /// The backend integer, borrowed.
     #[inline]
-    pub(crate) fn as_bigint(&self) -> &BigInt {
+    pub(crate) fn as_backend(&self) -> &BigInt {
         &self.0
     }
 
@@ -750,6 +910,104 @@ impl Integer {
     /// non-zero modulus (the backend panics otherwise: callers check).
     pub(crate) fn modpow(&self, exp: &Integer, modulus: &Integer) -> Integer {
         Integer(self.0.modpow(&exp.0, &modulus.0))
+    }
+
+    /// The order against `0`: the sign, without building a zero.
+    #[inline]
+    pub(crate) fn cmp_zero(&self) -> Ordering {
+        self.0.sign().cmp(&Sign::NoSign)
+    }
+
+    /// `|self|` as the backend's unsigned integer, borrowed.
+    #[inline]
+    pub(crate) fn magnitude(&self) -> &BigUint {
+        self.0.magnitude()
+    }
+
+    /// `|self|` in 32-bit digits, the least significant first.
+    #[inline]
+    pub(crate) fn to_u32_digits(&self) -> Vec<u32> {
+        self.0.magnitude().to_u32_digits()
+    }
+
+    /// The natural number with this magnitude.
+    #[inline]
+    pub(crate) fn from_biguint(magnitude: BigUint) -> Integer {
+        Integer(BigInt::from(magnitude))
+    }
+
+    /// Quotient and remainder of `/` and `%` for a divisor the caller knows
+    /// not to be zero (a zero divisor panics, as `/` does).
+    #[inline]
+    pub(crate) fn div_rem(&self, divisor: &Integer) -> (Integer, Integer) {
+        let (q, r) = self.0.div_rem(&divisor.0);
+        (Integer(q), Integer(r))
+    }
+
+    /// [`div_floor`](Self::div_floor) and [`mod_floor`](Self::mod_floor) at
+    /// once, for a divisor the caller knows not to be zero.
+    #[inline]
+    pub(crate) fn div_mod_floor(&self, divisor: &Integer) -> (Integer, Integer) {
+        let (q, r) = self.0.div_mod_floor(&divisor.0);
+        (Integer(q), Integer(r))
+    }
+
+    /// `self^exp` for an exponent that is a `u64` or a length.
+    #[inline]
+    pub(crate) fn pow_u64(&self, exp: u64) -> Integer {
+        Integer(Pow::pow(&self.0, exp))
+    }
+
+    /// `⌈self / divisor⌉` for a divisor the caller knows not to be zero.
+    #[inline]
+    pub(crate) fn div_ceil(&self, divisor: &Integer) -> Integer {
+        Integer(num_integer::Integer::div_ceil(&self.0, &divisor.0))
+    }
+
+    /// The 64-bit digits of `|self|`, the least significant first.
+    #[inline]
+    pub(crate) fn iter_u64_digits(&self) -> num_bigint::U64Digits<'_> {
+        self.0.iter_u64_digits()
+    }
+
+    /// The integer with this little-endian magnitude, negated if `negative`.
+    #[inline]
+    pub(crate) fn from_bytes_le(negative: bool, bytes: &[u8]) -> Integer {
+        let sign = if negative { Sign::Minus } else { Sign::Plus };
+        Integer(BigInt::from_bytes_le(sign, bytes))
+    }
+
+    /// The natural number with these digits in base `radix`, the most
+    /// significant first; `None` for a digit outside the base.
+    #[inline]
+    pub(crate) fn from_radix_be(digits: &[u8], radix: u32) -> Option<Integer> {
+        BigInt::from_radix_be(Sign::Plus, digits, radix).map(Integer)
+    }
+
+    /// `x` rounded toward zero; `None` for NaN and `±∞`.
+    #[inline]
+    pub(crate) fn from_f64_trunc(x: f64) -> Option<Integer> {
+        BigInt::from_f64(x).map(Integer)
+    }
+
+    /// Bit `i` of the two's complement.
+    #[inline]
+    pub(crate) fn bit(&self, i: u64) -> bool {
+        self.0.bit(i)
+    }
+
+    /// `⌊√self⌋` for `self ≥ 0` (the backend panics for a negative value:
+    /// callers check).
+    #[inline]
+    pub(crate) fn floor_sqrt(&self) -> Integer {
+        Integer(self.0.sqrt())
+    }
+
+    /// The `n`-th root, rounded toward zero, for `n ≥ 1` and, when `n` is
+    /// even, `self ≥ 0` (the backend panics otherwise: callers check).
+    #[inline]
+    pub(crate) fn trunc_root(&self, n: u32) -> Integer {
+        Integer(self.0.nth_root(n))
     }
 }
 
@@ -763,14 +1021,200 @@ impl DivRem<Integer> {
     }
 }
 
-number_ops!(Integer, neg: Integer::neg_owned,
-    scalars: [i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize], {
-    Add::add / AddAssign::add_assign => Integer::add_ref, Integer::add_in_place;
-    Sub::sub / SubAssign::sub_assign => Integer::sub_ref, Integer::sub_in_place;
-    Mul::mul / MulAssign::mul_assign => Integer::mul_ref, Integer::mul_in_place;
-    Div::div / DivAssign::div_assign => Integer::div_ref, Integer::div_in_place;
-    Rem::rem / RemAssign::rem_assign => Integer::rem_ref, Integer::rem_in_place;
-});
+number_ops!(Integer, neg: Integer::neg_owned, scalars: [], {});
+
+/// The operators between two `Integer`s in all of their forms, each the
+/// backend's own operator of that form: an owned operand gives its storage
+/// to the result.
+macro_rules! integer_ops {
+    ($($Op:ident :: $op:ident, $Assign:ident :: $assign:ident, $sign:tt, $assign_sign:tt;)+) => {$(
+        impl $Op<Integer> for Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: Integer) -> Integer {
+                Integer(self.0 $sign rhs.0)
+            }
+        }
+        impl $Op<&Integer> for Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: &Integer) -> Integer {
+                Integer(self.0 $sign &rhs.0)
+            }
+        }
+        impl $Op<Integer> for &Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: Integer) -> Integer {
+                Integer(&self.0 $sign rhs.0)
+            }
+        }
+        impl $Op<&Integer> for &Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: &Integer) -> Integer {
+                Integer(&self.0 $sign &rhs.0)
+            }
+        }
+        impl $Assign<Integer> for Integer {
+            #[inline]
+            fn $assign(&mut self, rhs: Integer) {
+                self.0 $assign_sign rhs.0;
+            }
+        }
+        impl $Assign<&Integer> for Integer {
+            #[inline]
+            fn $assign(&mut self, rhs: &Integer) {
+                self.0 $assign_sign &rhs.0;
+            }
+        }
+    )+};
+}
+integer_ops! {
+    Add::add, AddAssign::add_assign, +, +=;
+    Sub::sub, SubAssign::sub_assign, -, -=;
+    Mul::mul, MulAssign::mul_assign, *, *=;
+    Div::div, DivAssign::div_assign, /, /=;
+    Rem::rem, RemAssign::rem_assign, %, %=;
+}
+
+/// The operators between an `Integer` and a primitive integer, on either
+/// side.  They go to the backend's own operators, which divide by one digit
+/// without making a big integer of it: the Hermite normal form of a 10 × 10
+/// matrix, which halves its modulus for every entry, took 145 µs through
+/// `Integer::from(2)` and takes 115 µs so.
+macro_rules! integer_scalar_ops {
+    (@op $Op:ident :: $op:ident, $Assign:ident :: $assign:ident, $sign:tt, $assign_sign:tt, $($S:ty),+) => {$(
+        impl $Op<$S> for Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: $S) -> Integer {
+                Integer(self.0 $sign rhs)
+            }
+        }
+        impl $Op<&$S> for Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: &$S) -> Integer {
+                Integer(self.0 $sign *rhs)
+            }
+        }
+        impl $Op<$S> for &Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: $S) -> Integer {
+                Integer(&self.0 $sign rhs)
+            }
+        }
+        impl $Op<&$S> for &Integer {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: &$S) -> Integer {
+                Integer(&self.0 $sign *rhs)
+            }
+        }
+        impl $Op<Integer> for $S {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: Integer) -> Integer {
+                Integer(self $sign rhs.0)
+            }
+        }
+        impl $Op<&Integer> for $S {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: &Integer) -> Integer {
+                Integer(self $sign &rhs.0)
+            }
+        }
+        impl $Op<Integer> for &$S {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: Integer) -> Integer {
+                Integer(*self $sign rhs.0)
+            }
+        }
+        impl $Op<&Integer> for &$S {
+            type Output = Integer;
+            #[inline]
+            fn $op(self, rhs: &Integer) -> Integer {
+                Integer(*self $sign &rhs.0)
+            }
+        }
+        impl $Assign<$S> for Integer {
+            #[inline]
+            fn $assign(&mut self, rhs: $S) {
+                self.0 $assign_sign rhs;
+            }
+        }
+        impl $Assign<&$S> for Integer {
+            #[inline]
+            fn $assign(&mut self, rhs: &$S) {
+                self.0 $assign_sign *rhs;
+            }
+        }
+    )+};
+    ($($S:ty),+) => {
+        integer_scalar_ops!(@op Add::add, AddAssign::add_assign, +, +=, $($S),+);
+        integer_scalar_ops!(@op Sub::sub, SubAssign::sub_assign, -, -=, $($S),+);
+        integer_scalar_ops!(@op Mul::mul, MulAssign::mul_assign, *, *=, $($S),+);
+        integer_scalar_ops!(@op Div::div, DivAssign::div_assign, /, /=, $($S),+);
+        integer_scalar_ops!(@op Rem::rem, RemAssign::rem_assign, %, %=, $($S),+);
+    };
+}
+integer_scalar_ops!(
+    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
+);
+
+/// `<<` and `>>` by a primitive integer, which `number_ops!` cannot write:
+/// the right operand is a distance, not a number of the type.
+macro_rules! integer_shifts {
+    ($($t:ty),+) => {$(
+        impl Shl<$t> for Integer {
+            type Output = Integer;
+            #[inline]
+            fn shl(self, distance: $t) -> Integer {
+                Integer(self.0 << distance)
+            }
+        }
+        impl Shl<$t> for &Integer {
+            type Output = Integer;
+            #[inline]
+            fn shl(self, distance: $t) -> Integer {
+                Integer(&self.0 << distance)
+            }
+        }
+        impl ShlAssign<$t> for Integer {
+            #[inline]
+            fn shl_assign(&mut self, distance: $t) {
+                self.0 <<= distance;
+            }
+        }
+        impl Shr<$t> for Integer {
+            type Output = Integer;
+            #[inline]
+            fn shr(self, distance: $t) -> Integer {
+                Integer(self.0 >> distance)
+            }
+        }
+        impl Shr<$t> for &Integer {
+            type Output = Integer;
+            #[inline]
+            fn shr(self, distance: $t) -> Integer {
+                Integer(&self.0 >> distance)
+            }
+        }
+        impl ShrAssign<$t> for Integer {
+            #[inline]
+            fn shr_assign(&mut self, distance: $t) {
+                self.0 >>= distance;
+            }
+        }
+    )+};
+}
+integer_shifts!(
+    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
+);
 
 // ── Conversions ─────────────────────────────────────────────────────────
 
@@ -907,9 +1351,9 @@ mod tests {
     #[test]
     fn the_crate_private_conversions_are_the_identity() {
         let n = BigInt::from(-7) << 100_u32;
-        let i = Integer::from_bigint(n.clone());
-        assert_eq!(*i.as_bigint(), n);
-        assert_eq!(i.into_bigint(), n);
+        let i = Integer::from_backend(n.clone());
+        assert_eq!(*i.as_backend(), n);
+        assert_eq!(i.into_backend(), n);
         let [b, e, m] = [3, 200, 13].map(Integer::from);
         assert_eq!(b.modpow(&e, &m), Integer::from(9));
     }

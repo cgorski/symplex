@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::base::truth::SignSet;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Library functions: exact values
@@ -268,10 +269,10 @@ fn eval_orthopoly(arena: &mut Arena, n: ExprId, x: ExprId, family: OrthoFamily) 
         return None;
     }
     if n_num.is_negative() {
-        let m = (-n_num.to_integer()).to_u64()?;
+        let m = (-n_num.trunc()).to_u64()?;
         return classical_at_negative_degree(arena, family, m, x);
     }
-    let n_int = n_num.to_integer().to_u64()?;
+    let n_int = n_num.trunc().to_u64()?;
     if n_int > arena.config.max_pow_exponent as u64 {
         return None;
     }
@@ -336,16 +337,16 @@ fn hermite_function_closed(arena: &mut Arena, m: u64, x: ExprId) -> Option<ExprI
         return None;
     }
     // (A_k, B_k) for k = 0 and k = 1, coefficients by degree.
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     let mut prev: (Vec<Q>, Vec<Q>) = (Vec::new(), vec![Q::one()]);
     let mut cur: (Vec<Q>, Vec<Q>) = (vec![half], Vec::new());
     for k in 1..m {
         // (p − 2x·c)/(2k), coefficientwise.
         let step = |p: &[Q], c: &[Q]| -> Vec<Q> {
-            let scale = Q::from_integer(BigInt::from(2 * k));
+            let scale = Q::from(2 * k);
             let mut out: Vec<Q> = p.to_vec();
             for (i, ci) in c.iter().enumerate() {
-                let t = ci * Q::from_integer(BigInt::from(2));
+                let t = ci * Q::from(2);
                 match out.get_mut(i + 1) {
                     Some(o) => *o -= t,
                     None => {
@@ -425,7 +426,7 @@ fn as_int_in(arena: &Arena, id: ExprId, lo: i64, hi: i64) -> Option<i64> {
     if !r.is_integer() {
         return None;
     }
-    let n: i64 = r.to_integer().try_into().ok()?;
+    let n: i64 = r.trunc().try_into().ok()?;
     (lo..=hi).contains(&n).then_some(n)
 }
 
@@ -510,9 +511,9 @@ fn eval_expint(arena: &mut Arena, n: ExprId, x: ExprId) -> Option<ExprId> {
     }
     if x == arena.zero
         && let Some(r) = as_ratio(arena, n)
-        && r > Ratio::one()
+        && r > Rational::one()
     {
-        let v = (r - Ratio::one()).recip();
+        let v = (r - Rational::one()).inverse();
         let nid = arena.intern_num(v);
         return Some(arena.intern(ExprNode::Num(nid)));
     }
@@ -580,12 +581,12 @@ fn shift_uppergamma(arena: &mut Arena, base: Q, base_val: ExprId, k: i64, x: Exp
             let a = arena.mul(&[s_id, val]);
             let b = arena.mul(&[x_pow, e_neg_x]);
             val = arena.add(&[a, b]);
-            s += Ratio::one();
+            s += Rational::one();
         }
     } else {
         for _ in 0..(-k) {
             // Γ(s−1) = (Γ(s) − x^{s−1} e^{-x}) / (s−1)
-            s -= Ratio::one();
+            s -= Rational::one();
             let s_id = arena.intern_num(s.clone());
             let s_id = arena.intern(ExprNode::Num(s_id));
             let x_pow = arena.pow(x, s_id);
@@ -618,7 +619,7 @@ fn expanded_terms_bound(arena: &Arena, x: ExprId, cap: u64) -> u64 {
             ExprNode::Neg(c) => of(c),
             ExprNode::Pow(b, e) => match arena.as_num(*e) {
                 Some(q) if q.is_integer() && q.is_positive() => {
-                    let e = q.to_integer().to_u64().unwrap_or(u64::MAX);
+                    let e = q.trunc().to_u64().unwrap_or(u64::MAX);
                     multisets_bound(of(b), e, over)
                 }
                 _ => 1,
@@ -657,11 +658,11 @@ fn multisets_bound(t: u64, d: u64, over: u64) -> u64 {
 /// expanded `x⁷` into `C(32, 7) = 3.4·10⁶` products (24 s, 160 MB of
 /// output; the G-test on a 5 × 5 table hung on it).
 fn closed_form_stays_small(arena: &Arena, s: &Q, x: ExprId) -> bool {
-    let d = (s - Q::new(BigInt::one(), BigInt::from(2))).floor();
+    let d = (s - Q::from_parts(Integer::one(), Integer::from(2))).floor();
     if !d.is_positive() {
         return true;
     }
-    let d = d.to_integer().to_u64().unwrap_or(u64::MAX);
+    let d = d.to_u64().unwrap_or(u64::MAX);
     let cap = MAX_GAMMA_CLOSED_FORM_TERMS;
     let t = expanded_terms_bound(arena, x, cap);
     // Σ_{k ≤ d} C(k + t − 1, k) = C(d + t, d), the monomials of degree d in
@@ -674,23 +675,23 @@ fn closed_form_stays_small(arena: &Arena, s: &Q, x: ExprId) -> bool {
 /// ([`closed_form_stays_small`]): bases `Γ(1, x) = e^{−x}`,
 /// `Γ(0, x) = E₁(x)`, `Γ(1/2, x) = √π erfc(√x)`.
 fn uppergamma_closed(arena: &mut Arena, s: &Q, x: ExprId) -> Option<ExprId> {
-    let two = BigInt::from(2);
-    let bound = Ratio::from_integer(BigInt::from(MAX_SPECIAL_EXPANSION));
+    let two = Integer::from(2);
+    let bound = Rational::from(MAX_SPECIAL_EXPANSION);
     if s.abs() > bound || !closed_form_stays_small(arena, s, x) {
         return None;
     }
     let neg_x = arena.neg(x);
     let e_neg_x = arena.exp(neg_x);
     if s.is_integer() {
-        let n: i64 = s.to_integer().try_into().ok()?;
+        let n: i64 = s.trunc().try_into().ok()?;
         if n >= 1 {
             // Γ(n, x) = (n−1)! e^{−x} Σ_{k<n} x^k/k!
             let mut terms: Vec<ExprId> =
                 Vec::with_capacity(crate::base::cast::bounded_len(n, MAX_SPECIAL_EXPANSION)?);
-            let mut inv_fact = Ratio::<BigInt>::one();
+            let mut inv_fact = Rational::one();
             for k in 0..n {
                 if k > 0 {
-                    inv_fact /= Ratio::from_integer(BigInt::from(k));
+                    inv_fact /= Rational::from(k);
                 }
                 let c = arena.intern_num(inv_fact.clone());
                 let c = arena.intern(ExprNode::Num(c));
@@ -708,12 +709,12 @@ fn uppergamma_closed(arena: &mut Arena, s: &Q, x: ExprId) -> Option<ExprId> {
         }
         // n ≤ 0: shift down from Γ(0, x) = E₁(x).
         let e1 = apply_named(arena, LibFn::ExpInt, &[arena.one, x]);
-        return Some(shift_uppergamma(arena, Ratio::zero(), e1, n, x));
+        return Some(shift_uppergamma(arena, Rational::zero(), e1, n, x));
     }
     if s.denom() == &two {
         // s = 1/2 + k
-        let half = Ratio::new(BigInt::one(), two);
-        let k: i64 = (s - &half).to_integer().try_into().ok()?;
+        let half = Rational::from_parts(Integer::one(), two);
+        let k: i64 = (s - &half).trunc().try_into().ok()?;
         let sqrt_pi = arena.sqrt(arena.pi);
         let sqrt_x = arena.sqrt(x);
         let erfc = arena.erfc(sqrt_x);
@@ -732,7 +733,7 @@ fn sign_of_re(arena: &mut Arena, s: ExprId) -> SignSet {
     use crate::base::truth::Truth;
     let re = arena.re(s);
     if let Some(r) = arena.as_num(re) {
-        return SignSet::from_ordering(r.cmp(&Ratio::zero()));
+        return SignSet::from_ordering(r.cmp(&Rational::zero()));
     }
     let mut cache = AssumptionCache::new();
     let mut known = |p: Props| Truth::from(cache.query(arena, re, p)).is_true();
@@ -759,14 +760,14 @@ const LOWERGAMMA_FOLD_MAX_LOSS_BITS: f64 = 64.0;
 /// `ln q` for a positive rational, without overflowing on huge numerators
 /// or denominators.
 fn ln_positive_ratio(q: &Q) -> f64 {
-    fn ln_big(n: &BigInt) -> f64 {
+    fn ln_big(n: &Integer) -> f64 {
         let bits = n.bits();
         if bits <= 1000 {
-            return n.to_f64().unwrap_or(f64::INFINITY).ln();
+            return n.to_f64().ln();
         }
         let shift = bits - 64;
-        let top: BigInt = n >> shift;
-        top.to_f64().unwrap_or(f64::INFINITY).ln() + shift as f64 * std::f64::consts::LN_2
+        let top: Integer = n >> shift;
+        top.to_f64().ln() + shift as f64 * std::f64::consts::LN_2
     }
     ln_big(q.numer()) - ln_big(q.denom())
 }
@@ -783,9 +784,7 @@ fn lowergamma_closure_cancels(s: &Q, x: &Q) -> bool {
     if !x.is_positive() || x >= s {
         return false;
     }
-    let Some(x_f) = x.to_f64() else {
-        return false;
-    };
+    let x_f = x.to_f64();
     lowergamma_closure_cancels_at(s, x_f, ln_positive_ratio(x))
 }
 
@@ -794,15 +793,11 @@ fn lowergamma_closure_cancels(s: &Q, x: &Q) -> bool {
 /// `x` was guarded: `γ(5, √2/10³⁰)` folded into a closed form that
 /// evaluated to `0` (true value `1.13·10⁻¹⁵⁰`).
 fn lowergamma_closure_cancels_at(s: &Q, x_f: f64, ln_x: f64) -> bool {
-    let half_integer = s.denom() == &BigInt::from(2);
-    if !(s.is_integer() || half_integer)
-        || *s > Q::from_integer(BigInt::from(MAX_SPECIAL_EXPANSION))
-    {
+    let half_integer = s.denom() == &Integer::from(2);
+    if !(s.is_integer() || half_integer) || *s > MAX_SPECIAL_EXPANSION {
         return false;
     }
-    let Some(s_f) = s.to_f64() else {
-        return false;
-    };
+    let s_f = s.to_f64();
     // ln Γ(s + 1) for an integer or half-integer s ≤ MAX_SPECIAL_EXPANSION.
     let mut ln_gamma = if s.is_integer() {
         0.0
@@ -827,15 +822,11 @@ fn lowergamma_closure_cancels_at(s: &Q, x_f: f64, ln_x: f64) -> bool {
 /// 99i/100)/10¹¹)` folded into `29!·(1 − e^{−x}·Σ…)`, which lost 1,200 bits
 /// and was refused at 43 digits (`PrecisionExhausted`).
 fn lowergamma_closure_cancels_complex(s: &Q, re: f64, im: f64) -> bool {
-    let half_integer = s.denom() == &BigInt::from(2);
-    if !(s.is_integer() || half_integer)
-        || *s > Q::from_integer(BigInt::from(MAX_SPECIAL_EXPANSION))
-    {
+    let half_integer = s.denom() == &Integer::from(2);
+    if !(s.is_integer() || half_integer) || *s > MAX_SPECIAL_EXPANSION {
         return false;
     }
-    let Some(s_f) = s.to_f64() else {
-        return false;
-    };
+    let s_f = s.to_f64();
     let rho = re.hypot(im);
     if !rho.is_finite() || rho >= (s_f + 1.0) / 2.0 {
         return false;
@@ -893,14 +884,11 @@ fn eval_lowergamma(arena: &mut Arena, s: ExprId, x: ExprId) -> Option<ExprId> {
         if lowergamma_closure_cancels(&r, &xr) {
             return None;
         }
-        if !xr.is_positive()
-            && let Some(x_f) = xr.to_f64()
-            && lowergamma_closure_cancels_complex(&r, x_f, 0.0)
-        {
+        if !xr.is_positive() && lowergamma_closure_cancels_complex(&r, xr.to_f64(), 0.0) {
             return None;
         }
     } else if let Some(ln_x) = crate::transforms::evalf::ln_of_positive_constant(arena, x) {
-        if r.to_f64().is_some_and(|s_f| ln_x < s_f.ln())
+        if Some(r.to_f64()).is_some_and(|s_f| ln_x < s_f.ln())
             && lowergamma_closure_cancels_at(&r, ln_x.exp(), ln_x)
         {
             return None;
@@ -1017,7 +1005,7 @@ fn eval_polylog(arena: &mut Arena, s: ExprId, z: ExprId) -> Option<ExprId> {
     // Li₂(1/2) = π²/12 − ln²2/2
     if as_int_in(arena, s, 2, 2).is_some()
         && let Some(r) = as_ratio(arena, z)
-        && r == Ratio::new(BigInt::one(), BigInt::from(2))
+        && r == Rational::from_parts(Integer::one(), Integer::from(2))
     {
         let two = arena.int(2);
         let pi2 = arena.pow(arena.pi, two);
@@ -1038,7 +1026,8 @@ fn eval_polylog(arena: &mut Arena, s: ExprId, z: ExprId) -> Option<ExprId> {
     // Associated Functions*, ch. 6; checked against mpmath at 30 and 50
     // digits).
     if as_int_in(arena, s, 3, 3).is_some()
-        && as_ratio(arena, z).is_some_and(|r| r == Ratio::new(BigInt::one(), BigInt::from(2)))
+        && as_ratio(arena, z)
+            .is_some_and(|r| r == Rational::from_parts(Integer::one(), Integer::from(2)))
     {
         let two = arena.int(2);
         let three = arena.int(3);
@@ -1059,13 +1048,13 @@ fn eval_polylog(arena: &mut Arena, s: ExprId, z: ExprId) -> Option<ExprId> {
         let n = (-neg_n) as usize;
         let one_minus_z = arena.sub(arena.one, z);
         let mut terms: Vec<ExprId> = Vec::with_capacity(n + 1);
-        let mut k_fact = BigInt::one();
+        let mut k_fact = Integer::one();
         for k in 0..=n {
             if k > 0 {
-                k_fact *= BigInt::from(k as u64);
+                k_fact *= Integer::from(k as u64);
             }
             let s2 = crate::domains::combinatorics::stirling2(n as u64 + 1, k as u64 + 1)?;
-            let coeff = Ratio::from_integer(&k_fact * s2);
+            let coeff = Rational::from(&k_fact * s2);
             let c = arena.intern_num(coeff);
             let c = arena.intern(ExprNode::Num(c));
             let e1 = arena.int(k as i64 + 1);
@@ -1104,9 +1093,9 @@ struct DilogValue {
 fn dilog_special_value(arena: &mut Arena, z: ExprId) -> Option<ExprId> {
     if let Some((re, im)) = gaussian_rational(arena, z) {
         let twice = |q: &Q| -> Option<i64> {
-            let t = q * Q::from_integer(BigInt::from(2));
+            let t = q * Q::from(2);
             if t.is_integer() {
-                t.to_integer().to_i64()
+                t.trunc().to_i64()
             } else {
                 None
             }
@@ -1210,7 +1199,7 @@ fn eval_dirichlet_eta(arena: &mut Arena, s: ExprId) -> Option<ExprId> {
     if !r.is_integer() {
         return None;
     }
-    let n: i64 = r.to_integer().try_into().ok()?;
+    let n: i64 = r.trunc().try_into().ok()?;
     if n < -MAX_SPECIAL_EXPANSION {
         // Trivial zeros of ζ are the only cheap exact values out here.
         return (n % 2 == 0).then_some(arena.zero);
@@ -1222,11 +1211,11 @@ fn eval_dirichlet_eta(arena: &mut Arena, s: ExprId) -> Option<ExprId> {
     // 1 − 2^{1−s} as an exact rational.
     let e = 1 - n;
     let two_pow = if e >= 0 {
-        Ratio::from_integer(BigInt::one() << (e as usize))
+        Rational::from(Integer::one() << (e as usize))
     } else {
-        Ratio::new(BigInt::one(), BigInt::one() << ((-e) as usize))
+        Rational::from_parts(Integer::one(), Integer::one() << ((-e) as usize))
     };
-    let coeff = Ratio::one() - two_pow;
+    let coeff = Rational::one() - two_pow;
     let c = arena.intern_num(coeff);
     let c = arena.intern(ExprNode::Num(c));
     Some(arena.mul(&[c, zeta]))
@@ -1297,7 +1286,7 @@ fn eval_elliptic_k(arena: &mut Arena, m: ExprId) -> Option<ExprId> {
         return Some(arena.zero);
     }
     if let Some(r) = as_ratio(arena, m)
-        && r == Ratio::new(BigInt::one(), BigInt::from(2))
+        && r == Rational::from_parts(Integer::one(), Integer::from(2))
     {
         let quarter = arena.rational(1, 4);
         let g = arena.gamma(quarter);
@@ -1331,7 +1320,7 @@ fn eval_elliptic_f(arena: &mut Arena, phi: ExprId, m: ExprId) -> Option<ExprId> 
         return Some(phi);
     }
     if let Some(r) = as_pi_multiple(arena, phi)
-        && r == Ratio::new(BigInt::one(), BigInt::from(2))
+        && r == Rational::from_parts(Integer::one(), Integer::from(2))
     {
         return Some(
             eval_elliptic_k(arena, m).unwrap_or_else(|| apply_named(arena, LibFn::EllipticK, &[m])),
@@ -1380,7 +1369,7 @@ fn as_poly_degree(arena: &Arena, n: ExprId) -> Option<usize> {
     if !r.is_integer() || r.is_negative() {
         return None;
     }
-    let d = r.to_integer().to_u64()?;
+    let d = r.trunc().to_u64()?;
     (d <= arena.config.max_pow_exponent as u64).then_some(d as usize)
 }
 
@@ -1440,7 +1429,7 @@ fn eval_gegenbauer(arena: &mut Arena, n: ExprId, a: ExprId, x: ExprId) -> Option
         Expansion::Refused => return None,
         Expansion::IdentitiesOnly => {
             return match as_ratio(arena, a) {
-                Some(r) if r == Ratio::new(BigInt::one(), BigInt::from(2)) => {
+                Some(r) if r == Rational::from_parts(Integer::one(), Integer::from(2)) => {
                     Some(arena.legendre(n, x))
                 }
                 Some(r) if r.is_one() => Some(arena.chebyshev_u(n, x)),
@@ -1488,7 +1477,7 @@ fn eval_gegenbauer(arena: &mut Arena, n: ExprId, a: ExprId, x: ExprId) -> Option
         return Some(curr);
     }
     if let Some(r) = as_ratio(arena, a) {
-        if r == Ratio::new(BigInt::one(), BigInt::from(2)) {
+        if r == Rational::from_parts(Integer::one(), Integer::from(2)) {
             return Some(arena.legendre(n, x));
         }
         if r.is_one() {
@@ -1568,7 +1557,7 @@ fn eval_jacobi(arena: &mut Arena, n: ExprId, a: ExprId, b: ExprId, x: ExprId) ->
         for s in 0..=deg {
             // C(n+a, n−s) C(n+b, s) = pa[s] pb[s] / ((n−s)! s!)
             let denom = factorial_ratio(deg - s) * factorial_ratio(s);
-            let c = arena.intern_num(denom.recip());
+            let c = arena.intern_num(denom.inverse());
             let c = arena.intern(ExprNode::Num(c));
             let ab = arena.mul(&[c, pa[s]]);
             let ab = expand_mul2(arena, ab, pb[s]);
@@ -1611,9 +1600,9 @@ fn eval_assoc_legendre(arena: &mut Arena, n: ExprId, m: ExprId, x: ExprId) -> Op
     if let Some(neg) = arena
         .as_num(n)
         .filter(|q| q.is_integer() && q.is_negative())
-        .map(|q| q.to_integer())
+        .map(|q| q.trunc())
     {
-        let d = arena.num_ratio(Q::from_integer(-neg - 1));
+        let d = arena.num_ratio(Q::from(-neg - 1));
         return Some(
             eval_assoc_legendre(arena, d, m, x)
                 .unwrap_or_else(|| apply_named(arena, LibFn::AssocLegendre, &[d, m, x])),
@@ -1805,20 +1794,20 @@ fn eval_betainc(
         factorial_ratio((a_int + b_int - 1) as usize)
             / (factorial_ratio((a_int - 1) as usize) * factorial_ratio((b_int - 1) as usize))
     } else {
-        Ratio::one()
+        Rational::one()
     };
     // Antiderivative coefficients c_k of t^{a+k}, k = 0..b−1.
     let mut coeffs: Vec<Q> = Vec::with_capacity(crate::base::cast::bounded_len(
         b_int,
         MAX_BETAINC_POLY_PARAM,
     )?);
-    let mut binom = BigInt::one();
+    let mut binom = Integer::one();
     for k in 0..b_int {
         if k > 0 {
             // C(b−1, k) = C(b−1, k−1) · (b−k) / k
-            binom = binom * BigInt::from(b_int - k) / BigInt::from(k);
+            binom = binom * Integer::from(b_int - k) / Integer::from(k);
         }
-        let mut c = Ratio::new(binom.clone(), BigInt::from(a_int + k)) * &scale;
+        let mut c = Rational::from_parts(binom.clone(), Integer::from(a_int + k)) * &scale;
         if k % 2 == 1 {
             c = -c;
         }

@@ -42,9 +42,9 @@
 // Reference values are quoted at the digits mpmath printed them.
 #![allow(clippy::excessive_precision)]
 
-use num_bigint::BigInt;
 use symplex::errors::Degeneracy;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::stats::Rng;
 use symplex::stats::markov::MarkovChain;
@@ -79,8 +79,8 @@ fn is_invalid<T: std::fmt::Debug>(r: Result<T, SymplexError>) {
 }
 
 /// `n / 10ᵏ` exactly.
-fn over_pow10(n: BigInt, k: u32) -> Q {
-    Q::new(n, BigInt::from(10).pow(k))
+fn over_pow10(n: Integer, k: u32) -> Rational {
+    Rational::new(n, Integer::from(10).pow(k)).unwrap()
 }
 
 const EPS: f64 = f64::EPSILON;
@@ -188,7 +188,7 @@ fn wald_expected_sample_size_near_zero_drift_does_not_cancel() {
 fn wald_increments_are_logarithms_of_exact_ratios() {
     let (p0, p1) = (
         q(1, 2),
-        q(1, 2) + Q::new(BigInt::from(1), BigInt::from(10).pow(12)),
+        q(1, 2) + Rational::new(1, Integer::from(10).pow(12)).unwrap(),
     );
     let mut test = Sprt::bernoulli(&p0, &p1, 0.05, 0.10).unwrap();
     test.update(true);
@@ -222,7 +222,7 @@ fn wald_increments_are_logarithms_of_exact_ratios() {
 /// design was "could not bracket".
 #[test]
 fn sprt_decides_when_an_increment_underflows() {
-    let p1 = over_pow10(BigInt::from(10).pow(400) - 1, 400);
+    let p1 = over_pow10(Integer::from(10).pow(400) - 1, 400);
     let mut test = Sprt::bernoulli(&q(1, 2), &p1, 0.05, 0.10).unwrap();
     let mut decision = Decision::Continue;
     for _ in 0..50 {
@@ -258,7 +258,7 @@ fn sprt_decides_when_an_increment_underflows() {
     close(l, 0.65561433688628503775, 1e-14, "L(0.9)");
     let n = expected_sample_size_bernoulli(0.9, &q(1, 2), &p1, 0.05, 0.10).unwrap();
     close(n, 0.0052573595500916935247, 1e-13, "E[N](0.9)");
-    let p0 = over_pow10(BigInt::from(1), 400);
+    let p0 = over_pow10(Integer::from(1), 400);
     let mut test = Sprt::bernoulli(&p0, &q(1, 2), 0.05, 0.10).unwrap();
     for _ in 0..50 {
         decision = test.update(false);
@@ -300,8 +300,8 @@ fn wald_boundaries_keep_their_accuracy_as_alpha_plus_beta_nears_one() {
 /// The old code returned `NaN`, errors and a negative `E[N]` on this grid.
 #[test]
 fn wald_approximations_are_finite_and_monotone_on_a_hard_grid() {
-    let tiny = over_pow10(BigInt::from(1), 30);
-    let designs: Vec<(Q, Q)> = vec![
+    let tiny = over_pow10(Integer::from(1), 30);
+    let designs: Vec<(Rational, Rational)> = vec![
         (q(7, 10), q(9, 10)),
         (q(9, 10), q(7, 10)),
         (q(1, 2), q(5_000_001, 10_000_000)),
@@ -310,10 +310,7 @@ fn wald_approximations_are_finite_and_monotone_on_a_hard_grid() {
     ];
     let rates = [(0.05, 0.10), (1e-9, 1e-12), (0.45, 0.45)];
     for (p0, p1) in &designs {
-        let (f0, f1): (f64, f64) = (
-            num_traits::ToPrimitive::to_f64(p0).unwrap(),
-            num_traits::ToPrimitive::to_f64(p1).unwrap(),
-        );
+        let (f0, f1): (f64, f64) = (p0.to_f64(), p1.to_f64());
         let ls = (f1 / f0).ln();
         let lf = ((1.0 - f1) / (1.0 - f0)).ln();
         let p_star = -lf / (ls - lf);
@@ -427,9 +424,9 @@ fn limiting_distribution_of_a_chain_with_one_aperiodic_closed_class() {
 /// standard deviations.
 #[test]
 fn sample_path_with_huge_rationals_moves() {
-    let d = BigInt::from(10).pow(400);
-    let stay = Q::new(d.clone() - 1, d.clone() * 2);
-    let switch = Q::new(d.clone() + 1, d * 2);
+    let d = Integer::from(10).pow(400);
+    let stay = Rational::new(d.clone() - 1, d.clone() * 2).unwrap();
+    let switch = Rational::new(d.clone() + 1, d * 2).unwrap();
     let chain = MarkovChain::new(
         QMatrix::new(vec![vec![stay.clone(), switch.clone()], vec![switch, stay]]).unwrap(),
     )
@@ -545,7 +542,7 @@ fn correlation_matrix_refuses_a_single_constant_variable() {
 #[test]
 fn pca_orders_eigenvalues_exactly() {
     let ctx = Context::new();
-    let e = over_pow10(BigInt::from(1), 20);
+    let e = over_pow10(Integer::from(1), 20);
     let small = qi(1) - e.clone();
     for cov in [
         QMatrix::new(vec![vec![qi(1), qi(0)], vec![qi(0), small.clone()]]).unwrap(),
@@ -554,14 +551,14 @@ fn pca_orders_eigenvalues_exactly() {
         let p = pca(&ctx, &cov).unwrap();
         assert_eq!(
             p.eigenvalues,
-            vec![ctx.one(), ctx.from_ratio(small.clone())]
+            vec![ctx.one(), ctx.from_rational(small.clone())]
         );
         let total = qi(2) - e.clone();
         assert_eq!(
             p.explained_variance_ratio,
             vec![
-                ctx.from_ratio(qi(1) / total.clone()),
-                ctx.from_ratio(small.clone() / total)
+                ctx.from_rational(qi(1) / total.clone()),
+                ctx.from_rational(small.clone() / total)
             ]
         );
         // The first component is the axis of the variance-1 coordinate.

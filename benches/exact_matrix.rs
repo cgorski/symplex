@@ -4,8 +4,8 @@
 //! Run with: `cargo bench --bench exact_matrix`
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-use num_bigint::BigInt;
-use symplex::linprog::{LpProblem, Q, q, qi};
+use symplex::linprog::{LpProblem, q, qi};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 
 struct Lcg(u64);
@@ -26,7 +26,7 @@ impl Lcg {
 
 fn random_z(n: usize, m: usize, seed: u64) -> ZMatrix {
     let mut g = Lcg(seed);
-    ZMatrix::from_fn(n, m, |_, _| BigInt::from(g.range(-9, 9))).unwrap()
+    ZMatrix::from_fn(n, m, |_, _| Integer::from(g.range(-9, 9))).unwrap()
 }
 
 fn bench_qmatrix(c: &mut Criterion) {
@@ -60,11 +60,11 @@ fn bench_qmatrix(c: &mut Criterion) {
 fn random_wide(n: usize, m: usize, bits: u32, seed: u64) -> QMatrix {
     let mut g = Lcg(seed);
     ZMatrix::from_fn(n, m, |_, _| {
-        let mut v = BigInt::from(0);
+        let mut v = Integer::from(0);
         let mut left = bits;
         while left > 0 {
             let take = left.min(50);
-            v = (v << take) + BigInt::from(g.next() & ((1u64 << take) - 1));
+            v = (v << take) + Integer::from(g.next() & ((1u64 << take) - 1));
             left -= take;
         }
         if g.next() & 1 == 1 { -v } else { v }
@@ -125,10 +125,10 @@ fn bench_linprog(c: &mut Criterion) {
     group.sample_size(10);
     for &(m, n) in &[(10usize, 25usize), (20, 50), (40, 100)] {
         let mut g = Lcg(42);
-        let cost: Vec<Q> = (0..n).map(|_| qi(g.range(1, 9))).collect();
+        let cost: Vec<Rational> = (0..n).map(|_| qi(g.range(1, 9))).collect();
         let mut p = LpProblem::maximize(cost);
         for _ in 0..m {
-            let row: Vec<Q> = (0..n).map(|_| q(g.range(0, 9), g.range(1, 4))).collect();
+            let row: Vec<Rational> = (0..n).map(|_| q(g.range(0, 9), g.range(1, 4))).collect();
             p = p.le(row, qi(g.range(50, 500)));
         }
         group.bench_with_input(

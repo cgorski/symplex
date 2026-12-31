@@ -38,7 +38,6 @@
 
 use std::cell::{Cell, RefCell};
 
-use num_traits::{Signed, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
@@ -998,8 +997,7 @@ pub(crate) fn apply_rules(
 // Algebraic substitution
 // ═══════════════════════════════════════════════════════════════════════════
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
+use crate::num::{Integer, Rational};
 
 /// How the `old` expression of an algebraic substitution is decomposed.
 enum OldShape {
@@ -1038,13 +1036,13 @@ fn make_pow_ext(arena: &mut Arena, base: ExprId, exp: ExprId) -> ExprId {
 /// Integer `k` (truncated toward zero, never `0`) such that `f` "contains"
 /// `k·e`: for numeric `f`, `e` this is `trunc(f/e)`; otherwise a term of
 /// `f` with the same symbolic part as `e` supplies the ratio.
-fn integer_multiple(arena: &mut Arena, f: ExprId, e: ExprId) -> Option<BigInt> {
-    let ratio = |cf: &Q, ce: &Q| -> Option<BigInt> {
+fn integer_multiple(arena: &mut Arena, f: ExprId, e: ExprId) -> Option<Integer> {
+    let ratio = |cf: &Q, ce: &Q| -> Option<Integer> {
         if ce.is_zero() {
             return None;
         }
         let q = cf / ce;
-        let k = q.trunc().to_integer();
+        let k = q.trunc();
         if k.is_zero() { None } else { Some(k) }
     };
     if let (Some(fv), Some(ev)) = (arena.as_num(f).cloned(), arena.as_num(e).cloned()) {
@@ -1178,11 +1176,11 @@ fn subs_product(
     }
 
     // Common integer multiple k across all old factors.
-    let mut k: Option<BigInt> = None;
+    let mut k: Option<Integer> = None;
     for &(b, e) in old_factors {
         let &(_, f) = target.get(&b)?;
         let kb = if f == e {
-            BigInt::from(1)
+            Integer::from(1)
         } else {
             integer_multiple(arena, f, e)?
         };
@@ -1226,7 +1224,7 @@ fn subs_product(
 /// `r^n` for integer `n` (returns `None` for `0^negative`).
 fn pow_ratio(r: &Q, n: i64) -> Option<Q> {
     if n == 0 {
-        return Some(Ratio::from_integer(BigInt::from(1)));
+        return Some(Rational::from(1));
     }
     if r.is_zero() {
         return if n > 0 { Some(r.clone()) } else { None };
@@ -1234,9 +1232,9 @@ fn pow_ratio(r: &Q, n: i64) -> Option<Q> {
     let base = if n > 0 {
         r.clone()
     } else {
-        Ratio::new(r.denom().clone(), r.numer().clone())
+        Rational::from_parts(r.denom().clone(), r.numer().clone())
     };
-    let mut acc = Ratio::from_integer(BigInt::from(1));
+    let mut acc = Rational::from(1);
     for _ in 0..n.unsigned_abs() {
         acc *= &base;
     }

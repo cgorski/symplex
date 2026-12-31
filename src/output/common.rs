@@ -1,9 +1,6 @@
 //! Shared display-ordering and negation-detection helpers used by both
 //! `display.rs` (plain-text) and `latex.rs` (LaTeX) renderers.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::Signed;
 use smallvec::SmallVec;
 
 use crate::base::arena::Arena;
@@ -113,7 +110,7 @@ pub(crate) fn estimate_display_degree(arena: &Arena, id: ExprId) -> u32 {
                 && r.is_integer()
                 && !r.is_negative()
             {
-                return r.to_integer().try_into().unwrap_or(1);
+                return r.trunc().try_into().unwrap_or(1);
             }
             1
         }
@@ -175,7 +172,7 @@ pub(crate) fn is_neg_one_mul(arena: &Arena, id: ExprId) -> bool {
         && let ExprNode::Num(nid) = arena.node(first)
     {
         let r = arena.num(*nid);
-        return *r == Ratio::from(BigInt::from(-1));
+        return *r == -1;
     }
     false
 }
@@ -189,7 +186,7 @@ pub(crate) fn is_neg_coeff_mul(arena: &Arena, id: ExprId) -> bool {
         && let ExprNode::Num(nid) = arena.node(first)
     {
         let r = arena.num(*nid);
-        return r.is_negative() && *r != Ratio::from(BigInt::from(-1));
+        return r.is_negative() && *r != -1;
     }
     false
 }
@@ -208,7 +205,7 @@ pub(crate) fn extract_negative_power(arena: &Arena, id: ExprId) -> Option<(ExprI
         if r.is_negative() {
             let pos_r = -r.clone();
             if pos_r.is_integer() {
-                let n = pos_r.to_integer();
+                let n = pos_r.trunc();
                 return Some((*base, format!("{}", n)));
             } else {
                 return Some((

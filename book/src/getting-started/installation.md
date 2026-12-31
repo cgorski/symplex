@@ -56,8 +56,7 @@ The library depends on the following crates, all of which are widely used in the
 
 | Crate | Purpose |
 |-------|---------|
-| `num-bigint`, `num-rational`, `num-traits`, `num-integer` | Arbitrary-precision arithmetic |
-| `num-complex` | `Complex64` for complex `f64` values |
+| `num-bigint`, `num-traits`, `num-integer` | The digits behind [`symplex::num::Integer`](../guide/numbers.md); no signature names them |
 | `smallvec` | Stack-allocated small vectors for expression nodes |
 | `rustc-hash`, `bitflags` | Hash maps for the expression arena; flag sets for assumptions |
 | `parking_lot` | Fast reader-writer locks for thread-safe contexts |

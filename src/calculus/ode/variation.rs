@@ -1,6 +1,7 @@
 //! Variation of parameters: y'' + p·y' + q·y = g(x) (part of [`ode`](super)).
 
 use super::*;
+use crate::num::Rational;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Variation of parameters: y'' + p·y' + q·y = g(x)
@@ -24,8 +25,6 @@ pub(super) fn try_variation_of_parameters(
 ) -> Option<OdeResult> {
     tracing::debug!("ode: trying variation of parameters");
 
-    use num_traits::Zero;
-
     let dy_dx = arena.intern(ExprNode::Derivative(func, var));
     let d2y_dx2 = arena.intern(ExprNode::Derivative(dy_dx, var));
 
@@ -34,9 +33,9 @@ pub(super) fn try_variation_of_parameters(
         _ => return None,
     };
 
-    let mut a_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut b_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
-    let mut c_coeff = num_rational::Ratio::<num_bigint::BigInt>::zero();
+    let mut a_coeff = Rational::zero();
+    let mut b_coeff = Rational::zero();
+    let mut c_coeff = Rational::zero();
     let mut f_terms: Vec<ExprId> = Vec::new();
 
     for &child in &children {
@@ -173,8 +172,8 @@ fn green_roots(arena: &mut Arena, p: &crate::poly::Poly, s: ExprId) -> Option<Ve
             1 => vec![ode_ratio_to_expr(arena, &(-g.coeff(0) / &lead))],
             2 => {
                 let (a, b, c) = (lead.clone(), g.coeff(1), g.coeff(0));
-                let disc = &b * &b - Q::from_integer(4.into()) * &a * &c;
-                let half = Q::new(1.into(), 2.into());
+                let disc = &b * &b - Q::from(4) * &a * &c;
+                let half = Q::from_parts(1.into(), 2.into());
                 let mag = ode_ratio_to_expr(arena, &disc.abs());
                 let half_id = ode_ratio_to_expr(arena, &half);
                 let sqrt = arena.pow(mag, half_id);
@@ -184,7 +183,7 @@ fn green_roots(arena: &mut Arena, p: &crate::poly::Poly, s: ExprId) -> Option<Ve
                 } else {
                     sqrt
                 };
-                let two_a = ode_ratio_to_expr(arena, &(Q::from_integer(2.into()) * &a));
+                let two_a = ode_ratio_to_expr(arena, &(Q::from(2) * &a));
                 let neg_b = ode_ratio_to_expr(arena, &(-b));
                 let neg_sqrt = arena.neg(sqrt);
                 [sqrt, neg_sqrt]
@@ -310,7 +309,7 @@ pub(super) fn try_linear_cc_green(
             // Σ_i C(j−1, i)·x^{j−1−i}·(−1)^i·F_i
             let mut inner = Vec::with_capacity(j);
             for (i, &fi) in antiderivatives.iter().enumerate().take(j) {
-                let mut c = Q::from_integer(binomial((j - 1) as u64, i as u64));
+                let mut c = Q::from(binomial((j - 1) as u64, i as u64));
                 if i % 2 == 1 {
                     c = -c;
                 }

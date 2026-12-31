@@ -56,7 +56,7 @@ Being clear about limitations is important for evaluating whether this library f
 
 These choices are deliberate and pervasive:
 
-1. **Exact arithmetic.** All numbers are `Ratio<BigInt>`. The expression `1/3` is the exact rational one-third, not `0.33333...`. Floating-point numbers appear only where you ask for them: `eval_f64()`, `compile()`, `integrate_numeric()`, and the routines documented as `f64` (numerical optimisation, sampling, plots, `numdist`, logistic and Cox regression).
+1. **Exact arithmetic.** All numbers are `Rational`. The expression `1/3` is the exact rational one-third, not `0.33333...`. Floating-point numbers appear only where you ask for them: `eval_f64()`, `compile()`, `integrate_numeric()`, and the routines documented as `f64` (numerical optimisation, sampling, plots, `numdist`, logistic and Cox regression).
 
 2. **Explicit state.** Every expression belongs to a `Context`. There is no hidden global state. This makes the library safe for multi-tenant servers, concurrent computation, and deterministic testing.
 

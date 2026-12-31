@@ -44,9 +44,9 @@
 
 use std::time::Duration;
 
-use num_bigint::BigInt;
 use symplex::errors::Degeneracy;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::stats::Distribution;
 use symplex::stats::cox::{CoxModel, CoxOpts, Ties, cox_ph, cox_ph_stratified};
@@ -65,7 +65,7 @@ fn close(actual: f64, expected: f64, rel: f64, label: &str) {
     );
 }
 
-fn big(s: &str) -> BigInt {
+fn big(s: &str) -> Integer {
     s.parse().expect("integer literal")
 }
 
@@ -542,7 +542,7 @@ fn cox_accessors_scale_as_n_log_n() {
             let fit = cox_ph(&obs, &x, &CoxOpts::default()).expect("fit");
             let m = fit.martingale_residuals();
             let c = fit.concordance().expect("usable pairs");
-            assert!(m.iter().all(|v| v.is_finite()) && c > Q::from_integer(0.into()));
+            assert!(m.iter().all(|v| v.is_finite()) && c > 0);
             t.cpu()
         }
     };
@@ -683,7 +683,7 @@ fn km_quantile_levels_outside_the_unit_interval_are_undefined() -> R {
         assert_eq!(km.quantile(&p), None, "{p}");
         assert_eq!(km.quantile_strict(&p), None, "{p}");
     }
-    assert_eq!(km.quantile(&Q::from_integer(0.into())), Some(qi(1)));
+    assert_eq!(km.quantile(&Rational::from(0)), Some(qi(1)));
     assert_eq!(km.quantile(&qi(1)), Some(qi(4)));
     assert_eq!(km.quantile_strict(&qi(1)), None);
     Ok(())
@@ -745,10 +745,15 @@ fn log_rank_p_values_far_below_1e_minus_16() -> R {
         if k == 2 {
             assert_eq!(
                 r.statistic_exact(),
-                Some(Q::new(
-                    big("496398102583159017449721421503492515881293139229392501698887097078025"),
-                    big("5160369170225896471942653553923167620306357722928288979545171482527"),
-                ))
+                Some(
+                    Rational::new(
+                        big(
+                            "496398102583159017449721421503492515881293139229392501698887097078025"
+                        ),
+                        big("5160369170225896471942653553923167620306357722928288979545171482527"),
+                    )
+                    .unwrap()
+                )
             );
         }
     }

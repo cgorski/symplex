@@ -36,11 +36,9 @@
 //!   can reach one; its transient states are then listed in ascending order
 //!   in the fundamental matrix and the absorption probabilities.
 
+use num_integer::Integer as _;
 use std::fmt;
 use std::sync::OnceLock;
-
-use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
 
 use crate::base::errors::SymplexError;
 use crate::base::graph::strongly_connected_components;
@@ -794,7 +792,7 @@ impl MarkovChain {
         Ok(self
             .stationary_distribution()?
             .iter()
-            .map(|p| if p.is_zero() { Q::zero() } else { p.recip() })
+            .map(|p| if p.is_zero() { Q::zero() } else { p.inverse() })
             .collect())
     }
 

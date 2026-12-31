@@ -1,6 +1,8 @@
 //! Values under the assumptions on symbols (part of [`canon`](super)).
 
 use super::*;
+use crate::num::Integer;
+use crate::num::Rational;
 
 // ── Values under the assumptions on symbols ──────────────────────────────────
 //
@@ -26,7 +28,6 @@ fn parity(
     e: ExprId,
 ) -> Option<bool> {
     use crate::base::assumptions::{AssumptionCache, Props};
-    use num_integer::Integer;
     let one_term = |cache: &mut AssumptionCache, t: ExprId| -> Option<bool> {
         if let Some(q) = arena.as_num(t) {
             return q.is_integer().then(|| q.numer().is_odd());
@@ -85,7 +86,7 @@ fn known_sign_by_bounds(
     for &t in &terms[1..] {
         if cache.query(arena, t, sign) == Some(true) {
             if cache.query(arena, t, Props::INTEGER) == Some(true) {
-                bound = q_add(&bound, &unit);
+                bound += &unit;
             } else {
                 gap = true;
             }
@@ -102,13 +103,13 @@ fn known_sign_by_bounds(
 /// product), so that [`parity`] reads it term by term.
 pub(super) fn scaled(arena: &mut Arena, q: &Q, c: ExprId) -> ExprId {
     let (k, rest) = arena.as_coeff_term(c);
-    let k = q_mul(q, &k);
+    let k = q * &k;
     if let ExprNode::Add(terms) = arena.node(rest).clone() {
         let parts: SmallVec<[ExprId; 6]> = terms
             .iter()
             .map(|&t| {
                 let (kt, r) = arena.as_coeff_term(t);
-                arena.make_coeff_term(q_mul(&k, &kt), r)
+                arena.make_coeff_term(&k * &kt, r)
             })
             .collect();
         return canon_add(arena, &parts);
@@ -162,7 +163,7 @@ fn pi_point(arena: &mut Arena, c: ExprId) -> Option<PiPoint> {
     }
     // By the parity of `2c`: odd is a half-odd `c`, even an integer one that
     // the assumptions do not see (`k/2` for an even `k`).
-    let two_c = scaled(arena, &Q::from_integer(BigInt::from(2)), c);
+    let two_c = scaled(arena, &Q::from(2), c);
     parity(arena, &mut cache, two_c).map(|odd| {
         if odd {
             PiPoint::HalfOdd
@@ -339,7 +340,7 @@ pub(super) fn assumed_value(arena: &mut Arena, node: &ExprNode) -> Option<ExprId
             } else {
                 q.ceil()
             };
-            let nid = arena.intern_num(r);
+            let nid = arena.intern_num(Rational::from(r));
             let mut parts: SmallVec<[ExprId; 6]> = terms[1..].iter().copied().collect();
             parts.push(arena.intern(ExprNode::Num(nid)));
             Some(canon_add(arena, &parts))
@@ -425,7 +426,6 @@ fn exp_shifted_by_periods(arena: &mut Arena, a: ExprId) -> Option<ExprId> {
 /// `(b^(2j))^e = |b|^(2j·e)` for a real `b` (`√(r²) = |r|`, `√(p²) = p`).
 pub(super) fn assumed_power(arena: &mut Arena, base: ExprId, exp: ExprId) -> Option<ExprId> {
     use crate::base::assumptions::{AssumptionCache, Props};
-    use num_integer::Integer;
     if base == arena.neg_one && arena.as_num(exp).is_none() {
         let mut cache = AssumptionCache::new();
         if let Some(odd) = parity(arena, &mut cache, exp) {
@@ -481,7 +481,7 @@ pub(super) fn assumed_power(arena: &mut Arena, base: ExprId, exp: ExprId) -> Opt
             } else {
                 return None;
             };
-            let nid = arena.intern_num(q_mul(&fq, &e));
+            let nid = arena.intern_num(&fq * &e);
             let product = arena.intern(ExprNode::Num(nid));
             Some(canon_pow(arena, b, product))
         }
@@ -501,7 +501,6 @@ pub(super) fn assumed_power(arena: &mut Arena, base: ExprId, exp: ExprId) -> Opt
 /// unassumed `x`).  Up to 0.43 only a lone `√(r²) = |r|` folded.
 fn assumed_mul_power(arena: &mut Arena, children: &[ExprId], exp: ExprId, e: &Q) -> Option<ExprId> {
     use crate::base::assumptions::{AssumptionCache, Props};
-    use num_integer::Integer;
     let mut cache = AssumptionCache::new();
     let mut comes_out = |arena: &Arena, f: ExprId| -> bool {
         let ExprNode::Pow(b, k) = *arena.node(f) else {
@@ -510,7 +509,7 @@ fn assumed_mul_power(arena: &mut Arena, children: &[ExprId], exp: ExprId, e: &Q)
         let Some(kq) = arena.as_num(k) else {
             return false;
         };
-        q_mul(kq, e).is_integer()
+        (kq * e).is_integer()
             && (known_sign_by_bounds(arena, &mut cache, b, false, false)
                 || (kq.is_integer()
                     && kq.numer().is_even()
@@ -789,7 +788,10 @@ pub(super) fn times_i(v: Folded) -> Option<Folded> {
 /// `−1/2` (`true`) or `1/2`: the imaginary part over `π` of a value at
 /// `∓i·∞` such as `ψ(±i·∞) = ∞ ± iπ/2`.
 pub(super) fn signed_half(negative: bool) -> Q {
-    Q::new(BigInt::from(if negative { -1 } else { 1 }), BigInt::from(2))
+    Q::from_parts(
+        Integer::from(if negative { -1 } else { 1 }),
+        Integer::from(2),
+    )
 }
 
 /// Is `id` the canonical `−exp(−1)`, i.e. `−1/e`?
@@ -804,7 +806,7 @@ pub(super) fn is_minus_inverse_e(arena: &Arena, id: ExprId) -> bool {
 /// Is `B(a, b) = Γ(a)Γ(b)/Γ(a+b)` at rationals a pole: exactly one of
 /// `Γ(a)`, `Γ(b)` has one and `Γ(a+b)` does not?
 pub(super) fn beta_has_pole(a: &Q, b: &Q) -> bool {
-    is_nonpositive_int(a) != is_nonpositive_int(b) && !is_nonpositive_int(&q_add(a, b))
+    is_nonpositive_int(a) != is_nonpositive_int(b) && !is_nonpositive_int(&(a + b))
 }
 
 /// The zeros, poles and `nan`s of the library functions at exact numbers
@@ -854,7 +856,7 @@ pub(super) fn lib_function_value(
         return Some(Folded::NaN);
     }
     let num = |i: usize| args.get(i).and_then(|&a| arena.as_num(a));
-    let is = |i: usize, v: i64| num(i).is_some_and(|q| *q == Q::from_integer(BigInt::from(v)));
+    let is = |i: usize, v: i64| num(i).is_some_and(|q| *q == v);
     // The special atom argument `i` is, if any.
     let class = |i: usize| {
         args.get(i)
@@ -894,7 +896,7 @@ pub(super) fn lib_function_value(
         // `bessely(-0.5, 0)` = 0, `bessely(-1.5, 1e-20)` = −2.66·10⁻³¹.
         // Before 0.41 `zoo`, as SymPy 1.14's `bessely(-1/2, 0)`.
         LibFn::BesselY
-            if is(1, 0) && num(0)?.is_negative() && num(0)?.denom() == &BigInt::from(2) =>
+            if is(1, 0) && num(0)?.is_negative() && num(0)?.denom() == &Integer::from(2) =>
         {
             Folded::int(0)
         }
@@ -962,7 +964,7 @@ pub(super) fn lib_function_value(
         LibFn::UpperGamma if neg_infinity(1) && num(0).is_some() => {
             upper_gamma_at_minus_infinity(num(0)?)
         }
-        LibFn::LowerGamma if neg_infinity(1) && num(0).is_some_and(Signed::is_positive) => {
+        LibFn::LowerGamma if neg_infinity(1) && num(0).is_some_and(Rational::is_positive) => {
             lower_gamma_at_minus_infinity(num(0)?)
         }
         // `γ(s, ∞) = Γ(s)`, `S(±∞) = C(±∞) = ±1/2`, `η(∞) = 1` (as `eval`).
@@ -997,9 +999,8 @@ pub(super) fn lib_function_value(
 /// part is 0: `I_{1/2}(z) = √(2/(πz))·sinh z`), and `zoo` for any other
 /// order (the direction `e^{iπν}` is off the axes).
 pub(super) fn bessel_i_at_minus_infinity(nu: &Q) -> Folded {
-    use num_integer::Integer;
     if nu.is_integer() {
-        return if nu.to_integer().is_even() {
+        return if nu.trunc().is_even() {
             Folded::Infinity
         } else {
             Folded::NegInfinity
@@ -1036,9 +1037,8 @@ pub(super) fn expint_at_minus_infinity(nu: &Q) -> Folded {
 /// `Γ(s) − (−1)ᵏ·i·∞` with the exact real part `Γ(s)` (`Γ(1/2, −x) =
 /// √π − i√π·erfi(√x)`); `zoo` otherwise.  `|m|`, `|k|` above 100 give `zoo`.
 pub(super) fn upper_gamma_at_minus_infinity(s: &Q) -> Folded {
-    use num_integer::Integer;
     if s.is_integer() {
-        let n = s.to_integer();
+        let n = s.trunc();
         if n.is_positive() {
             return if n.is_odd() {
                 Folded::Infinity
@@ -1049,13 +1049,13 @@ pub(super) fn upper_gamma_at_minus_infinity(s: &Q) -> Folded {
         let Some(m) = (-n).to_u32().filter(|&m| m <= 100) else {
             return Folded::ComplexInfinity;
         };
-        let factorial = (1..=m).fold(BigInt::one(), |acc, j| acc * j);
+        let factorial = (1..=m).fold(Integer::one(), |acc, j| acc * j);
         let (direction, sign) = if m % 2 == 1 {
-            (InfDir::Pos, BigInt::one())
+            (InfDir::Pos, Integer::one())
         } else {
-            (InfDir::Neg, -BigInt::one())
+            (InfDir::Neg, -Integer::one())
         };
-        return Folded::InfinitePlus(direction, Q::new(sign, factorial), Q::zero());
+        return Folded::InfinitePlus(direction, Q::from_parts(sign, factorial), Q::zero());
     }
     let Some(k) = half_integer_part(s) else {
         return Folded::ComplexInfinity;
@@ -1077,9 +1077,8 @@ pub(super) fn upper_gamma_at_minus_infinity(s: &Q) -> Folded {
 /// 1/2` (no real part; SymPy: `lowergamma(1/2, -oo)` → `oo*I`), `zoo`
 /// otherwise.
 pub(super) fn lower_gamma_at_minus_infinity(s: &Q) -> Folded {
-    use num_integer::Integer;
     if s.is_integer() {
-        return if s.to_integer().is_even() {
+        return if s.trunc().is_even() {
             Folded::Infinity
         } else {
             Folded::NegInfinity
@@ -1092,8 +1091,8 @@ pub(super) fn lower_gamma_at_minus_infinity(s: &Q) -> Folded {
 }
 
 /// `k` when `q = k + 1/2` for an integer `k`.
-fn half_integer_part(q: &Q) -> Option<BigInt> {
-    (q.denom() == &BigInt::from(2)).then(|| (q - Q::new(1.into(), 2.into())).to_integer())
+fn half_integer_part(q: &Q) -> Option<Integer> {
+    (q.denom() == &Integer::from(2)).then(|| (q - Q::from_parts(1.into(), 2.into())).trunc())
 }
 
 /// `Γ(k + 1/2)/√π` for an integer `|k| ≤ 100`, from `Γ(1/2) = √π` and
@@ -1102,12 +1101,12 @@ fn half_integer_gamma_over_sqrt_pi(k: i64) -> Option<Q> {
     if k.unsigned_abs() > 100 {
         return None;
     }
-    let half = Q::new(1.into(), 2.into());
+    let half = Q::from_parts(1.into(), 2.into());
     let mut q = Q::one();
     for j in 0..k.unsigned_abs() {
-        let j = Q::from_integer(BigInt::from(j));
+        let j = Q::from(j);
         q = if k > 0 {
-            q_mul(&q, &(j + &half))
+            &q * (j + &half)
         } else {
             // Γ(s − 1) = Γ(s)/(s − 1) from s = 1/2 − j.
             q / (-(j + &half))

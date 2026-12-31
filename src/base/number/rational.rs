@@ -8,10 +8,11 @@ use num_bigint::{BigInt, BigUint, Sign};
 use num_integer::Integer as _;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
+use super::gcd::gcd_backend;
 use super::ops::{number_ops, serde_as_text};
 use super::{Integer, RationalParts};
 use crate::base::errors::SymplexError;
-use crate::base::numeric::{gcd_big, gcd_u64};
+use crate::base::numeric::gcd_u64;
 
 /// An exact rational number, always in lowest terms with a positive
 /// denominator (zero is `0/1`).
@@ -25,8 +26,12 @@ use crate::base::numeric::{gcd_big, gcd_u64};
 ///
 /// `/` **panics on a zero divisor**, as integer division does;
 /// [`checked_div`](Self::checked_div), [`recip`](Self::recip) and
-/// [`pow`](Self::pow) return `None` instead, and [`new`](Self::new) returns
-/// an error for a zero denominator.
+/// [`checked_pow`](Self::checked_pow) return `None` instead, and
+/// [`new`](Self::new) returns an error for a zero denominator.  For a fraction
+/// of two literals there is [`q`](crate::num::q): `q(1, 3)`.
+///
+/// `==` and `<` compare with an [`Integer`] and with every primitive integer
+/// as well: `x == 2`, `0 < x`.
 ///
 /// # Text
 ///
@@ -486,9 +491,9 @@ impl Rational {
         }
     }
 
-    /// `self` to the power `exp` (`x⁰ = 1`, also for `x = 0`); `None` for
-    /// `0` to a negative power.  The parts have about `bits · |exp|` bits:
-    /// the bound is the caller's.
+    /// `self^exp`; `0^0 = 1`.  The parts have about `bits · exp` bits: the
+    /// bound is the caller's.  For a negative exponent see
+    /// [`checked_pow`](Self::checked_pow).
     ///
     /// # Examples
     ///
@@ -496,19 +501,33 @@ impl Rational {
     /// use symplex::num::Rational;
     ///
     /// let q = Rational::new(-3, 2).unwrap();
-    /// assert_eq!(q.pow(3).unwrap().to_string(), "-27/8");
-    /// assert_eq!(q.pow(-2).unwrap().to_string(), "4/9");
-    /// assert_eq!(Rational::zero().pow(0), Some(Rational::one()));
-    /// assert_eq!(Rational::zero().pow(-1), None);
+    /// assert_eq!(q.pow(3).to_string(), "-27/8");
+    /// assert_eq!(Rational::zero().pow(0), Rational::one());
     /// ```
     #[must_use]
-    pub fn pow(&self, exp: i32) -> Option<Rational> {
+    pub fn pow(&self, exp: u32) -> Rational {
         // Powers of coprime integers are coprime: no gcd.
-        let e = exp.unsigned_abs();
-        let p = Rational {
-            numer: self.numer.pow(e),
-            denom: self.denom.pow(e),
-        };
+        Rational {
+            numer: self.numer.pow(exp),
+            denom: self.denom.pow(exp),
+        }
+    }
+
+    /// `self^exp` for an exponent of either sign; `None` for a negative
+    /// power of `0`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::num::Rational;
+    ///
+    /// let q = Rational::new(-3, 2).unwrap();
+    /// assert_eq!(q.checked_pow(-2).unwrap().to_string(), "4/9");
+    /// assert_eq!(Rational::zero().checked_pow(-1), None);
+    /// ```
+    #[must_use]
+    pub fn checked_pow(&self, exp: i32) -> Option<Rational> {
+        let p = self.pow(exp.unsigned_abs());
         if exp < 0 { p.recip() } else { Some(p) }
     }
 
@@ -778,6 +797,12 @@ impl Rational {
         nearest_f64(&self.numer.0, &self.denom.0)
     }
 
+    /// The nearest `f64` to `numer/denom`, `denom > 0`, which need not be in
+    /// lowest terms.
+    pub(crate) fn quotient_to_f64(numer: &Integer, denom: &Integer) -> f64 {
+        nearest_f64(&numer.0, &denom.0)
+    }
+
     /// `n/d` in lowest terms, for `d ≠ 0`.
     fn reduced(n: BigInt, d: BigInt) -> Rational {
         debug_assert!(!d.is_zero());
@@ -787,7 +812,7 @@ impl Rational {
         if n.is_zero() {
             return Rational::zero();
         }
-        let g = gcd_big(&n, &d);
+        let g = gcd_backend(&n, &d);
         let (mut n, mut d) = if g.is_one() { (n, d) } else { (n / &g, d / &g) };
         if d.is_negative() {
             n = -n;
@@ -887,7 +912,7 @@ impl Rational {
             },
             (false, false) => {
                 // Henrici's sum.
-                let d1 = gcd_big(u1, v1);
+                let d1 = gcd_backend(u1, v1);
                 if d1.is_one() {
                     return Rational {
                         numer: Integer(combine(u * v1, v * u1)),
@@ -898,7 +923,7 @@ impl Rational {
                 if t.is_zero() {
                     return Rational::zero();
                 }
-                let d2 = gcd_big(&t, &d1);
+                let d2 = gcd_backend(&t, &d1);
                 Rational {
                     numer: Integer(div_exact(&t, &d2)),
                     denom: Integer(div_exact(u1, &d1) * div_exact(v1, &d2)),
@@ -947,8 +972,8 @@ impl Rational {
                 denom: Integer::one(),
             };
         }
-        let g1 = gcd_big(&a.numer.0, &b.denom.0);
-        let g2 = gcd_big(&b.numer.0, &a.denom.0);
+        let g1 = gcd_backend(&a.numer.0, &b.denom.0);
+        let g2 = gcd_backend(&b.numer.0, &a.denom.0);
         Rational {
             numer: Integer(div_exact(&a.numer.0, &g1) * div_exact(&b.numer.0, &g2)),
             denom: Integer(div_exact(&a.denom.0, &g2) * div_exact(&b.denom.0, &g1)),
@@ -982,8 +1007,8 @@ impl Rational {
         if a.is_zero() {
             return Rational::zero();
         }
-        let g1 = gcd_big(&a.numer.0, &b.numer.0);
-        let g2 = gcd_big(&a.denom.0, &b.denom.0);
+        let g1 = gcd_backend(&a.numer.0, &b.numer.0);
+        let g2 = gcd_backend(&a.denom.0, &b.denom.0);
         let n = div_exact(&a.numer.0, &g1) * div_exact(&b.denom.0, &g2);
         let d = div_exact(&a.denom.0, &g2) * div_exact(&b.numer.0, &g1);
         let (n, d) = if d.is_negative() { (-n, -d) } else { (n, d) };
@@ -1032,6 +1057,30 @@ impl Rational {
             return Rational::from(numer / denom);
         }
         Self::reduced(numer.0, denom.0)
+    }
+
+    /// `1/self` for a value the caller knows not to be zero: the contract of
+    /// `Ratio::recip`.  Zero panics in the backend's integer division, as `/`
+    /// does; [`Rational::recip`] returns `None`.
+    pub(crate) fn inverse(&self) -> Rational {
+        self.recip()
+            .unwrap_or_else(|| Rational::from(&self.denom / &self.numer))
+    }
+
+    /// `self^exp`, the contract of `Ratio::pow`: a negative power of zero
+    /// panics as [`inverse`](Self::inverse) does; [`Rational::pow`] returns
+    /// `None`.
+    pub(crate) fn powi(&self, exp: i32) -> Rational {
+        self.checked_pow(exp).unwrap_or_else(|| self.inverse())
+    }
+
+    /// `self^exp` for a length.
+    pub(crate) fn pow_u64(&self, exp: u64) -> Rational {
+        // Powers of coprime integers are coprime: no gcd.
+        Rational {
+            numer: self.numer.pow_u64(exp),
+            denom: self.denom.pow_u64(exp),
+        }
     }
 
     /// `numer/denom` for parts known to be coprime with `denom > 0`: no gcd
@@ -1330,11 +1379,11 @@ mod tests {
     #[test]
     fn zero_has_no_reciprocal_and_no_negative_power() {
         assert_eq!(Rational::zero().recip(), None);
-        assert_eq!(Rational::zero().pow(-1), None);
-        assert_eq!(Rational::zero().pow(0), Some(Rational::one()));
+        assert_eq!(Rational::zero().checked_pow(-1), None);
+        assert_eq!(Rational::zero().checked_pow(0), Some(Rational::one()));
         assert_eq!(r(-2, 3).recip(), Some(r(-3, 2)));
-        assert_eq!(r(-2, 3).pow(-3), Some(r(-27, 8)));
-        assert_eq!(r(2, 3).pow(2), Some(r(4, 9)));
+        assert_eq!(r(-2, 3).checked_pow(-3), Some(r(-27, 8)));
+        assert_eq!(r(2, 3).checked_pow(2), Some(r(4, 9)));
     }
 
     #[test]
@@ -1373,8 +1422,8 @@ mod tests {
         let d = Rational::new(n.clone() * 3 + 1, n.clone() - 7).unwrap();
         assert!(c < d);
         // A long value against a short one.
-        assert!(Rational::from(3) < d && d < Rational::from(4));
-        assert!(Rational::from(n.clone()) > a);
+        assert!(3 < d && d < 4);
+        assert!(n.clone() > a);
     }
 
     #[test]

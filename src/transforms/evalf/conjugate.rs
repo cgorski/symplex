@@ -197,7 +197,7 @@ impl Sigs {
             return Some(m.clone());
         }
         Some(Mono {
-            coef: Q::from_integer(1.into()),
+            coef: Q::from(1),
             k: 0,
             factors: vec![self.get(id)?],
         })
@@ -254,14 +254,14 @@ impl Sigs {
                 factors: Vec::new(),
             }),
             ExprNode::ImaginaryUnit => Some(Mono {
-                coef: Q::from_integer(1.into()),
+                coef: Q::from(1),
                 k: 1,
                 factors: Vec::new(),
             }),
             ExprNode::Neg(c) => self.mono_of(*c).map(|m| Mono { coef: -m.coef, ..m }),
             ExprNode::Mul(children) => {
                 let mut acc = Mono {
-                    coef: Q::from_integer(1.into()),
+                    coef: Q::from(1),
                     k: 0,
                     factors: Vec::new(),
                 };

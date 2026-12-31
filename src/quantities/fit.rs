@@ -3,9 +3,6 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use num_bigint::BigInt;
-use num_traits::Zero as _;
-
 use super::columns::Column;
 use super::dim::DimDiv;
 use super::kinds::{Compatible, OneZero, QuantityKind, SubKind};
@@ -18,6 +15,7 @@ use crate::base::errors::{Degeneracy, SymplexError};
 use crate::base::numeric::ratio_to_f64;
 use crate::domains::stats::data::Q;
 use crate::domains::stats::regression::sqrt_to_f64;
+use crate::num::Integer;
 
 const OPERATION: &str = "fit_line";
 
@@ -145,7 +143,7 @@ pub fn fit_line<X: QuantityKind, Y: QuantityKind>(
     let common = of_x.common_spread(&of_y);
     let slope = &common / &spread_x;
     let explained = &common * &common / &spread_x;
-    let variance = (&spread_y - &explained) / Q::from_integer(BigInt::from(rows - 2));
+    let variance = (&spread_y - &explained) / Q::from(rows - 2);
     let intercept = &mean_y - &slope * &mean_x;
 
     let nearest = |q: &Q| {
@@ -347,9 +345,9 @@ impl<X: QuantityKind, Y: QuantityKind> fmt::Debug for LineFit<X, Y> {
 /// numbers are exact and need no common denominator: 100,000 rows take 6 s
 /// through `simple_linear_regression`, which also keeps the residual of each.
 struct Wholes {
-    wholes: Vec<BigInt>,
+    wholes: Vec<Integer>,
     scale: usize,
-    sum: BigInt,
+    sum: Integer,
 }
 
 impl Wholes {
@@ -371,9 +369,9 @@ impl Wholes {
         // At most 1,074, and a whole number at most 2^2098: what one `f64` needs.
         let lowest = parts.iter().map(|&(_, power)| power).min().unwrap_or(0);
         let lowest = lowest.min(0);
-        let wholes: Vec<BigInt> = parts
+        let wholes: Vec<Integer> = parts
             .into_iter()
-            .map(|(whole, power)| BigInt::from(whole) << power.abs_diff(lowest))
+            .map(|(whole, power)| Integer::from(whole) << power.abs_diff(lowest))
             .collect();
         Ok(Wholes {
             sum: wholes.iter().sum(),
@@ -382,21 +380,21 @@ impl Wholes {
         })
     }
 
-    fn rows(&self) -> BigInt {
-        BigInt::from(self.wholes.len())
+    fn rows(&self) -> Integer {
+        Integer::from(self.wholes.len())
     }
 
     /// The mean, and the sum of the squares of the distances from it.
     fn mean_and_spread(&self) -> (Q, Q) {
-        let mean = Q::new(self.sum.clone(), self.rows() << self.scale);
+        let mean = Q::from_parts(self.sum.clone(), self.rows() << self.scale);
         (mean, self.common_spread(self))
     }
 
     /// `Σ (x − x̄)(y − ȳ)`, as `(n·Σxy − Σx·Σy) / n`.
     fn common_spread(&self, other: &Self) -> Q {
         let pairs = self.wholes.iter().zip(&other.wholes);
-        let products: BigInt = pairs.map(|(x, y)| x * y).sum();
-        Q::new(
+        let products: Integer = pairs.map(|(x, y)| x * y).sum();
+        Q::from_parts(
             products * self.rows() - &self.sum * &other.sum,
             self.rows() << (self.scale + other.scale),
         )
@@ -446,12 +444,8 @@ mod tests {
             let (whole, power) = split(value).unwrap();
             assert!(whole == 0 || whole % 2 != 0, "{value}");
             let q = crate::base::numeric::f64_to_ratio_exact(value).unwrap();
-            let two = Q::from_integer(BigInt::from(2));
-            assert_eq!(
-                Q::from_integer(BigInt::from(whole)) * two.pow(power),
-                q,
-                "{value}"
-            );
+            let two = Q::from(2);
+            assert_eq!(Q::from(whole) * two.powi(power), q, "{value}");
         }
         assert!(split(f64::NAN).is_none() && split(f64::NEG_INFINITY).is_none());
     }

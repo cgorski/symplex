@@ -44,14 +44,12 @@
 
 use std::cell::Cell;
 
-use num_bigint::BigInt;
-use num_traits::Signed;
-
 use crate::base::arena::Arena;
 use crate::base::budget::{BudgetKind, Work};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::{Evidence, Truth, Verdict};
+use crate::num::{Integer, Rational};
 use crate::poly::dense::Poly;
 use crate::poly::generic::GenPoly;
 use crate::poly::multipoly::{GrevLex, MultiPoly};
@@ -316,7 +314,7 @@ fn deriv(p: &GP) -> GP {
         .iter()
         .enumerate()
         .skip(1)
-        .map(|(k, c)| c.scale_q(&Q::from_integer(BigInt::from(k))))
+        .map(|(k, c)| c.scale_q(&Q::from(k)))
         .collect();
     GP::from_coeffs(coeffs)
 }
@@ -495,11 +493,11 @@ fn q_sqrt(q: &Q) -> Option<Q> {
     }
     let n = int_sqrt(q.numer())?;
     let d = int_sqrt(q.denom())?;
-    Some(Q::new(n, d))
+    Some(Q::from_parts(n, d))
 }
 
-fn int_sqrt(n: &BigInt) -> Option<BigInt> {
-    let r = num_integer::Roots::sqrt(n);
+fn int_sqrt(n: &Integer) -> Option<Integer> {
+    let r = n.floor_sqrt();
     (&r * &r == *n).then_some(r)
 }
 
@@ -523,16 +521,16 @@ fn split_square(delta: &PFrac, nv: usize) -> (PFrac, MP) {
     if content.is_zero() {
         return (PFrac::Const(Q::zero()), MP::from_int(nv, 1));
     }
-    let negative = pz.leading_coeff().is_some_and(Signed::is_negative);
-    let mut p1 = pz.scale(&Q::new(BigInt::one(), content.clone()));
+    let negative = pz.leading_coeff().is_some_and(Rational::is_negative);
+    let mut p1 = pz.scale(&Q::from_parts(Integer::one(), content.clone()));
     if negative {
         p1 = p1.neg();
     }
     // |c| = content/lcm = (content·lcm)/lcm².
     let mut w = &content * &lcm;
-    let mut s = BigInt::one();
+    let mut s = Integer::one();
     for prime in [2u32, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
-        let sq = BigInt::from(prime * prime);
+        let sq = Integer::from(prime * prime);
         while (&w % &sq).is_zero() {
             w /= &sq;
             s *= prime;
@@ -540,9 +538,9 @@ fn split_square(delta: &PFrac, nv: usize) -> (PFrac, MP) {
     }
     if let Some(r) = int_sqrt(&w) {
         s *= r;
-        w = BigInt::one();
+        w = Integer::one();
     }
-    sigma = sigma.scale_q(&Q::new(s, lcm));
+    sigma = sigma.scale_q(&Q::from_parts(s, lcm));
     // Monomial content.
     let mono = p1.monomial_content();
     if mono.iter().any(|&e| e > 0) {
@@ -564,7 +562,7 @@ fn split_square(delta: &PFrac, nv: usize) -> (PFrac, MP) {
         p1 = MP::from_int(nv, 1);
     }
     let sign = if negative { -Q::one() } else { Q::one() };
-    let rho = p1.scale(&Q::from_integer(w)).scale(&sign);
+    let rho = p1.scale(&Q::from(w)).scale(&sign);
     (sigma, rho)
 }
 
@@ -779,7 +777,7 @@ fn parameters(arena: &Arena, expr: ExprId, var: ExprId) -> Option<Vec<ExprId>> {
             ExprNode::Pow(_, exp) => {
                 let ok = arena.as_num(*exp).is_some_and(|r| {
                     r.is_integer()
-                        && i64::try_from(r.to_integer()).is_ok_and(|n| n.abs() <= MAX_EXPONENT)
+                        && i64::try_from(r.trunc()).is_ok_and(|n| n.abs() <= MAX_EXPONENT)
                 });
                 if !ok {
                     return None;
@@ -797,7 +795,7 @@ fn parameters(arena: &Arena, expr: ExprId, var: ExprId) -> Option<Vec<ExprId>> {
 
 /// The terms of a polynomial with integer coefficients, as
 /// `(exponents, integer)`.
-fn integer_terms(p: &MP) -> Vec<(&[u32], &BigInt)> {
+fn integer_terms(p: &MP) -> Vec<(&[u32], &Integer)> {
     p.terms().map(|(e, c)| (e, c.numer())).collect()
 }
 
@@ -1175,8 +1173,8 @@ fn integrate_substituted(
     k: usize,
     label: ExprId,
 ) -> Option<ExprId> {
-    let k_q = Q::from_integer(BigInt::from(k));
-    let a_u = compress(a, k, k - 1).scale(&PFrac::Const(k_q.recip()));
+    let k_q = Q::from(k);
+    let a_u = compress(a, k, k - 1).scale(&PFrac::Const(k_q.inverse()));
     let d_u = compress(d, k, 0);
     let cands_u: Vec<GP> = cands
         .iter()
@@ -1203,7 +1201,7 @@ fn integrate_substituted(
 fn integrate_poly(p: &GP) -> GP {
     let mut coeffs = vec![PFrac::zero()];
     for (k, c) in p.coeffs().iter().enumerate() {
-        coeffs.push(c.scale_q(&Q::new(BigInt::one(), BigInt::from(k + 1))));
+        coeffs.push(c.scale_q(&Q::from_parts(Integer::one(), Integer::from(k + 1))));
     }
     GP::from_coeffs(coeffs)
 }
@@ -1541,7 +1539,7 @@ fn quadratic_log_part(arena: &mut Arena, ctx: &Ctx, a_e: &GP, e: &GP) -> Option<
     let nv = ctx.nv();
     let (mu, nu) = (a_e.coeff(1), a_e.coeff(0));
     let (big_b, big_c) = (e.coeff(1), e.coeff(0));
-    let half = Q::new(BigInt::one(), BigInt::from(2));
+    let half = Q::from_parts(Integer::one(), Integer::from(2));
     let half_mu = mu.scale_q(&half);
     // κ = ν − μB/2: c± = μ/2 ± κ/√Δ.
     let kappa = nu.sub(&half_mu.mul(&big_b));
@@ -1551,9 +1549,7 @@ fn quadratic_log_part(arena: &mut Arena, ctx: &Ctx, a_e: &GP, e: &GP) -> Option<
         let ln = ln_abs(arena, e_id);
         return Some(vec![arena.mul(&[c, ln])]);
     }
-    let delta = big_b
-        .mul(&big_b)
-        .sub(&big_c.scale_q(&Q::from_integer(BigInt::from(4))));
+    let delta = big_b.mul(&big_b).sub(&big_c.scale_q(&Q::from(4)));
     if delta.is_zero() {
         return None;
     }
@@ -1583,7 +1579,7 @@ fn quadratic_log_part(arena: &mut Arena, ctx: &Ctx, a_e: &GP, e: &GP) -> Option<
         let ln = ln_abs(arena, e_id);
         terms.push(arena.mul(&[c, ln]));
     }
-    let two_kappa = ctx.coeff_expr(arena, &kappa.scale_q(&Q::from_integer(BigInt::from(2))));
+    let two_kappa = ctx.coeff_expr(arena, &kappa.scale_q(&Q::from(2)));
     if ctx.declared_real(arena, e) && nonnegative(arena, ctx, &delta.neg()) {
         // Real, irreducible over ℝ: (μ/2)·ln|e| + (2κ/k)·atan((2x + B)/k),
         // k = √(−Δ).
@@ -1738,7 +1734,7 @@ mod tests {
             nv,
             terms
                 .iter()
-                .map(|(e, c)| (e.to_vec(), Q::from_integer(BigInt::from(*c))))
+                .map(|(e, c)| (e.to_vec(), Q::from(*c)))
                 .collect(),
         )
         .expect("valid terms")

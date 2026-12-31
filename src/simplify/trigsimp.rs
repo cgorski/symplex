@@ -529,7 +529,7 @@ fn try_replace_trig_square(
 /// Returns `true` if `id` is the numeric literal 2.
 fn is_integer_two(arena: &Arena, id: ExprId) -> bool {
     if let Some(val) = arena.as_num(id) {
-        *val == num_rational::Ratio::from_integer(num_bigint::BigInt::from(2))
+        *val == 2
     } else {
         false
     }

@@ -1,8 +1,6 @@
 //! Integration tests for 0.2 polynomial factorization over ℤ
 //! (Berlekamp–Zassenhaus + Kronecker multivariate) through the public API.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use proptest::prelude::*;
 use symplex::factor_zassenhaus::{
     Poly, factor_mod_p, factor_multivariate, factor_squarefree_z, factor_zassenhaus,
@@ -12,14 +10,10 @@ use symplex::multipoly::MultiPoly;
 use symplex::prelude::*;
 
 use crate::perf_assert::assert_fast;
+use symplex::num::{Integer, Rational};
 
 fn poly(coeffs: &[i64]) -> Poly {
-    Poly::from_coeffs(
-        coeffs
-            .iter()
-            .map(|&c| Ratio::from_integer(BigInt::from(c)))
-            .collect(),
-    )
+    Poly::from_coeffs(coeffs.iter().map(|&c| Rational::from(c)).collect())
 }
 
 /// Multiply the factorization back and compare with the input.
@@ -31,8 +25,7 @@ fn assert_reconstructs(f: &Poly) -> Vec<(Poly, u32)> {
             back = &back * g;
         }
         assert!(
-            g.leading_coeff()
-                .is_some_and(|c| *c.numer() > BigInt::from(0)),
+            g.leading_coeff().is_some_and(|c| *c.numer() > 0),
             "factor must have positive leading coefficient: {g}"
         );
         assert_eq!(
@@ -278,7 +271,7 @@ fn poly_x105_minus_1_in_reasonable_time() {
 
 #[test]
 fn poly_factor_squarefree_z_examples() {
-    let b = |v: i64| BigInt::from(v);
+    let b = |v: i64| Integer::from(v);
     let fs = factor_squarefree_z(&[b(4), b(0), b(0), b(0), b(1)]);
     assert_eq!(fs, vec![vec![b(2), b(-2), b(1)], vec![b(2), b(2), b(1)]]);
     let fs = factor_squarefree_z(&[b(1), b(0), b(0), b(0), b(1)]);
@@ -307,8 +300,8 @@ fn poly_factor_mod_p_reconstructs() {
             .coeffs()
             .iter()
             .map(|c| {
-                let v = c.numer() % BigInt::from(p);
-                let v: i64 = ((v + BigInt::from(p)) % BigInt::from(p))
+                let v = c.numer() % Integer::from(p);
+                let v: i64 = ((v + Integer::from(p)) % Integer::from(p))
                     .try_into()
                     .unwrap();
                 v as u64

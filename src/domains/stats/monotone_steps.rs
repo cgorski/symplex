@@ -167,7 +167,7 @@ impl Reached {
             return self.reciprocal();
         }
         let integer = q.as_rational().filter(|r| r.is_integer());
-        let n = integer.and_then(|r| u32::try_from(r.to_integer()).ok());
+        let n = integer.and_then(|r| u32::try_from(r.trunc()).ok());
         let raise = |e: &Ex| if is_pos_inf(e) { e.clone() } else { e.pow(q) };
         if self.nonnegative() {
             self.up(Step::Power(q.clone()), raise);

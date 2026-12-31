@@ -30,10 +30,10 @@
 //! * `G53`: 5 targets × 3 judges (ICC), `G2C`: 4 × 3 with a constant judge
 //! * `R8` = [−3/2, 7/4, 2, −1/2, 5, 5, 3/4, 0], `S8` = [2, −1, 0, 3, 1, 1, 4, −2]
 
-use num_bigint::BigInt;
 use symplex::Interval;
 use symplex::errors::Degeneracy;
-use symplex::linprog::{Q, q, qi};
+use symplex::linprog::{q, qi};
+use symplex::num::{Integer, Rational};
 use symplex::prelude::*;
 use symplex::stats::aggregation::*;
 use symplex::stats::agreement::*;
@@ -82,30 +82,30 @@ fn raters(cols: &[&[Option<i64>]]) -> RatingTable {
     RatingTable::from_raters_i64(cols).unwrap()
 }
 
-fn t1() -> Vec<Q> {
+fn t1() -> Vec<Rational> {
     from_i64(&[12, 15, 11, 19, 14, 17, 13, 16, 18, 10, 20])
 }
 
-fn x8y6() -> (Vec<Q>, Vec<Q>) {
+fn x8y6() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[7, 11, 9, 14, 12, 8, 10, 13]),
         from_i64(&[15, 9, 18, 12, 20, 11]),
     )
 }
 
-fn mw() -> (Vec<Q>, Vec<Q>) {
+fn mw() -> (Vec<Rational>, Vec<Rational>) {
     (from_i64(&[14, 3, 27, 9, 18, 31]), from_i64(&[7, 22, 12, 5]))
 }
 
-fn mw_ties() -> (Vec<Q>, Vec<Q>) {
+fn mw_ties() -> (Vec<Rational>, Vec<Rational>) {
     (from_i64(&[5, 5, 8, 3, 9, 5]), from_i64(&[4, 8, 2, 8, 1]))
 }
 
-fn wd() -> Vec<Q> {
+fn wd() -> Vec<Rational> {
     from_i64(&[6, -2, 9, 4, -7, 3, 11, -1, 8, 5, 10])
 }
 
-fn g4() -> Vec<Vec<Q>> {
+fn g4() -> Vec<Vec<Rational>> {
     vec![
         from_i64(&[23, 25, 21, 27]),
         from_i64(&[30, 28, 33]),
@@ -114,7 +114,7 @@ fn g4() -> Vec<Vec<Q>> {
     ]
 }
 
-fn t33() -> Vec<Vec<Q>> {
+fn t33() -> Vec<Vec<Rational>> {
     counts(&[&[12, 5, 9], &[3, 14, 6], &[7, 8, 15]])
 }
 
@@ -147,7 +147,7 @@ fn regression_odds_ratio_and_fisher_large_counts_do_not_overflow() {
     let r = odds_ratio([[5_000_000_000, 1], [1, 5_000_000_000]], 0.95).unwrap();
     assert_eq!(
         r.estimate,
-        Q::from_integer(BigInt::from(5_000_000_000u64) * BigInt::from(5_000_000_000u64))
+        Rational::from(Integer::from(5_000_000_000u64) * Integer::from(5_000_000_000u64))
     );
     // statsmodels: Table2x2([[100000, 100000], [100000, 100000]]).oddsratio = 1.0,
     //              .oddsratio_confint(0.05) = (0.9876806120560633, 1.0124730482643487)
@@ -166,9 +166,7 @@ fn regression_odds_ratio_and_fisher_large_counts_do_not_overflow() {
     .unwrap();
     assert_eq!(
         r.statistic,
-        ctx.from_ratio(Q::from_integer(BigInt::from(
-            25_000_000_000_000_000_000u128
-        )))
+        ctx.from_rational(Rational::from(25_000_000_000_000_000_000u128))
     );
 }
 
@@ -561,7 +559,7 @@ fn t_test_two_sample_unbalanced_student_and_welch_all_alternatives() {
     let r = t_test_two_sample(&ctx, &x, &y, false, Alternative::TwoSided).unwrap();
     close(s_of(&r), -1.886_484_436_567_596_8, 1e-12);
     close(p_of(&r), 0.098_622_714_812_944_74, 1e-12);
-    assert_eq!(r.df, Some(ctx.from_ratio(q(161_840, 21_703))));
+    assert_eq!(r.df, Some(ctx.from_rational(q(161_840, 21_703))));
     let r = t_test_two_sample(&ctx, &x, &y, false, Alternative::Less).unwrap();
     close(p_of(&r), 0.049_311_357_406_472_37, 1e-12);
     let r = t_test_two_sample(&ctx, &x, &y, false, Alternative::Greater).unwrap();
@@ -587,12 +585,12 @@ fn t_test_two_sample_one_constant_sample_and_very_unbalanced_sizes() {
     assert_eq!(r.df, Some(ctx.int(7)));
     // 2 vs 20: scipy: ttest_ind([3, 4], range(1, 21), equal_var=False) → statistic -4.949747468305833,
     //   pvalue 0.00010545521827078808, df 17.88235294117647 (= 304/17)
-    let y20: Vec<Q> = (1..=20).map(qi).collect();
+    let y20: Vec<Rational> = (1..=20).map(qi).collect();
     let r =
         t_test_two_sample(&ctx, &from_i64(&[3, 4]), &y20, false, Alternative::TwoSided).unwrap();
     close(s_of(&r), -4.949_747_468_305_833, 1e-12);
     close(p_of(&r), 0.000_105_455_218_270_788_08, 1e-12);
-    assert_eq!(r.df, Some(ctx.from_ratio(q(304, 17))));
+    assert_eq!(r.df, Some(ctx.from_rational(q(304, 17))));
     // Zero variance: DegenerateData since 0.58 (InvalidArgument up to 0.57).
     is_degenerate(
         t_test_two_sample(&ctx, &xc, &from_i64(&[7, 7]), false, Alternative::TwoSided),
@@ -614,7 +612,7 @@ fn t_test_paired_with_a_zero_difference() {
     let r = t_test_paired(&ctx, &bef, &aft, Alternative::Greater).unwrap();
     close(p_of(&r), 0.011_488_884_566_005_71, 1e-12);
     // Equals the one-sample test of the differences against 0.
-    let d: Vec<Q> = bef.iter().zip(&aft).map(|(a, b)| a - b).collect();
+    let d: Vec<Rational> = bef.iter().zip(&aft).map(|(a, b)| a - b).collect();
     let one = t_test_one_sample(&ctx, &d, &qi(0), Alternative::Greater).unwrap();
     assert_eq!(one, r);
     is_invalid(t_test_paired(&ctx, &bef, &aft[..7], Alternative::TwoSided));
@@ -842,7 +840,7 @@ fn mann_whitney_degenerate_sizes_and_central_statistic() {
     .unwrap();
     close(p_of(&r), 1.0, 1e-15);
     // 1 vs 9: scipy: mannwhitneyu([10], range(1, 10), method='exact') = (9.0, 0.2); 'greater' 0.1
-    let y9: Vec<Q> = (1..=9).map(qi).collect();
+    let y9: Vec<Rational> = (1..=9).map(qi).collect();
     let r = mann_whitney_u(
         &ctx,
         &from_i64(&[10]),
@@ -949,7 +947,7 @@ fn wilcoxon_paired_with_zeros_and_ties_matches_the_difference_form_and_sign_coun
     let r = wilcoxon_signed_rank(&ctx, &x, Some(&y), Alternative::TwoSided, asym(false)).unwrap();
     close(p_of(&r), 0.067_346_651_407_867_97, 1e-12);
     // Paired form ≡ one-sample form of the differences.
-    let d: Vec<Q> = x.iter().zip(&y).map(|(a, b)| a - b).collect();
+    let d: Vec<Rational> = x.iter().zip(&y).map(|(a, b)| a - b).collect();
     let one = wilcoxon_signed_rank(&ctx, &d, None, Alternative::TwoSided, asym(false)).unwrap();
     assert_eq!(one, r);
     // The sign structure: 6 positive, 2 negative, 2 zero differences → sign test M = 2,
@@ -1705,7 +1703,7 @@ fn power_and_sample_size_t_test_new_effect_and_edges() {
 // agreement
 // ═══════════════════════════════════════════════════════════════════════
 
-fn ra_rb() -> (Vec<Q>, Vec<Q>) {
+fn ra_rb() -> (Vec<Rational>, Vec<Rational>) {
     (
         from_i64(&[
             0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 0, 1, 1, 2, 2, 3, 3, 0, 1, 2, 0,
@@ -2709,7 +2707,7 @@ fn proportion_intervals_single_trial_and_containment() {
 // data
 // ═══════════════════════════════════════════════════════════════════════
 
-fn r8() -> Vec<Q> {
+fn r8() -> Vec<Rational> {
     vec![
         q(-3, 2),
         q(7, 4),
@@ -2722,7 +2720,7 @@ fn r8() -> Vec<Q> {
     ]
 }
 
-fn s8() -> Vec<Q> {
+fn s8() -> Vec<Rational> {
     from_i64(&[2, -1, 0, 3, 1, 1, 4, -2])
 }
 
@@ -2928,27 +2926,21 @@ fn data_conversions_and_binomials() {
     let v = from_f64(&[0.1, -2.5, 0.0]).unwrap();
     assert_eq!(
         v[0],
-        Q::new(
-            BigInt::from(3_602_879_701_896_397i64),
-            BigInt::from(36_028_797_018_963_968i64)
-        )
+        Rational::new(3_602_879_701_896_397i64, 36_028_797_018_963_968i64).unwrap()
     );
     assert_eq!(v[1], q(-5, 2));
     assert_eq!(v[2], qi(0));
     assert_eq!(to_f64(&v), vec![0.1, -2.5, 0.0]);
     // Subnormal: Fraction(1e-320) = 253 / 2^1074 round-trips too.
     let tiny = from_f64(&[1e-320]).unwrap();
-    assert_eq!(*tiny[0].numer(), BigInt::from(253));
+    assert_eq!(*tiny[0].numer(), Integer::from(253));
     assert_eq!(to_f64(&tiny), vec![1e-320]);
     is_invalid(from_f64(&[f64::NAN]));
     is_invalid(from_f64(&[f64::NEG_INFINITY]));
     // A ratio whose numerator and denominator both exceed f64::MAX but whose value is small:
     // (10^400 + 1) / 10^399 ≈ 10.
-    let ten = BigInt::from(10);
-    let huge = Q::new(
-        num_traits::pow(ten.clone(), 400) + 1,
-        num_traits::pow(ten, 399),
-    );
+    let ten = Integer::from(10);
+    let huge = Rational::new(ten.pow(400) + 1, ten.pow(399)).unwrap();
     let f = to_f64(&[huge])[0];
     assert!(
         f.is_finite(),

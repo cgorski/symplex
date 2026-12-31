@@ -5,16 +5,15 @@
 //! to the general symbolic solver when the rational root theorem returns
 //! empty.
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
 use symplex::multipoly::{GrevLex, MultiPoly};
 use symplex::polysys::solve_polynomial_system;
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 
+use symplex::num::Rational;
 use symplex::prelude::*;
-fn rat(n: i64) -> Ratio<BigInt> {
-    Ratio::from_integer(BigInt::from(n))
+fn rat(n: i64) -> Rational {
+    Rational::from(n)
 }
 
 /// Evaluate an expression to f64, returning None on failure.
@@ -213,7 +212,7 @@ fn polysys_rational_root_finds_rationals() {
 
     let mut root_vals: Vec<i64> = sols
         .iter()
-        .map(|s| s[0].to_integer().try_into().unwrap())
+        .map(|s| s[0].trunc().try_into().unwrap())
         .collect();
     root_vals.sort();
     assert_eq!(root_vals, vec![-2, 2]);

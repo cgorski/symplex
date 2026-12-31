@@ -2089,17 +2089,14 @@ impl Distribution {
     /// over 10 s for `P(X ≤ 1000)`, and a quantile past 10⁴ atoms was
     /// refused ("Sum range too large").  `None` otherwise.
     fn long_lattice_sum_by_sf(&self, x: &Ex, lo: &Ex, hi: &Ex) -> Option<Ex> {
-        use crate::base::numeric::Q;
         if self.kind() != Kind::Discrete || !x.free_symbols().is_empty() {
             return None;
         }
         let atoms = (hi - lo).as_rational()?;
-        if atoms < Q::from_integer(64.into()) {
+        if atoms < 64 {
             return None;
         }
-        if atoms < Q::from_integer(4096.into())
-            && Truth::from(self.0.density(lo).eval().is_rational()).is_true()
-        {
+        if atoms < 4096 && Truth::from(self.0.density(lo).eval().is_rational()).is_true() {
             return None;
         }
         let sf = self.0.sf(x)?;
@@ -3001,7 +2998,7 @@ impl Distribution {
             let (n, prob) = (num(&d.n)?, num(&d.p)?);
             // Past 2⁵³ the double may not be `n` (`2⁵³ + 1` reads `2⁵³`, which the
             // kernel accepts): its own refusal, for every `n` it cannot represent.
-            if super::data::Q::from_float(n).as_ref() != Some(&exact_n) {
+            if super::data::Q::from_f64_exact(n).as_ref() != Some(&exact_n) {
                 return Some(Err(SymplexError::invalid_argument(
                     "quantile_f64",
                     format!("n = {exact_n} is not exactly representable as f64 (above 2^53)"),

@@ -4,6 +4,7 @@
 //! preserves all behavior of the former standalone `struct Poly` by exercising
 //! every downstream code path through the public API.
 
+use symplex::num::Rational;
 use symplex::prelude::*;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -547,8 +548,6 @@ fn groebner_simple_system() {
 
 #[test]
 fn polysys_solve_linear() {
-    use num_bigint::BigInt;
-    use num_rational::Ratio;
     use symplex::multipoly::*;
     use symplex::polysys::solve_polynomial_system;
 
@@ -561,8 +560,8 @@ fn polysys_solve_linear() {
     let sols = solutions.unwrap();
     assert_eq!(sols.len(), 1, "should have exactly 1 solution");
     let sol = &sols[0];
-    assert_eq!(sol[0], Ratio::from_integer(BigInt::from(2)));
-    assert_eq!(sol[1], Ratio::from_integer(BigInt::from(1)));
+    assert_eq!(sol[0], Rational::from(2));
+    assert_eq!(sol[1], Rational::from(1));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

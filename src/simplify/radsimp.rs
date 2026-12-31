@@ -13,9 +13,6 @@
 //! - `√(3 + 2√2) → 1 + √2`
 //! - `√(5 − 2√6) → √3 − √2`
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
 use rustc_hash::FxHashMap;
 
 use crate::base::arena::Arena;
@@ -23,6 +20,7 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::numeric::is_perfect_square;
 use crate::base::walk;
+use crate::num::{Integer, Rational};
 use crate::poly::polybridge;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -64,7 +62,7 @@ pub(crate) fn sqrtdenest(arena: &mut Arena, expr: ExprId) -> ExprId {
 /// Try to denest `base^exp` where `exp = k/2` with odd `k`.
 fn denest_pow(arena: &mut Arena, base: ExprId, exp: ExprId) -> Option<ExprId> {
     let e = arena.as_num(exp)?.clone();
-    if *e.denom() != BigInt::from(2) {
+    if *e.denom() != 2 {
         return None;
     }
     let k = e.numer().clone(); // odd by reducedness
@@ -95,7 +93,7 @@ fn denest_sqrt(arena: &mut Arena, base: ExprId) -> Option<ExprId> {
     let (b, sqrt_c) = arena.as_coeff_term(radical);
     let c = match arena.node(sqrt_c) {
         ExprNode::Pow(cb, ce) => {
-            let half = Ratio::new(BigInt::one(), BigInt::from(2));
+            let half = Rational::from_parts(Integer::one(), Integer::from(2));
             if arena.as_num(*ce)? != &half {
                 return None;
             }
@@ -115,7 +113,7 @@ fn denest_sqrt(arena: &mut Arena, base: ExprId) -> Option<ExprId> {
     }
     let sqrt_d = rational_sqrt(&d)?;
 
-    let two = Ratio::from_integer(BigInt::from(2));
+    let two = Rational::from(2);
     let x = (&a + &sqrt_d) / &two;
     let y = (&a - &sqrt_d) / &two;
     if y.is_negative() {
@@ -143,7 +141,10 @@ fn rational_sqrt(r: &Q) -> Option<Q> {
     if !is_perfect_square(r.numer()) || !is_perfect_square(r.denom()) {
         return None;
     }
-    Some(Ratio::new(r.numer().sqrt(), r.denom().sqrt()))
+    Some(Rational::from_parts(
+        r.numer().floor_sqrt(),
+        r.denom().floor_sqrt(),
+    ))
 }
 
 /// Intern a rational number as an expression node.
@@ -186,7 +187,7 @@ fn contains_sqrt(arena: &Arena, expr: ExprId) -> bool {
     match arena.node(expr).clone() {
         ExprNode::Pow(_, exp) => {
             if let Some(r) = arena.as_num(exp)
-                && *r == num_rational::Ratio::new(1.into(), 2.into())
+                && *r == Rational::from_parts(1.into(), 2.into())
             {
                 return true;
             }
@@ -210,7 +211,7 @@ fn try_rationalize(arena: &mut Arena, numer: ExprId, denom: ExprId) -> Option<Ex
     // Case 1: denom is a bare sqrt: √a → multiply by √a/√a → numer·√a / a
     if let ExprNode::Pow(base, exp) = arena.node(denom).clone()
         && let Some(r) = arena.as_num(exp)
-        && *r == num_rational::Ratio::new(1.into(), 2.into())
+        && *r == Rational::from_parts(1.into(), 2.into())
     {
         // denom = base^(1/2) = √base
         // result = numer * √base / base
@@ -418,7 +419,7 @@ mod tests {
 
     #[test]
     fn rational_sqrt_helper() {
-        let r = |p: i64, q: i64| Ratio::new(BigInt::from(p), BigInt::from(q));
+        let r = |p: i64, q: i64| Rational::from_parts(Integer::from(p), Integer::from(q));
         assert_eq!(rational_sqrt(&r(9, 4)), Some(r(3, 2)));
         assert_eq!(rational_sqrt(&r(2, 1)), None);
         assert_eq!(rational_sqrt(&r(-4, 1)), None);

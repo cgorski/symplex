@@ -56,7 +56,7 @@ Crossing from symbols to numbers can fail (free symbols, unsupported node, preci
 # let expr = x.powi(2) - 2;
 # let (a, b) = (ctx.int(0), ctx.int(1));
 expr.eval_f64();                       // Result<f64>
-expr.eval_complex64();                 // Result<Complex64>  (num_complex; in the prelude)
+expr.eval_complex64();                 // Result<Complex64>  (symplex::num::Complex64; in the prelude)
 expr.eval_decimal(50);                 // Result<String>
 expr.compile(&["x"]);                  // Result<CompiledFn>
 Ex::compile_many(&[&a, &b], &["x"]);   // Result<CompiledFnVec>
@@ -138,7 +138,7 @@ Solvers distinguish "no method" from "the answer is: none" or "the answer is: al
 
 ## Ownership and references
 
-`Ex` is `Clone` (cheap: an `Arc` bump and a `u32`) but not `Copy`. Operators are implemented on references and values (`&x + &y`, `&x * 2`, `x.clone() / 3`, `2 * &x`, `x += 1`), and scalars of type `i32`, `i64`, `u32`, `u64`, `i128`, `f64`, `BigInt`, `Ratio<BigInt>` are accepted through the `Scalar`/`ToEx` traits. Methods take `&Ex` arguments. Collections use `Context::sum(iter)` / `Context::product(iter)` or `Option<Ex>` — `iter.sum::<Ex>()` panics on an empty iterator because there is no context to build `0` in.
+`Ex` is `Clone` (cheap: an `Arc` bump and a `u32`) but not `Copy`. Operators are implemented on references and values (`&x + &y`, `&x * 2`, `x.clone() / 3`, `2 * &x`, `x += 1`), and scalars of type `i32`, `i64`, `u32`, `u64`, `i128`, `f64`, `Integer`, `Rational` are accepted through the `Scalar`/`ToEx` traits. Methods take `&Ex` arguments. Collections use `Context::sum(iter)` / `Context::product(iter)` or `Option<Ex>` — `iter.sum::<Ex>()` panics on an empty iterator because there is no context to build `0` in.
 
 ## Contexts
 
@@ -157,4 +157,4 @@ Everything belongs to a `Context`. Mixing expressions from different contexts pa
 | `_all` | all variables (multivariate) | `factor_all`, `sqrt_mod_all` |
 | `is_*` | three-valued query | `is_positive`, `is_symmetric` |
 | `as_*` | cheap structural view | `as_rational`, `as_numer_denom`, `as_intervals` |
-| `from_*` | constructor on `Context`/types | `from_f64`, `from_ratio`, `from_coefficients` |
+| `from_*` | constructor on `Context`/types | `from_f64`, `from_rational`, `from_coefficients` |

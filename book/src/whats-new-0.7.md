@@ -10,11 +10,11 @@ The four provers used to return four enums with the same three arms and slightly
 
 ```rust
 # use symplex::prelude::*;
-# use symplex::linprog::Q;
+# use symplex::num::Rational;
 pub enum Outcome<C, U> {
     Proved(C),                                                    // a re-verified certificate
     #[non_exhaustive]
-    Refuted { point: Vec<(Ex, Q)>, value: Q, param_value: Option<Q> },
+    Refuted { point: Vec<(Ex, Rational)>, value: Rational, param_value: Option<Rational> },
     Unknown(U),                                                   // what the search tried
 }
 ```

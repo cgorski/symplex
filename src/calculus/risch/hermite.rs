@@ -36,10 +36,7 @@
 //! - Mack, "On the computation of the Hermite normal form", 1975
 //! - Geddes, Czapor, Labahn, *Algorithms for Computer Algebra*, §11.3
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Zero};
-
+use crate::num::Rational;
 use crate::poly::dense::Poly;
 
 /// Result of Hermite reduction.
@@ -75,7 +72,7 @@ fn hermite_reduce_nonzero(a: &Poly, d: &Poly) -> HermiteResult {
     let d_lc = d.coeff(d.coeffs().len() - 1);
     let d_monic = d.make_monic();
     // Scale a by 1/lc(d) to compensate.
-    let inv_lc = Ratio::one() / &d_lc;
+    let inv_lc = Rational::one() / &d_lc;
     let a_scaled = a.scale(&inv_lc);
 
     // Euclidean division: a_scaled = q * d_monic + a_proper
@@ -138,7 +135,7 @@ fn hermite_reduce_proper(a: &Poly, d: &Poly, poly_part: &Poly) -> HermiteResult 
         let lhs_coeff = neg_dstar_dminus_prime.div(&d_minus);
 
         // Extended GCD: find (s, t, g) such that s·lhs_coeff + t·D₋* = g.
-        let num_integer::ExtendedGcd {
+        let crate::num::ExtendedGcd {
             gcd: gcd_val,
             x: s,
             y: t,
@@ -191,7 +188,7 @@ fn hermite_reduce_proper(a: &Poly, d: &Poly, poly_part: &Poly) -> HermiteResult 
         && let Some(lc) = g_denom.leading_coeff()
         && !lc.is_one()
     {
-        let inv = Ratio::one() / lc;
+        let inv = Rational::one() / lc;
         g_numer = g_numer.scale(&inv);
         g_denom = g_denom.scale(&inv);
     }
@@ -218,9 +215,9 @@ fn integrate_poly(p: &Poly) -> Poly {
         return Poly::zero();
     }
     let coeffs = p.coeffs();
-    let mut result = vec![Ratio::zero()]; // constant term = 0
+    let mut result = vec![Rational::zero()]; // constant term = 0
     for (k, c) in coeffs.iter().enumerate() {
-        let k_plus_1 = Ratio::from_integer(BigInt::from((k + 1) as i64));
+        let k_plus_1 = Rational::from((k + 1) as i64);
         result.push(c / &k_plus_1);
     }
     Poly::from_coeffs(result)
@@ -234,9 +231,10 @@ fn integrate_poly(p: &Poly) -> Poly {
 mod tests {
     use super::*;
     use crate::base::numeric::Q;
+    use crate::num::Integer;
 
     fn rat(n: i64, d: i64) -> Q {
-        Ratio::new(BigInt::from(n), BigInt::from(d))
+        Rational::from_parts(Integer::from(n), Integer::from(d))
     }
 
     /// Verify the Hermite reduction by checking the FTC:

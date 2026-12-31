@@ -79,9 +79,9 @@
 //! [`SetEx`](crate::expr::SetEx); everything in this module takes
 //! `&mut Arena` + `ExprId`.
 
+use num_integer::Integer as _;
 use std::cmp::Ordering;
 
-use num_traits::{Signed, ToPrimitive, Zero};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
@@ -92,6 +92,7 @@ use crate::base::interval::{Interval, IntervalKind};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::truth::Truth;
+use crate::num::Integer;
 
 /// Relative tolerance below which two floating-point endpoint
 /// approximations are considered "too close to order safely".
@@ -111,7 +112,7 @@ enum Val {
 impl Val {
     fn to_f64(&self) -> Option<f64> {
         match self {
-            Val::Exact(r) => r.to_f64().filter(|f| f.is_finite()),
+            Val::Exact(r) => Some(r.to_f64()).filter(|f| f.is_finite()),
             Val::Approx(f) => Some(*f),
         }
     }
@@ -2938,7 +2939,7 @@ impl Step {
         match self {
             Step::Affine { .. } | Step::Ln => true,
             Step::IntPow(k) => *k == -1,
-            Step::RatPow(q) => q.abs() < Q::from_integer(1.into()),
+            Step::RatPow(q) => q.abs() < 1,
             Step::Exp => false,
         }
     }
@@ -3038,7 +3039,7 @@ fn parametrisation(arena: &mut Arena, var: ExprId, body: ExprId) -> Option<(Vec<
                 let q = arena.as_num(e)?.clone();
                 cur = base;
                 if q.is_integer() {
-                    Step::IntPow(q.to_integer().to_i64()?)
+                    Step::IntPow(q.trunc().to_i64()?)
                 } else {
                     Step::RatPow(q)
                 }
@@ -3077,7 +3078,7 @@ fn step_preimage(
         if e == inf {
             return inf;
         }
-        let r = arena.num_ratio(k.recip());
+        let r = arena.num_ratio(k.inverse());
         let p = arena.pow(e, r);
         eval(arena, p)
     };
@@ -3119,7 +3120,7 @@ fn step_preimage(
             let Some((a, b)) = positive_part(arena)? else {
                 return Some(Vec::new());
             };
-            let k = Q::from_integer(k.into());
+            let k = Q::from(k);
             let (ra, rb) = (root(arena, a, &k), root(arena, b, &k));
             let neg = |arena: &mut Arena, e: ExprId| -> ExprId {
                 if e == inf {
@@ -3134,7 +3135,7 @@ fn step_preimage(
         }
         Step::IntPow(k) if k > 0 => {
             // odd: the real root, increasing on the line
-            let k = Q::from_integer(k.into());
+            let k = Q::from(k);
             let real_root = |arena: &mut Arena, e: ExprId| -> Option<ExprId> {
                 if e == ninf {
                     return Some(ninf);
@@ -3308,7 +3309,7 @@ fn monotone_members_in(
         }
         pieces = next;
     }
-    let mut indices: Vec<num_bigint::BigInt> = Vec::new();
+    let mut indices: Vec<Integer> = Vec::new();
     for (lo, hi) in pieces {
         for k in crate::transforms::solve::lattice_indices(arena, b, a, lo, hi, MAX_IMAGE_MEMBERS)?
         {
@@ -3361,9 +3362,9 @@ fn even_powers_normalised(arena: &mut Arena, m: ExprId) -> ExprId {
         let rebuilt = crate::base::walk::rebuild_with_cache(arena, id, &cache);
         let new = match *arena.node(rebuilt) {
             ExprNode::Pow(b, e)
-                if arena.as_num(e).is_some_and(|q| {
-                    q.is_integer() && num_integer::Integer::is_even(&q.to_integer())
-                }) =>
+                if arena
+                    .as_num(e)
+                    .is_some_and(|q| q.is_integer() && q.trunc().is_even()) =>
             {
                 let nb = arena.neg(b);
                 let nb = crate::transforms::eval::eval(arena, nb);
@@ -3448,17 +3449,16 @@ fn divisors(p: i64) -> Vec<i64> {
 /// residue class `c mod d` (`d | P` ascending) inside `R` becomes one family
 /// `a₀·d/M·n + b₀ + a₀·c/M`.  `None` when `P` exceeds [`MAX_MERGE_RESIDUES`].
 fn merge_class(arena: &mut Arena, class: &LatticeClass) -> Option<Vec<ExprId>> {
-    use num_integer::Integer;
-    let mut m = num_bigint::BigInt::from(1);
+    let mut m = Integer::from(1);
     for cm in &class.members {
         m = m.lcm(cm.q.denom()).lcm(cm.o.denom());
     }
-    let scale = Q::from_integer(m.clone());
+    let scale = Q::from(m.clone());
     let mut steps: Vec<i64> = Vec::with_capacity(class.members.len());
     let mut offsets: Vec<i64> = Vec::with_capacity(class.members.len());
     for cm in &class.members {
-        let qi = (&cm.q * &scale).to_integer().to_i64()?;
-        let oi = (&cm.o * &scale).to_integer().to_i64()?;
+        let qi = (&cm.q * &scale).trunc().to_i64()?;
+        let oi = (&cm.o * &scale).trunc().to_i64()?;
         if qi <= 0 {
             return None;
         }
@@ -3562,7 +3562,7 @@ fn merge_union_parts(arena: &mut Arena, parts: &[ExprId]) -> Vec<ExprId> {
                 b0: b,
                 var,
                 members: vec![ClassMember {
-                    q: Q::from_integer(1.into()),
+                    q: Q::from(1),
                     o: Q::zero(),
                 }],
                 nodes: vec![p],
@@ -4885,7 +4885,7 @@ fn approx_real_f64(arena: &mut Arena, e: ExprId) -> Option<f64> {
         return Some(f64::NEG_INFINITY);
     }
     if let Some(r) = arena.as_num(e) {
-        return num_traits::ToPrimitive::to_f64(r);
+        return Some(r.to_f64());
     }
     crate::transforms::evalf::const_value(arena, e, 17)
         .ok()?

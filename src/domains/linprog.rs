@@ -3,7 +3,7 @@
 //!
 //! Everything is exact — no tolerances, no "numerically infeasible"
 //! verdicts.  Problem data, optima, duals and certificates are
-//! `Ratio<BigInt>`; internally the dense tableau pivots on integers with a
+//! `Rational`; internally the dense tableau pivots on integers with a
 //! common denominator (see [Algorithm and cost](#algorithm-and-cost)).
 //! Use [`linprog_matrix`] to feed [`Matrix`] data whose entries are
 //! numeric literals.
@@ -111,11 +111,6 @@
 use std::fmt;
 use std::time::Instant;
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
@@ -167,6 +162,7 @@ struct Constraint {
 // The budget types live in `base::budget` (shared with the certificate
 // provers); this is their historical public path.
 pub use crate::base::budget::{Budget, BudgetHit};
+use crate::num::{Integer, Rational};
 
 /// Why a budgeted search stopped without an answer: its budget ran out,
 /// or an LP failed.
@@ -184,7 +180,7 @@ impl From<SymplexError> for Stop {
 /// The budget of one prover call, shared by every LP it runs: the
 /// deadline and the pivots spent so far against the pivot cap.  Solving
 /// through the meter charges each LP's pivots to the running total, so a
-/// cap spans all the LPs of the call and the `i64 → i128 → W256 → BigInt`
+/// cap spans all the LPs of the call and the `i64 → i128 → W256 → Integer`
 /// attempts inside each.
 pub(crate) struct LpMeter {
     /// The call's budget with its time limit already resolved
@@ -468,14 +464,17 @@ impl LpSolution {
 
     /// The optimal point as exact rational expressions in `ctx`.
     pub fn x_ex(&self, ctx: &Context) -> Vec<Ex> {
-        self.x.iter().map(|v| ctx.from_ratio(v.clone())).collect()
+        self.x
+            .iter()
+            .map(|v| ctx.from_rational(v.clone()))
+            .collect()
     }
 
     /// The shadow prices as exact rational expressions in `ctx`.
     pub fn duals_ex(&self, ctx: &Context) -> Vec<Ex> {
         self.duals
             .iter()
-            .map(|v| ctx.from_ratio(v.clone()))
+            .map(|v| ctx.from_rational(v.clone()))
             .collect()
     }
 
@@ -738,7 +737,7 @@ fn standardize(p: &LpProblem) -> Standardized {
 /// ([`Cell`]): it first runs on `i64` cells with `i128` intermediates, and
 /// the first value that does not fit aborts that attempt, after which the
 /// whole problem is solved again on the next wider cells (`i128`, then
-/// 256-bit limbs, then `BigInt`).  Every decision (entering column, ratio
+/// 256-bit limbs, then `Integer`).  Every decision (entering column, ratio
 /// test, tie-break) is a sign test or an exact comparison of products, so
 /// all runs take the same pivot path and produce the same answer; the
 /// fixed-width runs merely never touch the heap.  The exact divisions of
@@ -746,7 +745,7 @@ fn standardize(p: &LpProblem) -> Standardized {
 /// the pivot's odd part modulo the word size (Jebelean) — verified by one
 /// multiplication for `i64` and the 256-bit cells, and by the quotient's
 /// high-half bound for `i128` — so there is no long division anywhere in
-/// the fixed-width pivot loops; the `BigInt` cells divide and check the
+/// the fixed-width pivot loops; the `Integer` cells divide and check the
 /// remainder.
 /// Certificate LPs (small polynomial coefficients, 16–20 rows) peak
 /// between 60 and 200 bits, so they finish on `i128` or the 256-bit cells.
@@ -812,11 +811,11 @@ impl From<SymplexError> for Halt {
 /// Least common multiple of the denominators of `values`.  Unit
 /// denominators (the common case: integer data) are skipped, so a row of
 /// integers costs no big-integer arithmetic at all.
-fn denominator_lcm<'a>(values: impl Iterator<Item = &'a Q>) -> BigInt {
+fn denominator_lcm<'a>(values: impl Iterator<Item = &'a Q>) -> Integer {
     values
-        .map(Ratio::denom)
+        .map(Rational::denom)
         .filter(|d| !d.is_one())
-        .fold(<BigInt as One>::one(), |l, d| l.lcm(d))
+        .fold(Integer::one(), |l, d| l.lcm(d))
 }
 
 impl<'a, T: Cell> Tableau<'a, T> {
@@ -830,7 +829,7 @@ impl<'a, T: Cell> Tableau<'a, T> {
         for i in 0..m {
             let s = denominator_lcm(std.a[i].iter().chain(std::iter::once(&std.b[i])));
             let scaled = |q: &Q| {
-                if Zero::is_zero(q) {
+                if q.is_zero() {
                     Some(T::cell_zero())
                 } else {
                     T::from_ratio_scaled(q, &s)
@@ -913,7 +912,7 @@ impl<'a, T: Cell> Tableau<'a, T> {
     /// Rational value of a tableau entry.
     #[inline]
     fn value(&self, z: &T) -> Q {
-        Ratio::new(z.to_big(), self.d.to_big())
+        Rational::from_parts(z.to_big(), self.d.to_big())
     }
 
     /// Install a new objective (`costs` over all `n + m` columns) and price
@@ -925,7 +924,7 @@ impl<'a, T: Cell> Tableau<'a, T> {
         let int_cost = |q: &Q| T::from_ratio_scaled(q, &s);
         let mut obj = vec![T::cell_zero(); width];
         for (o, c) in obj.iter_mut().zip(costs) {
-            if !Zero::is_zero(c) {
+            if !c.is_zero() {
                 *o = int_cost(c)?.mul(&self.d)?;
             }
         }
@@ -1082,7 +1081,7 @@ impl<'a, T: Cell> Tableau<'a, T> {
 
     /// `−(current objective value)` — the last entry of the objective row.
     fn neg_objective(&self) -> Q {
-        Ratio::new(
+        Rational::from_parts(
             self.obj[self.rhs_col()].to_big(),
             self.d.to_big() * self.obj_scale.to_big(),
         )
@@ -1112,7 +1111,7 @@ impl<'a, T: Cell> Tableau<'a, T> {
     fn phase1_costs(&self) -> Vec<Q> {
         let mut costs = vec![Q::zero(); self.n + self.m];
         for (c, s) in costs[self.n..].iter_mut().zip(&self.row_scale) {
-            *c = Ratio::new(<BigInt as One>::one(), s.to_big());
+            *c = Rational::from_parts(Integer::one(), s.to_big());
         }
         costs
     }
@@ -1125,8 +1124,8 @@ impl<'a, T: Cell> Tableau<'a, T> {
         (0..self.m)
             .map(|i| {
                 let s = self.row_scale[i].to_big();
-                let reduced = Ratio::new(self.obj[self.n + i].to_big(), denom.clone());
-                let scaled_reduced = reduced * Ratio::from_integer(s);
+                let reduced = Rational::from_parts(self.obj[self.n + i].to_big(), denom.clone());
+                let scaled_reduced = reduced * Rational::from(s);
                 if phase1 {
                     Q::one() - scaled_reduced
                 } else {
@@ -1196,7 +1195,7 @@ fn solve_lp(p: &LpProblem) -> Result<SolveReport, SymplexError> {
         }
     };
     // Fixed-width cells first (i64, then i128 and 256-bit limbs, each with
-    // exact double-width intermediates); the same algorithm on BigInt
+    // exact double-width intermediates); the same algorithm on Integer
     // cells if a value outgrows them all.  Fraction-free entries are minors
     // of the scaled system: a 16-row certificate LP typically peaks around
     // 70–120 bits, a 20-row one around 130–190.
@@ -1215,13 +1214,13 @@ fn solve_lp(p: &LpProblem) -> Result<SolveReport, SymplexError> {
     if let Some(done) = settle(r, spent) {
         return done;
     }
-    tracing::debug!(target: "symplex::linprog", rows = sf.a.len(), cols = sf.c.len(), "256-bit tableau overflowed; solving on BigInt");
-    let r = solve_standard::<BigInt>(p, &sf, &budget, &mut spent);
-    attempt("BigInt", &r, spent);
+    tracing::debug!(target: "symplex::linprog", rows = sf.a.len(), cols = sf.c.len(), "256-bit tableau overflowed; solving on Integer");
+    let r = solve_standard::<Integer>(p, &sf, &budget, &mut spent);
+    attempt("Integer", &r, spent);
     settle(r, spent).unwrap_or_else(|| {
         Err(failed(
             "linprog",
-            "internal: fraction-free update was not exact on BigInt cells",
+            "internal: fraction-free update was not exact on Integer cells",
         ))
     })
 }
@@ -1882,7 +1881,7 @@ mod tests {
             assert!(z.iter().all(|v| !v.is_negative()), "z = {z:?}");
             (z, t.pivots_done)
         }
-        assert_eq!(walk::<i64>(&sf), walk::<BigInt>(&sf));
+        assert_eq!(walk::<i64>(&sf), walk::<Integer>(&sf));
         // Cross-check the end-to-end driver on the same problem.
         let sol = p.solve().unwrap();
         assert_eq!(sol.status, LpStatus::Optimal);
@@ -1892,7 +1891,7 @@ mod tests {
     }
 
     /// White-box: an LP whose tableau entries outgrow `i64` must fall
-    /// back to `BigInt` cells and give the same answer the `BigInt` run
+    /// back to `Integer` cells and give the same answer the `Integer` run
     /// gives on its own; small problems must stay in `i64`.
     #[test]
     fn hybrid_arithmetic_falls_back_to_bigint_on_overflow() {
@@ -1914,7 +1913,7 @@ mod tests {
             "the i64 attempt must report overflow, not a wrong answer"
         );
         let sol = p.solve().unwrap();
-        let via_big = solve_standard::<BigInt>(&p, &sf, &Budget::default(), &mut 0)
+        let via_big = solve_standard::<Integer>(&p, &sf, &Budget::default(), &mut 0)
             .ok()
             .unwrap();
         assert_eq!(sol.status, LpStatus::Optimal);
@@ -1936,13 +1935,13 @@ mod tests {
     }
 
     /// White-box: entries beyond `i128` but within 256 bits are solved on
-    /// the 256-bit cells, with the answer of the `BigInt` run.
+    /// the 256-bit cells, with the answer of the `Integer` run.
     #[test]
     fn hybrid_arithmetic_uses_256_bit_cells_before_bigint() {
         // Coefficients around 2^70: one pivot multiplies two of them
         // (2^140), so i64 and i128 overflow; three rows keep the minors
         // under 2^230.
-        let big = |k: i64| qi(k) * Ratio::from_integer(BigInt::from(1u128 << 70));
+        let big = |k: i64| qi(k) * Rational::from(1u128 << 70);
         let p = LpProblem::minimize(vec![qi(1), qi(1), qi(1)])
             .ge(vec![big(3), big(1), big(2)], big(7))
             .ge(vec![big(1), big(5), big(1)], big(11))
@@ -1961,7 +1960,7 @@ mod tests {
         let via_w256 = solve_standard::<W256>(&p, &sf, &Budget::default(), &mut 0)
             .ok()
             .unwrap();
-        let via_big = solve_standard::<BigInt>(&p, &sf, &Budget::default(), &mut 0)
+        let via_big = solve_standard::<Integer>(&p, &sf, &Budget::default(), &mut 0)
             .ok()
             .unwrap();
         assert_eq!(via_w256.status, LpStatus::Optimal);
@@ -1974,7 +1973,7 @@ mod tests {
     }
 
     /// The pivot cap is a cap on the whole solve: an `i64` attempt that
-    /// overflows has spent its pivots, and the `BigInt` retry inherits the
+    /// overflows has spent its pivots, and the `Integer` retry inherits the
     /// count instead of starting afresh.
     #[test]
     fn budget_pivots_are_shared_across_cell_type_attempts() {
@@ -1996,7 +1995,7 @@ mod tests {
             Err(Halt::Overflow)
         ));
         // Pivots spent in the overflowed attempt count: a budget that
-        // covers the BigInt run on its own but not both is exhausted.
+        // covers the Integer run on its own but not both is exhausted.
         let capped = p
             .clone()
             .with_budget(Budget::max_pivots(full.pivots - wasted))

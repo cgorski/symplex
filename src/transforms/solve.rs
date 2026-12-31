@@ -62,10 +62,6 @@
 //!
 //! [`outcome`]: self::outcome
 
-use num_bigint::BigInt;
-use num_rational::Ratio;
-use num_traits::{One, Signed, Zero};
-
 use crate::base::arena::Arena;
 use crate::base::node::{ExprId, ExprNode, SymbolId};
 use crate::base::numeric::Q;
@@ -87,6 +83,8 @@ mod lambert;
 mod parametric;
 mod peeling;
 mod rational_exp;
+use crate::num::Complex64;
+use crate::num::Rational;
 use change_of_var::*;
 use closed_forms::*;
 pub(crate) use declared::*;
@@ -1321,9 +1319,9 @@ fn check_family(
         && !r.is_zero()
     {
         let m = t / r.abs();
-        if m.is_integer() && m.is_positive() && m <= Ratio::from_integer(BigInt::from(12)) {
-            let m = m.to_integer();
-            let m_i64: i64 = num_traits::ToPrimitive::to_i64(&m).unwrap_or(1);
+        if m.is_integer() && m.is_positive() && m <= 12 {
+            let m = m.trunc();
+            let m_i64: i64 = m.to_i64().unwrap_or(1);
             let mut keep = Vec::new();
             for j in 0..m_i64 {
                 let mj = member(arena, j);
@@ -1411,7 +1409,7 @@ fn structural_period(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Q> 
                 if a.is_zero() {
                     return None;
                 }
-                let p = Ratio::from_integer(BigInt::from(half_turns)) / a.abs();
+                let p = Rational::from(half_turns) / a.abs();
                 period = Some(match period {
                     None => p,
                     Some(q) => rational_lcm(&q, &p),
@@ -1426,10 +1424,9 @@ fn structural_period(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Q> 
 /// The least common multiple of two positive rationals:
 /// `lcm(a/b, c/d) = lcm(a, c)/gcd(b, d)` in lowest terms.
 fn rational_lcm(x: &Q, y: &Q) -> Q {
-    use num_integer::Integer;
     let num = x.numer().lcm(y.numer());
     let den = x.denom().gcd(y.denom());
-    Ratio::new(num, den)
+    Rational::from_parts(num, den)
 }
 
 /// A member of the family `candidate(n)` at a singular point of `expr`
@@ -1516,7 +1513,7 @@ fn singular_member(
         arena
             .as_num(id)
             .filter(|q| q.is_integer())
-            .map(|q| q.to_integer())
+            .map(|q| q.trunc())
     };
     for p in points {
         // the index n = (p − s₀)/d of `p` in the family, exactly
@@ -1532,7 +1529,7 @@ fn singular_member(
             if !q.is_integer() {
                 continue;
             }
-            q.to_integer()
+            q.trunc()
         } else {
             match crate::transforms::realness::imaginary_part_sign(arena, ratio) {
                 SignSet::ZERO => {}
@@ -2225,7 +2222,7 @@ fn exp_lambert_to_ratio(
                     let (k, term) = arena.as_coeff_term(t);
                     let power = k
                         .is_integer()
-                        .then(|| num_traits::ToPrimitive::to_i64(&k.to_integer()))
+                        .then(|| k.trunc().to_i64())
                         .flatten()
                         .filter(|p| p.abs() <= MAX_POWER);
                     match (lambert_argument(arena, term), power) {
@@ -2493,7 +2490,7 @@ fn finalize_solutions(
     // equal values written differently: `(value, index in out)` by real part.
     // (A polynomial of degree 65,536 has as many; up to 0.60 every pair was
     // compared.)
-    let mut values: std::collections::BTreeMap<RealKey, Vec<(num_complex::Complex64, usize)>> =
+    let mut values: std::collections::BTreeMap<RealKey, Vec<(Complex64, usize)>> =
         std::collections::BTreeMap::new();
     // The polynomial of the last `RootOf` that passed, evaluated: its other
     // roots hold the same atoms and are distinct by construction.  (Each
@@ -2645,7 +2642,7 @@ fn has_infinite_term(arena: &Arena, v: ExprId) -> bool {
 /// The 16-digit value of a constant solution with an algebraic or
 /// transcendental form (not a rational, not a `RootOf`: those are
 /// distinct by construction), for [`finalize_solutions`].
-fn constant_value_f64(arena: &mut Arena, v: ExprId) -> Option<num_complex::Complex64> {
+fn constant_value_f64(arena: &mut Arena, v: ExprId) -> Option<Complex64> {
     constant_evaluation(arena, v)?
         .ok()
         .filter(|z| z.re.is_finite() && z.im.is_finite())
@@ -2657,7 +2654,7 @@ fn constant_value_f64(arena: &mut Arena, v: ExprId) -> Option<num_complex::Compl
 fn constant_evaluation(
     arena: &mut Arena,
     v: ExprId,
-) -> Option<Result<num_complex::Complex64, crate::base::errors::SymplexError>> {
+) -> Option<Result<Complex64, crate::base::errors::SymplexError>> {
     if arena.as_num(v).is_some()
         || !crate::base::walk::free_symbols(arena, v).is_empty()
         || crate::base::walk::post_order_ids(arena, v)
@@ -2672,7 +2669,7 @@ fn constant_evaluation(
 /// Are two 16-digit values ([`constant_value_f64`]) close enough to be
 /// compared exactly by [`same_constant`]?  A guide only: `same_constant`
 /// decides.
-pub(crate) fn near_values(w: num_complex::Complex64, z: num_complex::Complex64) -> bool {
+pub(crate) fn near_values(w: Complex64, z: Complex64) -> bool {
     (w - z).norm() <= 1e-9 * (1.0 + z.norm())
 }
 
@@ -2873,7 +2870,7 @@ fn is_binomial_over_q(arena: &Arena, expr: ExprId, var: ExprId) -> bool {
 /// [`polybridge::MAX_EXPR_POLY_DEGREE`].  `None` for anything else (the
 /// roots of a binomial are written down at any degree).
 fn degree_beyond_expansion(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<usize> {
-    let cap = Q::from_integer(BigInt::from(polybridge::MAX_EXPR_POLY_DEGREE));
+    let cap = Q::from(polybridge::MAX_EXPR_POLY_DEGREE);
     let high = crate::base::walk::post_order_ids(arena, expr)
         .into_iter()
         .any(|id| match *arena.node(id) {
@@ -2964,7 +2961,7 @@ fn term_degree_coeff(arena: &mut Arena, term: ExprId, var: ExprId) -> Option<(us
             if !n.is_integer() || n.is_negative() {
                 return None;
             }
-            let d: usize = n.to_integer().try_into().ok()?;
+            let d: usize = n.trunc().try_into().ok()?;
             Some((d, arena.one))
         }
         ExprNode::Neg(inner) => {
@@ -2986,7 +2983,7 @@ fn term_degree_coeff(arena: &mut Arena, term: ExprId, var: ExprId) -> Option<(us
                     if !n.is_integer() || n.is_negative() {
                         return None;
                     }
-                    let d: usize = n.to_integer().try_into().ok()?;
+                    let d: usize = n.trunc().try_into().ok()?;
                     deg += d;
                 } else {
                     return None;
@@ -3320,6 +3317,7 @@ fn extract_var_coeff_in_product(arena: &mut Arena, expr: ExprId, var: ExprId) ->
 mod tests {
     use super::*;
     use crate::base::arena::Arena;
+    use crate::num::Integer;
 
     fn sym(a: &mut Arena, name: &str) -> ExprId {
         a.symbol(name)
@@ -3834,7 +3832,7 @@ mod tests {
         let mut a = Arena::new();
         let x = sym(&mut a, "x");
         let half = {
-            let nid = a.intern_num(Ratio::new(BigInt::from(1), BigInt::from(2)));
+            let nid = a.intern_num(Rational::from_parts(Integer::from(1), Integer::from(2)));
             a.intern(ExprNode::Num(nid))
         };
         let sin_x = a.sin(x);
@@ -4061,53 +4059,53 @@ mod tests {
 
     #[test]
     fn rational_sqrt_perfect() {
-        let r = Ratio::new(BigInt::from(9), BigInt::from(4));
+        let r = Rational::from_parts(Integer::from(9), Integer::from(4));
         let s = rational_sqrt(&r).unwrap();
-        assert_eq!(s, Ratio::new(BigInt::from(3), BigInt::from(2)));
+        assert_eq!(s, Rational::from_parts(Integer::from(3), Integer::from(2)));
     }
 
     #[test]
     fn rational_sqrt_not_perfect() {
-        let r = Ratio::from_integer(BigInt::from(2));
+        let r = Rational::from(2);
         assert!(rational_sqrt(&r).is_none());
     }
 
     #[test]
     fn rational_sqrt_zero() {
-        let r = Ratio::zero();
+        let r = Rational::zero();
         let s = rational_sqrt(&r).unwrap();
         assert!(s.is_zero());
     }
 
     #[test]
     fn divisors_of_12() {
-        let d = divisors(&BigInt::from(12));
+        let d = divisors(&Integer::from(12));
         assert_eq!(
             d,
             vec![1, 2, 3, 4, 6, 12]
                 .into_iter()
-                .map(BigInt::from)
+                .map(Integer::from)
                 .collect::<Vec<_>>()
         );
     }
 
     #[test]
     fn divisors_of_1() {
-        let d = divisors(&BigInt::from(1));
-        assert_eq!(d, vec![BigInt::from(1)]);
+        let d = divisors(&Integer::from(1));
+        assert_eq!(d, vec![Integer::from(1)]);
     }
 
     #[test]
     fn clear_denominators_works() {
         let poly = Poly::from_coeffs(vec![
-            Ratio::new(BigInt::from(1), BigInt::from(2)),
-            Ratio::new(BigInt::from(1), BigInt::from(3)),
+            Rational::from_parts(Integer::from(1), Integer::from(2)),
+            Rational::from_parts(Integer::from(1), Integer::from(3)),
         ]);
         let (int_poly, lcm) = clear_denominators(&poly);
-        assert_eq!(lcm, BigInt::from(6));
+        assert_eq!(lcm, Integer::from(6));
         // 1/2 * 6 = 3, 1/3 * 6 = 2
-        assert_eq!(int_poly.coeff(0), Ratio::from_integer(BigInt::from(3)));
-        assert_eq!(int_poly.coeff(1), Ratio::from_integer(BigInt::from(2)));
+        assert_eq!(int_poly.coeff(0), Rational::from(3));
+        assert_eq!(int_poly.coeff(1), Rational::from(2));
     }
 
     // ── Complex quadratic roots ─────────────────────────────────────

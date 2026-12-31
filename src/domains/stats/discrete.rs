@@ -11,10 +11,8 @@
 //! ([`Distribution::sampler`]); the three on `0..∞` / `1..∞` — `Poisson`,
 //! `Geometric`, `NegativeBinomial` — supply their own exact routes.
 
+use num_traits::ToPrimitive as _;
 use std::fmt;
-
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
 
 use crate::api::context::Context;
 use crate::api::expr::{BoolEx, Ex};
@@ -28,6 +26,7 @@ use super::continuous::{one_minus_exp_neg, sampler_positive};
 use super::family::{Distribution, Family, Sampler, family_boilerplate, fresh_index, fresh_symbol};
 use super::sample::{self, Rng};
 use super::support::Support;
+use crate::num::Integer;
 
 fn invalid(reason: impl Into<String>) -> SymplexError {
     SymplexError::invalid_argument("stats", reason)
@@ -218,7 +217,7 @@ fn raw_moment_from_factorial_moments(
 ) -> Option<Ex> {
     let mut acc = ctx.zero();
     for k in 1..=n {
-        let s = ctx.from_bigint(stirling2(n, k)?);
+        let s = ctx.from_integer(stirling2(n, k)?);
         acc += s * factorial_moment(k);
     }
     Some(acc.simplify())
@@ -293,8 +292,8 @@ pub struct Finite {
 /// fractions, each partial sum would be reduced by a gcd of their size.
 #[derive(Clone, Debug)]
 struct CommonSums {
-    prefix: Vec<BigInt>,
-    denom: BigInt,
+    prefix: Vec<Integer>,
+    denom: Integer,
 }
 
 /// The order of the values of a table along its positions, proved by
@@ -494,7 +493,7 @@ impl Finite {
                 let masses: Vec<Q> = (0..self.table.len())
                     .map(|j| self.table.get(self.position(order, j))?.1.as_rational())
                     .collect::<Option<_>>()?;
-                let mut denom = BigInt::one();
+                let mut denom = Integer::one();
                 for m in &masses {
                     let d = m.denom();
                     if !(&denom % d).is_zero() {
@@ -502,7 +501,7 @@ impl Finite {
                         denom *= d / g;
                     }
                 }
-                let mut acc = BigInt::zero();
+                let mut acc = Integer::zero();
                 let prefix = masses
                     .iter()
                     .map(|m| {
@@ -535,11 +534,11 @@ impl Finite {
             // Reduced by one gcd (Lehmer's), not by `Ratio::new`.
             let g = crate::base::numeric::gcd_big(&num, &cum.denom);
             let q = if g.is_zero() || g.is_one() {
-                Q::new_raw(num, cum.denom.clone())
+                Q::new_raw_reduced(num, cum.denom.clone())
             } else {
-                Q::new_raw(num / &g, &cum.denom / &g)
+                Q::new_raw_reduced(num / &g, &cum.denom / &g)
             };
-            return Some(self.ctx.from_ratio(q));
+            return Some(self.ctx.from_rational(q));
         }
         let mut acc = self.ctx.zero();
         for j in from..to {
@@ -716,7 +715,7 @@ impl Family for Finite {
         {
             let below = cum.values.partition_point(|v| *v <= xq);
             return Some(match below.checked_sub(1).and_then(|i| cum.masses.get(i)) {
-                Some(m) => self.ctx.from_ratio(m.clone()),
+                Some(m) => self.ctx.from_rational(m.clone()),
                 None => self.ctx.zero(),
             });
         }
@@ -901,7 +900,7 @@ impl Family for Binomial {
     // by term (up to its range limit of 10⁴ terms).  Below 64, the generic
     // exact value.
     fn entropy(&self) -> Option<Ex> {
-        if numeric(&self.n).is_some_and(|n| n <= Q::from_integer(64.into())) {
+        if numeric(&self.n).is_some_and(|n| n <= 64) {
             return None;
         }
         let ctx = self.context();
@@ -933,7 +932,7 @@ impl Family for Binomial {
         }
         let to = u64::try_from(k).ok()?.min(n);
         if let Some(mass) = binomial_mass(n, &p, 0, to) {
-            return Some(ctx.from_ratio(mass));
+            return Some(ctx.from_rational(mass));
         }
         if to >= n {
             return Some(ctx.one());
@@ -963,7 +962,7 @@ impl Family for Binomial {
                 return Some(ctx.zero());
             }
             if let Some(mass) = binomial_mass(n, &p, from, n) {
-                return Some(ctx.from_ratio(mass));
+                return Some(ctx.from_rational(mass));
             }
             return Some(self.incomplete_beta_tail(from - 1, false));
         }
@@ -988,7 +987,7 @@ impl Binomial {
     /// beyond 20 s.
     fn incomplete_beta_tail(&self, k: u64, lower: bool) -> Ex {
         let ctx = self.context();
-        let k1 = ctx.from_ratio(Q::from_integer((k + 1).into()));
+        let k1 = ctx.from_rational(Q::from(k + 1));
         let rest = &self.n - &k1 + ctx.one();
         if lower {
             (ctx.one() - &self.p).betainc_regularized(&rest, &k1, &ctx.zero())
@@ -1006,8 +1005,8 @@ impl Binomial {
         if !n.is_integer() || p < Q::zero() || p > Q::one() {
             return None;
         }
-        let n = u64::try_from(n.to_integer()).ok()?;
-        let k = i64::try_from(k.floor().to_integer()).ok()?;
+        let n = u64::try_from(n.trunc()).ok()?;
+        let k = i64::try_from(k.floor()).ok()?;
         Some((n, p, k))
     }
 }
@@ -1058,17 +1057,17 @@ fn binomial_mass(n: u64, p: &Q, a: u64, b: u64) -> Option<Q> {
     }
     let exp = |e: u64| u32::try_from(e).ok();
     // C(n, a), then T_a.
-    let mut choose = BigInt::one();
+    let mut choose = Integer::one();
     for i in 0..a {
-        choose = choose * BigInt::from(n - i) / BigInt::from(i + 1);
+        choose = choose * Integer::from(n - i) / Integer::from(i + 1);
     }
     let mut term = choose * big_p.pow(exp(a)?) * big_q.pow(exp(n - a)?);
     let mut acc = term.clone();
     for j in a..b {
-        term = term * BigInt::from(n - j) * &big_p / (BigInt::from(j + 1) * &big_q);
+        term = term * Integer::from(n - j) * &big_p / (Integer::from(j + 1) * &big_q);
         acc += &term;
     }
-    Some(Q::new(acc, d.pow(exp(n)?)))
+    Some(Q::from_parts(acc, d.pow(exp(n)?)))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1394,7 +1393,7 @@ impl Family for Hypergeometric {
         }
         let lo = (&n + &m - &big_n).max(Q::zero());
         let hi = n.min(m);
-        if &hi - &lo <= Q::from_integer(64.into()) {
+        if &hi - &lo <= 64 {
             return None;
         }
         let ctx = self.context();
@@ -1403,8 +1402,8 @@ impl Family for Hypergeometric {
         Some(Ex::symbolic_sum(
             &(-mass.ln() * &mass),
             &k,
-            &ctx.from_ratio(lo),
-            &ctx.from_ratio(hi),
+            &ctx.from_rational(lo),
+            &ctx.from_rational(hi),
         ))
     }
 
@@ -1441,7 +1440,7 @@ impl Family for Hypergeometric {
     // exceeds a numeric n or m (X ≤ min(n, m)), where the ratio can be 0/0.
     fn raw_moment(&self, n: u32) -> Option<Ex> {
         raw_moment_from_factorial_moments(n, &self.context(), |k| {
-            let kq = Q::from_integer(k.into());
+            let kq = Q::from(k);
             if [&self.draws, &self.successes]
                 .iter()
                 .any(|e| numeric(e).is_some_and(|q| q < kq))
@@ -1464,14 +1463,14 @@ impl Family for Hypergeometric {
         let (shape, k) = self.numeric_at(k)?;
         let ctx = self.context();
         let (lo, hi) = (shape.lowest(), shape.highest());
-        if k < BigInt::from(lo) {
+        if k < lo {
             return Some(ctx.zero());
         }
-        if k >= BigInt::from(hi) {
+        if k >= hi {
             return Some(ctx.one());
         }
         let to = u64::try_from(k).ok()?;
-        hypergeometric_mass(&shape, lo, to).map(|mass| ctx.from_ratio(mass))
+        hypergeometric_mass(&shape, lo, to).map(|mass| ctx.from_rational(mass))
     }
 
     // Σ_{j > ⌊k⌋}: the upper sum itself, as exact as the lower one.
@@ -1479,27 +1478,27 @@ impl Family for Hypergeometric {
         let (shape, k) = self.numeric_at(k)?;
         let ctx = self.context();
         let (lo, hi) = (shape.lowest(), shape.highest());
-        if k < BigInt::from(lo) {
+        if k < lo {
             return Some(ctx.one());
         }
-        if k >= BigInt::from(hi) {
+        if k >= hi {
             return Some(ctx.zero());
         }
         let from = u64::try_from(k).ok()?.checked_add(1)?;
-        hypergeometric_mass(&shape, from, hi).map(|mass| ctx.from_ratio(mass))
+        hypergeometric_mass(&shape, from, hi).map(|mass| ctx.from_rational(mass))
     }
 }
 
 impl Hypergeometric {
     /// The parameters and `⌊k⌋` when all four are numeric and the
     /// parameters are counts with `m ≤ N` and `n ≤ N`.
-    fn numeric_at(&self, k: &Ex) -> Option<(HypergeometricShape, BigInt)> {
+    fn numeric_at(&self, k: &Ex) -> Option<(HypergeometricShape, Integer)> {
         let count = |e: &Ex| -> Option<u64> {
             let q = numeric(e)?;
             if !q.is_integer() {
                 return None;
             }
-            u64::try_from(q.to_integer()).ok()
+            u64::try_from(q.trunc()).ok()
         };
         let shape = HypergeometricShape {
             population: count(&self.population)?,
@@ -1509,7 +1508,7 @@ impl Hypergeometric {
         if shape.successes > shape.population || shape.draws > shape.population {
             return None;
         }
-        let k = numeric(k)?.floor().to_integer();
+        let k = numeric(k)?.floor();
         Some((shape, k))
     }
 }
@@ -1544,12 +1543,12 @@ impl HypergeometricShape {
 
 /// `C(top, r)` by the product `Π (top − i)/(i + 1)`, each quotient exact,
 /// over the shorter of `r` and `top − r` factors.  `0` for `r > top`.
-fn binomial_coefficient(top: u64, r: u64) -> BigInt {
+fn binomial_coefficient(top: u64, r: u64) -> Integer {
     if r > top {
-        return BigInt::zero();
+        return Integer::zero();
     }
     let r = r.min(top - r);
-    let mut c = BigInt::one();
+    let mut c = Integer::one();
     for i in 0..r {
         c *= top - i;
         c /= i + 1;
@@ -1615,7 +1614,7 @@ fn hypergeometric_mass(shape: &HypergeometricShape, a: u64, b: u64) -> Option<Q>
     // N − m − n + j + 1 = j + 1 − lo + (N − m − n)⁺: one of `lo` and
     // `(N − m − n)⁺` is 0.
     let spare = failures.saturating_sub(n);
-    let mut acc = BigInt::zero();
+    let mut acc = Integer::zero();
     for j in lo..=b {
         if j >= a {
             acc += &term;
@@ -1628,7 +1627,7 @@ fn hypergeometric_mass(shape: &HypergeometricShape, a: u64, b: u64) -> Option<Q>
         term *= num;
         term /= den;
     }
-    Some(Q::new(acc, binomial_coefficient(big_n, n)))
+    Some(Q::from_parts(acc, binomial_coefficient(big_n, n)))
 }
 
 /// The smallest `k` of the support with `F(k) ≥ level` (`upper` false) or
@@ -1698,7 +1697,7 @@ fn hypergeometric_quantile(
     }
     let spare = failures.saturating_sub(n);
     // T_j → T_{j+1}, each quotient exact.
-    let advance = |term: &mut BigInt, j: u64| {
+    let advance = |term: &mut Integer, j: u64| {
         *term *= m - j;
         *term /= j + 1;
         *term *= n - j;
@@ -1715,7 +1714,7 @@ fn hypergeometric_quantile(
     } else {
         let mut term = lowest_term;
         let mut at_from = None;
-        let mut window = BigInt::zero();
+        let mut window = Integer::zero();
         for j in lo..=to {
             if j == from {
                 at_from = Some(term.clone());
@@ -1740,9 +1739,9 @@ fn hypergeometric_quantile(
     let threshold = if remainder.is_zero() {
         quotient
     } else {
-        quotient + BigInt::one()
+        quotient + Integer::one()
     };
-    let mut acc = BigInt::zero();
+    let mut acc = Integer::zero();
     for j in from..=to {
         acc += &term;
         if acc >= threshold || j == to {
@@ -1772,13 +1771,10 @@ impl Hypergeometric {
         if shape.population >= 1 << 53 || first.trunc() != first || last.trunc() != last {
             return None;
         }
-        let level = Q::from_float(level)?;
-        let (first, last) = (
-            num_traits::ToPrimitive::to_u64(&first.max(0.0))?,
-            num_traits::ToPrimitive::to_u64(&last)?,
-        );
+        let level = Q::from_f64_exact(level)?;
+        let (first, last) = (first.max(0.0).to_u64()?, last.to_u64()?);
         let k = hypergeometric_quantile(&shape, &level, upper, first, last)?;
-        num_traits::ToPrimitive::to_f64(&k)
+        k.to_f64()
     }
 }
 

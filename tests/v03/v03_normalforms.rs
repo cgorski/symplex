@@ -6,9 +6,6 @@
 //! chain, `A·k = 0`) rather than trusting remembered answers; the few pinned
 //! matrices were derived by hand or verified against SymPy 1.14.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
 use proptest::prelude::*;
 use symplex::matrix::Matrix;
 use symplex::normalforms::{
@@ -16,22 +13,23 @@ use symplex::normalforms::{
     integer_nullspace, is_unimodular, lattice_determinant, smith_normal_form,
     smith_normal_form_with_transforms,
 };
+use symplex::num::Integer;
 use symplex::prelude::*;
 
-fn bi(n: i64) -> BigInt {
-    BigInt::from(n)
+fn bi(n: i64) -> Integer {
+    Integer::from(n)
 }
 
 fn mi(ctx: &Context, rows: &[&[i64]]) -> Matrix {
     Matrix::from_i64(ctx, rows).unwrap()
 }
 
-fn ints(m: &Matrix) -> Vec<Vec<BigInt>> {
-    m.to_bigint_rows().expect("integer matrix")
+fn ints(m: &Matrix) -> Vec<Vec<Integer>> {
+    m.to_integer_rows().expect("integer matrix")
 }
 
-fn det_abs(m: &Matrix) -> BigInt {
-    m.det().unwrap().as_bigint().expect("integer det").abs()
+fn det_abs(m: &Matrix) -> Integer {
+    m.det().unwrap().as_integer().expect("integer det").abs()
 }
 
 fn is_unimodular_det(m: &Matrix) -> bool {
@@ -103,7 +101,7 @@ fn assert_col_hnf_shape(h: &Matrix, label: &str) {
     let mut seen_nonzero_col = false;
     let mut last_pivot_row: Option<usize> = None;
     for j in 0..n {
-        let col: Vec<&BigInt> = (0..m).map(|i| &rows[i][j]).collect();
+        let col: Vec<&Integer> = (0..m).map(|i| &rows[i][j]).collect();
         match col.iter().rposition(|v| !v.is_zero()) {
             None => assert!(
                 !seen_nonzero_col,
@@ -143,7 +141,7 @@ fn assert_snf_invariants(a: &Matrix, label: &str) -> Matrix {
     assert!(is_unimodular_det(&v), "{label}: |det V| = {}", det_abs(&v));
     let rows = ints(&s);
     let n = s.ncols();
-    let mut diag: Vec<BigInt> = Vec::new();
+    let mut diag: Vec<Integer> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         for (j, v) in row.iter().enumerate() {
             if i != j {
@@ -191,7 +189,7 @@ fn assert_kernel_invariants(a: &Matrix, label: &str) -> Vec<Matrix> {
     for (k, v) in basis.iter().enumerate() {
         assert_eq!(v.shape(), (n, 1), "{label}: kernel vector {k} shape");
         assert!(
-            v.to_bigint_rows().is_some(),
+            v.to_integer_rows().is_some(),
             "{label}: kernel vector {k} integer"
         );
         let prod = (a * v).eval();
@@ -344,8 +342,8 @@ fn hnf_negative_entries() {
 #[test]
 fn hnf_large_entries_exact() {
     let ctx = Context::new();
-    let big = BigInt::parse_bytes(b"12345678901234567890123", 10).unwrap();
-    let a = Matrix::from_bigint(
+    let big = Integer::from_str_radix("12345678901234567890123", 10).unwrap();
+    let a = Matrix::from_integer_rows(
         &ctx,
         &[vec![big.clone(), bi(2)], vec![bi(3), big.clone() + bi(1)]],
     )
@@ -404,7 +402,7 @@ fn hnf_pivot_product_is_abs_det_for_square_nonsingular() {
     let ctx = Context::new();
     let a = mi(&ctx, &[&[4, 7, 2], &[3, -1, 5], &[8, 0, 6]]);
     let h = hermite_normal_form(&a).unwrap();
-    let prod: BigInt = ints(&h)
+    let prod: Integer = ints(&h)
         .iter()
         .enumerate()
         .map(|(i, r)| r[i].clone())
@@ -420,7 +418,7 @@ fn hnf_rows_span_same_lattice_as_input() {
     let a = mi(&ctx, &[&[2, 4, 4], &[-6, 6, 12], &[10, -4, -16]]);
     let HermiteNormalForm { h, u } = hermite_normal_form_with_transform(&a).unwrap();
     let u_inv = u.inv().unwrap().eval();
-    assert!(u_inv.to_bigint_rows().is_some());
+    assert!(u_inv.to_integer_rows().is_some());
     assert_eq!((&u_inv * &h).eval(), a);
 }
 
@@ -495,7 +493,7 @@ fn column_hnf_square_nonsingular_is_upper_triangular() {
         }
         assert!(row[i].is_positive());
     }
-    let prod: BigInt = rows.iter().enumerate().map(|(i, r)| r[i].clone()).product();
+    let prod: Integer = rows.iter().enumerate().map(|(i, r)| r[i].clone()).product();
     assert_eq!(prod, bi(144));
 }
 
@@ -597,7 +595,7 @@ fn snf_product_of_invariant_factors_is_abs_det() {
     let ctx = Context::new();
     let a = mi(&ctx, &[&[4, 7, 2], &[3, -1, 5], &[8, 0, 6]]);
     let s = smith_normal_form(&a).unwrap();
-    let prod: BigInt = ints(&s)
+    let prod: Integer = ints(&s)
         .iter()
         .enumerate()
         .map(|(i, r)| r[i].clone())

@@ -16,9 +16,7 @@
 //! algorithms decide which factor a randomised split finds first and which
 //! Monte-Carlo sample a test sees, so a change here is an output change.
 
-use num_bigint::BigInt;
-use num_integer::Integer;
-use num_traits::Zero;
+use crate::num::Integer;
 
 /// SplitMix64: a fast, well-distributed 64-bit generator with a 64-bit
 /// state (Steele, Lea & Flood, "Fast splittable pseudorandom number
@@ -131,12 +129,12 @@ impl XorShift64Star {
     /// # Panics
     ///
     /// If `n` is zero (reduction modulo zero).
-    pub fn next_big_below(&mut self, n: &BigInt) -> BigInt {
+    pub fn next_big_below(&mut self, n: &Integer) -> Integer {
         let bits = n.bits() as usize + 64;
         let words = bits.div_ceil(64);
-        let mut acc = BigInt::zero();
+        let mut acc = Integer::zero();
         for _ in 0..words {
-            acc = (acc << 64usize) + BigInt::from(self.next_u64());
+            acc = (acc << 64usize) + Integer::from(self.next_u64());
         }
         acc.mod_floor(n)
     }
@@ -189,11 +187,11 @@ mod tests {
     #[test]
     fn xorshift_big_below_is_in_range() {
         let mut rng = XorShift64Star::new(5);
-        let n = BigInt::from(1u64) << 100usize;
+        let n = Integer::from(1u64) << 100usize;
         for _ in 0..50 {
             let x = rng.next_big_below(&n);
-            assert!(x >= BigInt::zero() && x < n);
+            assert!(x >= Integer::zero() && x < n);
         }
-        assert_eq!(rng.next_big_below(&BigInt::from(1)), BigInt::zero());
+        assert_eq!(rng.next_big_below(&Integer::from(1)), Integer::zero());
     }
 }

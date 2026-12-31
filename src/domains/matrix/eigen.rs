@@ -1,6 +1,8 @@
 //! Eigenvalue multiplicity via polynomial factoring (part of [`matrix`](super)).
 
 use super::*;
+use crate::num::Complex64;
+use crate::num::Rational;
 
 /// Sort `vals` in descending numeric order if *every* entry evaluates to
 /// an `f64`; otherwise leave the order unchanged (a partial comparator
@@ -102,13 +104,12 @@ pub(super) fn low_degree_roots(coeffs: &[Ex]) -> Vec<(Ex, usize)> {
 
 /// `√q` when it is rational.
 fn rational_sqrt_q(q: &Q) -> Option<Q> {
-    use num_traits::Signed;
     if q.is_negative() {
         return None;
     }
-    let n = q.numer().sqrt();
-    let d = q.denom().sqrt();
-    (&n * &n == *q.numer() && &d * &d == *q.denom()).then(|| Q::new(n, d))
+    let n = q.numer().floor_sqrt();
+    let d = q.denom().floor_sqrt();
+    (&n * &n == *q.numer() && &d * &d == *q.denom()).then(|| Q::from_parts(n, d))
 }
 
 /// A square root of `disc` for the quadratic formula.
@@ -139,7 +140,6 @@ const RADICAND_NODES: usize = 1_000;
 /// `disc` when `by_parts` (which calls this without it: depth ≤ 2).
 fn quadratic_sqrt_with(disc: &Ex, by_parts: bool) -> Ex {
     use crate::base::node::ExprNode;
-    use num_traits::{Signed, Zero};
     let ctx = disc.context();
     // A Gaussian rational `a + bi` with `a² + b² = s²` a rational square:
     // `√((s + a)/2) + sign(b)·i·√((s − a)/2)` (radicals of rationals, and
@@ -151,9 +151,9 @@ fn quadratic_sqrt_with(disc: &Ex, by_parts: bool) -> Ex {
         && !b.is_zero()
         && let Some(s) = rational_sqrt_q(&(&a * &a + &b * &b))
     {
-        let two = Q::from_integer(BigInt::from(2));
-        let re = ctx.from_ratio((&s + &a) / &two).sqrt();
-        let im = ctx.from_ratio((&s - &a) / &two).sqrt();
+        let two = Q::from(2);
+        let re = ctx.from_rational((&s + &a) / &two).sqrt();
+        let im = ctx.from_rational((&s - &a) / &two).sqrt();
         let im = if b.is_negative() { -im } else { im };
         return (&re + &(&ctx.i_unit() * &im)).eval();
     }
@@ -316,7 +316,6 @@ pub(super) fn is_nested_radical(e: &Ex) -> bool {
 /// so a 4×4 matrix with the eigenvalue `x` three times had it twice plus
 /// once in disguise.
 fn square_root_by_factoring(disc: &Ex) -> Option<Ex> {
-    use num_traits::Signed;
     if disc.free_symbols().is_empty() || has_radical(disc) {
         return None;
     }
@@ -327,9 +326,9 @@ fn square_root_by_factoring(disc: &Ex) -> Option<Ex> {
         return None;
     }
     let mut root = if c.is_negative() {
-        &ctx.from_ratio(rational_sqrt_q(&-c)?) * &ctx.i_unit()
+        &ctx.from_rational(rational_sqrt_q(&-c)?) * &ctx.i_unit()
     } else {
-        ctx.from_ratio(rational_sqrt_q(&c)?)
+        ctx.from_rational(rational_sqrt_q(&c)?)
     };
     for (f, m) in &factors {
         root = &root * &f.powi(i64::from(m / 2));
@@ -681,7 +680,7 @@ fn quartic_roots_verified(coeffs: &[Ex], roots: &[Ex]) -> bool {
         };
         let scale = c.iter().map(|x| x.norm()).fold(1.0f64, f64::max);
         let radius = 1.0 + scale;
-        let at = |x: num_complex::Complex64| (((x + c[3]) * x + c[2]) * x + c[1]) * x + c[0];
+        let at = |x: Complex64| (((x + c[3]) * x + c[2]) * x + c[1]) * x + c[0];
         let roots_ok = z
             .iter()
             .all(|&x| at(x).norm() <= 1e-8 * scale * radius.powi(4).max(1.0));
@@ -996,14 +995,14 @@ fn eigvals_via_poly_factor(char_poly: &Ex, var: &Ex) -> Option<Spectrum> {
                     match degree {
                         1 => {
                             let c = factor.coeffs();
-                            vec![char_poly.context().from_ratio(-(&c[0] / &c[1]))]
+                            vec![char_poly.context().from_rational(-(&c[0] / &c[1]))]
                         }
                         2 => {
                             let ctx = char_poly.context();
                             let c: Vec<Ex> = factor
                                 .coeffs()
                                 .iter()
-                                .map(|q| ctx.from_ratio(q.clone()))
+                                .map(|q| ctx.from_rational(q.clone()))
                                 .collect();
                             low_degree_roots(&c).into_iter().map(|(r, _)| r).collect()
                         }
@@ -1114,10 +1113,9 @@ fn root_of(poly: &Ex, var: &Ex, index: usize) -> Ex {
 /// needs the full Cardano/Ferrari formulas, whose casus-irreducibilis
 /// complex cube roots are enormous and unsimplifiable.
 fn radical_form_is_compact(f: &crate::poly::dense::Poly) -> bool {
-    use num_bigint::BigInt;
     let Some(n) = f.degree() else { return true };
     let c = |i: usize| f.coeff(i);
-    let k = |v: i64| num_rational::Ratio::from_integer(BigInt::from(v));
+    let k = |v: i64| Rational::from(v);
     match n {
         // y³ + p y + q with p = (3ac − b²)/(3a²): compact iff p = 0.
         3 => &(&c(3) * &c(1)) * &k(3) == &c(2) * &c(2),
@@ -1419,10 +1417,7 @@ impl FieldShadow {
         use crate::poly::dense::Poly;
         let e = Poly::extended_gcd(a, &self.g);
         match e.gcd.leading_coeff() {
-            Some(c) if e.gcd.degree() == Some(0) => {
-                e.x.scale(&(Q::from_integer(BigInt::from(1)) / c))
-                    .rem(&self.g)
-            }
+            Some(c) if e.gcd.degree() == Some(0) => e.x.scale(&(Q::from(1) / c)).rem(&self.g),
             // Unreachable for a nonzero residue and an irreducible `g`;
             // a zero residue is never a pivot.
             _ => Poly::zero(),
@@ -1794,11 +1789,7 @@ fn constant_by_parts(e: &Ex) -> Truth {
             ExprNode::Mul(ch) => Parts::Factors(ch.to_vec()),
             ExprNode::Add(ch) => Parts::Terms(ch.to_vec()),
             ExprNode::Neg(c) => Parts::Base(*c),
-            ExprNode::Pow(b, x)
-                if arena
-                    .as_num(*x)
-                    .is_some_and(num_traits::Signed::is_positive) =>
-            {
+            ExprNode::Pow(b, x) if arena.as_num(*x).is_some_and(Rational::is_positive) => {
                 Parts::Base(*b)
             }
             _ => return Truth::Unknown,
@@ -2592,7 +2583,7 @@ fn analytic_by_form(e: &Ex, entire: bool) -> bool {
             ExprNode::Pow(b, x)
                 if arena.as_num(*x).is_some_and(|r| {
                     if entire {
-                        !num_traits::Signed::is_negative(r)
+                        !r.is_negative()
                     } else {
                         r.is_integer()
                     }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use symplex::errors::Degeneracy;
-use symplex::linprog::Q;
+use symplex::num::Rational;
 use symplex::prelude::*;
 use symplex::quantities::{unit::*, *};
 use symplex::stats::data::from_f64;
@@ -111,7 +111,7 @@ fn every_line_is_that_of_scipy() {
 /// the same numbers to the last bit, for numbers of every size.
 #[test]
 fn every_line_is_that_of_the_exact_regression() {
-    let exact = |q: &Q| {
+    let exact = |q: &Rational| {
         let (up, down) = (q.numer().to_string(), q.denom().to_string());
         let ratio: symplex::num::Rational = format!("{up}/{down}").parse().unwrap();
         ratio.to_f64()

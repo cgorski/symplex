@@ -54,13 +54,11 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
-
 use super::modgcd::{self, ZMap};
 use super::modpoly::{Fp64, PolyIn, RingOps};
 use super::multipoly::Exps;
 use crate::base::rng::SplitMix64;
+use crate::num::Integer;
 
 /// Largest evaluation grid `∏_{v ≥ 1} (min(deg_v f, deg_v g) + 1)` per
 /// prime that [`brown_gcd`] attempts (about one univariate gcd per point).
@@ -144,7 +142,7 @@ pub(crate) fn brown_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<ZMap> {
     }
     let perm = present;
     let k = perm.len();
-    let permute = |p: &ZMap, c: &BigInt| -> ZMap {
+    let permute = |p: &ZMap, c: &Integer| -> ZMap {
         p.iter()
             .map(|(e, x)| (perm.iter().map(|&v| e[v]).collect::<Exps>(), x / c))
             .collect()
@@ -162,12 +160,12 @@ pub(crate) fn brown_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<ZMap> {
     let gamma = modgcd::int_gcd(&lc(&f)?, &lc(&g)?);
     // A prime dividing the gcd of the leading coefficients with respect to
     // some variable could lower a degree: skip those.
-    let bad: Vec<BigInt> = (0..k)
+    let bad: Vec<Integer> = (0..k)
         .map(|i| modgcd::int_gcd(&lc_main_int(&f, i), &lc_main_int(&g, i)))
         .collect();
     // Enough primes for the coefficients of `γ/lc(h)·h`, generously: the
     // cap only ends a hopeless search, the verification decides.
-    let max_bits = |p: &ZMap| p.values().map(BigInt::bits).max().unwrap_or(0);
+    let max_bits = |p: &ZMap| p.values().map(Integer::bits).max().unwrap_or(0);
     let terms_bits = |p: &ZMap| u64::from(usize::BITS - p.len().leading_zeros());
     let h_bits = gamma.bits()
         + max_bits(&f).min(max_bits(&g))
@@ -187,7 +185,7 @@ pub(crate) fn brown_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<ZMap> {
     };
     // CRT state: the symmetric residues modulo `m` of `γ/lc(h)·h`.
     let mut hm: ZMap = ZMap::new();
-    let mut m = BigInt::one();
+    let mut m = Integer::one();
     let (mut tried, mut i) = (0usize, 0usize);
     while tried < cap {
         let p = modgcd::prime(i);
@@ -201,7 +199,7 @@ pub(crate) fn brown_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<ZMap> {
         let hp = match gcd_mod_p(&mut ctx, &fp, &gp, k) {
             Err(Restart) => {
                 hm.clear();
-                m = BigInt::one();
+                m = Integer::one();
                 if ctx.work > MAX_WORK {
                     return None;
                 }
@@ -222,7 +220,7 @@ pub(crate) fn brown_gcd(nv: usize, f: &ZMap, g: &ZMap) -> Option<ZMap> {
             .collect();
         if m.is_one() {
             hm = hp.into_iter().map(|(e, c)| (e, symmetric(c, p))).collect();
-            m = BigInt::from(p);
+            m = Integer::from(p);
             continue;
         }
         let stable = crt_combine(&mut hm, &m, &hp, ctx.field);
@@ -317,17 +315,17 @@ fn image_degree_bounds(
 
 /// `x ≡ hm (mod m)`, `x ≡ hp (mod p)` in place, symmetric modulo `m·p`;
 /// `true` if no coefficient changed (the images agree).
-fn crt_combine(hm: &mut ZMap, m: &BigInt, hp: &[(Exps, u64)], field: Fp64) -> bool {
+fn crt_combine(hm: &mut ZMap, m: &Integer, hp: &[(Exps, u64)], field: Fp64) -> bool {
     let p = field.modulus();
     let m_inv = field.inv(&modgcd::residue(m, p)).unwrap_or(0);
-    let mp = m * BigInt::from(p);
+    let mp = m * Integer::from(p);
     let half = &mp >> 1u32;
     let mut stable = true;
-    let mut update = |h: &mut BigInt, r: u64| {
+    let mut update = |h: &mut Integer, r: u64| {
         let delta = field.mul(&field.sub(&r, &modgcd::residue(h, p)), &m_inv);
         if delta != 0 {
             stable = false;
-            *h += m * BigInt::from(delta);
+            *h += m * Integer::from(delta);
             if *h > half {
                 *h -= &mp;
             }
@@ -341,7 +339,7 @@ fn crt_combine(hm: &mut ZMap, m: &BigInt, hp: &[(Exps, u64)], field: Fp64) -> bo
                 update(h, *r);
             }
             None => {
-                let mut h = BigInt::zero();
+                let mut h = Integer::zero();
                 update(&mut h, *r);
                 hm.insert(e.clone(), h);
             }
@@ -376,11 +374,11 @@ fn verified(f: &ZMap, g: &ZMap, hm: &ZMap) -> Option<ZMap> {
 }
 
 /// `r` in `(−p/2, p/2]`.
-fn symmetric(r: u64, p: u64) -> BigInt {
+fn symmetric(r: u64, p: u64) -> Integer {
     if r > p / 2 {
-        BigInt::from(r) - BigInt::from(p)
+        Integer::from(r) - Integer::from(p)
     } else {
-        BigInt::from(r)
+        Integer::from(r)
     }
 }
 
@@ -404,8 +402,8 @@ fn cmp_main(a: &[u32], b: &[u32], i: usize, n: usize) -> Ordering {
 }
 
 /// The integer leading coefficient of `p` when `x_i` is the first variable.
-fn lc_main_int(p: &ZMap, i: usize) -> BigInt {
-    let mut best: Option<(&Exps, &BigInt)> = None;
+fn lc_main_int(p: &ZMap, i: usize) -> Integer {
+    let mut best: Option<(&Exps, &Integer)> = None;
     for (e, c) in p {
         let n = e.len();
         if best.is_none_or(|(b, _)| cmp_main(e, b, i, n) == Ordering::Greater) {
@@ -732,7 +730,7 @@ mod tests {
     fn zmap(terms: &[(&[u32], i64)]) -> ZMap {
         terms
             .iter()
-            .map(|(e, c)| (Exps::from_slice(e), BigInt::from(*c)))
+            .map(|(e, c)| (Exps::from_slice(e), Integer::from(*c)))
             .collect()
     }
 
@@ -789,9 +787,9 @@ mod tests {
                 for _ in 0..terms {
                     let e: Exps = (0..nv).map(|_| (rng.next_u64() % 3) as u32).collect();
                     let c = (rng.next_u64() % 41) as i64 - 20;
-                    *p.entry(e).or_default() += BigInt::from(c);
+                    *p.entry(e).or_default() += Integer::from(c);
                 }
-                *p.entry(Exps::from_elem(0, nv)).or_default() += BigInt::from(1);
+                *p.entry(Exps::from_elem(0, nv)).or_default() += Integer::from(1);
                 p.retain(|_, c| !c.is_zero());
                 p
             };

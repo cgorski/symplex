@@ -1,6 +1,7 @@
 //! Radicals of a Möbius function: t = B^{1/q}, t = B₁^{1/q}·B₂^{−1/q} (part of [`integrate`](super)).
 
 use super::*;
+use crate::num::Integer;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Radicals of a Möbius function: t = B^{1/q}, t = B₁^{1/q}·B₂^{−1/q}
@@ -82,9 +83,7 @@ fn expanded_degree_in(arena: &Arena, p: ExprId, v: ExprId) -> i64 {
             deg = deg.max(1);
         } else if let ExprNode::Pow(b, k) = *arena.node(id)
             && b == v
-            && let Some(k) = arena
-                .as_num(k)
-                .and_then(|k| i64::try_from(k.to_integer()).ok())
+            && let Some(k) = arena.as_num(k).and_then(|k| i64::try_from(k.trunc()).ok())
         {
             deg = deg.max(k);
         }
@@ -182,7 +181,7 @@ fn pair_radicals(
             _ => None,
         }
     };
-    let q_ratio = Q::from_integer(q.into());
+    let q_ratio = Q::from(q);
     let mut cur = expr;
     for _ in 0..64 {
         let mut hit = None;
@@ -326,7 +325,7 @@ fn split_between_zeros(
     var_sym: SymbolId,
 ) -> Option<ExprId> {
     let radicals = radical_powers(arena, f, var_sym)?;
-    let two = num_bigint::BigInt::from(2);
+    let two = Integer::from(2);
     let mut out = f;
     for (node, base, e) in radicals {
         if *e.denom() != two {
@@ -340,7 +339,7 @@ fn split_between_zeros(
             continue;
         }
         let (c0, c1, c2) = (c0.clone(), c1.clone(), c2.clone());
-        let four = Q::from_integer(4.into());
+        let four = Q::from(4);
         let disc = &c1 * &c1 - four * &c2 * &c0;
         let root = arena.num_ratio(disc);
         let root = arena.sqrt(root);
@@ -349,7 +348,7 @@ fn split_between_zeros(
             continue;
         };
         // (`c₂ < 0`: the larger zero has the minus sign)
-        let twice = Q::from_integer(2.into()) * &c2;
+        let twice = Q::from(2) * &c2;
         let upper = (-&c1 - &root) / &twice;
         let lower = (-&c1 + &root) / &twice;
         let e_id = arena.num_ratio(e);
@@ -406,7 +405,7 @@ fn steps_at_a_radicand_zero(
 /// (`√M·√(B/M) = ±√B`), and the arcsine is continuous at the zero of `B`, where
 /// the arctangent steps by `π`.  `M = 0` is a pole of the derivative.
 fn arcsines_of_two_roots(arena: &mut Arena, e: ExprId, var: ExprId, var_sym: SymbolId) -> ExprId {
-    let half = Q::new(1.into(), 2.into());
+    let half = Q::from_parts(1.into(), 2.into());
     let mut out = e;
     for id in crate::base::walk::post_order_ids(arena, e) {
         let ExprNode::Atan(u) = *arena.node(id) else {
@@ -524,7 +523,7 @@ fn continuous_arctangents(arena: &mut Arena, e: ExprId, var: ExprId, var_sym: Sy
         let ExprNode::Mul(factors) = arena.node(u).clone() else {
             continue;
         };
-        let minus_half = Q::new((-1).into(), 2.into());
+        let minus_half = Q::from_parts((-1).into(), 2.into());
         let Some((at, d)) = factors.iter().enumerate().find_map(|(i, &c)| {
             let ExprNode::Pow(b, q) = *arena.node(c) else {
                 return None;
@@ -642,7 +641,7 @@ fn mobius_core_split(
         k_parts.push(arena.pow(*base, e_id));
         let mut new_parts: SmallVec<[ExprId; 3]> = SmallVec::new();
         for &(l, mult) in &factors {
-            let em = e * Q::from_integer(mult.into());
+            let em = e * Q::from(mult);
             let em_id = arena.num_ratio(em.clone());
             new_parts.push(arena.pow(l, em_id));
             let neg_em = arena.num_ratio(-em);
@@ -702,7 +701,6 @@ fn power_substituted(
     var: ExprId,
     var_sym: SymbolId,
 ) -> Option<(ExprId, ExprId, i64)> {
-    use num_integer::Integer;
     let monomial_exponent = |arena: &Arena, f: ExprId| -> Option<Q> {
         if f == var {
             return Some(Q::one());
@@ -727,7 +725,7 @@ fn power_substituted(
         }
         _ => (Q::zero(), SmallVec::from_slice(&[expr])),
     };
-    let mut g = num_bigint::BigInt::zero();
+    let mut g = Integer::zero();
     let mut found = false;
     for &r in &rest {
         for id in crate::base::walk::post_order_ids(arena, r) {
@@ -739,7 +737,7 @@ fn power_substituted(
                 if !k.is_integer() {
                     return None;
                 }
-                g = g.gcd(&k.to_integer());
+                g = g.gcd(&k.trunc());
                 found = true;
                 continue;
             }
@@ -755,7 +753,7 @@ fn power_substituted(
         return None;
     }
     let w = crate::transforms::subs::fresh_symbol(arena, "__mw", &[expr, var]);
-    let n_q = Q::from_integer(n.into());
+    let n_q = Q::from(n);
     let mut pairs: Vec<(ExprId, ExprId)> = Vec::new();
     for &r in &rest {
         for id in crate::base::walk::post_order_ids(arena, r) {
@@ -787,7 +785,7 @@ fn power_substituted(
 /// `e` in `w = xⁿ` written in `x`: `wʳ → x^{n·r}` (the radicals of
 /// [`power_substituted`]'s `w` are powers of `x`), then `w → xⁿ`.
 fn unmap_power(arena: &mut Arena, e: ExprId, w: ExprId, var: ExprId, n: i64) -> ExprId {
-    let n_q = Q::from_integer(n.into());
+    let n_q = Q::from(n);
     let mut pairs: Vec<(ExprId, ExprId)> = Vec::new();
     for id in crate::base::walk::post_order_ids(arena, e) {
         if let ExprNode::Pow(b, r) = *arena.node(id)
@@ -817,10 +815,9 @@ fn mobius_core(
     var_sym: SymbolId,
     w_first: bool,
 ) -> Option<ExprId> {
-    use num_integer::Integer;
     let radicals = radical_powers(arena, expr, var_sym)?;
     let mut bases: SmallVec<[ExprId; 2]> = SmallVec::new();
-    let mut q_lcm = num_bigint::BigInt::one();
+    let mut q_lcm = Integer::one();
     for (_, b, e) in &radicals {
         if !bases.contains(b) {
             bases.push(*b);
@@ -838,7 +835,7 @@ fn mobius_core(
     let ExprNode::Symbol(t_sym) = *arena.node(t) else {
         return None;
     };
-    let q_ratio = Q::from_integer(q.into());
+    let q_ratio = Q::from(q);
     let inv_q = arena.rational(1, q);
     let (ratio, sub, t_of_x) = if let [b] = bases[..] {
         let mut sub = expr;
@@ -914,7 +911,7 @@ fn try_joined_square_roots(
 ) -> Option<ExprId> {
     use crate::base::assumptions::{AssumptionCache, Props};
     let radicals = radical_powers(arena, expr, var_sym)?;
-    let two = num_bigint::BigInt::from(2);
+    let two = Integer::from(2);
     let mut bases: SmallVec<[ExprId; 2]> = SmallVec::new();
     for (_, b, e) in &radicals {
         if *e.denom() != two {
@@ -1193,8 +1190,8 @@ pub(super) fn try_exp_atanh_rewrite(
             }
             _ => continue,
         };
-        let half_k = arena.num_ratio(&k / Q::from_integer(2.into()));
-        let neg_half_k = arena.num_ratio(-&k / Q::from_integer(2.into()));
+        let half_k = arena.num_ratio(&k / Q::from(2));
+        let neg_half_k = arena.num_ratio(-&k / Q::from(2));
         let one = arena.one;
         let one_plus = arena.add(&[one, u]);
         let one_minus = arena.sub(one, u);
