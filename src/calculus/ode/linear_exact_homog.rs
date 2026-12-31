@@ -839,14 +839,24 @@ pub(super) fn try_homogeneous_coefficient(
     let implicit = crate::transforms::eval::eval(arena, implicit);
 
     // Try to solve for y explicitly (several roots: see `try_exact_ode`).
+    // `e^{C1 + ln|x|}` is `C1·x` with another constant: `dsolve` finds that family
+    // from the implicit form (`explicit_families`).
     let solutions = known_roots(arena, implicit, func);
     if solutions.len() == 1 {
         let sol = crate::transforms::eval::eval(arena, solutions[0].value);
-        return Some(OdeResult {
-            solution: sol,
-            constants: vec![c1],
-            branches: Vec::new(),
-        });
+        let exp_of_abs = crate::base::walk::post_order_ids(arena, sol)
+            .into_iter()
+            .any(|id| match *arena.node(id) {
+                ExprNode::Exp(a) => crate::base::walk::contains(arena, a, ln_abs_x),
+                _ => false,
+            });
+        if !exp_of_abs {
+            return Some(OdeResult {
+                solution: sol,
+                constants: vec![c1],
+                branches: Vec::new(),
+            });
+        }
     }
 
     // Return implicit form.

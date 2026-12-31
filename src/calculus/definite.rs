@@ -2477,6 +2477,7 @@ fn integrate_piece(
     // ── Antiderivative ──────────────────────────────────────────────
     let anti = crate::transforms::integrate::integrate(arena, f, x);
     let anti = safe_eval(arena, anti);
+    let anti = real_logarithms_on(arena, anti, x, p);
     if walk::has_unevaluated(arena, anti) {
         let r = fallback_without_antiderivative(arena, f, x, p);
         return divergent_at_singular_end(arena, f, x, p, r);
@@ -2693,10 +2694,90 @@ fn evaluate_antiderivative(
     }
 }
 
+/// `ln|u|` for every term `c·ln u` of `anti` whose `u` is proved real on the
+/// piece `p`, but not for every real `x`: `ln|x + √(x² − 9)|` on `[−5, −4]`.
+///
+/// `integrate` writes `ln u` there, because `u` is not real on `(−3, 3)`.  On
+/// the piece the two differ by `iπ` where `u < 0`, a constant that cancels in
+/// `F(hi) − F(lo)` only after the principal values on the cut are sorted out.
+/// `c` has to be constant on the piece (free of `x` but for the `sign(g)` of a
+/// `g` that keeps its sign): `ln x·ln(ln x)` stays as it is.  So does a `u`
+/// that is seen to be positive.
+///
+/// Without parameters a `u` that is real at every sample of the piece will do
+/// where the proof does not reach (`sin x + √(sin²x − 1/4)` on `[4, 5]`): the
+/// zeros of the radicand split the range before, and the value is compared with
+/// quadrature after.  (Up to 0.63 two samples decided for all of these.)
+fn real_logarithms_on(arena: &mut Arena, anti: ExprId, x: ExprId, p: &Piece) -> ExprId {
+    use crate::transforms::realness::RealVariable;
+    let mut line = RealVariable::on_the_line(arena, x);
+    let mut piece = RealVariable::between(arena, x, p.lo, p.hi);
+    let mut out = anti;
+    for id in walk::post_order_ids(arena, anti) {
+        let ExprNode::Ln(u) = *arena.node(id) else {
+            continue;
+        };
+        if matches!(arena.node(u), ExprNode::Abs(_)) || !walk::contains(arena, u, x) {
+            continue;
+        }
+        if line.is_real(arena, u)
+            || !(piece.is_real(arena, u) || real_at_the_samples(arena, u, x, p))
+        {
+            continue;
+        }
+        let mut signs: Vec<Ordering> = Vec::new();
+        for e in [p.lo, p.hi] {
+            if !is_infinite(arena, e) {
+                let at = subs::subs(arena, u, x, e);
+                let at = eval::eval(arena, at);
+                signs.extend(sign_of(arena, at));
+            }
+        }
+        if signs.contains(&Ordering::Greater) && !signs.contains(&Ordering::Less) {
+            continue;
+        }
+        let s = subs::fresh_symbol(arena, "__log", &[out, x]);
+        let with_s = arena.subs_structural(out, id, s);
+        let c = crate::transforms::diff::diff(arena, with_s, s);
+        let mut c = expand::expand(arena, c);
+        for n in walk::post_order_ids(arena, c) {
+            if let ExprNode::Sign(g) = *arena.node(n) {
+                let minus_g = arena.neg(g);
+                if piece.is_nonnegative(arena, g) || piece.is_nonnegative(arena, minus_g) {
+                    let one = arena.one();
+                    c = arena.subs_structural(c, n, one);
+                }
+            }
+        }
+        if walk::contains(arena, c, x) || walk::contains(arena, c, s) {
+            continue;
+        }
+        let abs_u = arena.abs(u);
+        let real = arena.ln(abs_u);
+        out = arena.subs_structural(out, id, real);
+    }
+    out
+}
+
+/// Is `u`, a function of `x` alone, real at every point of [`guard_grid`]?
+fn real_at_the_samples(arena: &mut Arena, u: ExprId, x: ExprId, p: &Piece) -> bool {
+    if walk::free_symbols(arena, u).iter().any(|&s| s != x) {
+        return false;
+    }
+    let Some(range) = numeric_range(arena, p.lo, p.hi) else {
+        return false;
+    };
+    guard_grid(range.lower, range.upper).into_iter().all(|t| {
+        crate::base::numeric::f64_to_ratio_exact(t).is_some_and(|t| {
+            let t = arena.num_ratio(t);
+            let at = subs::subs(arena, u, x, t);
+            real_reading(evalf::evalf_complex64(arena, at).ok()).is_some()
+        })
+    })
+}
+
 /// Is `F′ ≠ f` at a point of the piece `p` where a root or a logarithm in
-/// `f` is not real?  The integrator works for real integrands
-/// (`FtcVerdict` excuses a difference where `f` is complex): `ln|u|` for
-/// `∫ u′/u`, and `x^{3/2}` for `√(x³)`.  Up to 0.62 `∫₀² √(x² − 1) dx` was
+/// `f` is not real?  Up to 0.62 `∫₀² √(x² − 1) dx` was
 /// `1.0735…` without the imaginary part `π/4` of `[0, 1]`, and `∫₋₁⁰ √(x³) dx`
 /// was `−2i/5` for `2i/5`.
 ///

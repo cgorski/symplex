@@ -710,66 +710,76 @@ fn introduces_root_of(arena: &Arena, f: ExprId, big_f: ExprId) -> bool {
     }
 }
 
-/// Every `ln|u|` in `e` whose `u` depends on the variable and is not known
-/// to be real ([`log_argument_is_real`]) becomes `ln u`.  `|u|` of a
-/// non-real `u` is not the real-variable device the integrator means by it
-/// (`d/dx ln|u| = Re(u′/u) ≠ u′/u`), while `ln u` is an antiderivative of
-/// `u′/u` for real and complex `u` alike (analytic along the real line as
-/// long as `u` avoids the negative real axis, which a `u` with a non-zero
-/// imaginary part does; a real `u` only adds the constant `iπ` where it is
-/// negative).  So `ln|u|` is kept only where realness is established.
+/// Every `ln|u|` in `e` whose `u` depends on the variable and is not proved
+/// real for every real value of it
+/// ([`RealVariable`](crate::transforms::realness::RealVariable)) becomes
+/// `ln u`: the one place that chooses between the two.  `|u|` of a non-real
+/// `u` is not the real-variable device the integrator means by it (`d/dx
+/// ln|u| = Re(u′/u) ≠ u′/u`), while `ln u` is an antiderivative of `u′/u` for
+/// real and complex `u` alike (analytic along the real line as long as `u`
+/// does not cross the negative real axis; a real `u` only adds the constant
+/// `iπ` where it is negative).
+///
 /// Up to 0.28.0 only an explicit `i` counted: `∫ dx/(x − √(1/2 − √5/2))`
 /// came out as `ln|x − √(1/2 − √5/2)|`, whose derivative is the conjugate
-/// of the integrand.
+/// of the integrand.  Since 0.31 (decision D4) a constant with a symbol that
+/// is not declared real makes `u` not known to be real: `ln|a·x + 1|` stays
+/// only for a declared-real `a`.  Up to 0.63 the part of `u` that depends on
+/// the variable was taken for real: `∫ dx/√(x² − 9)` was `ln|x + √(x² − 9)|`,
+/// with the derivative 0 on `(−3, 3)`.
 fn analytic_log_of_complex_arguments(arena: &mut Arena, e: ExprId, var_sym: SymbolId) -> ExprId {
     let mut out = e;
-    let mut reals = crate::base::assumptions::AssumptionCache::new();
+    let mut line = None;
     for id in crate::base::walk::post_order_ids(arena, e) {
-        if let ExprNode::Ln(inner) = arena.node(id).clone()
-            && let ExprNode::Abs(u) = arena.node(inner).clone()
+        if let ExprNode::Ln(inner) = *arena.node(id)
+            && let ExprNode::Abs(u) = *arena.node(inner)
             && contains_var(arena, u, var_sym)
-            && !log_argument_is_real(arena, u, var_sym, &mut reals)
         {
-            let plain = arena.ln(u);
-            out = arena.subs_structural(out, id, plain);
+            let line = line.get_or_insert_with(|| {
+                let x = arena.intern(ExprNode::Symbol(var_sym));
+                crate::transforms::realness::RealVariable::on_the_line(arena, x)
+            });
+            if !line.is_real(arena, u) {
+                let plain = match log_of_real_powers(arena, u, line) {
+                    Some(e) => e,
+                    None => arena.ln(u),
+                };
+                out = arena.subs_structural(out, id, plain);
+            }
         }
     }
     out
 }
 
-/// Is the argument `u` of an `ln|u|` real, as far as its constants go?
-///
-/// The variable-dependent structure of `u` is read with the real-variable
-/// convention (`√(x − 5)` is real where the integrand is); what is decided
-/// here is each maximal variable-free subexpression, by
-/// [`constant_is_real`].  A constant that is not known to be real makes
-/// `u` not known to be real — in particular every constant with a symbol
-/// that has no declared assumptions (decision D4, 0.31: the variable is
-/// real, a parameter is what its assumptions say, and an unassumed one
-/// may be complex).  So `ln|a·x + 1|` stays only for a declared-real `a`;
-/// up to 0.30 an unassumed `a` counted as real and `∫ dx/(a·x + 1)` was
-/// `ln|a·x + 1|/a`, whose derivative `re(conj(u)·a)/|u|²` is not
-/// `1/(a·x + 1)` for a non-real `a` (SymPy, Mathematica and Maple all
-/// return `log(a·x + 1)/a`).
-fn log_argument_is_real(
+/// `ln|u| = Σ qⱼ·ln|gⱼ|` for `u = ∏ gⱼ^{qⱼ}` with real `gⱼ` and rational `qⱼ`:
+/// `ln|1/√x|` is `−½·ln|x|`, an antiderivative of `u′/u` for `x < 0` too, where
+/// `ln(1/√x)` steps by `iπ/2` at 0 (`∫ √x·acoth(√x) dx` is continuous there).
+fn log_of_real_powers(
     arena: &mut Arena,
     u: ExprId,
-    var_sym: SymbolId,
-    reals: &mut crate::base::assumptions::AssumptionCache,
-) -> bool {
-    let mut stack = vec![u];
-    let mut seen: FxHashSet<ExprId> = FxHashSet::default();
-    while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
-            continue;
-        }
-        if contains_var(arena, id, var_sym) {
-            arena.node(id).for_each_child(|c| stack.push(c));
-        } else if !constant_is_real(arena, id, reals) {
-            return false;
+    line: &mut crate::transforms::realness::RealVariable,
+) -> Option<ExprId> {
+    let mut stack = vec![(u, Q::one())];
+    let mut terms: SmallVec<[ExprId; 4]> = SmallVec::new();
+    while let Some((e, q)) = stack.pop() {
+        match arena.node(e).clone() {
+            ExprNode::Neg(a) => stack.push((a, q)),
+            ExprNode::Mul(factors) => stack.extend(factors.into_iter().map(|f| (f, q.clone()))),
+            ExprNode::Pow(b, n) if arena.as_num(n).is_some() => {
+                let n = arena.as_num(n)?.clone();
+                stack.push((b, q * n));
+            }
+            _ if line.is_real(arena, e) => {
+                let g = arena.abs(e);
+                let ln = arena.ln(g);
+                let q = arena.num_ratio(q);
+                terms.push(arena.mul(&[q, ln]));
+            }
+            _ => return None,
         }
     }
-    true
+    let sum = arena.add(&terms);
+    Some(crate::transforms::eval::eval(arena, sum))
 }
 
 /// Is the variable-free `c` known to be real under the declared
@@ -4197,7 +4207,7 @@ mod tests {
     fn ftc_check_complex_integrand() {
         // `c = √(1/2 − √5/2)` is imaginary: `f` is complex at every real
         // `x`, the principal `ln(x − c)` agrees with it, `ln|x − c|` does
-        // not (its derivative is `Re f`).
+        // not (its derivative is `Re f`; `Undecided` up to 0.63).
         let f = "1/(x - sqrt(1/2 - sqrt(5)/2))";
         assert_eq!(
             ftc_verdict(f, "ln(x - sqrt(1/2 - sqrt(5)/2))"),
@@ -4205,7 +4215,7 @@ mod tests {
         );
         assert_eq!(
             ftc_verdict(f, "ln(abs(x - sqrt(1/2 - sqrt(5)/2)))"),
-            FtcVerdict::Undecided
+            FtcVerdict::Wrong
         );
         // Real-variable convention: `ln|x|` differs from `1/x` nowhere
         // where it is real; `√x·x` against `(2/5)·x^{5/2}` agrees at
@@ -4355,12 +4365,17 @@ mod tests {
             ("1/(r*x + 1)", "ln(abs(r*x + 1))/r", FtcVerdict::Verified),
             ("1/(x - 2)", "ln(abs(x - 2))", FtcVerdict::Verified),
             ("a*tan(x)", "-a*ln(abs(cos(x)))", FtcVerdict::Verified),
-            // A part that depends on `x` alone keeps the real-variable
-            // convention whatever its coefficient.
+            // Up to 0.63 `ln|x + √(x² − 1)|` passed: the difference on (−1, 1),
+            // where the integrand is not real, was excused.
+            (
+                "a/sqrt(x^2 - 1)",
+                "a*ln(x + sqrt(x^2 - 1))",
+                FtcVerdict::Verified,
+            ),
             (
                 "a/sqrt(x^2 - 1)",
                 "a*ln(abs(x + sqrt(x^2 - 1)))",
-                FtcVerdict::Verified,
+                FtcVerdict::Wrong,
             ),
             ("a", "abs(a)*x", FtcVerdict::Wrong),
             ("exp(a*x)", "exp(a*x)/a", FtcVerdict::Verified),

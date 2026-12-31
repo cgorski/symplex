@@ -88,15 +88,13 @@ const FTC_DECISIVE_FACTOR: f64 = 16.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FtcVerdict {
     /// `F′ = f` at one sample point at least, where `F` evaluates too, and
-    /// `F′ ≠ f` at none, but for `ln|u|` in place of `ln u` where `f` is not
-    /// real ([`with_plain_logs`]).
+    /// `F′ ≠ f` at none.
     Verified,
-    /// `F′ ≠ f` at a sample point otherwise, or `F′ − f` is a non-zero
-    /// constant.
+    /// `F′ ≠ f` at a sample point, or `F′ − f` is a non-zero constant.
     Wrong,
     /// `f` evaluates at some sample point, but `F′` agrees with it at none:
-    /// `F′` does not evaluate there, it differs from `f` only by the `ln|u|`
-    /// of a complex `u`, or it agrees only where `F` itself does not evaluate.
+    /// `F′` does not evaluate there, or it agrees only where `F` itself does
+    /// not evaluate.
     Undecided,
     /// No numeric test is possible: `F` or `F′` has an unevaluated node, a
     /// parameter has declared assumptions, or `f` itself evaluates at no
@@ -121,11 +119,7 @@ pub(super) enum FtcVerdict {
 ///   generic point where `f` is defined is not the derivative of an
 ///   antiderivative of `f` there; nor is an `F` that is undefined wherever
 ///   its `F′` agrees with `f` (the vanishing denominator cancelled in
-///   `F′`) an antiderivative.  A difference that `ln|u|` explains where `f`
-///   is complex is excused but verifies nothing:
-///   `ln|x − c|` for `∫ dx/(x − c)` with an imaginary `c` differs from
-///   `f` at every point.  A retry at higher precision would
-///   add nothing: `evalf` already re-evaluates up to twice the working
+///   `F′`) an antiderivative.  A retry at higher precision would add nothing: `evalf` already re-evaluates up to twice the working
 ///   precision plus 256 bits before it refuses.
 /// - [`FtcVerdict::Untestable`] — accepted.  When `f` itself evaluates at no
 ///   sample point, `F` contains an unevaluated `Integral` (a partial
@@ -739,11 +733,11 @@ fn value_satisfies(
 /// [`ftc_point`]); otherwise `F′ − f` is evaluated as one expression (its
 /// exact cancellation to 0 is what `evalf`'s zero detection is built for).
 /// `|F′ − f| ≤ tol·max(1, |f|)` is an agreement, real or complex; a larger
-/// difference is
-/// [`FtcVerdict::Wrong`], unless `f` is complex there and the difference goes
-/// away with `ln u` for the `ln|u|` of `F` ([`with_plain_logs`]).  Up to 0.63
-/// every difference was excused where `f` is complex, and `x^{5/2}` passed for
-/// an antiderivative of `√(x³)`.
+/// difference is [`FtcVerdict::Wrong`], also where `f` is not real.  Up to 0.63
+/// every difference was excused there, for the `ln|u|` of a `u` that is not
+/// real (`ln|x + √(x² − 1)|` on `(−1, 1)`), and `x^{5/2}` passed for an
+/// antiderivative of `√(x³)`; now `ln|u|` is written for a real `u` only
+/// ([`analytic_log_of_complex_arguments`]).
 ///
 /// That first round binds every parameter to a real rational
 /// ([`ParameterValues::Real`]), where `ln|a·x + 1|/a` and `ln(a·x + 1)/a`
@@ -883,21 +877,18 @@ const FTC_COMPLEX_AGREEMENTS: usize = 3;
 /// sample points where the integrand is real for the real values of the
 /// first round.  `true` when `F′ ≠ f` at one of them.
 ///
-/// Why the comparison is sound although `f` is complex at every point now,
-/// where the first round excuses a difference (the real-variable
-/// convention): `x` is real and only the parameters moved off the real
+/// Why the comparison is sound although `f` is complex at every point now:
+/// `x` is real and only the parameters moved off the real
 /// axis.  At a point where the integrand is real for real parameters,
 /// `F′ = f` holds for the parameters on a real interval, and both sides
 /// are analytic in the parameters there, so the identity continues to
 /// complex parameter values near that interval — unless `F` is not
 /// analytic in them, which is exactly what a real-parameter form is:
 /// `d/dx ln|a·x + 1| = re(conj(u)·a)/|u|²` differs from `a/u` at every point
-/// where `u` is not real; so do `|a|` and `sign(a)`.  The allowance of the
-/// first round is kept where it belongs: a point where the integrand is
-/// complex for real parameters (`√(x − 5)` at `x = 1/3`) is not in
-/// `real_domain` and is not compared, so `ln|x + √(x² − 1)|`-type parts
-/// that depend on `x` alone keep their convention whatever their
-/// coefficients.  The complex values have positive real parts
+/// where `u` is not real; so do `|a|` and `sign(a)`.  A point where the
+/// integrand is complex for real parameters (`√(x − 5)` at `x = 1/3`) is not in
+/// `real_domain`: a cut may pass between the real and the complex values
+/// there.  The complex values have positive real parts
 /// ([`FTC_PARAMETER_IMAG`]): a principal form such as `√a` has its cut on
 /// the negative axis, and values next to the positive reals continue the
 /// identity from there without crossing it.  An undecidable point (`F′`
@@ -922,7 +913,7 @@ fn complex_round_differs(
     let mut agreements = 0;
     for &point in real_domain {
         match ftc_point(arena, f, d_big_f, residual, var, point) {
-            FtcPoint::Differs { .. } => {
+            FtcPoint::Differs => {
                 tracing::debug!(
                     point = %arena.display(point),
                     "integrate: F′ ≠ f at complex parameter values"
@@ -957,9 +948,6 @@ fn check_bound_antiderivative(
         return FtcVerdict::Untestable;
     }
     let residual = arena.sub(d_big_f, f);
-    // `(F̃′, F̃′ − f)` for `F` with `ln u` in place of its `ln|u|`, computed
-    // at the first point that asks for it.
-    let mut plain_logs: Option<Option<(ExprId, ExprId)>> = None;
     if !contains_var(arena, residual, var_sym)
         && let Some(r) = residual_abs(arena, residual)
     {
@@ -999,25 +987,7 @@ fn check_bound_antiderivative(
                     }
                 }
                 FtcPoint::DerivativeUnevaluable => integrand_evaluates = true,
-                FtcPoint::Differs { f_real: false } => {
-                    integrand_evaluates = true;
-                    let plain = *plain_logs
-                        .get_or_insert_with(|| with_plain_logs(arena, f, big_f, var, var_sym));
-                    let excused = plain.is_some_and(|(d, r)| {
-                        !matches!(
-                            ftc_point(arena, f, d, r, var, point),
-                            FtcPoint::Differs { .. }
-                        )
-                    });
-                    if !excused {
-                        tracing::debug!(
-                            point = %arena.display(point),
-                            "integrate: F′ ≠ f where the integrand is not real"
-                        );
-                        return FtcVerdict::Wrong;
-                    }
-                }
-                FtcPoint::Differs { f_real: true } => {
+                FtcPoint::Differs => {
                     tracing::debug!(
                         point = %arena.display(point),
                         "integrate: candidate antiderivative fails the numeric FTC check"
@@ -1037,46 +1007,6 @@ fn check_bound_antiderivative(
     }
 }
 
-/// `(F̃′, F̃′ − f)` for `F̃` = `big_f` with `ln u` in place of every `ln|u|` of
-/// the variable that `f` does not contain itself; `None` when there is none.
-///
-/// `ln|u|` is what the integrator writes for `∫ u′/u` of a real `u`, and
-/// where `u` is not real, `(ln|u|)′ = Re(u′/u)` is not `u′/u = (ln u)′`.
-/// That is the one difference the check excuses where `f` is not real
-/// (`ln|x + √(x² − 1)|` for `∫ dx/√(x² − 1)` on `(−1, 1)`): `F̃′ = f` there.
-/// A power with a wrong phase (`x^{3/2}` for `√(x³)`) differs in `F̃` too.
-fn with_plain_logs(
-    arena: &mut Arena,
-    f: ExprId,
-    big_f: ExprId,
-    var: ExprId,
-    var_sym: SymbolId,
-) -> Option<(ExprId, ExprId)> {
-    let own: FxHashSet<ExprId> = crate::base::walk::post_order_ids(arena, f)
-        .into_iter()
-        .collect();
-    let mut out = big_f;
-    for id in crate::base::walk::post_order_ids(arena, big_f) {
-        if let ExprNode::Ln(inner) = *arena.node(id)
-            && let ExprNode::Abs(u) = *arena.node(inner)
-            && contains_var(arena, u, var_sym)
-            && !own.contains(&id)
-        {
-            let plain = arena.ln(u);
-            out = arena.subs_structural(out, id, plain);
-        }
-    }
-    if out == big_f {
-        return None;
-    }
-    let d = crate::transforms::diff::diff(arena, out, var);
-    if crate::base::walk::has_unevaluated(arena, d) {
-        return None;
-    }
-    let residual = arena.sub(d, f);
-    Some((d, residual))
-}
-
 /// The comparison of `F′` with `f` at one sample point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FtcPoint {
@@ -1086,8 +1016,8 @@ enum FtcPoint {
     DerivativeUnevaluable,
     /// `|F′ − f| ≤ tol·max(1, |f|)`, with `f` real or complex here.
     Agrees { f_real: bool },
-    /// `|F′ − f| > tol·max(1, |f|)`, with `f` real or complex here.
-    Differs { f_real: bool },
+    /// `|F′ − f| > tol·max(1, |f|)`.
+    Differs,
 }
 
 fn ftc_point(
@@ -1105,12 +1035,8 @@ fn ftc_point(
     let Some(f_abs) = crate::transforms::evalf::abs_to_f64(&f_val).filter(|v| v.is_finite()) else {
         return FtcPoint::IntegrandUnevaluable;
     };
-    // A difference where `f` is not real may be the `ln|u|` of a complex `u`
-    // ([`with_plain_logs`]); a real point is admitted to the complex round.
-    // Reading an imaginary part negligible next to the real part (below the
-    // 30 digits: `e⁻⁸⁰·i` next to 1) as real is the stricter reading, right
-    // either way: such a point excuses nothing, and a candidate whose `F′`
-    // agrees with `f` to the tolerance there still agrees.
+    // A real point is admitted to the complex round.  (An imaginary part
+    // negligible next to the real part, `e⁻⁸⁰·i` next to 1, counts as real.)
     let f_real = crate::transforms::evalf::is_real_to_digits(&f_val, FTC_CHECK_DIGITS);
     let tol = FTC_CHECK_REL_TOL * f_abs.max(1.0);
 
@@ -1136,7 +1062,7 @@ fn ftc_point(
             return FtcPoint::Agrees { f_real };
         }
         if gap >= tol * FTC_DECISIVE_FACTOR {
-            return FtcPoint::Differs { f_real };
+            return FtcPoint::Differs;
         }
     }
 
@@ -1156,7 +1082,7 @@ fn ftc_point(
     if gap <= tol {
         FtcPoint::Agrees { f_real }
     } else {
-        FtcPoint::Differs { f_real }
+        FtcPoint::Differs
     }
 }
 

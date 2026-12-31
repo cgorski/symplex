@@ -314,6 +314,63 @@ fn power_rule_with_compound_coefficients() {
     }
 }
 
+/// `∫ dx/√(x² − 9)` was `ln|x + √(x² − 9)|`, whose derivative at x = 1/2 is 0 for
+/// an integrand of −0.338i; `∫ dx/(x·ln x)` was `ln|ln x|` (at −1/2: −0.133 for
+/// −0.133 − 0.602i).  `ln|u|` is left where `u` is real for every real `x` under
+/// the declarations.  Oracle: `F′ = f` at points of both signs (mpmath 1.3:
+/// `1/sqrt(mpf(1)/4 - 9) = -0.338061701891407j`).
+#[test]
+fn the_logarithm_of_a_modulus_only_for_a_real_argument() {
+    let ctx = Context::new();
+    for (src, form) in [
+        ("1/sqrt(x^2-9)", "ln(x + sqrt(x^2 - 9))"),
+        ("1/(x*ln(x))", "ln(ln(x))"),
+        ("1/x", "ln(abs(x))"),
+        ("1/(x-2)", "ln(abs(x - 2))"),
+        ("tan(x)", "-ln(abs(cos(x)))"),
+        ("1/(x^2-1)", "-1/2*ln(abs(x + 1)) + 1/2*ln(abs(x - 1))"),
+    ] {
+        assert_eq!(integrated(&ctx, src).to_string(), form);
+    }
+    integrated(&ctx, "sqrt(x^2-49)");
+    // `ln|1/√x|` is `−½·ln|x|`; `ln(1/√x)` would step by iπ/3 at 0.
+    let big_f = integrated(&ctx, "sqrt(x)*acoth(sqrt(x))");
+    let (left, right) = (
+        at(&ctx, &big_f, (-1, 1_000_000_000_000)),
+        at(&ctx, &big_f, (1, 1_000_000_000_000)),
+    );
+    assert!((left - right).norm() < 1e-4, "{left}, {right}");
+}
+
+/// Where the integrand is real, a definite integral keeps its value and has no
+/// imaginary part; where it is not (`[0, 1]`), it was refused.  Oracle: mpmath
+/// 1.3, `quad(lambda x: 1/sqrt(x*x-9), [4, 5]) = 0.303246827444204`, `acosh(2)`.
+#[test]
+fn definite_integrals_with_a_logarithm_of_a_root() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    for (src, lo, hi, re, im) in [
+        ("1/sqrt(x^2-9)", "4", "5", 0.303_246_827_444_204_2, 0.0),
+        ("1/sqrt(x^2-9)", "-5", "-4", 0.303_246_827_444_204_2, 0.0),
+        ("1/sqrt(x^2-1)", "1", "2", 1.316_957_896_924_816_6, 0.0),
+        ("1/(x*ln(x))", "1/4", "1/2", -core::f64::consts::LN_2, 0.0),
+        ("1/sqrt(x^2-9)", "0", "1", 0.0, -0.339_836_909_454_121_9),
+    ] {
+        let (lo, hi) = (ctx.parse(lo).unwrap(), ctx.parse(hi).unwrap());
+        let v = ctx
+            .parse(src)
+            .unwrap()
+            .try_integrate_definite(&x, &lo, &hi)
+            .unwrap_or_else(|e| panic!("{src} over [{lo}, {hi}]: {e}"));
+        let z = v.eval_complex64().unwrap();
+        assert!(
+            close(z, Complex64::new(re, im)),
+            "{src} over [{lo}, {hi}]: {v} = {z}"
+        );
+        assert!(im != 0.0 || z.im == 0.0, "{src} over [{lo}, {hi}]: {v}");
+    }
+}
+
 /// Unchanged: a positive variable, and what an ordinary user writes.
 #[test]
 fn ordinary_answers_keep_their_form() {
@@ -324,7 +381,7 @@ fn ordinary_answers_keep_their_form() {
         ("1/x", "ln(abs(x))"),
         ("sqrt(x^2)", "1/2*x^2*sign(x)"),
         ("sqrt(x^4)", "1/3*x^3"),
-        ("1/sqrt(x^2-1)", "ln(abs(x + sqrt(x^2 - 1)))"),
+        ("1/sqrt(x^2+9)", "asinh(1/3*x)"),
         ("x*sqrt(x)", "2/5*x^(5/2)"),
     ] {
         assert_eq!(ctx.parse(src).unwrap().integrate(&x).to_string(), form);

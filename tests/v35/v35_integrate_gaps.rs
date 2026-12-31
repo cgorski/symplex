@@ -133,7 +133,7 @@ fn logarithmic_integral_of_linear_arguments() {
 /// SymPy: `log(log(v) - 1)`.
 #[test]
 fn a_common_factor_of_a_sum_is_taken_out() {
-    antiderivative("1/(x*ln(x) - x)", "ln(abs(ln(x) - 1))");
+    antiderivative("1/(x*ln(x) - x)", "ln(ln(x) - 1)");
     antiderivative("ln(x)/(x*ln(x)^2 + 2*x)", "1/2*ln(1/2*ln(x)^2 + 1)");
 }
 

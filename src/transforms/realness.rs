@@ -3,10 +3,12 @@
 //! the numerical half needs `evalf`.
 
 use crate::base::arena::Arena;
-use crate::base::assumptions::{AssumptionCache, Props};
+use crate::base::assumptions::{Assumption, AssumptionCache, Assumptions, Props};
 use crate::base::node::{ExprId, ExprNode};
+use crate::base::numeric::Q;
 use crate::base::truth::Truth;
 use crate::base::walk;
+use num_traits::{One, Zero};
 
 /// How [`constant_realness_with`] reads a symbol without declared
 /// assumptions.
@@ -92,7 +94,6 @@ fn constant_realness_with(
     reals: &mut AssumptionCache,
     unassumed: Unassumed,
 ) -> Option<bool> {
-    use crate::base::assumptions::Assumptions;
     match arena.node(c) {
         ExprNode::Num(_)
         | ExprNode::Pi
@@ -210,4 +211,363 @@ pub(crate) fn symbol_declared_real(arena: &Arena, s: crate::base::node::SymbolId
     let mut declared = arena.symbol_assumptions(s);
     declared.normalize_declared();
     Truth::from(declared.query(Props::REAL)).is_true()
+}
+
+/// Largest degree of a radicand whose sign [`RealVariable`] decides.
+const RADICAND_MAX_DEGREE: usize = 24;
+
+/// Terms of a sum that [`RealVariable`] puts over a common denominator.
+const QUOTIENT_MAX_TERMS: usize = 6;
+
+/// A variable that runs through the real line, or through an interval of it,
+/// and what can be proved about functions of it ([`Self::is_real`]).
+///
+/// This is the rule by which the integrator chooses between `ln|u|` and
+/// `ln u`: `ln|u|` only for a `u` that is real at every real value of the
+/// variable, under the declared assumptions of all symbols.  Up to 0.63 only
+/// the constants in `u` were looked at, and `∫ dx/√(x² − 9)` was `ln|x + √(x² −
+/// 9)|`, whose derivative on `(−3, 3)` is 0 for an integrand of `−i/√(9 − x²)`.
+pub(crate) struct RealVariable {
+    x: ExprId,
+    /// The ends of the interval; `None` for the whole line.
+    ends: Option<(ExprId, ExprId)>,
+    reals: AssumptionCache,
+}
+
+/// What [`RealVariable::is_real`] has to show about a part of its argument.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Need {
+    Real,
+    NonNegative,
+}
+
+impl RealVariable {
+    /// The symbol `x` on the whole real line, or on the part of it where its
+    /// declaration (`positive`) puts it.
+    pub(crate) fn on_the_line(arena: &Arena, x: ExprId) -> Self {
+        let mut reals = AssumptionCache::new();
+        if let ExprNode::Symbol(s) = *arena.node(x) {
+            let mut declared = arena.symbol_assumptions(s);
+            declared.known_true |= Props::REAL;
+            declared.normalize_declared();
+            if !declared.is_contradictory() {
+                reals.set_symbol_assumptions(x, declared);
+            }
+        }
+        RealVariable {
+            x,
+            ends: None,
+            reals,
+        }
+    }
+
+    /// The symbol `x` on `[lo, hi]` (an end may be infinite).
+    pub(crate) fn between(arena: &Arena, x: ExprId, lo: ExprId, hi: ExprId) -> Self {
+        RealVariable {
+            ends: Some((lo, hi)),
+            ..Self::on_the_line(arena, x)
+        }
+    }
+
+    /// Is `e` proved real at every value of the variable where it is defined?
+    /// Sums, products, integer powers and the functions that are real on the
+    /// reals (`exp`, `sin`, `tan`, `atan`, `|·|`, …) of real parts; a root or
+    /// a logarithm of a part proved non-negative; constants by
+    /// [`constant_realness_as_declared`].  `false` is no proof of the contrary.
+    pub(crate) fn is_real(&mut self, arena: &mut Arena, e: ExprId) -> bool {
+        self.shows(arena, e, Need::Real)
+    }
+
+    /// Is `e` proved real and not negative, in the same sense?
+    pub(crate) fn is_nonnegative(&mut self, arena: &mut Arena, e: ExprId) -> bool {
+        self.shows(arena, e, Need::NonNegative)
+    }
+
+    fn shows(&mut self, arena: &mut Arena, e: ExprId, need: Need) -> bool {
+        let mut stack = vec![(e, need)];
+        let mut seen = rustc_hash::FxHashSet::default();
+        while let Some((id, need)) = stack.pop() {
+            if !seen.insert((id, need)) {
+                continue;
+            }
+            if !walk::contains(arena, id, self.x) {
+                let known = match need {
+                    Need::Real => Truth::from(constant_realness_as_declared(
+                        arena,
+                        id,
+                        30,
+                        &mut self.reals,
+                    ))
+                    .is_true(),
+                    Need::NonNegative => self.constant_nonnegative(arena, id),
+                };
+                if !known {
+                    return false;
+                }
+                continue;
+            }
+            let fact = match need {
+                Need::Real => Props::REAL,
+                Need::NonNegative => Props::NONNEGATIVE,
+            };
+            if Truth::from(self.reals.query(arena, id, fact)).is_true() {
+                continue;
+            }
+            if need == Need::NonNegative
+                && (self.polynomial_nonnegative(arena, id) || self.quotient_nonnegative(arena, id))
+            {
+                continue;
+            }
+            match (arena.node(id).clone(), need) {
+                (ExprNode::Abs(_), _) => {}
+                (ExprNode::Re(_) | ExprNode::Im(_) | ExprNode::Arg(_), Need::Real) => {}
+                (ExprNode::Add(children) | ExprNode::Mul(children), _) => {
+                    stack.extend(children.into_iter().map(|c| (c, need)));
+                }
+                (ExprNode::Min(children) | ExprNode::Max(children), Need::Real) => {
+                    stack.extend(children.into_iter().map(|c| (c, need)));
+                }
+                (ExprNode::Pow(b, n), _) => match arena.as_num(n) {
+                    Some(q) if q.is_integer() => {
+                        let even = (q.to_integer() % 2i32).is_zero();
+                        stack.push((b, if even { Need::Real } else { need }));
+                    }
+                    Some(_) => stack.push((b, Need::NonNegative)),
+                    None => stack.extend([(b, Need::NonNegative), (n, Need::Real)]),
+                },
+                (ExprNode::Exp(a) | ExprNode::Cosh(a), _) => stack.push((a, Need::Real)),
+                (
+                    ExprNode::Neg(a)
+                    | ExprNode::Sin(a)
+                    | ExprNode::Cos(a)
+                    | ExprNode::Tan(a)
+                    | ExprNode::Sinh(a)
+                    | ExprNode::Tanh(a)
+                    | ExprNode::Atan(a)
+                    | ExprNode::Asinh(a)
+                    | ExprNode::Erf(a)
+                    | ExprNode::Erfc(a)
+                    | ExprNode::Gamma(a)
+                    | ExprNode::Si(a)
+                    | ExprNode::Sign(a)
+                    | ExprNode::Heaviside(a)
+                    | ExprNode::Floor(a)
+                    | ExprNode::Ceiling(a),
+                    Need::Real,
+                ) => stack.push((a, Need::Real)),
+                (ExprNode::Ln(a), Need::Real) => stack.push((a, Need::NonNegative)),
+                (ExprNode::Ln(a), Need::NonNegative) => {
+                    // `ln a ≥ 0` for `a ≥ 1`.
+                    let one = arena.one();
+                    stack.push((arena.sub(a, one), Need::NonNegative));
+                }
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// (Also a polynomial in a declared symbol.)
+    fn constant_nonnegative(&mut self, arena: &mut Arena, c: ExprId) -> bool {
+        Truth::from(self.reals.query(arena, c, Props::NONNEGATIVE)).is_true()
+            || (walk::free_symbols(arena, c).is_empty()
+                && crate::poly::algebraic::sign_checked(arena, c).is_some_and(|s| s >= 0))
+    }
+
+    /// Is `q`, a polynomial in the variable, non-negative wherever the variable
+    /// runs?  An interval becomes `t ≥ 0` (`x = lo + t`, `x = hi − t`, or `x =
+    /// (lo + hi·t)/(1 + t)` times the power of `1 + t` that clears it).  Then the
+    /// assumption system decides for rational coefficients (Sturm); otherwise
+    /// coefficients in `t` that are all non-negative do (`x² − a²` on `[a, 2a]` is
+    /// `2a²·t + 3a²·t²`), and on the whole line the discriminant of a quadratic.
+    fn polynomial_nonnegative(&mut self, arena: &mut Arena, q: ExprId) -> bool {
+        let Some(coeffs) = self.coefficients(arena, q, self.x) else {
+            return false;
+        };
+        let finite = |arena: &Arena, e: ExprId| {
+            (!matches!(arena.node(e), ExprNode::Infinity | ExprNode::NegInfinity)).then_some(e)
+        };
+        let (lo, hi) = match self.ends {
+            None => (None, None),
+            Some((lo, hi)) => (finite(arena, lo), finite(arena, hi)),
+        };
+        let line = lo.is_none() && hi.is_none();
+        let declared = Assumptions::default().with(if line {
+            Assumption::Real
+        } else {
+            Assumption::NonNegative
+        });
+        let mut avoid = vec![q];
+        avoid.extend(lo.into_iter().chain(hi));
+        let t = arena.fresh_internal_symbol("__rv", declared, &avoid);
+        let one = arena.one();
+        let (u, w) = match (lo, hi) {
+            (None, None) => (t, one),
+            (Some(lo), None) => (arena.add(&[lo, t]), one),
+            (None, Some(hi)) => (arena.sub(hi, t), one),
+            (Some(lo), Some(hi)) => {
+                let far = arena.mul(&[hi, t]);
+                (arena.add(&[lo, far]), arena.add(&[one, t]))
+            }
+        };
+        let mut terms = Vec::with_capacity(coeffs.len());
+        for (k, &c) in coeffs.iter().enumerate() {
+            let (i, j) = (
+                arena.int(k as i64),
+                arena.int((coeffs.len() - 1 - k) as i64),
+            );
+            let (ui, wj) = (arena.pow(u, i), arena.pow(w, j));
+            terms.push(arena.mul(&[c, ui, wj]));
+        }
+        let moved = arena.add(&terms);
+        let moved = crate::transforms::expand::expand(arena, moved);
+        let moved = crate::transforms::eval::eval(arena, moved);
+        if self.constant_nonnegative(arena, moved) {
+            return true;
+        }
+        let Some(coeffs) = self.coefficients(arena, moved, t) else {
+            return false;
+        };
+        if !line {
+            return coeffs
+                .into_iter()
+                .all(|c| self.constant_nonnegative(arena, c));
+        }
+        let [c, b, a] = coeffs[..] else {
+            return false;
+        };
+        // 4ac − b² ≥ 0, a ≥ 0, c ≥ 0.
+        let (four, two) = (arena.int(4), arena.int(2));
+        let ac = arena.mul(&[four, a, c]);
+        let b2 = arena.pow(b, two);
+        let d = arena.sub(ac, b2);
+        let d = crate::transforms::eval::eval(arena, d);
+        [a, c, d]
+            .into_iter()
+            .all(|v| self.constant_nonnegative(arena, v))
+    }
+
+    /// Is `q = n/d` with polynomials `n`, `d` non-negative where it is defined:
+    /// both of one sign (`4/x² − 1` is `(4 − x²)/x²`)?
+    fn quotient_nonnegative(&mut self, arena: &mut Arena, q: ExprId) -> bool {
+        let terms = match arena.node(q) {
+            ExprNode::Add(children) if children.len() <= QUOTIENT_MAX_TERMS => children.to_vec(),
+            ExprNode::Mul(_) => vec![q],
+            _ => return false,
+        };
+        let (mut n, mut d) = (arena.zero(), arena.one());
+        for t in terms {
+            let (tn, td) = crate::poly::polybridge::as_numer_denom(arena, t);
+            let (left, right) = (arena.mul(&[n, td]), arena.mul(&[tn, d]));
+            n = arena.add(&[left, right]);
+            d = arena.mul(&[d, td]);
+        }
+        if !walk::contains(arena, d, self.x) {
+            return false;
+        }
+        [false, true].into_iter().any(|minus| {
+            [n, d].into_iter().all(|e| {
+                let e = if minus { arena.neg(e) } else { e };
+                self.polynomial_nonnegative(arena, e)
+            })
+        })
+    }
+
+    fn coefficients(&self, arena: &mut Arena, q: ExprId, x: ExprId) -> Option<Vec<ExprId>> {
+        // A polynomial as written: nothing is expanded for the others.
+        let polynomial = walk::post_order_ids(arena, q).into_iter().all(|id| {
+            !walk::contains(arena, id, x)
+                || match arena.node(id) {
+                    ExprNode::Symbol(_)
+                    | ExprNode::Add(_)
+                    | ExprNode::Mul(_)
+                    | ExprNode::Neg(_) => true,
+                    ExprNode::Pow(b, n) => {
+                        walk::contains(arena, *b, x)
+                            && arena.as_num(*n).is_some_and(|n| {
+                                n.is_integer()
+                                    && *n >= Q::one()
+                                    && *n <= Q::from_integer(RADICAND_MAX_DEGREE.into())
+                            })
+                    }
+                    _ => false,
+                }
+        });
+        if !polynomial {
+            return None;
+        }
+        crate::transforms::solve::symbolic_poly_coeffs(arena, q, x)
+            .filter(|c| !c.is_empty() && c.len() <= RADICAND_MAX_DEGREE + 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which arguments of a logarithm are real for every real `x` (`None`), or
+    /// for every `x` of an interval.  Oracle: the domains of the roots and
+    /// logarithms, by hand.
+    #[test]
+    fn real_for_every_value_of_the_variable() {
+        let ctx = crate::api::context::Context::new();
+        ctx.symbol_with("a", &[Assumption::Positive]).unwrap();
+        ctx.symbol_with("r", &[Assumption::Real]).unwrap();
+        ctx.symbol_with("p", &[Assumption::Positive]).unwrap();
+        let line = None;
+        let cases = [
+            ("x - 2", "x", line, true),
+            ("(x^2 + 1)/(x - r)", "x", line, true),
+            ("tan(x/2) + 1/cos(x)", "x", line, true),
+            ("x + c", "x", line, false),
+            ("x + sqrt(x^2 + 9)", "x", line, true),
+            ("x + sqrt(x^2 - 9)", "x", line, false),
+            ("x + sqrt(x^2 + x + 1)", "x", line, true),
+            ("x + sqrt(x^2 - sqrt(2)*x + 1)", "x", line, true),
+            ("x + sqrt(x^2 + r*x + r^2)", "x", line, true),
+            ("x + sqrt(x^2 - r^2)", "x", line, false),
+            ("sqrt(x) + 1", "x", line, false),
+            ("ln(x)", "x", line, false),
+            ("ln(abs(x))", "x", line, true),
+            ("sqrt(exp(x) + 1) - 1", "x", line, true),
+            ("asin(x)", "x", line, false),
+            // `p` is declared positive.
+            ("sqrt(p) - 1", "p", line, true),
+            ("ln(p)", "p", line, true),
+            ("p - sqrt(p - 1)", "p", line, false),
+            ("x + sqrt(x^2 - 9)", "x", Some(("4", "5")), true),
+            ("x + sqrt(x^2 - 9)", "x", Some(("-oo", "-3")), true),
+            ("x + sqrt(x^2 - 9)", "x", Some(("2", "5")), false),
+            ("x + sqrt(x^2 - 3)", "x", Some(("sqrt(3)", "6")), true),
+            ("x + sqrt(x^2 - a^2)", "x", Some(("a", "2*a")), true),
+            ("x + sqrt(x^2 - a^2)", "x", Some(("-2*a", "-a")), true),
+            ("x + sqrt(x^2 - a^2)", "x", Some(("0", "2*a")), false),
+            ("1/x + sqrt(a^2 - x^2)", "x", Some(("0", "a")), true),
+            ("2/x + sqrt(4/x^2 - 1)", "x", Some(("-2", "-1")), true),
+            (
+                "2/x + sqrt(2/x^2 - 1)",
+                "x",
+                Some(("-sqrt(2)", "-1/2")),
+                true,
+            ),
+            ("2/x + sqrt(4/x^2 - 1)", "x", Some(("-3", "-1")), false),
+            ("sqrt((x + 1)/(x - 1))", "x", Some(("-5", "-2")), true),
+            ("sqrt((x + 1)/(x - 1))", "x", Some(("-5", "2")), false),
+            ("ln(ln(x))", "x", Some(("1", "2")), true),
+            ("ln(ln(x))", "x", Some(("1/2", "2")), false),
+        ];
+        for (src, x, range, expected) in cases {
+            let e = ctx.parse(src).unwrap().id();
+            let x = ctx.symbol(x).id();
+            let ends = range.map(|(lo, hi)| [lo, hi].map(|t| ctx.parse(t).unwrap().id()));
+            let got = ctx.with_arena_mut(|a| {
+                let mut v = match ends {
+                    None => RealVariable::on_the_line(a, x),
+                    Some([lo, hi]) => RealVariable::between(a, x, lo, hi),
+                };
+                v.is_real(a, e)
+            });
+            assert_eq!(got, expected, "{src} on {range:?}");
+        }
+    }
 }
