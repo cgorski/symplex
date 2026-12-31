@@ -282,7 +282,7 @@ macro_rules! units {
                 $(#[$more])*
                 $(#[doc = concat!("\n\n**Measured**, not a definition: ", $value, " (CODATA 2022).")])?
                 pub const $Name: Unit<units!(@kind $K $(:: $Dim)?)> =
-                    Unit::scaled($sym, $num, $den, 0 $(+ $ten)?, 0 $(+ $pi)?)
+                    Unit::with_factor($sym, $num, $den, 0 $(+ $ten)?, 0 $(+ $pi)?)
                         $(.with_zero_at($zero, $zero_den))?
                         $(.measured_as($value))?;
             )*
@@ -436,6 +436,11 @@ units! {
     CELSIUS Temperature "°C" 1/1 + 27315/100;
     FAHRENHEIT Temperature "°F" 5/9 + 45967/180;
     KELVIN Temperature "K" 1/1;
+    ///
+    /// A place on the scale that begins at absolute zero and has the degrees
+    /// of Fahrenheit: 0 °F are 459.67 °R.  A difference is measured in
+    /// [`FAHRENHEIT_DEGREES`].
+    RANKINE Temperature "°R" 5/9;
     KELVINS TemperatureDifference "K" 1/1;
     CELSIUS_DEGREES TemperatureDifference "°C" 1/1;
     FAHRENHEIT_DEGREES TemperatureDifference "°F" 5/9;
@@ -450,14 +455,18 @@ units! {
     OHM Resistance "Ω" 1/1;
     KILOOHM Resistance "kΩ" 1/1 e 3;
     MEGOHM Resistance "MΩ" 1/1 e 6;
+    MILLIOHM Resistance "mΩ" 1/1 e -3;
     COULOMB Charge "C" 1/1;
     AMPERE_HOUR Charge "Ah" 3600/1;
+    MILLIAMPERE_HOUR Charge "mAh" 36/1 e -1;
     ELEMENTARY_CHARGE Charge "e" 1602176634/1 e -28;
     FARAD Capacitance "F" 1/1;
     MICROFARAD Capacitance "µF" 1/1 e -6;
+    NANOFARAD Capacitance "nF" 1/1 e -9;
     PICOFARAD Capacitance "pF" 1/1 e -12;
     HENRY Inductance "H" 1/1;
     MILLIHENRY Inductance "mH" 1/1 e -3;
+    MICROHENRY Inductance "µH" 1/1 e -6;
     WEBER MagneticFlux "Wb" 1/1;
     TESLA MagneticFluxDensity "T" 1/1;
     GAUSS MagneticFluxDensity "Gs" 1/1 e -4;
@@ -472,6 +481,9 @@ units! {
     KILOHERTZ Frequency "kHz" 1/1 e 3;
     MEGAHERTZ Frequency "MHz" 1/1 e 6;
     GIGAHERTZ Frequency "GHz" 1/1 e 9;
+    ///
+    /// Beats per minute, of a heart or in music.
+    BPM Frequency "bpm" 1/60;
     RPM AngularVelocity "rpm" 1/30 pi 1;
     BECQUEREL Activity "Bq" 1/1;
     CURIE Activity "Ci" 37/1 e 9;
@@ -482,7 +494,10 @@ units! {
     LITER Volume "L" 1/1 e -3;
     MILLILITER Volume "mL" 1/1 e -6;
     US_GALLON Volume "gal_US" 473176473/125 e -9;
+    US_QUART Volume "qt_US" 473176473/5 e -11;
+    US_PINT Volume "pt_US" 473176473/1 e -12;
     US_FLUID_OUNCE Volume "floz_US" 473176473/16 e -12;
+    US_TABLESPOON Volume "tbsp_US" 473176473/32 e -12;
     IMPERIAL_GALLON Volume "gal_imp" 454609/1 e -8;
     // Amount, light, radiation
     MOLE Amount "mol" 1/1;

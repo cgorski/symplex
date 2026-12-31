@@ -67,7 +67,10 @@ fn incomplete_gamma_at_zero_refuses_nonpositive_s() {
     assert_eq!(zero.lowergamma(&k).eval(), zero.lowergamma(&k));
     let kp = ctx.symbol_with("kp", &[Assumption::Positive]).unwrap();
     assert_eq!(zero.lowergamma(&kp).eval(), zero);
-    assert_eq!(zero.uppergamma(&k).eval(), k.gamma());
+    // Up to 0.64 `Γ(k, 0) = Γ(k)` still folded for a plain `k` (this line pinned
+    // it), though the integral diverges for `re k ≤ 0` (0.65, B-C01-13).
+    assert_eq!(zero.uppergamma(&k).eval(), zero.uppergamma(&k));
+    assert_eq!(zero.uppergamma(&kp).eval(), kp.gamma());
     // Γ(s, ∞) = 0 and γ(s, ∞) = Γ(s) are untouched (SymPy: lowergamma(-1/2, oo) = -2*sqrt(pi)).
     // Since 0.53 `γ(s, ∞) = Γ(s)` folds when built and `eval` then reaches
     // `Γ(−1/2) = −2√π` (this line pinned the unevaluated `Gamma(-1/2)`).
@@ -369,11 +372,12 @@ fn polylog_at_minus_one_for_s_at_most_one() {
         30,
         "-0.38010481260968401677754215655",
     );
-    // z = +1 folds to ζ(s) symbolically (SymPy: polylog(1/2, 1) = zeta(1/2));
-    // the numeric path still refuses s ≤ 1 there (covered by the evalf unit tests).
+    // z = +1: Σ k^(−1/2) diverges (partial sums 61.8, 198.5, 631.0 at 10^3, 10^4,
+    // 10^5).  Up to 0.64 this was ζ(1/2) = −1.46, as SymPy has it by continuation,
+    // and this line pinned it; the numeric path refused s ≤ 1 there all along.
     assert_eq!(
         ctx.int(1).polylog(&ctx.rational(1, 2)).eval(),
-        ctx.rational(1, 2).zeta()
+        ctx.complex_infinity()
     );
 }
 

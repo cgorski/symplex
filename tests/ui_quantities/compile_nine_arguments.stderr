@@ -1,0 +1,27 @@
+error[E0277]: `(&Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>)` is no exact quantity and no tuple of them
+ --> tests/ui_quantities/compile_nine_arguments.rs:9:23
+  |
+9 |     let _ = a.compile((&a, &a, &a, &a, &a, &a, &a, &a, &a))?;
+  |               ------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `&m` for one, `(&m, &a)` for several
+  |               |
+  |               required by a bound introduced by this call
+  |
+  = help: the trait `Quantities` is not implemented for `(&Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>, &Quantity<symplex::quantities::kind::Length>)`
+  = note: a tuple has one to eight references; a `Mass<f64>` is a number, no symbol and no formula
+  = help: the following other types implement trait `Quantities`:
+            (A, B)
+            (A, B, C)
+            (A, B, C, D)
+            (A, B, C, D, E)
+            (A, B, C, D, E, F)
+            (A, B, C, D, E, F, G)
+            (A, B, C, D, E, F, G, H)
+            (A,)
+note: required by a bound in `symplex::quantities::compiled::<impl Quantity<K>>::compile`
+ --> src/quantities/compiled.rs
+  |
+  |     pub fn compile<In>(
+  |            ------- required by a bound in this associated function
+  |         &self,
+  |         args: impl Quantities<Fast = In>,
+  |                    ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `symplex::quantities::compiled::<impl Quantity<K>>::compile`

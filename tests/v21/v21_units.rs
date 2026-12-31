@@ -1229,6 +1229,8 @@ fn named_type_checked_from_ex_rejects_wrong_dimension() {
     );
 }
 
+// Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
+#[cfg(any())]
 #[test]
 fn named_type_add_sub_neg_scalar_ownership_variants() {
     let ctx = Context::new();

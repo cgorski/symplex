@@ -302,38 +302,6 @@ fn advice(label: &Label, target: &Label) -> &'static str {
 // Dimensions as values
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// `a + sign·b` in every power; `None` beyond ±63.
-fn combine(a: DimValue, b: DimValue, sign: i8) -> Option<DimValue> {
-    let mut out = a;
-    for (x, y) in out.0.iter_mut().zip(b.0) {
-        *x = y
-            .checked_mul(sign)
-            .and_then(|y| x.checked_add(y))
-            .filter(|&h| h > i8::MIN)?;
-    }
-    Some(out)
-}
-
-fn power(a: DimValue, n: i8) -> Option<DimValue> {
-    let mut out = a;
-    for x in &mut out.0 {
-        *x = x.checked_mul(n).filter(|&h| h > i8::MIN)?;
-    }
-    Some(out)
-}
-
-/// `None` if a power counts in half steps already.
-fn half(a: DimValue) -> Option<DimValue> {
-    let mut out = a;
-    for x in &mut out.0 {
-        if *x % 2 != 0 {
-            return None;
-        }
-        *x /= 2;
-    }
-    Some(out)
-}
-
 const TOO_LARGE: &str = "the factor of the result is out of the range of `f64`";
 const TOO_HIGH: &str = "a power in the dimension of the result is beyond ±63";
 const NO_ROOT: &str = "this root does not exist: the powers of a dimension count in half steps";
@@ -354,7 +322,7 @@ const fn time_to(n: i8) -> DimValue {
 /// use symplex::quantities::{kind, unit::*, AnyUnit, Unit};
 ///
 /// let unit: AnyUnit = "km/h".parse()?;
-/// assert_eq!(unit.symbol(), "km/h");
+/// assert_eq!(unit.to_string(), "km/h");
 /// assert_eq!(unit.kind_name(), Some("Velocity"));
 /// assert_eq!(unit, AnyUnit::from(KILOMETER / HOUR));
 ///
@@ -446,11 +414,6 @@ impl AnyUnit {
         self.label.name(self.dim)
     }
 
-    /// The symbol, `km/h`; the same text as `to_string()`.
-    pub fn symbol(&self) -> String {
-        self.unit.symbol()
-    }
-
     /// The symbol in LaTeX, `\mathrm{km}/\mathrm{h}`.
     pub fn to_latex(&self) -> String {
         self.unit.to_latex()
@@ -514,7 +477,7 @@ impl AnyUnit {
             (Label::Bare, _) => other.turning(self.dim),
             _ => Label::Bare,
         };
-        let dim = combine(self.dim, other.dim, 1);
+        let dim = self.dim.checked_mul(other.dim);
         Self::made(OP, self.unit.run_time_product(other.unit, OP)?, dim, label)
     }
 
@@ -528,9 +491,11 @@ impl AnyUnit {
         if other.is_one() {
             return Ok(self.clone());
         }
-        let below =
-            power(other.dim, -1).ok_or_else(|| SymplexError::invalid_argument(OP, TOO_HIGH))?;
-        let dim = combine(self.dim, below, 1);
+        let below = other
+            .dim
+            .checked_pow(-1)
+            .ok_or_else(|| SymplexError::invalid_argument(OP, TOO_HIGH))?;
+        let dim = self.dim.checked_mul(below);
         let unit = self.unit.run_time_quotient(other.unit, OP)?;
         Self::made(OP, unit, dim, self.turning(below))
     }
@@ -541,7 +506,7 @@ impl AnyUnit {
     /// use symplex::quantities::{unit::*, AnyUnit};
     ///
     /// let area = AnyUnit::from(CENTIMETER).try_pow(2)?;
-    /// assert_eq!((area.symbol(), area.kind_name()), ("cm²".into(), Some("Area")));
+    /// assert_eq!((area.to_string(), area.kind_name()), ("cm²".into(), Some("Area")));
     /// # Ok::<(), symplex::prelude::SymplexError>(())
     /// ```
     ///
@@ -557,7 +522,7 @@ impl AnyUnit {
         if exponent == 0 {
             return Ok(Self::one());
         }
-        let dim = power(self.dim, exponent);
+        let dim = self.dim.checked_pow(exponent);
         let unit = self.unit.run_time_power(exponent, OP)?;
         Self::made(OP, unit, dim, Label::Bare)
     }
@@ -569,11 +534,21 @@ impl AnyUnit {
     /// [`SymplexError::InvalidArgument`] if a part is a square root already.
     pub fn try_sqrt(&self) -> Result<Self, SymplexError> {
         const OP: &str = "AnyUnit::try_sqrt";
+        let unit = self.unit.run_time_sqrt(OP)?;
+        let dim = self.dim.checked_sqrt();
         Ok(AnyUnit {
-            unit: self.unit.run_time_sqrt(OP)?,
-            dim: half(self.dim).ok_or_else(|| SymplexError::invalid_argument(OP, NO_ROOT))?,
+            unit,
+            dim: dim.ok_or_else(|| SymplexError::invalid_argument(OP, NO_ROOT))?,
             label: Label::Bare,
         })
+    }
+
+    /// Symbol and factor, if this is one named unit and no product.
+    pub(super) fn single_part(&self) -> Option<Part> {
+        let mut parts = self.unit.parts();
+        parts
+            .next()
+            .filter(|p| p.halves == 2 && parts.next().is_none())
     }
 
     /// The degree as a distance, for a target that is a
@@ -643,7 +618,7 @@ impl AnyUnit {
 
     /// The symbol for a message: `1` for a pure number.
     pub(super) fn shown(&self) -> String {
-        Some(self.symbol())
+        Some(self.to_string())
             .filter(|symbol| !symbol.is_empty())
             .unwrap_or_else(|| "1".into())
     }
@@ -759,7 +734,7 @@ impl fmt::Display for AnyUnit {
 
 impl fmt::Debug for AnyUnit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "AnyUnit({})", self.symbol())
+        write!(f, "AnyUnit({self})")
     }
 }
 
@@ -898,7 +873,7 @@ impl<V: Storage> AnyQuantity<V> {
 
     fn counted_in(&self, unit: &AnyUnit) -> Result<V, SymplexError> {
         let hint = if self.dim != unit.dim {
-            if combine(self.dim, unit.dim, 1) == Some(DimValue::default()) {
+            if self.dim.checked_mul(unit.dim) == Some(DimValue::default()) {
                 ": one is the reciprocal of the other, divide 1 by the quantity first".to_owned()
             } else {
                 String::new()
@@ -1086,13 +1061,13 @@ impl<V: Storage> AnyQuantity<V> {
         &self,
         other: &Self,
         compute: fn(&V, &V) -> V,
-        sign: i8,
+        combine: fn(DimValue, DimValue) -> Option<DimValue>,
         operation: &'static str,
     ) -> Result<Self, SymplexError> {
         self.factor_of(operation)?;
         other.factor_of(operation)?;
         self.in_one_context(&other.value, operation)?;
-        let dim = combine(self.dim, other.dim, sign)
+        let dim = combine(self.dim, other.dim)
             .ok_or_else(|| SymplexError::invalid_argument(operation, TOO_HIGH))?;
         Ok(self.with(compute(&self.value, &other.value), dim, Label::Bare))
     }
@@ -1105,7 +1080,7 @@ impl<V: Storage> AnyQuantity<V> {
     /// be 293.15 K without a word), for a power beyond ±63 in the dimension,
     /// and for exact quantities from two contexts.
     pub fn try_mul(&self, other: &Self) -> Result<Self, SymplexError> {
-        self.combined(other, V::mul, 1, "AnyQuantity::try_mul")
+        self.combined(other, V::mul, DimValue::checked_mul, "AnyQuantity::try_mul")
     }
 
     /// The quotient.  It has no name, as the quotient of two [`Quantity`]s.
@@ -1114,7 +1089,7 @@ impl<V: Storage> AnyQuantity<V> {
     ///
     /// Those of [`try_mul`](Self::try_mul).
     pub fn try_div(&self, other: &Self) -> Result<Self, SymplexError> {
-        self.combined(other, V::div, -1, "AnyQuantity::try_div")
+        self.combined(other, V::div, DimValue::checked_div, "AnyQuantity::try_div")
     }
 
     /// An integer power.
@@ -1125,7 +1100,9 @@ impl<V: Storage> AnyQuantity<V> {
     pub fn try_pow(&self, exponent: i8) -> Result<Self, SymplexError> {
         const OP: &str = "AnyQuantity::try_pow";
         self.factor_of(OP)?;
-        let dim = power(self.dim, exponent)
+        let dim = self
+            .dim
+            .checked_pow(exponent)
             .ok_or_else(|| SymplexError::invalid_argument(OP, TOO_HIGH))?;
         Ok(self.with(self.value.powi(exponent), dim, Label::Bare))
     }
@@ -1153,7 +1130,10 @@ impl<V: Storage> AnyQuantity<V> {
     pub fn try_sqrt(&self) -> Result<Self, SymplexError> {
         const OP: &str = "AnyQuantity::try_sqrt";
         self.factor_of(OP)?;
-        let dim = half(self.dim).ok_or_else(|| SymplexError::invalid_argument(OP, NO_ROOT))?;
+        let dim = self
+            .dim
+            .checked_sqrt()
+            .ok_or_else(|| SymplexError::invalid_argument(OP, NO_ROOT))?;
         Ok(self.with(self.value.sqrt(), dim, Label::Bare))
     }
 
@@ -1276,7 +1256,7 @@ impl AnyQuantity<f64> {
     pub fn show(&self, unit: impl NamesUnit, digits: u32) -> Result<String, SymplexError> {
         let unit = unit.named_unit()?;
         let number = text::significant(self.counted_in(&unit)?, digits, "AnyQuantity::show")?;
-        Ok(text::with_unit(number, &unit.symbol()))
+        Ok(text::with_unit(number, &unit.to_string()))
     }
 
     /// Which of the two is larger?
@@ -1316,7 +1296,7 @@ impl AnyQuantity<Ex> {
     pub fn show(&self, unit: impl NamesUnit, digits: u32) -> Result<String, SymplexError> {
         let unit = unit.named_unit()?;
         let number = self.counted_in(&unit)?.eval_decimal(digits)?;
-        Ok(text::with_unit(number, &unit.symbol()))
+        Ok(text::with_unit(number, &unit.to_string()))
     }
 }
 
@@ -1339,7 +1319,7 @@ impl<K: QuantityKind> Quantity<K, f64> {
         K: MeasuredIn<U>,
     {
         let number = text::significant(self.in_unit(unit), digits, "Quantity::show")?;
-        Ok(text::with_unit(number, &unit.symbol()))
+        Ok(text::with_unit(number, &unit.to_string()))
     }
 }
 

@@ -6,6 +6,6 @@ use symplex::quantities::*;
 fn main() -> Result<(), SymplexError> {
     let ctx = Context::new();
     quantities!(ctx; f: Force, x: Length, t: Time);
-    let _ = f.integrate_over(&x, &x, &t)?;
+    let _ = f.try_integrate_definite(&x, &x, &t)?;
     Ok(())
 }

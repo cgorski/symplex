@@ -1,0 +1,49 @@
+error[E0277]: `Quantity<symplex::quantities::kind::Mass>` is no reference to an exact quantity
+  --> tests/ui_quantities/compile_without_a_reference.rs:10:24
+   |
+10 |     let _ = f.compile((m, a))?;
+   |               -------  ^ write `&m`, for a symbol or a formula `m`
+   |               |
+   |               required by a bound introduced by this call
+   |
+   = help: the trait `symplex::quantities::tuple::Entry` is not implemented for `Quantity<symplex::quantities::kind::Mass>`
+   = note: a `Mass<f64>` is a number, no symbol and no formula
+help: the trait `symplex::quantities::tuple::Entry` is implemented for `&Quantity<K>`
+  --> src/quantities/tuple.rs
+   |
+   | impl<K: QuantityKind> Entry for &Quantity<K> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `(Quantity<symplex::quantities::kind::Mass>, Quantity<symplex::quantities::kind::Acceleration>)` to implement `Quantities`
+note: required by a bound in `symplex::quantities::compiled::<impl Quantity<K>>::compile`
+  --> src/quantities/compiled.rs
+   |
+   |     pub fn compile<In>(
+   |            ------- required by a bound in this associated function
+   |         &self,
+   |         args: impl Quantities<Fast = In>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `symplex::quantities::compiled::<impl Quantity<K>>::compile`
+
+error[E0277]: `Quantity<symplex::quantities::kind::Acceleration>` is no reference to an exact quantity
+  --> tests/ui_quantities/compile_without_a_reference.rs:10:27
+   |
+10 |     let _ = f.compile((m, a))?;
+   |               -------     ^ write `&m`, for a symbol or a formula `m`
+   |               |
+   |               required by a bound introduced by this call
+   |
+   = help: the trait `symplex::quantities::tuple::Entry` is not implemented for `Quantity<symplex::quantities::kind::Acceleration>`
+   = note: a `Mass<f64>` is a number, no symbol and no formula
+help: the trait `symplex::quantities::tuple::Entry` is implemented for `&Quantity<K>`
+  --> src/quantities/tuple.rs
+   |
+   | impl<K: QuantityKind> Entry for &Quantity<K> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `(Quantity<symplex::quantities::kind::Mass>, Quantity<symplex::quantities::kind::Acceleration>)` to implement `Quantities`
+note: required by a bound in `symplex::quantities::compiled::<impl Quantity<K>>::compile`
+  --> src/quantities/compiled.rs
+   |
+   |     pub fn compile<In>(
+   |            ------- required by a bound in this associated function
+   |         &self,
+   |         args: impl Quantities<Fast = In>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `symplex::quantities::compiled::<impl Quantity<K>>::compile`

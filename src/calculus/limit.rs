@@ -920,6 +920,9 @@ fn with_step_conditions(
     if steps.is_empty() {
         return guarded;
     }
+    let closed = whole_beta_integrals(arena, value, steps);
+    // (without a guard of its own the limit is the value)
+    let guarded = if guarded == value { closed } else { guarded };
     let zero = arena.zero;
     let mut conds: Vec<ExprId> = Vec::with_capacity(steps.len() + 1);
     for &step in steps {
@@ -950,7 +953,7 @@ fn with_step_conditions(
         }
     }
     let mut pairs: Vec<(ExprId, ExprId)> = match arena.node(guarded) {
-        ExprNode::Piecewise(ps) if guarded != value => ps.iter().copied().collect(),
+        ExprNode::Piecewise(ps) if guarded != closed => ps.iter().copied().collect(),
         _ => Vec::new(),
     };
     if let Some(&(v, cond)) = pairs.last()
@@ -975,8 +978,45 @@ fn with_step_conditions(
     conds.sort_unstable_by(|&a, &b| arena.canonical_cmp(a, b));
     conds.dedup();
     let cond = arena.and(&conds);
-    pairs.push((value, cond));
+    pairs.push((closed, cond));
     arena.piecewise(&pairs)
+}
+
+/// `value` with the closed forms that `eval` takes only for shapes known
+/// positive and that the conditions `steps` allow: `B_(0, 1)(a, b)` is `B(a, b)`,
+/// its regularised form 1, where each shape is a positive number or stands in
+/// a condition `> 0`.
+fn whole_beta_integrals(arena: &mut Arena, value: ExprId, steps: &[PoleCondition]) -> ExprId {
+    use crate::base::libfn::LibFn;
+    let mut result = value;
+    for id in crate::base::walk::post_order_ids(arena, value) {
+        let ExprNode::Lib(f @ (LibFn::BetaInc | LibFn::BetaIncRegularized), ref args) =
+            *arena.node(id)
+        else {
+            continue;
+        };
+        let &[a, b, x1, x2] = args.as_slice() else {
+            continue;
+        };
+        if x1 != arena.zero || x2 != arena.one() {
+            continue;
+        }
+        let positive = |arena: &mut Arena, e: ExprId| {
+            steps
+                .iter()
+                .any(|s| matches!(*s, PoleCondition::Positive(p) if p == e))
+                || const_sign(arena, e) == Some(1)
+        };
+        if positive(arena, a) && positive(arena, b) {
+            let closed = if f == LibFn::BetaInc {
+                arena.beta(a, b)
+            } else {
+                arena.one()
+            };
+            result = crate::transforms::subs::subs(arena, result, id, closed);
+        }
+    }
+    result
 }
 
 /// [`limit_dir`] for a generic value of every other symbol: a symbolic
@@ -2977,8 +3017,8 @@ fn tabulated_pole(
             } else if matches!(f, crate::base::func::Func::PolyLog)
                 && parameter.is_some_and(|p| arena.as_num(p).is_some())
             {
-                // `Li_s(z)` is infinite as `z → 1` for `s ≤ 1`, although the
-                // constructors give `Li_s(1) = ζ(s)` its continued value (up
+                // `Li_s(z)` is infinite as `z → 1` for `s ≤ 1` (up to 0.64 the
+                // constructors gave `Li_s(1)` the continued value `ζ(s)`, and up
                 // to 0.60 `limit(Li_{1/2}(x + 1), x, 0)` was `ζ(1/2)`; `Γ(1/2)·
                 // (−ln z)^{−1/2}` is its leading term, DLMF 25.12.12).
                 TabulatedPole::Pole

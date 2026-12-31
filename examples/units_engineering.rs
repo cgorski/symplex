@@ -6,8 +6,7 @@
 //! Run with: cargo run --example units_engineering
 
 use symplex::prelude::*;
-use symplex::units::constants;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 fn main() {
     println!("═══════════════════════════════════════════════════════════════");
@@ -30,10 +29,10 @@ fn section_1_motor_specs() {
     println!("── 1. DC Motor Specification ──\n");
 
     // Define motor parameters with units
-    let v_rated = Voltage::constant(&ctx, 24); // 24 V
-    let i_rated = Current::constant(&ctx, 10); // 10 A
-    let r_wind = Resistance::rational(&ctx, 12, 10); // 1.2 Ω
-    let l_wind = Inductance::rational(&ctx, 5, 1000); // 5 mH
+    let v_rated = ctx.int(24) * VOLT; // 24 V
+    let i_rated = ctx.int(10) * AMPERE; // 10 A
+    let r_wind = ctx.rational(12, 10) * OHM; // 1.2 Ω
+    let l_wind = ctx.rational(5, 1000) * HENRY; // 5 mH
 
     println!("  Rated voltage:  {}", v_rated);
     println!("  Rated current:  {}", i_rated);
@@ -54,9 +53,9 @@ fn section_2_power_analysis() {
     let ctx = Context::new();
     println!("── 2. Power Analysis ──\n");
 
-    let v = Voltage::constant(&ctx, 24);
-    let i = Current::constant(&ctx, 10);
-    let r = Resistance::rational(&ctx, 12, 10);
+    let v = ctx.int(24) * VOLT;
+    let i = ctx.int(10) * AMPERE;
+    let r = ctx.rational(12, 10) * OHM;
 
     // Input power: P_in = I × V  (Current × Voltage → Power, dimension-checked via dim!)
     let p_in = symplex::dim!(ctx, Power: i * v);
@@ -72,18 +71,18 @@ fn section_2_power_analysis() {
     println!("  P_mech = P_in - P_loss = {}", p_mech);
 
     // Efficiency
-    let p_mech_f64 = p_mech.eval_f64().unwrap();
-    let p_in_f64 = p_in.eval_f64().unwrap();
+    let p_mech_f64 = p_mech.si().eval_f64().unwrap();
+    let p_in_f64 = p_in.si().eval_f64().unwrap();
     println!(
         "\n  Efficiency = P_mech/P_in = {}/{} = {}%",
-        p_mech.inner(),
-        p_in.inner(),
+        p_mech.si(),
+        p_in.si(),
         (p_mech_f64 / p_in_f64 * 100.0) as i32
     );
 
     // Convert to horsepower (exact!)
     let one = ctx.int(1);
-    let hp_factor = Power::horsepower(&one).eval_f64().unwrap();
+    let hp_factor = (&one * HORSEPOWER).si().eval_f64().unwrap();
     println!("  P_mech = {:.3} hp", p_mech_f64 / hp_factor);
     println!();
 }
@@ -96,39 +95,51 @@ fn section_3_imperial_conversions() {
 
     // Every conversion is an exact rational — no floating point
     println!("  Force:");
-    println!("    1 lbf = {} N", Force::pound_force(&one).eval());
-    println!("    1 kgf = {} N", Force::kilogram_force(&one).eval());
+    println!(
+        "    1 lbf = {} N",
+        (&one * POUND_FORCE).rewrite(|e| e.eval())
+    );
+    println!(
+        "    1 kgf = {} N",
+        (&one * KILOGRAM_FORCE).rewrite(|e| e.eval())
+    );
 
     println!("  Pressure:");
-    println!("    1 psi  = {} Pa", Pressure::psi(&one).eval());
-    println!("    1 torr = {} Pa", Pressure::torr(&one).eval());
+    println!("    1 psi  = {} Pa", (&one * PSI).rewrite(|e| e.eval()));
+    println!("    1 torr = {} Pa", (&one * TORR).rewrite(|e| e.eval()));
 
     println!("  Energy:");
-    println!("    1 BTU  = {} J", Energy::btu(&one).eval());
-    println!("    1 cal  = {} J", Energy::calories(&one).eval());
-    println!("    1 ft·lbf = {} J", Energy::foot_pounds(&one).eval());
+    println!("    1 BTU  = {} J", (&one * BTU).rewrite(|e| e.eval()));
+    println!("    1 cal  = {} J", (&one * CALORIE).rewrite(|e| e.eval()));
+    println!(
+        "    1 ft·lbf = {} J",
+        (&one * FOOT_POUND).rewrite(|e| e.eval())
+    );
 
     println!("  Volume:");
-    println!("    1 US gal = {} m³", Volume::us_gallons(&one).eval());
+    println!(
+        "    1 US gal = {} m³",
+        (&one * US_GALLON).rewrite(|e| e.eval())
+    );
     println!(
         "    1 US gal = {:.6} L",
-        Volume::us_gallons(&one).eval_f64().unwrap() * 1000.0
+        (&one * US_GALLON).si().eval_f64().unwrap() * 1000.0
     );
     println!(
         "    1 imp gal = {} m³",
-        Volume::imperial_gallons(&one).eval()
+        (&one * IMPERIAL_GALLON).rewrite(|e| e.eval())
     );
 
     println!("  Speed:");
     println!(
         "    60 mph = {} m/s",
-        Velocity::miles_per_hour(&ctx.int(60)).eval()
+        Velocity::of(ctx.int(60) * (MILE / HOUR)).rewrite(|e| e.eval())
     );
-    println!("    1 knot = {} m/s", Velocity::knots(&one).eval());
+    println!("    1 knot = {} m/s", (&one * KNOT).rewrite(|e| e.eval()));
 
     println!("  Mass:");
-    println!("    1 slug = {} kg", Mass::slugs(&one).eval());
-    println!("    1 oz = {} kg", Mass::ounces(&one).eval());
+    println!("    1 slug = {} kg", (&one * SLUG).rewrite(|e| e.eval()));
+    println!("    1 oz = {} kg", (&one * OUNCE).rewrite(|e| e.eval()));
 
     println!();
 }
@@ -139,52 +150,52 @@ fn section_4_unit_conversion_showcase() {
 
     // Tire pressure: 32 psi → kPa
     let tire_psi = ctx.int(32);
-    let tire_pa = Pressure::psi(&tire_psi);
+    let tire_pa = &tire_psi * PSI;
     println!(
         "  Tire pressure: 32 psi = {:.1} kPa",
-        tire_pa.eval_f64().unwrap() / 1000.0
+        tire_pa.si().eval_f64().unwrap() / 1000.0
     );
 
     // Speed limit: 65 mph → km/h
     let speed_mph = ctx.int(65);
-    let speed_ms = Velocity::miles_per_hour(&speed_mph);
+    let speed_ms = Velocity::of(&speed_mph * (MILE / HOUR));
     println!(
         "  Speed limit: 65 mph = {:.1} km/h",
-        speed_ms.eval_f64().unwrap() * 3.6
+        speed_ms.si().eval_f64().unwrap() * 3.6
     );
 
     // Engine power: 200 hp → kW
     let engine_hp = ctx.int(200);
-    let engine_w = Power::horsepower(&engine_hp);
+    let engine_w = &engine_hp * HORSEPOWER;
     println!(
         "  Engine power: 200 hp = {:.1} kW",
-        engine_w.eval_f64().unwrap() / 1000.0
+        engine_w.si().eval_f64().unwrap() / 1000.0
     );
 
     // Fuel tank: 15 US gallons → liters
     let tank_gal = ctx.int(15);
-    let tank_m3 = Volume::us_gallons(&tank_gal);
+    let tank_m3 = &tank_gal * US_GALLON;
     println!(
         "  Fuel tank: 15 gal = {:.1} L",
-        tank_m3.eval_f64().unwrap() * 1000.0
+        tank_m3.si().eval_f64().unwrap() * 1000.0
     );
 
     // Room temperature: 72°F → K
     let temp_f = ctx.int(72);
-    let temp_k = Temperature::from_fahrenheit(&temp_f);
+    let temp_k = &temp_f * FAHRENHEIT;
     println!(
         "  Room temp: 72°F = {:.2} K = {:.2}°C",
-        temp_k.eval_f64().unwrap(),
-        temp_k.eval_f64().unwrap() - 273.15
+        temp_k.si().eval_f64().unwrap(),
+        temp_k.si().eval_f64().unwrap() - 273.15
     );
 
     // Standard gravity from physical constants
-    let g = constants::standard_gravity(&ctx);
+    let g = STANDARD_GRAVITY.constant(&ctx);
     println!(
         "\n  Standard gravity: g₀ = {} (physical constant, exact)",
         g
     );
-    println!("  g₀ = {:.5} m/s²", g.eval_f64().unwrap());
+    println!("  g₀ = {:.5} m/s²", g.si().eval_f64().unwrap());
 
     println!();
 }

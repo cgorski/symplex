@@ -93,6 +93,8 @@ const GREEK_LETTERS: &[&str] = &[
     "vartheta",
     "varrho",
     "varsigma",
+    // Not Greek, and a command of LaTeX as well.
+    "hbar",
 ];
 
 /// Convert a symbol name to LaTeX, handling Greek letters and subscripts.

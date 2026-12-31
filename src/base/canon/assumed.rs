@@ -913,6 +913,10 @@ pub(super) fn lib_function_value(
         LibFn::Chi if is(0, 0) => Folded::ComplexInfinity,
         LibFn::EllipticK if is(0, 1) => Folded::ComplexInfinity,
         LibFn::PolyLog if is(1, 0) => Folded::int(0),
+        // `Li_s(1) = Σ k^{−s}` diverges for `s ≤ 1` (DLMF 25.12.10; `ζ(s)` is its
+        // continuation in `s`, not its value).  Folded when built so that
+        // `0·polylog(1/2, 1)` is `0·zoo`; up to 0.64 it was 0.
+        LibFn::PolyLog if is(1, 1) && *num(0)? <= Q::one() => Folded::ComplexInfinity,
         // F(0 | m) = 0 for every `m` (as `eval`; SymPy `elliptic_f(0, m)` → 0):
         // up to 0.53 `x·elliptic_f(0, ∞)` stayed a product with the root 0.
         LibFn::EllipticF if is(0, 0) => Folded::int(0),

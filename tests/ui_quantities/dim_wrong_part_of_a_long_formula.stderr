@@ -1,0 +1,8 @@
+error[E0277]: `symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` cannot be subtracted from `symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+  --> tests/ui_quantities/dim_wrong_part_of_a_long_formula.rs:10:44
+   |
+10 |     let _ = dim!(ctx, Force: m * a + k * x - m * v + 3 * m * a);
+   |                                            ^ different quantities
+   |
+   = help: the trait `symplex::quantities::kinds::SubKind<symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>` is not implemented for `symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+   = note: both sides must be the same kind, or a product of the same dimension

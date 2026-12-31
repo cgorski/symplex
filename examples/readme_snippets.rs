@@ -925,20 +925,20 @@ fn codegen() {
 
 fn units() {
     println!("\n--- Compile-Time Dimensional Analysis ---");
-    use symplex::units::*;
+    use symplex::quantities::*;
 
     let ctx = Context::new();
-    let m = Mass::symbol(&ctx, "m");
-    let a = Acceleration::symbol(&ctx, "a");
+    let m = Mass::symbol(&ctx, "m").unwrap();
+    let a = Acceleration::symbol(&ctx, "a").unwrap();
     let force = dim!(ctx, Force: m * a);
     println!("F = {force}");
 
     syms!(ctx; g, t);
-    let t_var = Time::symbol(&ctx, "t");
-    let position = Length::from_ex(expr!(ctx, 1 / 2 * g * t ^ 2));
-    let velocity: Velocity = position.diff_wrt(&t_var);
+    let t_var = Time::symbol(&ctx, "t").unwrap();
+    let position = Length::from_si(expr!(ctx, 1 / 2 * g * t ^ 2));
+    let velocity: Velocity = Velocity::of(position.diff(&t_var));
     println!("v = {velocity}");
-    assert_eq!(velocity.inner().to_string(), "g*t");
+    assert_eq!(velocity.si().to_string(), "g*t");
 }
 
 fn algebraic_numbers_and_analysis() {

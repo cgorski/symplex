@@ -280,7 +280,296 @@ pub(super) fn try_mobius_radical_substitution(
         tracing::debug!("integrate: rejecting unverified Möbius-radical closed form");
         return None;
     }
+    if SUBST_DEPTH.with(std::cell::Cell::get) == 0
+        && let Some(split) = split_between_zeros(arena, expr, var, var_sym)
+        && steps_at_a_radicand_zero(arena, split, back, var, var_sym)
+        && let Some(g) = mobius_core(arena, split, var, var_sym, false)
+    {
+        let g = crate::transforms::eval::eval(arena, g);
+        let g = arcsines_of_two_roots(arena, g, var, var_sym);
+        if !candidate_rejected(arena, expr, g, var, var_sym)
+            && !steps_at_a_radicand_zero(arena, split, g, var, var_sym)
+        {
+            return Some(g);
+        }
+    }
+    if SUBST_DEPTH.with(std::cell::Cell::get) == 0
+        && steps_at_a_radicand_zero(arena, expr, back, var, var_sym)
+    {
+        if let Some(joined) = try_joined_square_roots(arena, expr, var, var_sym)
+            && let joined = without_arctangent_steps(arena, expr, joined, var, var_sym)
+            && !steps_at_a_radicand_zero(arena, expr, joined, var, var_sym)
+        {
+            return Some(joined);
+        }
+        let mended = arcsines_of_two_roots(arena, back, var, var_sym);
+        if mended != back
+            && !candidate_rejected(arena, expr, mended, var, var_sym)
+            && !steps_at_a_radicand_zero(arena, expr, mended, var, var_sym)
+        {
+            return Some(mended);
+        }
+    }
     Some(back)
+}
+
+/// `f` with every power `Qᵉ` (`2e` odd) of a quadratic over ℚ that is positive
+/// between two rational zeros `r₁ < r₂` written `(−α)ᵉ·(r₂ − x)ᵉ·(x − r₁)ᵉ`: an
+/// identity at every real `x`, the last two never both negative.  The split
+/// of [`mobius_core_split`], into `(x − r₁)ᵉ·(x − r₂)ᵉ` and a factor that is
+/// constant on each side of a zero, leaves a step there: `∫ √(1 − x²)/(x + 2) dx`
+/// had one at `x = 1` up to 0.64.  `None` without such a power.
+fn split_between_zeros(
+    arena: &mut Arena,
+    f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> Option<ExprId> {
+    let radicals = radical_powers(arena, f, var_sym)?;
+    let two = num_bigint::BigInt::from(2);
+    let mut out = f;
+    for (node, base, e) in radicals {
+        if *e.denom() != two {
+            return None;
+        }
+        let q = crate::poly::polybridge::expr_to_poly(arena, base, var)?;
+        let [c0, c1, c2] = q.coeffs() else {
+            continue;
+        };
+        if !c2.is_negative() {
+            continue;
+        }
+        let (c0, c1, c2) = (c0.clone(), c1.clone(), c2.clone());
+        let four = Q::from_integer(4.into());
+        let disc = &c1 * &c1 - four * &c2 * &c0;
+        let root = arena.num_ratio(disc);
+        let root = arena.sqrt(root);
+        let root = crate::transforms::eval::eval(arena, root);
+        let Some(root) = arena.as_num(root).filter(|r| r.is_positive()).cloned() else {
+            continue;
+        };
+        // (`c₂ < 0`: the larger zero has the minus sign)
+        let twice = Q::from_integer(2.into()) * &c2;
+        let upper = (-&c1 - &root) / &twice;
+        let lower = (-&c1 + &root) / &twice;
+        let e_id = arena.num_ratio(e);
+        let minus_lead = arena.num_ratio(-c2);
+        let (upper, minus_lower) = (arena.num_ratio(upper), arena.num_ratio(-lower));
+        let minus_x = arena.neg(var);
+        let falling = arena.add(&[upper, minus_x]);
+        let rising = arena.add(&[var, minus_lower]);
+        let factors = [minus_lead, falling, rising].map(|b| arena.pow(b, e_id));
+        let split = arena.mul(&factors);
+        out = arena.subs_structural(out, node, split);
+    }
+    (out != f).then(|| crate::transforms::eval::eval(arena, out))
+}
+
+/// Does the answer `big_f` step at a zero of a linear radicand of `f` where
+/// `f` is continuous ([`steps_at`]), at the sample values of the parameters?
+fn steps_at_a_radicand_zero(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> bool {
+    let mut linear: SmallVec<[(ExprId, ExprId); 2]> = SmallVec::new();
+    for (_, g, _) in radical_powers(arena, f, var_sym).unwrap_or_default() {
+        if let Some(ab) = symbolic_linear_coeff_of(arena, g, var, var_sym)
+            && !linear.contains(&ab)
+        {
+            linear.push(ab);
+        }
+    }
+    if linear.len() < 2 {
+        return false;
+    }
+    bound_both_ways(arena, f, big_f, var)
+        .into_iter()
+        .any(|(_, bound)| {
+            let mut zeros: Vec<f64> = Vec::new();
+            for (_, g, _) in radical_powers(arena, bound.f, var_sym).unwrap_or_default() {
+                if let Some((a, b)) = symbolic_linear_coeff_of(arena, g, var, var_sym) {
+                    let r = arena.div(b, a);
+                    let r = arena.neg(r);
+                    zeros.extend(crate::transforms::evalf::eval_const_f64(arena, r));
+                }
+            }
+            steps_at(arena, bound.f, bound.big_f, var, &zeros).is_some()
+        })
+}
+
+/// `e` with every `atan(k·√A/√B)`, for linear `A`, `B` over ℚ that are never
+/// both negative and a rational `k²`, written `asin(k·√A/√M)`, `M = k²·A + B`,
+/// times `sign(M)` where `M < 0` for `A < 0 < B`.  The derivatives are equal
+/// (`√M·√(B/M) = ±√B`), and the arcsine is continuous at the zero of `B`, where
+/// the arctangent steps by `π`.  `M = 0` is a pole of the derivative.
+fn arcsines_of_two_roots(arena: &mut Arena, e: ExprId, var: ExprId, var_sym: SymbolId) -> ExprId {
+    let half = Q::new(1.into(), 2.into());
+    let mut out = e;
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let ExprNode::Atan(u) = *arena.node(id) else {
+            continue;
+        };
+        let ExprNode::Mul(factors) = arena.node(u).clone() else {
+            continue;
+        };
+        let (mut upper, mut lower) = (None, None);
+        let mut rest: SmallVec<[ExprId; 6]> = SmallVec::new();
+        for c in factors {
+            match *arena.node(c) {
+                ExprNode::Pow(b, q) if contains_var(arena, b, var_sym) => match arena.as_num(q) {
+                    Some(q) if *q == half && upper.is_none() => upper = Some((c, b)),
+                    Some(q) if *q == -half.clone() && lower.is_none() => lower = Some(b),
+                    _ => rest.push(c),
+                },
+                _ => rest.push(c),
+            }
+        }
+        let (Some((root_a, a)), Some(b)) = (upper, lower) else {
+            continue;
+        };
+        let k = arena.mul(&rest);
+        let two = arena.int(2);
+        let k2 = arena.pow(k, two);
+        let k2 = crate::transforms::eval::eval(arena, k2);
+        let mut linear = |e: ExprId| -> Option<(Q, Q)> {
+            let (p, q) = symbolic_linear_coeff_of(arena, e, var, var_sym)?;
+            Some((arena.as_num(p)?.clone(), arena.as_num(q)?.clone()))
+        };
+        let (Some((a1, a0)), Some((b1, b0))) = (linear(a), linear(b)) else {
+            continue;
+        };
+        let Some(k2) = arena.as_num(k2).filter(|q| q.is_positive()).cloned() else {
+            continue;
+        };
+        // (`|b₁|·A + |a₁|·B` is this constant)
+        if !(&a1 * &b1).is_negative() || (b1.abs() * &a0 + a1.abs() * &b0).is_negative() {
+            continue;
+        }
+        let (m1, m0) = (&k2 * &a1 + &b1, &k2 * &a0 + &b0);
+        if m1.is_zero() && !m0.is_positive() {
+            continue;
+        }
+        // on the ray where `M < 0`, `A` has the sign of `−a₁·m₁`
+        let signed = (&a1 * &m1).is_positive();
+        let slope = arena.num_ratio(m1);
+        let line = arena.mul(&[slope, var]);
+        let shift = arena.num_ratio(m0);
+        let m = arena.add(&[line, shift]);
+        let power = arena.num_ratio(-half.clone());
+        let root_m = arena.pow(m, power);
+        let sine = arena.mul(&[k, root_a, root_m]);
+        let mut arc = arena.asin(sine);
+        if signed {
+            let sign = arena.sign(m);
+            arc = arena.mul(&[sign, arc]);
+        }
+        out = arena.subs_structural(out, id, arc);
+    }
+    crate::transforms::eval::eval(arena, out)
+}
+
+/// The answer `big_f` for `∫ f` with its arctangents written as arcsines
+/// ([`continuous_arctangents`]) where it steps at a zero of one of their
+/// radicands and the new form does not, at the sample values of the
+/// parameters; else `big_f`.  (Beside a factor that is constant on each side
+/// of the zero only, `√(g³)·g^(−3/2)`, the step of the arctangent may be the one
+/// that makes the product continuous: `∫ √((4 − x²)³)/x² dx`.)
+pub(super) fn without_arctangent_steps(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> ExprId {
+    let mended = continuous_arctangents(arena, big_f, var, var_sym);
+    if mended == big_f {
+        return big_f;
+    }
+    let old = bound_both_ways(arena, f, big_f, var);
+    let new = bound_both_ways(arena, f, mended, var);
+    let (mut old_steps, mut new_steps) = (false, false);
+    for ((_, old), (_, new)) in old.into_iter().zip(new) {
+        let mut zeros: Vec<f64> = Vec::new();
+        for (_, d, _) in radical_powers(arena, old.big_f, var_sym).unwrap_or_default() {
+            for r in real_roots(arena, d, var).unwrap_or_default() {
+                zeros.extend(crate::transforms::evalf::eval_const_f64(arena, r));
+            }
+        }
+        old_steps |= steps_at(arena, old.f, old.big_f, var, &zeros).is_some();
+        new_steps |= steps_at(arena, new.f, new.big_f, var, &zeros).is_some();
+    }
+    if old_steps && !new_steps {
+        mended
+    } else {
+        big_f
+    }
+}
+
+/// `e` with every `atan(N/√D)` (`N`, `D` real at every real `x`, `D` not proved
+/// positive) written `asin(N/√M)`, `M = N² + D`.  The derivatives are equal at
+/// every real `x`: `1 − N²/M = D/M`, and `√(D/M) = √D/√M` for `M > 0` and for `M
+/// < 0`, where `D < 0` too.  The arctangent passes `∞` where `D = 0` and steps
+/// by `π`; the arcsine is `±π/2` there and continuous.  Up to 0.64 `∫ √(1 −
+/// x²)/x² dx` held `atan(x/√(1 − x²))`, and fell from `π/2` to `−π/2` at `x = 1`.
+fn continuous_arctangents(arena: &mut Arena, e: ExprId, var: ExprId, var_sym: SymbolId) -> ExprId {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let mut out = e;
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let ExprNode::Atan(u) = *arena.node(id) else {
+            continue;
+        };
+        let ExprNode::Mul(factors) = arena.node(u).clone() else {
+            continue;
+        };
+        let minus_half = Q::new((-1).into(), 2.into());
+        let Some((at, d)) = factors.iter().enumerate().find_map(|(i, &c)| {
+            let ExprNode::Pow(b, q) = *arena.node(c) else {
+                return None;
+            };
+            (contains_var(arena, b, var_sym) && arena.as_num(q) == Some(&minus_half))
+                .then_some((i, b))
+        }) else {
+            continue;
+        };
+        let rest: SmallVec<[ExprId; 6]> = factors
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &c)| (i != at).then_some(c))
+            .collect();
+        let n = arena.mul(&rest);
+        // (`√(x² + 1)` has no zero: the arctangent is continuous)
+        let no_zero = Truth::from(AssumptionCache::new().query(arena, d, Props::NONNEGATIVE))
+            .is_true()
+            || crate::poly::polybridge::expr_to_poly(arena, d, var).is_some_and(|p| {
+                p.is_constant() || crate::poly::sturm::SturmChain::new(&p).has_no_real_roots()
+            });
+        let mut line = crate::transforms::realness::RealVariable::on_the_line(arena, var);
+        if no_zero || !line.is_real(arena, n) || !line.is_real(arena, d) {
+            continue;
+        }
+        let two = arena.int(2);
+        let n2 = arena.pow(n, two);
+        let m = arena.add(&[n2, d]);
+        let m = crate::transforms::expand::expand(arena, m);
+        let m = crate::transforms::eval::eval(arena, m);
+        if arena.is_zero_structural(m) {
+            continue;
+        }
+        let power = arena.rational(-1, 2);
+        let root = arena.pow(m, power);
+        let sine = arena.mul(&[n, root]);
+        let sine = crate::transforms::eval::eval(arena, sine);
+        let arc = arena.asin(sine);
+        out = arena.subs_structural(out, id, arc);
+    }
+    if out == e {
+        e
+    } else {
+        crate::transforms::eval::eval(arena, out)
+    }
 }
 
 /// [`mobius_core`] with every radical base written as monic linear factors
@@ -605,7 +894,230 @@ fn mobius_core(
     let res = integrate_nested_generic(arena, integrand, t)?;
     let res = analytic_logs(arena, res, t_sym)?;
     let res = logs_off_the_cut_at(arena, res, t, t_of_x, var);
+    let res = root_sum_logs_from_zero(arena, res, integrand, t, t_sym);
     Some(arena.subs_structural(res, t, t_of_x))
+}
+
+/// `∫ R(x, √g₁·√g₂) dx` for two real linear functions that are never both
+/// negative (`1 − x` and `1 + x`): there `g₁^e₁·g₂^e₂ =
+/// (g₁·g₂)^m·g₁^(e₁−m)·g₂^(e₂−m)`, `m` the smaller exponent, is an identity
+/// at every real `x` (the arguments of the two add up to at most `π`), and
+/// the integrand is one with the square root of a quadratic.  `t = √g₁/√g₂`
+/// is `∞` where `g₂ = 0`, in the middle of the line: up to 0.64 `∫ √(1 −
+/// x)·√(1 + x) dx` held `atan(√(1 + x)/√(1 − x))` and fell from `π/2` to
+/// `−π/2` at `x = 1`, where the integrand is continuous.
+fn try_joined_square_roots(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> Option<ExprId> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let radicals = radical_powers(arena, expr, var_sym)?;
+    let two = num_bigint::BigInt::from(2);
+    let mut bases: SmallVec<[ExprId; 2]> = SmallVec::new();
+    for (_, b, e) in &radicals {
+        if *e.denom() != two {
+            return None;
+        }
+        if !bases.contains(b) {
+            bases.push(*b);
+        }
+    }
+    let [g1, g2] = bases[..] else {
+        return None;
+    };
+    let (a1, b1) = symbolic_linear_coeff_of(arena, g1, var, var_sym)?;
+    let (a2, b2) = symbolic_linear_coeff_of(arena, g2, var, var_sym)?;
+    let mut cache = AssumptionCache::new();
+    let mut holds = |arena: &mut Arena, e: ExprId, p: Props| {
+        let e = crate::transforms::eval::eval(arena, e);
+        Truth::from(cache.query(arena, e, p)).is_true()
+    };
+    // (`|a₂|·g₁ + |a₁|·g₂` is the constant `|a₂|·b₁ + |a₁|·b₂` for slopes of
+    // opposite sign)
+    let slopes = arena.mul(&[a1, a2]);
+    let [w1, w2] = [a2, a1].map(|a| arena.abs(a));
+    let p = arena.mul(&[w1, b1]);
+    let q = arena.mul(&[w2, b2]);
+    let constant = arena.add(&[p, q]);
+    if !holds(arena, slopes, Props::NONPOSITIVE) || !holds(arena, constant, Props::NONNEGATIVE) {
+        return None;
+    }
+    let product = arena.mul(&[g1, g2]);
+    let product = crate::transforms::expand::expand(arena, product);
+    let mut joined = expr;
+    for _ in 0..radicals.len() {
+        let hit = crate::base::walk::post_order_ids(arena, joined)
+            .into_iter()
+            .find_map(|id| {
+                let ExprNode::Mul(children) = arena.node(id) else {
+                    return None;
+                };
+                let radical = |g: ExprId| {
+                    children.iter().find_map(|&c| match *arena.node(c) {
+                        ExprNode::Pow(b, e) if b == g => {
+                            let e = arena.as_num(e)?;
+                            (!e.is_integer()).then(|| (c, e.clone()))
+                        }
+                        _ => None,
+                    })
+                };
+                Some((id, children.clone(), radical(g1)?, radical(g2)?))
+            });
+        let Some((id, children, (n1, e1), (n2, e2))) = hit else {
+            break;
+        };
+        let m = e1.clone().min(e2.clone());
+        let mut factors: SmallVec<[ExprId; 6]> = children
+            .iter()
+            .copied()
+            .filter(|&c| c != n1 && c != n2)
+            .collect();
+        for (base, e) in [(product, m.clone()), (g1, &e1 - &m), (g2, &e2 - &m)] {
+            let e = arena.num_ratio(e);
+            factors.push(arena.pow(base, e));
+        }
+        let replacement = arena.mul(&factors);
+        joined = arena.subs_structural(joined, id, replacement);
+    }
+    // (a radical without its partner)
+    if radical_powers(arena, joined, var_sym)?
+        .iter()
+        .any(|&(_, b, _)| b == g1 || b == g2)
+    {
+        return None;
+    }
+    let joined = crate::transforms::eval::eval(arena, joined);
+    tracing::debug!(joined = %arena.display(joined), "integrate: square roots of two linear functions joined");
+    let back = integrate_nested(arena, joined, var)?;
+    (!candidate_rejected(arena, expr, back, var, var_sym)).then_some(back)
+}
+
+/// `e` with every `ln(α·s + β)` in the body of a `RootSum` written `ln(1 +
+/// s·α/β)`: the same derivative.  `s = g^(1/q)` of a real `g` runs on rays from
+/// 0, on which the second meets its cut only beyond its own zero, a pole of
+/// the integrand, while the first crosses it wherever `s` passes the height of
+/// `β/α`: up to 0.64 `∫ √(x + c)/(1 + x²) dx` stepped at a regular point left of
+/// `−c`.  Only where no zero is a positive `s` ([`no_root_on_side`], of the
+/// roots or of all the poles of a rational `integrand`): beyond such a pole
+/// the first one is real.
+pub(super) fn root_sum_logs_from_zero(
+    arena: &mut Arena,
+    e: ExprId,
+    integrand: ExprId,
+    s: ExprId,
+    s_sym: SymbolId,
+) -> ExprId {
+    let mut out = e;
+    // no positive pole of the integrand at all (asked when first needed)
+    let mut no_pole: Option<bool> = None;
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let ExprNode::RootSum(poly, body, r) = *arena.node(id) else {
+            continue;
+        };
+        if !contains_var(arena, body, s_sym) {
+            continue;
+        }
+        let mut new_body = body;
+        for l in crate::base::walk::post_order_ids(arena, body) {
+            let ExprNode::Ln(v) = *arena.node(l) else {
+                continue;
+            };
+            if !contains_var(arena, v, s_sym) {
+                continue;
+            }
+            let Some((alpha, beta)) = symbolic_linear_coeff_of(arena, v, s, s_sym) else {
+                continue;
+            };
+            if arena.is_zero_structural(beta) {
+                continue;
+            }
+            let slope = arena.div(alpha, beta);
+            let slope = crate::transforms::eval::eval(arena, slope);
+            // the zero of `1 + s·q/r` is `−r/q`
+            let scale = arena.mul(&[slope, r]);
+            let scale = crate::transforms::eval::eval(arena, scale);
+            let side = arena
+                .as_num(scale)
+                .map(|q| if q.is_negative() { 1 } else { -1 });
+            let off = side.is_some_and(|side| no_root_on_side(arena, poly, r, side))
+                || *no_pole.get_or_insert_with(|| {
+                    // (a logarithm in it has singularities of its own)
+                    if !is_rational_in(arena, integrand, s_sym) {
+                        return false;
+                    }
+                    let (_, den) = arena.as_numer_denom_expr(integrand);
+                    no_root_on_side(arena, den, s, 1)
+                });
+            if !off {
+                continue;
+            }
+            let term = arena.mul(&[slope, s]);
+            let one = arena.one;
+            let v = arena.add(&[one, term]);
+            let v = crate::transforms::eval::eval(arena, v);
+            let from_zero = arena.ln(v);
+            new_body = arena.subs_structural(new_body, l, from_zero);
+        }
+        if new_body != body {
+            let sum = arena.intern(ExprNode::RootSum(poly, new_body, r));
+            out = arena.subs_structural(out, id, sum);
+        }
+    }
+    out
+}
+
+/// `e` at the sample values of its parameters ([`FTC_PARAMETER_VALUES`] times
+/// `sign`, in the order `parameters`), as a polynomial in `v`.
+fn polynomial_at(
+    arena: &mut Arena,
+    e: ExprId,
+    v: ExprId,
+    parameters: &[ExprId],
+    sign: i64,
+) -> Option<Poly> {
+    let mut at = e;
+    for (&p, (n, d)) in parameters.iter().zip(FTC_PARAMETER_VALUES) {
+        let value = arena.rational(sign * n, d);
+        at = crate::transforms::subs::subs(arena, at, p, value);
+    }
+    let at = crate::transforms::expand::expand(arena, at);
+    let at = crate::transforms::eval::eval(arena, at);
+    crate::poly::polybridge::expr_to_poly(arena, at, v).filter(|p| !p.is_zero())
+}
+
+/// Has the polynomial `e` in `v` no positive root (`side = 1`; no negative
+/// one for `side = −1`), at the sample values of its parameters, both signs?
+/// Counted exactly for each.  It chooses between two antiderivatives of one
+/// function, so samples of the parameters are enough.
+fn no_root_on_side(arena: &mut Arena, e: ExprId, v: ExprId, side: i64) -> bool {
+    let mut parameters = crate::base::walk::free_symbols(arena, e);
+    parameters.retain(|&p| p != v);
+    parameters.sort_by(|&a, &b| arena.canonical_cmp(a, b));
+    parameters.dedup();
+    if parameters.len() > FTC_PARAMETER_VALUES.len() {
+        return false;
+    }
+    let signs: &[i64] = if parameters.is_empty() {
+        &[1]
+    } else {
+        &[1, -1]
+    };
+    signs.iter().all(|&sign| {
+        polynomial_at(arena, e, v, &parameters, sign).is_some_and(|p| {
+            let bound = crate::poly::sturm::cauchy_bound(&p);
+            let chain = crate::poly::sturm::SturmChain::new(&p);
+            let zero = Q::zero();
+            if side > 0 {
+                chain.count_roots_in(&zero, &bound) == 0
+            } else {
+                // (`(−b, 0]`, without a root at 0)
+                let at_zero = usize::from(p.eval(&zero).is_zero());
+                chain.count_roots_in(&-bound, &zero) == at_zero
+            }
+        })
+    })
 }
 
 /// `g` with every `ln(p(t))` whose argument is a negative number at

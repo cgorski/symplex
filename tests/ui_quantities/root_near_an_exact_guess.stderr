@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui_quantities/root_near_an_exact_guess.rs:9:50
+  |
+9 |     let _ = t.root_near(&x.equation(&(&v * &t)), ctx.int(1) * unit::SECOND)?;
+  |               ---------                          ^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Quantity<_, f64>`, found `Quantity<Time>`
+  |               |
+  |               arguments to this method are incorrect
+  |
+  = note: expected struct `Quantity<_, f64>`
+             found struct `Quantity<symplex::quantities::kind::Time, Expr<Numeric>>`
+note: method defined here
+ --> src/quantities/equations.rs
+  |
+  |     pub fn root_near<B>(
+  |            ^^^^^^^^^

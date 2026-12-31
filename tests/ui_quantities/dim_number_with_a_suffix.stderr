@@ -1,0 +1,5 @@
+error: write the product with a `*`: `2*m`
+  --> tests/ui_quantities/dim_number_with_a_suffix.rs:10:29
+   |
+10 |     let _ = dim!(ctx, Mass: 2m);
+   |                             ^^

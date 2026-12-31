@@ -275,7 +275,6 @@ fn near_misses() {
         ("kmin", "`min` does not take this prefix"),
         ("mft", "`ft` does not take this prefix"),
         ("month", "no fixed length"),
-        ("°R", "5/9 K"),
         ("L/100km", "`0.078 L/km`"),
         ("ppb", "1e-9"),
         ("MPH", "`mph`"),
@@ -390,8 +389,8 @@ fn every_unit_is_read_back() {
         for text in [format!("{u}"), format!("{u:#}")] {
             let back = unit(&text);
             assert_eq!(
-                (back.symbol(), back.dimension()),
-                (u.symbol(), u.dimension()),
+                (back.to_string(), back.dimension()),
+                (u.to_string(), u.dimension()),
                 "{text}"
             );
             assert_eq!(back.factor_f64(), u.factor_f64(), "{text}");
@@ -425,6 +424,8 @@ fn every_unit_is_read_back() {
 #[test]
 fn random_products_are_read_back() {
     let mut random = Random(22);
+    let ctx = Context::new();
+    let (middle, mut ties) = (ctx.int(10).powi(23).eval(), 0);
     let prefixed = [
         "hPa", "mW", "daN", "µGs", "Tm", "kpc", "nF", "mAh", "ku", "Mt", "mK", "qg",
     ];
@@ -449,12 +450,17 @@ fn random_products_are_read_back() {
         }
         for text in [format!("{product}"), format!("{product:#}")] {
             let back = unit(&text);
-            assert_eq!(back.symbol(), product.symbol(), "{text}");
+            assert_eq!(back.to_string(), product.to_string(), "{text}");
             assert_eq!(back.dimension(), product.dimension(), "{text}");
             let (a, b) = (back.factor_f64(), product.factor_f64());
-            assert!(a == b, "{text}: {a} {b}");
+            // 10²³ is exactly in the middle between two `f64`: the order of
+            // the product decides in the 32nd digit which one it is.
+            let is_tie = a != b && back.factor(&ctx) == middle;
+            ties += usize::from(is_tie);
+            assert!(a == b || is_tie, "{text}: {a} {b}");
         }
     }
+    assert!(ties <= 2, "{ties}");
 }
 
 /// A fast quantity of every kind: its text is read back as that kind.
@@ -816,11 +822,11 @@ fn own_names() {
     let menu = |d| {
         names
             .of_dimension(d)
-            .map(|u| u.symbol())
+            .map(|u| u.to_string())
             .collect::<Vec<_>>()
     };
     assert_eq!(menu(Velocity::dimension()), ["m/s", "kn", "c", "kn"]);
-    assert_eq!(menu(Temperature::dimension()), ["°C", "°F", "K"]);
+    assert_eq!(menu(Temperature::dimension()), ["°C", "°F", "K", "°R"]);
     assert_eq!(menu(AngularAcceleration::dimension()), ["1/s²", "rad/s²"]);
     let rates = menu(Frequency::dimension());
     assert_eq!(rates[..3], ["1/s", "rad/s", "Hz"]);
@@ -838,7 +844,7 @@ fn units_of_both_layers() {
     let ctx = Context::new();
     let kmh: AnyUnit = (KILOMETER / HOUR).into();
     assert_eq!(
-        (kmh.symbol(), kmh.to_latex()),
+        (kmh.to_string(), kmh.to_latex()),
         ("km/h".into(), r"\mathrm{km}/\mathrm{h}".into())
     );
     assert_eq!(
@@ -994,7 +1000,7 @@ fn no_two_readings() {
             let (Ok(whole), Ok(base)) = (AnyUnit::parse(&text), AnyUnit::parse(symbol)) else {
                 continue;
             };
-            if whole.symbol() != text || whole.dimension() != base.dimension() {
+            if whole.to_string() != text || whole.dimension() != base.dimension() {
                 other.push(text);
             }
         }

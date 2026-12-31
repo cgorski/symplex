@@ -363,7 +363,18 @@ fn undecided_assumptions(
         let subject = if constant {
             Some(value)
         } else if sign_kind {
-            let ph = phase.get_or_insert_with(|| phase_of(arena, value)).clone();
+            // (`a⁻⁴·(√3·a²·i − a²)` shows its phase multiplied out)
+            let ph = phase
+                .get_or_insert_with(|| {
+                    phase_of(arena, value).or_else(|| {
+                        let expanded = crate::transforms::expand::expand(arena, value);
+                        let expanded = crate::transforms::eval::eval(arena, expanded);
+                        (expanded != value)
+                            .then(|| phase_of(arena, expanded))
+                            .flatten()
+                    })
+                })
+                .clone();
             match ph {
                 Some(p) if p.spread.is_zero() && !p.maybe_zero => Some(p.w),
                 Some(p) => {

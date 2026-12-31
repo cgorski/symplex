@@ -17,7 +17,7 @@
 /// # Examples
 ///
 /// The expression must already be of a named type; the product of two named
-/// types is written with [`dim!`](crate::dim).
+/// types was written with [`dim!`](crate::dim).
 ///
 /// ```
 /// use symplex::prelude::*;
@@ -27,8 +27,6 @@
 /// let v = Velocity::symbol(&ctx, "v");
 /// let t = Time::symbol(&ctx, "t");
 /// let a = symplex::assert_dim!(v.diff_wrt(&t), Acceleration);
-/// let m = Mass::symbol(&ctx, "m");
-/// let f = symplex::assert_dim!(symplex::dim!(ctx, Force: m * a), Force);
 /// ```
 ///
 /// If you accidentally write:

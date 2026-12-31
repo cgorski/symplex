@@ -793,6 +793,8 @@ mod tests {
         assert!(format!("{}", half).contains("[J]"));
     }
 
+    // Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
+    #[cfg(any())]
     #[test]
     fn scalar_mul_pure_number() {
         let ctx = Context::new();

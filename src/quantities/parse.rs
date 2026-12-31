@@ -108,6 +108,8 @@ const ALIASES: &[(&str, &str)] = &[
     ("r", "rev"),
     ("amp", "A"),
     ("amps", "A"),
+    // As `{:#}` wrote it up to 0.64.
+    ("eps_0", "ε₀"),
 ];
 
 /// Long names beside those of the constants (`METER` is `meter`, `meters`,
@@ -180,11 +182,10 @@ const GRAIN: &str = "`g` (a gram) or `grain` (64.79891 mg)";
 const TROY: &str = "`g`: an ounce troy is 31.1034768 g, and `oz` the ordinary one, 28.349523125 g";
 const GALLON: &str = "`gal_US` (3.785411784 L) or `gal_imp` (4.54609 L); the galileo is `cm/s^2`";
 const FLUID_OUNCE: &str = "`floz_US` (29.5735295625 mL), or `mL`: the British one is 28.4130625 mL";
-const PINT: &str =
-    "`mL`: a US pint is 473.176473 mL, a British one 568.26125 mL, a typographic point 1/72 `in`";
-const QUART: &str = "`mL`: a US quart is 946.352946 mL, a British one 1136.5225 mL";
+const PINT: &str = "`pt_US` (473.176473 mL), or `mL`: a British pint is 568.26125 mL; a typographic point is 1/72 `in`";
+const QUART: &str = "`qt_US` (946.352946 mL), or `mL`: a British quart is 1136.5225 mL";
 const CUP: &str = "`mL`: a US cup is 236.5882365 mL, in US food labels 240 mL, a metric one 250 mL";
-const SPOON: &str = "`mL`: the measures differ (a US tablespoon is 14.78676478125 mL, a metric one 15 or 20 mL, a teaspoon a third of 14.8 or 15 mL)";
+const SPOON: &str = "`tbsp_US` (a US tablespoon, 14.78676478125 mL), or `mL`: a metric tablespoon is 15 or 20 mL, a teaspoon a third of 14.8 or 15 mL";
 const DEGREE: &str = "`°` or `deg` (an angle), `°C` or `degC`, `°F` or `degF`";
 const PRIME: &str = "`ft` (a foot) or `′`, `arcmin` (a minute of arc)";
 const DOUBLE_PRIME: &str = "`in` (an inch) or `″`, `arcsec` (a second of arc)";
@@ -282,7 +283,6 @@ const HINTS: &[(&str, &str)] = &[
     ("month", "a month has no fixed length: write days, `d`"),
     ("months", "a month has no fixed length: write days, `d`"),
     ("°K", "write `K`"),
-    ("°R", "the degree of Rankine is not here: it is 5/9 K"),
     ("mcg", "write `µg` or `ug`"),
     ("cc", "write `cm^3` or `mL`"),
     ("y", "write `a` or `year`"),
@@ -435,7 +435,7 @@ impl Index {
         // A unit that the table has under this very symbol is that one.
         // One that would be written like another unit is none: a petasiemens
         // would be `PS`, and that is a horsepower.
-        let symbol = fold(&unit.symbol());
+        let symbol = fold(&unit.to_string());
         let known = self.symbols.get(&symbol).and_then(|&at| self.units.get(at));
         match known {
             Some(known) => Some(known.clone()).filter(|known| known.dim == base.dim),
@@ -691,7 +691,7 @@ impl UnitNames {
     /// use symplex::quantities::{Velocity, UnitNames};
     ///
     /// let names = UnitNames::standard();
-    /// let menu: Vec<String> = names.of_dimension(Velocity::dimension()).map(|u| u.symbol()).collect();
+    /// let menu: Vec<String> = names.of_dimension(Velocity::dimension()).map(|u| u.to_string()).collect();
     /// assert_eq!(menu, ["m/s", "kn", "c"]);
     /// ```
     ///

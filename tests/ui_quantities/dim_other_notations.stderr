@@ -1,0 +1,17 @@
+error: a name in `dim!` is one word: bind a field or a method before the formula, `let m = &car.mass;`
+  --> tests/ui_quantities/dim_other_notations.rs:15:36
+   |
+15 |     let _ = dim!(ctx, Momentum: car.mass * v);
+   |                                    ^
+
+error: a name in `dim!` is borrowed by itself: write `m`, not `&m`
+  --> tests/ui_quantities/dim_other_notations.rs:16:33
+   |
+16 |     let _ = dim!(ctx, Momentum: &m * &v);
+   |                                 ^
+
+error: a power in `dim!` is `v^2`
+  --> tests/ui_quantities/dim_other_notations.rs:17:38
+   |
+17 |     let _ = dim!(ctx, Energy: m * (v**2));
+   |                                      ^

@@ -43,7 +43,13 @@ impl Expr<Numeric> {
     /// `∫₀¹ dx/(x + a − i)` stays unevaluated, since the pole `x = −a + i`
     /// is on `[0, 1]` for `a = −1/2 + i`, while for a declared-real `a` it
     /// is `ln(a − i + 1) − ln(a − i)`.  Where that cannot be decided the
-    /// integral is left unevaluated rather than split into cases.
+    /// integral is left unevaluated rather than split into cases, with one
+    /// exception: a closed form that holds for every nonzero value of a real
+    /// parameter is returned with that condition.  For a declared-real `a`,
+    /// `∫₀¹ dx/(x² + a²)` is `Piecewise((atan(1/a)/a, a ≠ 0), (the
+    /// unevaluated integral, True))`; declare `a` nonzero or positive to get
+    /// the plain value.  [`has_unevaluated`](Self::has_unevaluated) is `true`
+    /// for such an answer.
     ///
     /// If `self` is, or contains, such a node, the inner integrals are
     /// evaluated first (innermost out), so nested integrals can be built up

@@ -50,10 +50,10 @@ fn main() {
     // symplex has compile-time dimensional analysis — the compiler catches
     // unit errors like adding Mass to Length.
     {
-        use symplex::units::*;
+        use symplex::quantities::*;
 
-        let m = Mass::symbol(&ctx, "m");
-        let a = Acceleration::symbol(&ctx, "a");
+        let m = Mass::symbol(&ctx, "m").unwrap();
+        let a = Acceleration::symbol(&ctx, "a").unwrap();
 
         // Mass × Acceleration → Force (compile-time verified!)
         let f = symplex::dim!(ctx, Force: m * a);
@@ -65,11 +65,11 @@ fn main() {
 
         // Build complex formulas with expr!, wrap with from_ex
         symplex::syms!(ctx; k, x_var);
-        let pe = Energy::from_ex(expr!(ctx, 1 / 2 * k * x_var ^ 2));
+        let pe = Energy::from_si(expr!(ctx, 1 / 2 * k * x_var ^ 2));
         println!("PE = ½kx² = {}", pe);
 
         // Derive force from potential energy
-        let spring_force = Force::from_ex(-pe.diff(&x_var));
+        let spring_force = Force::from_si(-pe.si().diff(&x_var));
         println!("F = -dPE/dx = {} (Hooke's law!)", spring_force);
         println!();
     }
@@ -106,11 +106,10 @@ fn main() {
     // ── 6. Physical Constants ────────────────────────────────────────
     // Constants display as symbols (c, h, k_B) but evaluate to exact values.
     {
-        use symplex::units::constants;
-        use symplex::units::*;
+        use symplex::quantities::{unit::*, *};
 
-        let c = constants::speed_of_light(&ctx); // returns Velocity
-        let m = Mass::symbol(&ctx, "m");
+        let c = SPEED_OF_LIGHT.constant(&ctx); // returns Velocity
+        let m = Mass::symbol(&ctx, "m").unwrap();
         let energy = symplex::dim!(ctx, Energy: m * c * c); // E = mc²
 
         // Displays symbolically, not as a huge number:
@@ -118,7 +117,11 @@ fn main() {
         println!("E = mc² = {}", energy); // "c^2*m [J]", not "89875517873681764*m"
 
         // Evaluates to exact value:
-        let val = energy.subs(&m, &ctx.int(1)).eval_f64().unwrap();
+        let val = energy
+            .subs(&m, &(ctx.int(1) * KILOGRAM))
+            .si()
+            .eval_f64()
+            .unwrap();
         println!("E(m=1kg) = {:.3e} J", val);
         println!();
     }
@@ -149,13 +152,13 @@ fn main() {
     // ── 9. Typed Calculus ─────────────────────────────────────────────
     // DiffWrt: the compiler verifies that d(Length)/d(Time) = Velocity.
     {
-        use symplex::units::*;
+        use symplex::quantities::*;
         symplex::syms!(ctx; a, t);
-        let t_var = Time::symbol(&ctx, "t");
+        let t_var = Time::symbol(&ctx, "t").unwrap();
 
-        let position = Length::from_ex(expr!(ctx, 1 / 2 * a * t ^ 2));
-        let velocity: Velocity = position.diff_wrt(&t_var);
-        let acceleration: Acceleration = velocity.diff_wrt(&t_var);
+        let position = Length::from_si(expr!(ctx, 1 / 2 * a * t ^ 2));
+        let velocity: Velocity = Velocity::of(position.diff(&t_var));
+        let acceleration: Acceleration = Acceleration::of(velocity.diff(&t_var));
 
         println!("\n--- Typed Calculus ---");
         println!("x(t) = {}", position);
@@ -205,15 +208,18 @@ fn main() {
     // ── 12. Unit Conversions ──────────────────────────────────────────
     // Exact rational conversions — no floating-point approximation.
     {
-        use symplex::units::*;
+        use symplex::quantities::unit::*;
         let val = ctx.int(1);
         println!("\n--- Unit Conversions ---");
-        println!("1 hp = {} W (exact!)", Power::horsepower(&val).eval());
-        println!("1 psi = {} Pa", Pressure::psi(&val).eval());
-        println!("1 atm = {} Pa", Pressure::atmospheres(&val).eval());
+        println!(
+            "1 hp = {} W (exact!)",
+            (&val * HORSEPOWER).rewrite(|e| e.eval())
+        );
+        println!("1 psi = {} Pa", (&val * PSI).rewrite(|e| e.eval()));
+        println!("1 atm = {} Pa", (&val * ATMOSPHERE).rewrite(|e| e.eval()));
         println!(
             "1 nautical mile = {} m",
-            Length::nautical_miles(&val).eval()
+            (&val * NAUTICAL_MILE).rewrite(|e| e.eval())
         );
         println!();
     }

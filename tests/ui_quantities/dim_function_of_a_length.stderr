@@ -1,0 +1,77 @@
+error[E0277]: `sin`, `cosh`, `exp`, `ln` and `number` need an angle or a pure number, not `symplex::quantities::kind::Length`
+  --> tests/ui_quantities/dim_function_of_a_length.rs:10:30
+   |
+10 |     let _ = dim!(ctx, Ratio: sin(l));
+   |                              ^^^ has a physical dimension
+   |
+   = help: the trait `symplex::quantities::kinds::PureNumber` is not implemented for `symplex::quantities::kind::Length`
+   = note: divide by a quantity of the same kind first, as in `(x / x0).exp()`; `in_unit(…)` gives the number of units
+help: the following other types implement trait `symplex::quantities::kinds::PureNumber`
+  --> src/quantities/kinds.rs
+   |
+   | impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+   | impl PureNumber for super::tables::kind::Angle {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Angle`
+   | impl PureNumber for super::tables::kind::Ratio {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Ratio`
+note: required by a bound in `Quantity::<K, V>::sin`
+  --> src/quantities/quantity.rs
+   |
+   |     pub fn sin(&self) -> Quantity<kind::Ratio, V>
+   |            --- required by a bound in this associated function
+   |     where
+   |         K: PureNumber,
+   |            ^^^^^^^^^^ required by this bound in `Quantity::<K, V>::sin`
+
+error[E0277]: `asin`, `atan`, `atanh` and the like need a pure number, not `symplex::quantities::kind::Length`
+  --> tests/ui_quantities/dim_function_of_a_length.rs:11:38
+   |
+11 |     let _ = dim!(ctx, Ratio: 1 + 2 * asin(l));
+   |                                      ^^^^ not a pure number
+   |
+   = help: the trait `symplex::quantities::kinds::SineOrTangent` is not implemented for `symplex::quantities::kind::Length`
+   = note: divide by a quantity of the same kind first, as in `(height / length).asin()`
+note: required by a bound in `Quantity::<K, V>::asin`
+  --> src/quantities/quantity.rs
+   |
+   |     pub fn asin(&self) -> Quantity<kind::Angle, V>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         K: SineOrTangent,
+   |            ^^^^^^^^^^^^^ required by this bound in `Quantity::<K, V>::asin`
+
+error[E0277]: `symplex::quantities::kind::Ratio` and `symplex::quantities::kind::Angle` cannot be added
+  --> tests/ui_quantities/dim_function_of_a_length.rs:11:32
+   |
+11 |     let _ = dim!(ctx, Ratio: 1 + 2 * asin(l));
+   |                                ^ different quantities
+   |
+   = help: the trait `symplex::quantities::kinds::AddKind<symplex::quantities::kind::Angle>` is not implemented for `symplex::quantities::kind::Ratio`
+   = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum
+
+error[E0277]: `sin`, `cosh`, `exp`, `ln` and `number` need an angle or a pure number, not `symplex::quantities::kind::Length`
+  --> tests/ui_quantities/dim_function_of_a_length.rs:12:30
+   |
+12 |     let _ = dim!(ctx, Ratio: tanh(l));
+   |                              ^^^^ has a physical dimension
+   |
+   = help: the trait `symplex::quantities::kinds::PureNumber` is not implemented for `symplex::quantities::kind::Length`
+   = note: divide by a quantity of the same kind first, as in `(x / x0).exp()`; `in_unit(…)` gives the number of units
+help: the following other types implement trait `symplex::quantities::kinds::PureNumber`
+  --> src/quantities/kinds.rs
+   |
+   | impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+   | impl PureNumber for super::tables::kind::Angle {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Angle`
+   | impl PureNumber for super::tables::kind::Ratio {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Ratio`
+note: required by a bound in `Quantity::<K, V>::tanh`
+  --> src/quantities/quantity.rs
+   |
+   |     pub fn tanh(&self) -> Quantity<kind::Ratio, V>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         K: PureNumber,
+   |            ^^^^^^^^^^ required by this bound in `Quantity::<K, V>::tanh`

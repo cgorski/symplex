@@ -388,12 +388,20 @@ fn log_sum_root_as_given(
     let mut open: Vec<(Q, ExprId, bool)> = Vec::new();
     let mut operands: Vec<(ExprId, ExprId)> = Vec::new();
     for (c, f) in logs {
+        let as_given = crate::transforms::subs::subs(arena, *f, var, root);
+        let as_given = crate::transforms::eval::eval(arena, as_given);
         let f = at(arena, *f);
         if arena.is_zero_structural(f) {
             return RootFor::None;
         }
         operands.push((arena.num_ratio(c.clone()), f));
-        match argument_of(arena, f, cx) {
+        // (`(c + 1)·x` at a complex cube root: a positive factor beside a
+        // constant angle, which the sum multiplied out does not show)
+        let argument = match argument_of(arena, f, cx) {
+            Argument::Unknown => argument_of(arena, as_given, cx),
+            found => found,
+        };
+        match argument {
             Argument::OnAxis(false) => {}
             Argument::OnAxis(true) => fixed.exact += c,
             Argument::Angle(t) => {
@@ -463,6 +471,26 @@ fn log_sum_root_as_given(
     RootFor::When(arena.eq_(sum, zero))
 }
 
+/// The product `f` without its factors that are positive by the assumptions
+/// (which do not change its argument).
+fn without_positive_factors(arena: &mut Arena, f: ExprId, cx: &SolveCx) -> ExprId {
+    let ExprNode::Mul(factors) = arena.node(f).clone() else {
+        return f;
+    };
+    let kept: Vec<ExprId> = factors
+        .iter()
+        .copied()
+        .filter(|&g| {
+            arena.is_symbol_free(g) || sign_by_assumptions(arena, g, cx) != SignSet::POSITIVE
+        })
+        .collect();
+    if kept.len() == factors.len() {
+        f
+    } else {
+        arena.mul(&kept)
+    }
+}
+
 /// The argument of `f` as far as the assumptions decide it.
 fn argument_of(arena: &mut Arena, f: ExprId, cx: &SolveCx) -> Argument {
     match sign_by_assumptions(arena, f, cx) {
@@ -471,6 +499,7 @@ fn argument_of(arena: &mut Arena, f: ExprId, cx: &SolveCx) -> Argument {
         _ => {}
     }
     // a constant, or a positive value times a constant
+    let f = without_positive_factors(arena, f, cx);
     let constant = if arena.is_symbol_free(f) {
         Some(f)
     } else {
@@ -521,51 +550,180 @@ fn by_parameter_signs(
 ) -> Option<RootFor> {
     let mut split: Vec<ExprId> = Vec::new();
     for s in crate::base::walk::free_symbols(arena, root) {
-        let mut cache = cx.parameter_cache(arena, s);
-        if s != var
-            && Some(s) != cx.period()
-            && known(&mut cache, arena, s, Props::REAL)
-            && Truth::from(cache.query(arena, s, Props::NONNEGATIVE)).is_unknown()
-            && Truth::from(cache.query(arena, s, Props::NONPOSITIVE)).is_unknown()
-        {
+        if sign_unknown(arena, s, var, cx) {
             split.push(s);
         }
     }
+    let mut avoid = vec![root, g, var];
+    avoid.extend(logs.iter().map(|&(_, f)| f));
+    by_signs(arena, &split, &avoid, |arena, case| {
+        let logs: Vec<(Q, ExprId)> = logs
+            .iter()
+            .map(|(c, f)| (c.clone(), case.of(arena, *f)))
+            .collect();
+        let g = case.of(arena, g);
+        let root = case.of(arena, root);
+        match log_sum_root_as_given(arena, &logs, g, var, root, cx) {
+            RootFor::Every => Some(true),
+            RootFor::None => Some(false),
+            RootFor::When(_) | RootFor::Undecided => None,
+        }
+    })
+}
+
+/// Is `s` a real parameter whose sign its assumptions leave open?
+fn sign_unknown(arena: &mut Arena, s: ExprId, var: ExprId, cx: &SolveCx) -> bool {
+    let mut cache = cx.parameter_cache(arena, s);
+    s != var
+        && Some(s) != cx.period()
+        && known(&mut cache, arena, s, Props::REAL)
+        && Truth::from(cache.query(arena, s, Props::NONNEGATIVE)).is_unknown()
+        && Truth::from(cache.query(arena, s, Props::NONPOSITIVE)).is_unknown()
+}
+
+/// Choices of parameter values at which [`pole_on_a_region`] looks: four of
+/// each kind (positive, negative, not real) of one parameter.
+const POLE_SAMPLES: usize = 12;
+
+/// Values of the parameters at which `candidate` is a pole of `expr`, when it
+/// is one at two or more of the choices tried: a region then, not the single
+/// values of the generic convention (`x − b` at `x = a`), in which the
+/// parameters are taken at different magnitudes.  `√((1/a + 1)²)` is a zero of
+/// `x − |1/a + 1|` for every real `a`, which the signs of `a` do not show.
+/// Each zero is an exact one.
+pub(super) fn pole_on_a_region(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    candidate: ExprId,
+    cx: &SolveCx,
+) -> Option<String> {
+    if cx.conditional_roots_as_candidates() || arena.is_symbol_free(candidate) {
+        return None;
+    }
+    let mut at_candidate: Vec<(ExprId, Option<FastValue>)> = Vec::new();
+    let mut parameters: Vec<ExprId> = Vec::new();
+    for base in parts_with_poles(arena, expr, var) {
+        let v = crate::transforms::subs::subs(arena, base, var, candidate);
+        let v = crate::transforms::eval::eval(arena, v);
+        // (a polynomial or rational function is 0 on no region)
+        let rational = crate::base::walk::post_order_ids(arena, v)
+            .into_iter()
+            .all(|id| {
+                arena.is_symbol_free(id)
+                    || match *arena.node(id) {
+                        ExprNode::Symbol(_)
+                        | ExprNode::Add(_)
+                        | ExprNode::Mul(_)
+                        | ExprNode::Neg(_)
+                        | ExprNode::Exp(_) => true,
+                        ExprNode::Pow(_, e) => arena.as_num(e).is_some_and(|q| q.is_integer()),
+                        _ => false,
+                    }
+            });
+        if rational {
+            continue;
+        }
+        for s in crate::base::walk::free_symbols(arena, v) {
+            if !parameters.contains(&s) {
+                parameters.push(s);
+            }
+        }
+        let fast = FastValue::of(arena, v, None).filter(|f| f.opaque.is_empty());
+        at_candidate.push((v, fast));
+    }
+    if at_candidate.is_empty() || parameters.len() > MAX_SAMPLED_PARAMETERS {
+        return None;
+    }
+    let mut pools: Vec<Vec<Vec<ExprId>>> = Vec::with_capacity(parameters.len());
+    for (i, &p) in parameters.iter().enumerate() {
+        let kinds = values_of_kinds(arena, p, i, cx);
+        if kinds.is_empty() {
+            return None;
+        }
+        pools.push(kinds);
+    }
+    let mut first: Option<Vec<ExprId>> = None;
+    for k in 0..POLE_SAMPLES {
+        let values = sample(&pools, k);
+        let mut known: Vec<(ExprId, Complex64)> = Vec::with_capacity(values.len());
+        for (&p, &v) in parameters.iter().zip(&values) {
+            known.push((p, rational_complex(arena, v)?));
+        }
+        let pole = at_candidate.iter().any(|(v, fast)| {
+            if let Some(f) = fast
+                && f.at(arena, &known)
+                    .is_none_or(|(z, size)| z.norm() * CANCELLATION > size)
+            {
+                return false;
+            }
+            let mut at = *v;
+            for (&p, &value) in parameters.iter().zip(&values) {
+                at = crate::transforms::subs::subs(arena, at, p, value);
+            }
+            let at = crate::transforms::eval::eval(arena, at);
+            arena.is_zero_structural(at) || proved_zero_constant(arena, at)
+        });
+        if pole {
+            match &first {
+                None => first = Some(values),
+                Some(at) if *at == values => {}
+                Some(at) => return Some(shown_values(arena, &parameters, at)),
+            }
+        }
+    }
+    None
+}
+
+/// One choice of signs in [`by_signs`]: `(parameter, its stand-in)`.
+struct SignCase(Vec<(ExprId, ExprId)>);
+
+impl SignCase {
+    /// `e` in this case, evaluated.
+    fn of(&self, arena: &mut Arena, e: ExprId) -> ExprId {
+        let mut e = e;
+        for &(s, stand_in) in &self.0 {
+            e = crate::transforms::subs::subs(arena, e, s, stand_in);
+        }
+        crate::transforms::eval::eval(arena, e)
+    }
+}
+
+/// For which signs of the real parameters `split` is `holds` true?  `None`
+/// without a parameter, with more than [`MAX_SPLIT_PARAMETERS`], or when a
+/// case is not decided.  `avoid`: expressions whose symbols the stand-ins
+/// must not meet.
+fn by_signs(
+    arena: &mut Arena,
+    split: &[ExprId],
+    avoid: &[ExprId],
+    mut holds: impl FnMut(&mut Arena, &SignCase) -> Option<bool>,
+) -> Option<RootFor> {
     if split.is_empty() || split.len() > MAX_SPLIT_PARAMETERS {
         return None;
     }
-    let mut avoid = vec![root, g, var];
-    avoid.extend(logs.iter().map(|&(_, f)| f));
     // (a name for each parameter: two positive ones are not the same)
     let stand_ins: Vec<[ExprId; 2]> = (0..split.len())
         .map(|i| {
             [Props::POSITIVE, Props::NEGATIVE].map(|p| {
                 let mut signed = Assumptions::default();
                 signed.assert_true(p);
-                arena.fresh_internal_symbol(&format!("__signed_{i}"), signed, &avoid)
+                arena.fresh_internal_symbol(&format!("__signed_{i}"), signed, avoid)
             })
         })
         .collect();
     let mut roots: Vec<usize> = Vec::new();
     let cases = 1usize << split.len();
     for mask in 0..cases {
-        let in_case = |arena: &mut Arena, e: ExprId| {
-            let mut e = e;
-            for (i, &s) in split.iter().enumerate() {
-                e = crate::transforms::subs::subs(arena, e, s, stand_ins[i][(mask >> i) & 1]);
-            }
-            crate::transforms::eval::eval(arena, e)
-        };
-        let logs: Vec<(Q, ExprId)> = logs
-            .iter()
-            .map(|(c, f)| (c.clone(), in_case(arena, *f)))
-            .collect();
-        let g = in_case(arena, g);
-        let root = in_case(arena, root);
-        match log_sum_root_as_given(arena, &logs, g, var, root, cx) {
-            RootFor::Every => roots.push(mask),
-            RootFor::None => {}
-            RootFor::When(_) | RootFor::Undecided => return None,
+        let case = SignCase(
+            split
+                .iter()
+                .enumerate()
+                .map(|(i, &s)| (s, stand_ins[i][(mask >> i) & 1]))
+                .collect(),
+        );
+        if holds(arena, &case)? {
+            roots.push(mask);
         }
     }
     if roots.len() == cases {
@@ -598,6 +756,61 @@ fn by_parameter_signs(
         either.push(arena.and(&signs));
     }
     Some(RootFor::When(arena.or(&either)))
+}
+
+/// Is `candidate` off the poles of `expr` for every sign of the real
+/// parameters?  `(x² − a²)/(x − |a|)` has the pole `a` for `a > 0` and the
+/// root `a` for `a < 0`.  A denominator that is 0 at single values of the
+/// parameters only (`x − b` at `x = a`) makes no pole: the generic
+/// convention.  `Undecided` when there is nothing to ask.
+pub(super) fn root_off_the_poles(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    candidate: ExprId,
+    cx: &SolveCx,
+) -> RootFor {
+    if cx.conditional_roots_as_candidates() {
+        return RootFor::Undecided;
+    }
+    let mut at_candidate: Vec<ExprId> = Vec::new();
+    for base in parts_with_poles(arena, expr, var) {
+        let v = crate::transforms::subs::subs(arena, base, var, candidate);
+        let v = crate::transforms::eval::eval(arena, v);
+        if !arena.is_symbol_free(v) {
+            at_candidate.push(v);
+        }
+    }
+    let mut split: Vec<ExprId> = Vec::new();
+    if at_candidate.is_empty() {
+        return RootFor::Undecided;
+    }
+    for &v in &at_candidate {
+        for s in crate::base::walk::free_symbols(arena, v) {
+            if !split.contains(&s) && sign_unknown(arena, s, var, cx) {
+                split.push(s);
+            }
+        }
+    }
+    let mut avoid = at_candidate.clone();
+    avoid.extend([candidate, var]);
+    let off_the_poles = |arena: &mut Arena, case: &SignCase| {
+        at_candidate.iter().all(|&v| {
+            let v = case.of(arena, v);
+            !arena.vanishes_identically(v)
+        })
+    };
+    if split.is_empty() {
+        return if off_the_poles(arena, &SignCase(Vec::new())) {
+            RootFor::Every
+        } else {
+            RootFor::None
+        };
+    }
+    by_signs(arena, &split, &avoid, |arena, case| {
+        Some(off_the_poles(arena, case))
+    })
+    .unwrap_or(RootFor::Undecided)
 }
 
 /// The condition on the signs of the real operands `open` (`(c, f, _)`)
@@ -798,6 +1011,23 @@ pub(super) fn failing_sample(
         Some(_) => OPAQUE_SAMPLES,
         None => CERTIFIED_SAMPLES,
     };
+    // Infinite or undefined at the first choices, exactly: no root there
+    // (`ln(−a/2 + √(a² + 2a + 1)/2 − 1/2)` is `ln 0` for every positive `a`,
+    // and in `f64` the logarithm of a rounding error).  One with an infinity
+    // in sight is dropped as such by `finalize_solutions`.
+    if may_hide_an_infinity(arena, candidate) && !has_infinite_term(arena, candidate) {
+        let valueless = (0..VALUELESS_SAMPLES).all(|k| {
+            let mut at = candidate;
+            for (&p, v) in parameters.iter().zip(sample(&pools, k)) {
+                at = crate::transforms::subs::subs(arena, at, p, v);
+            }
+            let at = crate::transforms::eval::eval(arena, at);
+            is_undefined_value(arena, at)
+        });
+        if valueless {
+            return Some(shown_values(arena, &parameters, &sample(&pools, 0)));
+        }
+    }
     let mut confirmations = 0;
     for k in 0..samples {
         let values = sample(&pools, k);
@@ -831,6 +1061,7 @@ pub(super) fn failing_sample(
             let Some((x, _)) = candidate.at(arena, &known) else {
                 continue;
             };
+
             if real_unknown && !x.im.is_zero() {
                 continue;
             }
@@ -862,15 +1093,49 @@ pub(super) fn failing_sample(
             continue;
         }
         if certainly_not_a_root(arena, at_expr, var, at_candidate) {
-            let shown: Vec<String> = parameters
-                .iter()
-                .zip(&values)
-                .map(|(&p, &v)| format!("{} = {}", arena.display(p), arena.display(v)))
-                .collect();
-            return Some(shown.join(", "));
+            return Some(shown_values(arena, &parameters, &values));
         }
     }
     None
+}
+
+/// Choices of parameter values at which [`failing_sample`] evaluates a
+/// candidate exactly to see whether it is a number at all: a positive, a
+/// negative and a complex parameter are among the first three.
+const VALUELESS_SAMPLES: usize = 3;
+
+/// Has `candidate` a logarithm, or a negative power, of a sum with
+/// parameters and a root in it, which may be 0 without saying so?
+fn may_hide_an_infinity(arena: &Arena, candidate: ExprId) -> bool {
+    crate::base::walk::post_order_ids(arena, candidate)
+        .into_iter()
+        .any(|id| {
+            let inner = match *arena.node(id) {
+                ExprNode::Ln(b) => b,
+                ExprNode::Pow(b, e) if arena.as_num(e).is_some_and(|q| q.is_negative()) => b,
+                _ => return false,
+            };
+            let ids = crate::base::walk::post_order_ids(arena, inner);
+            !arena.is_symbol_free(inner)
+                && ids
+                    .iter()
+                    .any(|&i| matches!(arena.node(i), ExprNode::Add(_)))
+                && ids.iter().any(|&i| match *arena.node(i) {
+                    ExprNode::Abs(_) => true,
+                    ExprNode::Pow(_, e) => arena.as_num(e).is_some_and(|q| !q.is_integer()),
+                    _ => false,
+                })
+        })
+}
+
+/// `a = 3/7, b = -2/5`: values of the parameters for a message.
+fn shown_values(arena: &Arena, parameters: &[ExprId], values: &[ExprId]) -> String {
+    let shown: Vec<String> = parameters
+        .iter()
+        .zip(values)
+        .map(|(&p, &v)| format!("{} = {}", arena.display(p), arena.display(v)))
+        .collect();
+    shown.join(", ")
 }
 
 /// Is `v` an integer?

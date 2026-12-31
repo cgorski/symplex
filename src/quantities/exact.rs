@@ -1,4 +1,4 @@
-//! What only the exact storage can do: symbols, calculus, equations.
+//! What only the exact storage can do: symbols, calculus, comparisons.
 
 use super::dim::{DimDiv, DimMul};
 use super::kinds::{AddKind, Compatible, Factor, MeasuredIn, QuantityKind};
@@ -9,6 +9,7 @@ use crate::api::expr::{BoolEx, Ex};
 use crate::base::assumptions::Assumption;
 use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
+use crate::base::symbol::Measure;
 use crate::base::truth::Truth;
 
 /// The answer to a condition, as far as `eval` decides it.
@@ -46,8 +47,8 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
-    /// In one context a name is one symbol, and the context remembers its
-    /// dimension: a `T` declared as a time cannot become a temperature.
+    /// In one context a name is one symbol, and the context remembers what it
+    /// measures: a `T` declared as a time cannot become a temperature.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -65,20 +66,33 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
-    /// It remembers the dimension and not the kind.  Two kinds of one
-    /// dimension, such as [`Energy`](super::Energy) and
-    /// [`Torque`](super::Torque), [`Frequency`](super::Frequency) and
+    /// It remembers the kind too.  Two kinds of one dimension, such as
+    /// [`Energy`](super::Energy) and [`Torque`](super::Torque),
+    /// [`Frequency`](super::Frequency) and
     /// [`AngularVelocity`](super::AngularVelocity), or
     /// [`Temperature`](super::Temperature) and
-    /// [`TemperatureDifference`](super::TemperatureDifference), get **the
-    /// same symbol** for the same name, without an error: `f` in hertz and
-    /// `f` in radians per second are one unknown in a formula.  Give them
-    /// two names.
+    /// [`TemperatureDifference`](super::TemperatureDifference), need two
+    /// names: under one they would cancel in a quotient.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Energy, Torque};
+    ///
+    /// let ctx = Context::new();
+    /// Torque::symbol(&ctx, "E")?;
+    /// let e = Energy::symbol(&ctx, "E").unwrap_err();
+    /// assert_eq!(
+    ///     e.to_string(),
+    ///     "symbol declaration: invalid argument: `E` is already declared as a Torque \
+    ///      in this context; use another name"
+    /// );
+    /// # Ok::<(), SymplexError>(())
+    /// ```
     ///
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] if `name` is empty, or already
-    /// declared with another dimension.
+    /// declared with another dimension or as another kind.
     pub fn symbol(ctx: &Context, name: &str) -> Result<Self, SymplexError> {
         Self::symbol_with(ctx, name, &[])
     }
@@ -99,7 +113,7 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] if `name` is empty, or already
-    /// declared with another dimension,
+    /// declared with another dimension or as another kind,
     /// [`SymplexError::ContradictoryAssumptions`] if the assumptions
     /// contradict each other or what was declared for `name` before.
     /// Nothing is declared then.
@@ -109,7 +123,8 @@ impl<K: QuantityKind> Quantity<K> {
         assumptions: &[Assumption],
     ) -> Result<Self, SymplexError> {
         let mut inner = ctx.inner.write();
-        let id = inner.declare_with_dimension(name, assumptions, Some(K::DIM))?;
+        let measure = Measure::of_kind(K::NAME, K::DIM);
+        let id = inner.declare_measured(name, assumptions, Some(measure))?;
         drop(inner);
         Ok(Self::raw(ctx.make_ex(id)))
     }
@@ -181,6 +196,55 @@ impl<K: QuantityKind> Quantity<K> {
         Self::raw(self.value.simplify())
     }
 
+    /// **Taken on trust**: another form of the formula, made by `f`, which
+    /// must keep the value; nothing is checked.  Every method of [`Ex`] that
+    /// rewrites is reached this way:
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Area, Length};
+    ///
+    /// let ctx = Context::new();
+    /// let (a, b) = (Length::symbol(&ctx, "a")?, Length::symbol(&ctx, "b")?);
+    /// let square = Area::of((&a + &b).pow::<2>());
+    /// assert_eq!(square.rewrite(|e| e.expand()).to_string(), "a^2 + 2*a*b + b^2 [m²]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// A closure that does more, `|e| e + 1`, adds 1 in SI units without a
+    /// word.  Where the result may be something else, take
+    /// [`try_from_ex`](Self::try_from_ex)`(&f(q.si()))`, which compares the
+    /// dimensions.
+    #[must_use = "returns a new quantity; does not modify in place"]
+    pub fn rewrite(&self, f: impl FnOnce(&Ex) -> Ex) -> Self {
+        Self::raw(f(&self.value))
+    }
+
+    /// The value as a fast quantity of the same kind; the number is that of
+    /// [`Ex::eval_f64`].
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{unit::*, Length, Velocity};
+    ///
+    /// let ctx = Context::new();
+    /// let h = Length::symbol(&ctx, "h")?;
+    /// let v = Velocity::of((2 * (&h * &(ctx.int(1) * STANDARD_GRAVITY))).sqrt());
+    /// let v: Velocity<f64> = v.subs(&h, &(ctx.int(20) * METER)).eval_f64()?;
+    /// assert_eq!(format!("{v:.3}"), "19.806 m/s");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// To compute one formula for many values, see [`compile`](Self::compile).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ex::eval_f64`]: a symbol without a value, or a value that
+    /// is not real.
+    pub fn eval_f64(&self) -> Result<Quantity<K, f64>, SymplexError> {
+        self.value.eval_f64().map(Quantity::raw)
+    }
+
     /// Puts a value, or another formula, in the place of a symbol.  Both are
     /// of one kind, or one of them is an unnamed product of the dimension.
     ///
@@ -230,6 +294,46 @@ impl<K: QuantityKind> Quantity<K> {
         Quantity::raw(self.value.diff(&var.value))
     }
 
+    /// An antiderivative with respect to a symbol, with its dimension.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{Acceleration, Time, Velocity};
+    ///
+    /// let ctx = Context::new();
+    /// let (a, t) = (Acceleration::symbol(&ctx, "a")?, Time::symbol(&ctx, "t")?);
+    /// assert_eq!(Velocity::of(a.integrate(&t)).to_string(), "a*t [m/s]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// As [`Ex::integrate`]: without a constant of integration, and a formal
+    /// integral where no antiderivative was found;
+    /// [`try_integrate`](Self::try_integrate) gives an error there.
+    #[must_use = "returns the antiderivative as a new quantity"]
+    pub fn integrate<X>(&self, var: &Quantity<X>) -> Integral<K, X>
+    where
+        X: QuantityKind,
+        K: Factor,
+        K::Dim: DimMul<X::Dim>,
+    {
+        Quantity::raw(self.value.integrate(&var.value))
+    }
+
+    /// [`integrate`](Self::integrate), with an error in the place of a formal
+    /// integral.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ex::try_integrate`]: no antiderivative was found.
+    pub fn try_integrate<X>(&self, var: &Quantity<X>) -> Result<Integral<K, X>, SymplexError>
+    where
+        X: QuantityKind,
+        K: Factor,
+        K::Dim: DimMul<X::Dim>,
+    {
+        self.value.try_integrate(&var.value).map(Quantity::raw)
+    }
+
     /// The definite integral over a symbol, with its dimension.
     ///
     /// ```
@@ -239,7 +343,7 @@ impl<K: QuantityKind> Quantity<K> {
     /// let ctx = Context::new();
     /// let k = Stiffness::symbol(&ctx, "k")?;
     /// let (s, d) = (Length::symbol(&ctx, "s")?, Length::symbol(&ctx, "d")?);
-    /// let work = Force::of(&k * &s).integrate_over(&s, &Length::zero(&ctx), &d)?;
+    /// let work = Force::of(&k * &s).try_integrate_definite(&s, &Length::zero(&ctx), &d)?;
     /// assert_eq!(Energy::of(work).to_string(), "1/2*k*d^2 [J]");
     /// # Ok::<(), SymplexError>(())
     /// ```
@@ -248,7 +352,7 @@ impl<K: QuantityKind> Quantity<K> {
     ///
     /// Those of [`Ex::try_integrate_definite`]: the integral diverges, or no
     /// closed form was found.
-    pub fn integrate_over<X, A, B>(
+    pub fn try_integrate_definite<X, A, B>(
         &self,
         var: &Quantity<X>,
         from: &Quantity<A>,
@@ -266,34 +370,66 @@ impl<K: QuantityKind> Quantity<K> {
             .map(Quantity::raw)
     }
 
-    /// Solves `self = rhs` for a symbol; the solutions are of its kind.
+    /// The limit where a symbol goes to a value, from both sides.
     ///
     /// ```
     /// use symplex::prelude::*;
-    /// use symplex::quantities::{Acceleration, Force, Mass};
+    /// use symplex::quantities::{quantities, Time, Velocity};
     ///
     /// let ctx = Context::new();
-    /// let (m, a) = (Mass::symbol(&ctx, "m")?, Acceleration::symbol(&ctx, "a")?);
-    /// let f = Force::symbol(&ctx, "F")?;
-    /// let found = f.solve_eq(&(&m * &a), &a)?;
-    /// assert_eq!(found[0].to_string(), "F/m [m/s²]");
+    /// quantities!(ctx; v: Velocity [Positive], t: Time, tau: Time [Positive]);
+    /// // Falling with drag: the final speed.
+    /// let speed = Velocity::of(&v * &(1 - (-&t / &tau).exp()));
+    /// let last = speed.try_limit(&t, &Time::infinity(&ctx))?;
+    /// assert_eq!(last.to_string(), "v [m/s]");
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// Those of [`Ex::solve`]: no solution, infinitely many, or none that
-    /// the solver can express.
-    pub fn solve_eq<B, X>(
-        &self,
-        rhs: &Quantity<B>,
-        var: &Quantity<X>,
-    ) -> Result<Vec<Quantity<X>>, SymplexError>
+    /// Those of [`Ex::try_limit`]: there is no limit, or none was found.
+    pub fn try_limit<X, A>(&self, var: &Quantity<X>, at: &Quantity<A>) -> Result<Self, SymplexError>
     where
-        K: Compatible<B>,
+        A: Compatible<X>,
     {
-        let roots = (&self.value - &rhs.value).solve(&var.value)?;
-        Ok(roots.into_iter().map(Quantity::raw).collect())
+        self.value.try_limit(&var.value, &at.value).map(Self::raw)
+    }
+
+    /// The series around a value of a symbol, with the powers below `order`:
+    /// the approximation for small angles, low speeds, short times.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{quantities, unit::*, Energy, Mass, Velocity};
+    ///
+    /// let ctx = Context::new();
+    /// quantities!(ctx; m: Mass, v: Velocity);
+    /// let c = SPEED_OF_LIGHT.constant(&ctx);
+    /// // The energy of a body, for a speed far below that of light.
+    /// let gamma = 1 / (1 - (&v / &c).pow::<2>()).sqrt();
+    /// let energy = Energy::of(&m * &c.pow::<2>() * gamma);
+    /// let slow = energy.try_series(&v, &Velocity::zero(&ctx), 4)?;
+    /// let expected = Energy::of(&m * &c.pow::<2>() + &m * &v.pow::<2>() / 2);
+    /// assert!(slow.equals(&expected).is_true());
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ex::try_series`]: there is no series in powers of the
+    /// symbol, or none was found.
+    pub fn try_series<X, A>(
+        &self,
+        var: &Quantity<X>,
+        at: &Quantity<A>,
+        order: u32,
+    ) -> Result<Self, SymplexError>
+    where
+        A: Compatible<X>,
+    {
+        self.value
+            .try_series(&var.value, &at.value, order)
+            .map(Self::raw)
     }
 
     /// The condition `self < other`, for [`piecewise`](Self::piecewise) and

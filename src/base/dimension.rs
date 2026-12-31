@@ -13,6 +13,95 @@ use std::fmt;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct DimValue(pub [i8; 7]);
 
+impl DimValue {
+    /// The dimension of a product; `None` if a power is beyond ±63.
+    ///
+    /// ```
+    /// use symplex::quantities::{Energy, Force, Length};
+    ///
+    /// let work = Force::dimension().checked_mul(Length::dimension());
+    /// assert_eq!(work, Some(Energy::dimension()));
+    /// ```
+    pub const fn checked_mul(self, other: DimValue) -> Option<DimValue> {
+        self.combined(other, 1)
+    }
+
+    /// The dimension of a quotient; `None` if a power is beyond ±63.
+    ///
+    /// ```
+    /// use symplex::quantities::{DimValue, Length, Time, Velocity};
+    ///
+    /// let speed = Length::dimension().checked_div(Time::dimension());
+    /// assert_eq!(speed, Some(Velocity::dimension()));
+    /// // `DimValue::default()` is the dimension of a pure number.
+    /// let rate = DimValue::default().checked_div(Time::dimension());
+    /// assert_eq!(rate.map(|d| d.to_string()), Some("1/s".into()));
+    /// ```
+    pub const fn checked_div(self, other: DimValue) -> Option<DimValue> {
+        self.combined(other, -1)
+    }
+
+    /// The dimension of an integer power; `None` if a power is beyond ±63.
+    ///
+    /// ```
+    /// use symplex::quantities::{Length, Volume};
+    ///
+    /// assert_eq!(Length::dimension().checked_pow(3), Some(Volume::dimension()));
+    /// assert_eq!(Length::dimension().checked_pow(100), None);
+    /// ```
+    pub const fn checked_pow(self, exponent: i8) -> Option<DimValue> {
+        let (mut out, mut i) = (self.0, 0);
+        while i < out.len() {
+            out[i] = match out[i].checked_mul(exponent) {
+                Some(h) if h > i8::MIN => h,
+                _ => return None,
+            };
+            i += 1;
+        }
+        Some(DimValue(out))
+    }
+
+    /// The dimension of the square root; `None` if it does not exist, because
+    /// the powers count in half steps and one of them is a half already.
+    ///
+    /// ```
+    /// use symplex::quantities::{Area, Length};
+    ///
+    /// assert_eq!(Area::dimension().checked_sqrt(), Some(Length::dimension()));
+    /// let root = Length::dimension().checked_sqrt();
+    /// assert_eq!(root.map(|d| d.to_string()), Some("√m".into()));
+    /// assert_eq!(root.and_then(|d| d.checked_sqrt()), None);
+    /// ```
+    pub const fn checked_sqrt(self) -> Option<DimValue> {
+        let (mut out, mut i) = (self.0, 0);
+        while i < out.len() {
+            if out[i] % 2 != 0 {
+                return None;
+            }
+            out[i] /= 2;
+            i += 1;
+        }
+        Some(DimValue(out))
+    }
+
+    /// `self + sign·other` in every power.  −128 half steps stay out: their
+    /// negative is no `i8`.
+    const fn combined(self, other: DimValue, sign: i8) -> Option<DimValue> {
+        let (mut out, mut i) = (self.0, 0);
+        while i < out.len() {
+            let Some(step) = other.0[i].checked_mul(sign) else {
+                return None;
+            };
+            out[i] = match out[i].checked_add(step) {
+                Some(h) if h > i8::MIN => h,
+                _ => return None,
+            };
+            i += 1;
+        }
+        Some(DimValue(out))
+    }
+}
+
 /// The dimension in base units, in the order of the SI brochure:
 /// `kg·m²/s²`; nothing for a pure number.
 pub(crate) fn write_dim(dim: DimValue, style: Style) -> String {
@@ -61,7 +150,8 @@ impl Style {
     }
 }
 
-fn symbol(style: Style, symbol: &str) -> String {
+/// A symbol, without a power, in one of the styles.
+pub(crate) fn symbol(style: Style, symbol: &str) -> String {
     let mut out = String::new();
     for c in symbol.chars() {
         let text = match (style, c) {
@@ -69,7 +159,7 @@ fn symbol(style: Style, symbol: &str) -> String {
             // The micro sign, and the Greek letter of μ₀.
             (Style::Ascii, 'µ') => "u",
             (Style::Ascii, 'μ') => "mu",
-            (Style::Ascii, 'ε') => "eps",
+            (Style::Ascii, 'ε') => "epsilon",
             (Style::Ascii, 'Ω') => "ohm",
             (Style::Ascii, '°') => "deg",
             (Style::Ascii, 'Å') => "angstrom",

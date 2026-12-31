@@ -1,0 +1,5 @@
+error: the context of `dim!` is the name of a variable: `dim!(ctx, Energy: m * v^2)`
+  --> tests/ui_quantities/dim_context_is_a_name.rs:10:22
+   |
+10 |     let _ = dim!(&ctx, Mass: m);
+   |                      ^

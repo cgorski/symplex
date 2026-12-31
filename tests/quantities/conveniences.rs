@@ -39,7 +39,7 @@ fn sums() {
 
 #[test]
 fn a_pure_number_from_an_f64() {
-    let r = Ratio::from_number(0.5);
+    let r = Ratio::from_si(0.5);
     assert_eq!(r, 50.0 * PERCENT);
     assert_eq!(r.number(), 0.5);
 }

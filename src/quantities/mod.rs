@@ -245,7 +245,7 @@
 //! let ctx = Context::new();
 //! quantities!(ctx; p: Pressure, v: Volume, n: Amount, t: ThermodynamicTemperature);
 //! let gas = &n * &(ctx.int(1) * MOLAR_GAS_CONSTANT) * &t / &v;
-//! let found = p.solve_eq(&gas, &t)?[0]
+//! let found = t.solve(&p.equation(&gas))?[0]
 //!     .subs(&p, &(ctx.int(1) * ATMOSPHERE))
 //!     .subs(&v, &(ctx.int(25) * LITER))
 //!     .subs(&n, &(ctx.int(1) * MOLE));
@@ -317,7 +317,7 @@
 //! // How fast is it after falling from the height h?
 //! let kinetic = Energy::of(&m * &v.pow::<2>() / 2);
 //! let potential = Energy::of(&m * &g * &h);
-//! let speeds = kinetic.solve_eq(&potential, &v)?;
+//! let speeds = v.solve(&kinetic.equation(&potential))?;
 //! assert_eq!(speeds.len(), 2);
 //!
 //! // The same formula, compiled to a function of fast quantities.
@@ -339,7 +339,7 @@
 //! quantities!(ctx; l: Length, g: Acceleration);
 //! // 2π·√(l/g), the period of a pendulum
 //! let period = Time::of((&l / &g).sqrt().scaled(&(2 * ctx.pi())));
-//! assert_eq!(period.name(), Some("Time"));
+//! assert_eq!(period.kind_name(), Some("Time"));
 //! # Ok::<(), SymplexError>(())
 //! ```
 //!
@@ -403,7 +403,7 @@
 //! // A menu of units for what is shown.
 //! let speed: AnyQuantity = "90 km/h".parse()?;
 //! let names = UnitNames::standard();
-//! let menu: Vec<String> = names.of_dimension(speed.dimension()).map(|u| u.symbol()).collect();
+//! let menu: Vec<String> = names.of_dimension(speed.dimension()).map(|u| u.to_string()).collect();
 //! assert_eq!(menu, ["m/s", "kn", "c"]);
 //! # Ok::<(), symplex::prelude::SymplexError>(())
 //! ```
@@ -697,11 +697,11 @@
 //!   `ħ * w` and `h * f`.  Hertz and radians per second are kept apart in
 //!   sums, in `of` and in `in_unit`, not in products: see the table under
 //!   "Twins".
-//! * **The context remembers the dimension of a symbol, not its kind.**  A
-//!   `T` declared as a time cannot become a temperature: that is an error.
-//!   But an energy `E` and a torque `E`, or an `f` in hertz and an `f` in
-//!   radians per second, are one symbol and cancel in a quotient.  Use two
-//!   names ([`Quantity::symbol`]).
+//! * **In one context a name is one quantity.**  A `T` declared as a time
+//!   cannot become a temperature, nor an energy `E` a torque: that is an
+//!   error.  Use two names ([`Quantity::symbol`]).  A dimension alone
+//!   ([`Context::declare_dimension`](crate::prelude::Context::declare_dimension))
+//!   says nothing about the kind and goes with each of them.
 //! * **A logarithm takes a ratio**: write `(m0 / m1).ln()`; the difference of
 //!   two logarithms of masses does not compile, although it is the same.
 //!   ([`dimension_of`] does accept `ln(m0) - ln(m1)`.)
@@ -754,8 +754,9 @@ mod vector;
 
 pub use self::any::{AnyQuantity, AnyUnit};
 pub use self::columns::{Column, Table};
-pub use self::compiled::CompiledQuantity;
+pub use self::compiled::{Compiled, compile};
 pub use self::dim::Dim;
+pub use self::equations::{Initial, Solution, solve_system};
 pub use self::fast::as_text;
 pub use self::kinds::{Point, QuantityKind, class};
 pub use self::parse::UnitNames;
@@ -763,6 +764,7 @@ pub use self::quantity::{Per, Pow, Quantity, Sqrt, Times};
 pub use self::storage::Storage;
 pub use self::tables::names::*;
 pub use self::tables::{kind, unit};
+pub use self::tuple::Quantities;
 pub use self::units::Unit;
 pub use crate::base::dimension::DimValue;
 #[doc(inline)]
@@ -781,6 +783,10 @@ pub mod __private {
     pub use super::kinds::DimOf;
     pub use super::tables::{KINDS, KindInfo, UNITS, UnitInfo};
     pub use super::units::{MAX_PARTS, Part, untyped};
+    /// What `dim!` expands to.
+    pub mod formula {
+        pub use super::super::formula::*;
+    }
     /// The storage of a quantity that names none.
     pub type Exact = crate::api::expr::Ex;
 }

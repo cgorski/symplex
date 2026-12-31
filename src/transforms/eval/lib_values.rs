@@ -1,6 +1,7 @@
 //! Library functions: exact values (part of [`eval`](super)).
 
 use super::*;
+use crate::base::truth::SignSet;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Library functions: exact values
@@ -722,13 +723,33 @@ fn uppergamma_closed(arena: &mut Arena, s: &Q, x: ExprId) -> Option<ExprId> {
     None
 }
 
-/// `s` is *known* to be non-positive at the arena level: a numeric `s ≤ 0`
-/// or `−∞`.  (Symbolic parameters stay `false` — assumptions are not
-/// visible here — so folds that hold for `s > 0` are kept for them, which
-/// the Gamma-distribution CDF `γ(k, 0)/Γ(k) = 0` relies on.)
-fn known_nonpositive(arena: &Arena, s: ExprId) -> bool {
-    ValueClass::special_atom(arena, s) == Some(ValueClass::NegInf)
-        || arena.as_num(s).is_some_and(|r| !r.is_positive())
+/// The sign of `re s` as far as it is known: from a number, from what is
+/// declared about the symbols, or from the certified value of a constant.  An
+/// integral or a series that converges on a half plane of its parameter has
+/// its closed form there only.
+fn sign_of_re(arena: &mut Arena, s: ExprId) -> SignSet {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    use crate::base::truth::Truth;
+    let re = arena.re(s);
+    if let Some(r) = arena.as_num(re) {
+        return SignSet::from_ordering(r.cmp(&Ratio::zero()));
+    }
+    let mut cache = AssumptionCache::new();
+    let mut known = |p: Props| Truth::from(cache.query(arena, re, p)).is_true();
+    if known(Props::POSITIVE) {
+        SignSet::POSITIVE
+    } else if known(Props::NEGATIVE) {
+        SignSet::NEGATIVE
+    } else {
+        certified_part_signs(arena, s)
+            .and_then(|p| p.re)
+            .map_or(SignSet::REAL, SignSet::from_ordering)
+    }
+}
+
+/// Is `re s > 0` known ([`sign_of_re`])?
+fn has_positive_re(arena: &mut Arena, s: ExprId) -> bool {
+    sign_of_re(arena, s).is_positive().is_true()
 }
 
 /// Bits the closed form `γ(s, x) = Γ(s) − Γ(s, x)` may lose to cancellation
@@ -859,22 +880,7 @@ fn eval_lowergamma(arena: &mut Arena, s: ExprId, x: ExprId) -> Option<ExprId> {
         return None;
     }
     if x == arena.zero {
-        let positive_real_part = match arena.as_num(s) {
-            Some(r) => r.is_positive(),
-            None => {
-                let re = arena.re(s);
-                let mut cache = crate::base::assumptions::AssumptionCache::new();
-                crate::base::truth::Truth::from(cache.query(
-                    arena,
-                    re,
-                    crate::base::assumptions::Props::POSITIVE,
-                ))
-                .is_true()
-                    || certified_part_signs(arena, s)
-                        .is_some_and(|p| p.re == Some(std::cmp::Ordering::Greater))
-            }
-        };
-        return positive_real_part.then_some(arena.zero);
+        return has_positive_re(arena, s).then_some(arena.zero);
     }
     if at_infinity {
         return Some(arena.gamma(s));
@@ -917,9 +923,12 @@ fn eval_lowergamma(arena: &mut Arena, s: ExprId, x: ExprId) -> Option<ExprId> {
 
 /// `Γ(s, 0) = Γ(s)`, `Γ(s, ∞) = 0`, closed forms for integer / half-integer `s`.
 ///
-/// `Γ(s, 0) = ∫₀^∞ t^{s−1} e^{−t} dt` diverges for `s ≤ 0` (`Γ(s)` there is
-/// the analytic continuation, not this integral), so the fold at `x = 0` is
-/// refused for `s` known to be non-positive.  The closed forms are not
+/// `Γ(s, 0) = ∫₀^∞ t^{s−1} e^{−t} dt` diverges for `re s ≤ 0` (`Γ(s)` there is
+/// the analytic continuation, not this integral), so the fold at `x = 0`
+/// needs `re s > 0` known, as in [`eval_lowergamma`].  Up to 0.64 it was
+/// refused only for a number `≤ 0`: `uppergamma(y, 0)` was `Gamma(y)` for a
+/// plain `y`, and `uppergamma(−√2, 0)` the finite `Γ(−√2)`.  (SymPy and
+/// mpmath continue it.)  The closed forms are not
 /// taken at another infinite argument (up to 0.51 `(x + 1)·e^{−x}` at
 /// `x = −∞` gave `nan` for `uppergamma(2, −∞)`, whose limit is `−∞`);
 /// the values at `−∞` (`Γ(2, −∞) = −∞`, `Γ(1/2, −∞) = √π − i·∞`) fold
@@ -936,7 +945,7 @@ fn eval_uppergamma(arena: &mut Arena, s: ExprId, x: ExprId) -> Option<ExprId> {
         return Some(arena.zero);
     }
     if x == arena.zero {
-        if known_nonpositive(arena, s) {
+        if !has_positive_re(arena, s) {
             return None;
         }
         // `Γ(s)` evaluated (`uppergamma(4, 0)` is 6, as SymPy gives it;
@@ -952,12 +961,36 @@ fn eval_uppergamma(arena: &mut Arena, s: ExprId, x: ExprId) -> Option<ExprId> {
 }
 
 /// Exact polylogarithm values (see [`Ex::polylog`](crate::expr::Ex::polylog)).
+///
+/// `Li_s(1) = Σ k^{−s}` is `ζ(s)` for `re s > 1` only (DLMF 25.12.10).  For `re s
+/// < 1` and at `s = 1` it is infinite (`Li_s(z) ~ Γ(1 − s)·(−ln z)^{s−1}` as `z →
+/// 1`, DLMF 25.12.12), written `zoo` like the closed form `z/(1 − z)` of `Li₀`
+/// (a rational order folds when the node is built,
+/// `canon::lib_function_value`); elsewhere on `re s = 1` it has no value and
+/// stays, as it does where `re s` is not known.  Up to 0.64 it was `ζ(s)` for
+/// every `s`: `polylog(0, 1)` was `−1/2`.  (SymPy and mpmath continue it.)
 fn eval_polylog(arena: &mut Arena, s: ExprId, z: ExprId) -> Option<ExprId> {
     if z == arena.zero {
         return Some(arena.zero);
     }
     if z == arena.one {
-        return Some(arena.zeta(s));
+        if s == arena.one {
+            return Some(arena.complex_infinity);
+        }
+        if !ValueClass::of(arena, s).is_finite_proved() {
+            // (`Σ k^{−∞} = 1`)
+            let at_infinity = ValueClass::special_atom(arena, s) == Some(ValueClass::PosInf);
+            return at_infinity.then_some(arena.one);
+        }
+        let beyond_one = arena.sub(s, arena.one);
+        let sign = sign_of_re(arena, beyond_one);
+        return if sign.is_positive().is_true() {
+            Some(arena.zeta(s))
+        } else if sign.is_negative().is_true() {
+            Some(arena.complex_infinity)
+        } else {
+            None
+        };
     }
     if z == arena.neg_one {
         let eta = eval_dirichlet_eta(arena, s)
@@ -1714,8 +1747,10 @@ const MAX_BETAINC_POLY_PARAM: i64 = 20;
 /// `I_{(x1, x2)}(a, b) = B_{(x1, x2)}(a, b) / B(a, b)` (`regularized`):
 ///
 /// * `x1 = x2` → `0`;
-/// * `(x1, x2) = (0, 1)` → `B(a, b)` resp. `1` (the integral converges only
-///   for `a, b > 0`, so this is refused for parameters known to be `≤ 0`);
+/// * `(x1, x2) = (0, 1)` → `B(a, b)` resp. `1`, where `re a > 0` and `re b > 0`
+///   are known: the integral converges only there.  Up to 0.64 this was
+///   refused only for numbers `≤ 0`, and `betainc(y, 2, 0, 1)` was `B(y, 2)`
+///   for a plain `y`;
 /// * positive integers `a, b ≤ MAX_BETAINC_POLY_PARAM` → the integrand is
 ///   the polynomial `Σ_k C(b−1, k) (−1)^k t^{a−1+k}`, so the value is
 ///   `F(x2) − F(x1)` with `F(t) = Σ_k C(b−1, k) (−1)^k t^{a+k}/(a+k)`
@@ -1753,7 +1788,7 @@ fn eval_betainc(
         return None;
     }
     if x1 == arena.zero && x2 == arena.one {
-        if known_nonpositive(arena, a) || known_nonpositive(arena, b) {
+        if !has_positive_re(arena, a) || !has_positive_re(arena, b) {
             return None;
         }
         return Some(if regularized {

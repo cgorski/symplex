@@ -1,4 +1,4 @@
-error[E0277]: `sin`, `tan`, `exp`, `ln` and `number` need an angle or a pure number, not `symplex::quantities::kind::Length`
+error[E0277]: `sin`, `cosh`, `exp`, `ln` and `number` need an angle or a pure number, not `symplex::quantities::kind::Length`
  --> tests/ui_quantities/number_of_a_length.rs:6:27
   |
 6 |     let _ = (1.0 * METER).number();

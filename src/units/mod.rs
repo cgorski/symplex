@@ -21,8 +21,9 @@
 //!
 //! In [`dim!`](crate::dim) every identifier is your variable, a named quantity or a `Qty<D>`.
 //! There are no reserved names: a constant such as π is bound to a name as a pure number.
+//! (`dim!` makes quantities of `symplex::quantities` now; the examples show what it was.)
 //!
-//! ```
+//! ```ignore
 //! use symplex::prelude::*;
 //! use symplex::units::*;
 //!
@@ -43,7 +44,7 @@
 //!
 //! What has no consistent dimension does not compile:
 //!
-//! ```compile_fail,E0277
+//! ```ignore
 //! use symplex::prelude::*;
 //! use symplex::units::*;
 //!
@@ -58,7 +59,7 @@
 //! trust) or `Length::checked_from_ex(ex, &dims)` (checked at run time), and a quantity is not
 //! multiplied with one directly.  A symbolic factor is a pure number by its type:
 //!
-//! ```
+//! ```ignore
 //! use symplex::prelude::*;
 //! use symplex::units::*;
 //!

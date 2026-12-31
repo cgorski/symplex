@@ -183,7 +183,7 @@ fn a_unit_from_a_text_for_the_types() -> Result<(), SymplexError> {
         "{e}"
     );
     let any: AnyUnit = "ft".parse()?;
-    assert_eq!(Unit::<kind::Length>::try_from(&any)?.symbol(), "ft");
+    assert_eq!(Unit::<kind::Length>::try_from(&any)?.to_string(), "ft");
     Ok(())
 }
 

@@ -38,7 +38,7 @@ fn an_integral_to_infinity() -> R {
     let mass = ctx.int(59_722) * ctx.int(10).powi(20) * KILOGRAM;
     let gm = &(ctx.int(1) * GRAVITATIONAL_CONSTANT) * &mass;
     let pull = Force::of(&gm * &m / &r.pow::<2>());
-    let energy = Energy::of(pull.integrate_over(&r, &r0, &Length::infinity(&ctx))?);
+    let energy = Energy::of(pull.try_integrate_definite(&r, &r0, &Length::infinity(&ctx))?);
     let speed = Velocity::of((2 * &energy / &m).sqrt());
     let v = speed.subs(&r0, &(ctx.int(6371) * KILOMETER)).simplify();
     let v = v.si().eval_f64()? * (METER / SECOND);
@@ -62,7 +62,7 @@ fn a_rule_of_thumb_with_fixed_units() {
 #[test]
 fn an_impedance_keeps_its_unit() {
     let ctx = Context::new();
-    let i = Ratio::from_number(ctx.i_unit());
+    let i = Ratio::from_si(ctx.i_unit());
     let reactance = Resistance::of(ctx.int(4) * OHM * i);
     let z = ctx.int(3) * OHM + reactance;
     assert_eq!(z.abs().simplify().to_string(), "5 [Ω]");

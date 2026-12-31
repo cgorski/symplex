@@ -361,10 +361,10 @@ where
     type Out = <(A::Class, B::Class) as rule::Sub<A, B>>::Out;
 }
 
-/// What `sin`, `tan`, `exp` and `ln` take: an angle, a ratio, or a product whose
+/// What `sin`, `cosh`, `exp` and `ln` take: an angle, a ratio, or a product whose
 /// units cancel.
 #[diagnostic::on_unimplemented(
-    message = "`sin`, `tan`, `exp`, `ln` and `number` need an angle or a pure number, not `{Self}`",
+    message = "`sin`, `cosh`, `exp`, `ln` and `number` need an angle or a pure number, not `{Self}`",
     label = "has a physical dimension",
     note = "divide by a quantity of the same kind first, as in `(x / x0).exp()`; `in_unit(…)` gives the number of units"
 )]
@@ -372,6 +372,19 @@ pub trait PureNumber {}
 impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
 impl PureNumber for super::tables::kind::Angle {}
 impl PureNumber for super::tables::kind::Ratio {}
+
+/// What has a power with an exponent that the compiler does not know,
+/// `Re^0.8`: a pure number.  The dimension of a length to such a power would
+/// be known only when the program runs.
+#[diagnostic::on_unimplemented(
+    message = "`powf` needs a pure number, not `{Self}`",
+    label = "has a physical dimension, and the compiler cannot count its powers here",
+    note = "a power in the source is `h.pow::<3>()`, and h^(3/2) is `h.sqrt().pow::<3>()`",
+    note = "for any other divide by a quantity of the same kind first, as in `(h / h0).powf(…)`"
+)]
+pub trait AnyPower {}
+#[diagnostic::do_not_recommend]
+impl<K: PureNumber> AnyPower for K {}
 
 /// What a number without a unit adds to, `1.0 - x`: a ratio, or a product
 /// whose units cancel.  An angle has a unit.
@@ -386,10 +399,10 @@ impl PlusNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
 #[diagnostic::do_not_recommend]
 impl PlusNumber for super::tables::kind::Ratio {}
 
-/// What `asin`, `acos` and `atan` take: a ratio, or a product whose units
-/// cancel.  The result is the angle.
+/// What `asin`, `atan`, `atanh` and the other inverse functions take: a
+/// ratio, or a product whose units cancel.
 #[diagnostic::on_unimplemented(
-    message = "`asin`, `acos` and `atan` need a pure number, not `{Self}`",
+    message = "`asin`, `atan`, `atanh` and the like need a pure number, not `{Self}`",
     label = "not a pure number",
     note = "divide by a quantity of the same kind first, as in `(height / length).asin()`"
 )]

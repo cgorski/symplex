@@ -1702,6 +1702,7 @@ pub(super) fn try_radical_substitution(
     // at x < 0 is not the integrand; found by `fuzz_integrate`).  Use the
     // analytic `ln v(s)`; any other `|·|`, `sign` or `H` of `s` is refused.
     let res_s = analytic_logs(arena, res_s, s_sym)?;
+    let res_s = root_sum_logs_from_zero(arena, res_s, integrand_s, s, s_sym);
     // Back-substitute s → x^{1/q}.
     let inv_q = arena.rational(1, q);
     let root = arena.pow(var, inv_q);

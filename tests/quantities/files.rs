@@ -582,7 +582,7 @@ fn a_quantity_is_written_as_text() -> Result<(), String> {
     let settings = Settings {
         timeout: 5.0 * MINUTE,
         torque: Torque::of(1e-9 * NEWTON * (1.0 * METER)),
-        share: Ratio::from_number(0.1),
+        share: Ratio::from_si(0.1),
         any: (9.81 * (METER / SECOND.pow::<2>())).into(),
     };
     let text = serde_json::to_string(&settings).unwrap();
@@ -634,7 +634,7 @@ fn what_is_written_is_read_back() -> Result<(), String> {
             let name = serde_json::to_string(&unit).unwrap();
             // `°C` is written alike for a place and for a distance.
             let back: AnyUnit = read(&name)?;
-            assert_eq!(back.symbol(), unit.symbol());
+            assert_eq!(back.to_string(), unit.to_string());
             assert_eq!(back.factor_f64(), unit.factor_f64(), "{name}");
             assert_eq!(back.dimension(), unit.dimension(), "{name}");
             done += 1;
@@ -654,7 +654,7 @@ fn a_header_gives_title_and_unit() -> Result<(), SymplexError> {
     let of = |header: &str| -> Result<(String, String, String), SymplexError> {
         let c = Column::<kind::Velocity>::parse(header, ["36"])?;
         assert_eq!(c.get(0).map(|v| *v.si()), Some(10.0), "{header}");
-        Ok((c.title().into(), c.unit().symbol(), c.header()))
+        Ok((c.title().into(), c.unit().to_string(), c.header()))
     };
     for (header, title, back) in [
         ("speed [km/h]", "speed", "speed [km/h]"),

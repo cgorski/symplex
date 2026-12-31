@@ -233,6 +233,7 @@ pub(crate) fn canon_add(arena: &mut Arena, args: &[ExprId]) -> ExprId {
             terms.get(k).is_some_and(Zero::is_zero)
                 && (may_lack_value(arena, *k)
                     || arena.facts(*k).has_step_power()
+                    || has_divergent_factor(arena, *k)
                     || is_over_a_step(arena, *k))
         })
         .collect();
@@ -737,6 +738,7 @@ fn zero_times_rest<'a>(
     for f in applications {
         if memo.infinite_or_undefined(arena, f)
             || not_finite_at_infinity(arena, f)
+            || diverges_at_border(arena, f)
             || unevaluated_at_complex_infinity(arena, f)
         {
             tracing::debug!("canon_mul: 0 times a function undefined at every point → nan");
@@ -1615,6 +1617,39 @@ fn unevaluated_at_complex_infinity(arena: &Arena, f: ExprId) -> bool {
                 .any(|&a| ValueClass::special_atom(arena, a) == Some(ValueClass::ComplexInf))
         })
         && !Truth::from(AssumptionCache::new().query(arena, f, Props::FINITE)).is_true()
+}
+
+/// Is `f` a function at the border of its domain where the integral that
+/// defines it diverges for the number its order is: `Γ(s, 0)` and `γ(s, 0)` for
+/// `s ≤ 0`, `E_n(0)` for `n ≤ 1`, `B_(x₁, x₂)(a, b)` with a limit 0 for `a ≤ 0` or
+/// a limit 1 for `b ≤ 0`?  They stay as they are (`Li_s(1)`, `K_ν(0)` fold to
+/// `zoo` when built), and `0·f` is `nan` as `0·zoo` is.  Up to 0.64 `0·E₁(0)` and
+/// `betainc(−1, 2, 0, 1)/Γ(−1)` were 0.
+fn diverges_at_border(arena: &Arena, f: ExprId) -> bool {
+    use crate::base::libfn::LibFn;
+    let ExprNode::Lib(lib, args) = arena.node(f) else {
+        return false;
+    };
+    let is_zero = |a: ExprId| arena.is_zero_structural(a);
+    let at_most = |a: ExprId, bound: Q| arena.as_num(a).is_some_and(|q| *q <= bound);
+    match (lib, args.as_slice()) {
+        (LibFn::UpperGamma | LibFn::LowerGamma, &[s, x]) => is_zero(x) && at_most(s, Q::zero()),
+        (LibFn::ExpInt, &[n, x]) => is_zero(x) && at_most(n, Q::one()),
+        (LibFn::BetaInc | LibFn::BetaIncRegularized, &[a, b, x1, x2]) if x1 != x2 => {
+            let limit = |v: ExprId| x1 == v || x2 == v;
+            limit(arena.zero) && at_most(a, Q::zero()) || limit(arena.one) && at_most(b, Q::zero())
+        }
+        _ => false,
+    }
+}
+
+/// Is a factor of the term `t` such a function ([`diverges_at_border`])?
+/// Then `t − t` is `∞ − ∞`.
+fn has_divergent_factor(arena: &Arena, t: ExprId) -> bool {
+    match arena.node(t) {
+        ExprNode::Mul(factors) => factors.iter().any(|&f| diverges_at_border(arena, f)),
+        _ => diverges_at_border(arena, t),
+    }
 }
 
 /// Is the denominator `d` a function left unevaluated at `zoo`

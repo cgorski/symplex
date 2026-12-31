@@ -1,0 +1,5 @@
+error: a formula in `dim!` has a value and is no condition: compare the finished quantities, with `is_less_than` or `equals`
+  --> tests/ui_quantities/dim_comparison.rs:10:32
+   |
+10 |     let _ = dim!(ctx, Force: f > g);
+   |                                ^

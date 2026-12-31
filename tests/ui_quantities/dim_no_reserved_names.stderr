@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `pi` in this scope
+  --> tests/ui_quantities/dim_no_reserved_names.rs:10:29
+   |
+10 |     let _ = dim!(ctx, Area: pi * r^2);
+   |                             ^^ not found in this scope

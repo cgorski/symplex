@@ -151,13 +151,13 @@ fn transfer_node(
         let assumptions = src.symbol_assumptions(*old_sid);
         dst.set_symbol_assumptions(*new_sid, assumptions);
     }
-    // And its dimension, which the unknown function `x` of `x(t)` has too.
-    // A symbol of `dst` that has a dimension keeps it.
+    // And what it measures, as does the unknown function `x` of `x(t)`.
+    // A symbol of `dst` that has a dimension or a kind keeps it.
     if let (ExprNode::Symbol(old_sid), ExprNode::Symbol(new_sid))
     | (ExprNode::Apply(old_sid, _), ExprNode::Apply(new_sid, _)) = (node, &new_node)
-        && let Some(dimension) = src.symbols.dimension(*old_sid)
+        && let Some(measure) = src.symbols.measure(*old_sid)
     {
-        dst.symbols.add_dimension(*new_sid, dimension);
+        dst.symbols.add_measure(*new_sid, measure);
     }
     dst.intern(new_node)
 }

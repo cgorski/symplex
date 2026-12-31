@@ -150,7 +150,7 @@ fn s12_a_force_over_a_distance() -> R {
     let ctx = Context::new();
     quantities!(ctx; k: Stiffness, s: Length);
     let pull = Force::of(&k * &s);
-    let work = pull.integrate_over(&s, &Length::zero(&ctx), &(ctx.int(1) * METER))?;
+    let work = pull.try_integrate_definite(&s, &Length::zero(&ctx), &(ctx.int(1) * METER))?;
     assert_eq!(Energy::of(work).to_string(), "1/2*k [J]");
     Ok(())
 }
@@ -160,12 +160,12 @@ fn s12_a_force_over_a_distance() -> R {
 fn s13_solve_for_the_acceleration() -> R {
     let ctx = Context::new();
     quantities!(ctx; F: Force, m: Mass, a: Acceleration);
-    let found: Vec<Acceleration> = F.solve_eq(&(&m * &a), &a)?;
+    let found: Vec<Acceleration> = a.solve(&F.equation(&(&m * &a)))?;
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].to_string(), "F/m [m/s²]");
     // An equation without a solution is an error with its reason.
     let one = ctx.int(1) * NEWTON;
-    assert!(one.solve_eq(&(ctx.int(2) * NEWTON), &a).is_err());
+    assert!(a.solve(&one.equation(&(ctx.int(2) * NEWTON))).is_err());
     Ok(())
 }
 

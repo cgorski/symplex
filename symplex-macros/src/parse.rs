@@ -32,9 +32,10 @@
 //! | 7     | unary `-`, `!`     | prefix        |
 //! | 8     | `^`                | right         |
 
-use proc_macro2::Span;
-use syn::parse::{Parse, ParseStream};
-use syn::{Ident, LitInt, Token};
+use proc_macro2::{Delimiter, Group, Literal, Spacing, Span, TokenStream, TokenTree};
+use quote::quote_spanned;
+use syn::parse::{Parse, ParseStream, Parser};
+use syn::{Ident, LitFloat, LitInt, Token};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // AST
@@ -49,9 +50,10 @@ pub enum MathExpr {
     /// Identifier: `x`, `y`, `w_` (wilds end in `_`).
     Ident(Ident),
 
-    /// Binary operation.
+    /// Binary operation; `span` is the operator's.
     BinOp {
         op: BinOp,
+        span: Span,
         lhs: Box<MathExpr>,
         rhs: Box<MathExpr>,
     },
@@ -214,7 +216,7 @@ impl MathExpr {
         match self {
             MathExpr::Int(..) => true,
             MathExpr::Neg(inner) => inner.is_numeric_only(),
-            MathExpr::BinOp { op, lhs, rhs } => {
+            MathExpr::BinOp { op, lhs, rhs, .. } => {
                 matches!(
                     op,
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow
@@ -315,6 +317,7 @@ fn parse_expr_bp(input: ParseStream, min_bp: u8) -> syn::Result<MathExpr> {
         }
 
         // Consume the operator token(s).
+        let span = input.span();
         consume_binop(input, op)?;
 
         // Parse the right-hand side with the right binding power.
@@ -322,6 +325,7 @@ fn parse_expr_bp(input: ParseStream, min_bp: u8) -> syn::Result<MathExpr> {
 
         lhs = MathExpr::BinOp {
             op,
+            span,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         };
@@ -356,6 +360,14 @@ fn parse_primary(input: ParseStream) -> syn::Result<MathExpr> {
     } else if input.peek(LitInt) {
         // Integer literal.
         let lit: LitInt = input.parse()?;
+        // `2m` is one token, the number 2 with the suffix `m`.
+        if !lit.suffix().is_empty() {
+            let (n, name) = (lit.base10_digits(), lit.suffix());
+            return Err(syn::Error::new(
+                lit.span(),
+                format!("write the product with a `*`: `{n}*{name}`"),
+            ));
+        }
         let value: i64 = lit.base10_parse()?;
         Ok(MathExpr::Int(value, lit.span()))
     } else if input.peek(Ident) {
@@ -642,24 +654,137 @@ impl Parse for EqMacroInput {
 // dim! macro input
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Input for the `dim!` macro: `ctx, OutputType: math_expression`.
+/// Input for the `dim!` macro: `ctx, OutputType: math_expression`, or without
+/// the context for `f64`.
 pub struct DimMacroInput {
-    pub ctx: Ident,
+    pub ctx: Option<Ident>,
     pub output_type: syn::Type,
     pub expr: MathExpr,
 }
 
 impl Parse for DimMacroInput {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        let ctx: Ident = input.parse()?;
-        input.parse::<Token![,]>()?;
+        let ctx = if input.peek(Ident) && input.peek2(Token![,]) {
+            let ctx = input.parse()?;
+            input.parse::<Token![,]>()?;
+            Some(ctx)
+        } else {
+            None
+        };
         let output_type: syn::Type = input.parse()?;
+        if !input.peek(Token![:]) {
+            return Err(input.error(if input.peek(Token![,]) {
+                "the context of `dim!` is the name of a variable: `dim!(ctx, Energy: m * v^2)`"
+            } else {
+                "expected `:` between the type and the formula: `dim!(ctx, Energy: m * v^2)`"
+            }));
+        }
         input.parse::<Token![:]>()?;
-        let expr = parse_math_expr(input)?;
+        let formula = exact_decimals(notation_of_formulas(input.parse()?)?)?;
+        let expr = parse_math_expr.parse2(formula)?;
         Ok(DimMacroInput {
             ctx,
             output_type,
             expr,
         })
     }
+}
+
+/// Refuses the notation of Rust and of other languages in a formula, each with
+/// the words for it: the parser would say "expected integer, identifier, …".
+fn notation_of_formulas(formula: TokenStream) -> syn::Result<TokenStream> {
+    let mut before = None;
+    for token in formula.clone() {
+        let words = match (&before, &token) {
+            (_, TokenTree::Punct(p)) if p.as_char() == '&' && p.spacing() == Spacing::Alone => {
+                "a name in `dim!` is borrowed by itself: write `m`, not `&m`"
+            }
+            (Some(TokenTree::Ident(_)), TokenTree::Punct(p)) if p.as_char() == '.' => {
+                "a name in `dim!` is one word: bind a field or a method before the formula, \
+                 `let m = &car.mass;`"
+            }
+            (Some(TokenTree::Punct(first)), TokenTree::Punct(p))
+                if first.as_char() == '*'
+                    && first.spacing() == Spacing::Joint
+                    && p.as_char() == '*' =>
+            {
+                "a power in `dim!` is `v^2`"
+            }
+            _ => "",
+        };
+        if !words.is_empty() {
+            return Err(syn::Error::new(token.span(), words));
+        }
+        if let TokenTree::Group(group) = &token {
+            notation_of_formulas(group.stream())?;
+        }
+        before = Some(token);
+    }
+    Ok(formula)
+}
+
+/// Each decimal of a formula as the fraction it is: `9.81` becomes
+/// `(981 / 100)`, at the same place in the source.
+fn exact_decimals(formula: TokenStream) -> syn::Result<TokenStream> {
+    let mut out = TokenStream::new();
+    for token in formula {
+        let token = match token {
+            TokenTree::Group(group) => {
+                let mut inner = Group::new(group.delimiter(), exact_decimals(group.stream())?);
+                inner.set_span(group.span());
+                TokenTree::Group(inner)
+            }
+            TokenTree::Literal(literal) => match syn::Lit::new(literal.clone()) {
+                syn::Lit::Float(decimal) => {
+                    let (p, q) = fraction(&decimal)?;
+                    let span = decimal.span();
+                    let mut inner =
+                        Group::new(Delimiter::Parenthesis, quote_spanned! {span=> #p / #q });
+                    inner.set_span(span);
+                    TokenTree::Group(inner)
+                }
+                _ => TokenTree::Literal(literal),
+            },
+            other => other,
+        };
+        out.extend([token]);
+    }
+    Ok(out)
+}
+
+/// The most digits of a decimal, without zeros in front, and the most behind
+/// the point: every number of 18 digits is an `i64`, and so is 10¹⁸.
+const MAX_DIGITS: usize = 18;
+const LIMIT: i64 = 10_i64.pow(18);
+
+/// `9.81` as `981 / 100`, unsuffixed.
+fn fraction(decimal: &LitFloat) -> syn::Result<(Literal, Literal)> {
+    let refuse = |words: String| Err(syn::Error::new(decimal.span(), words));
+    let text = decimal.base10_digits();
+    if !decimal.suffix().is_empty() {
+        let name = decimal.suffix();
+        return refuse(format!("write the product with a `*`: `{text}*{name}`"));
+    }
+    if text.contains(['e', 'E']) {
+        return refuse(format!(
+            "a decimal in `dim!` has no exponent: write `{text}` with all its digits \
+             (`0.001`) or as a fraction (`1/1000`), or bind it to a name before the formula"
+        ));
+    }
+    let (whole, after) = text.split_once('.').unwrap_or((text, ""));
+    let digits = format!("{whole}{after}");
+    let value = match digits.parse::<i64>() {
+        Ok(value) if value < LIMIT && after.len() <= MAX_DIGITS => value,
+        _ => {
+            return refuse(format!(
+                "a decimal in `dim!` has at most {MAX_DIGITS} digits: bind this number to a \
+                 name before the formula"
+            ));
+        }
+    };
+    let below = 10_i64.pow(after.len() as u32);
+    Ok((
+        Literal::i64_unsuffixed(value),
+        Literal::i64_unsuffixed(below),
+    ))
 }

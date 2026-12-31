@@ -382,20 +382,19 @@ SymPy does not have a built-in compile-time unit system. symplex provides one:
 
 ```rust
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 let ctx = Context::new();
-let m = Mass::symbol(&ctx, "m");
-let a = Acceleration::symbol(&ctx, "a");
+quantities!(ctx; m: Mass, a: Acceleration, t: Time);
 
 // Type-safe: the compiler verifies the dimension
 let force = dim!(ctx, Force: m * a);
 
 // Typed calculus: d(Length)/d(Time) → Velocity
-symplex::syms!(ctx; g, t);
-let t_var = Time::symbol(&ctx, "t");
-let pos = Length::from_ex(expr!(ctx, 1/2 * g * t^2));
-let vel: Velocity = pos.diff_wrt(&t_var);
+let pos = dim!(ctx, Length: 1/2 * a * t^2);
+let vel = Velocity::of(pos.diff(&t));
+assert_eq!(vel.to_string(), "a*t [m/s]");
+# Ok::<(), SymplexError>(())
 ```
 
 There is no SymPy equivalent for this. The closest is SymPy's `physics.units` module, which performs dimensional analysis at runtime rather than compile time.

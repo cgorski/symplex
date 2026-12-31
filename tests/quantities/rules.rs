@@ -107,7 +107,7 @@ fn comparisons_of_exact_values() -> Result<(), SymplexError> {
 fn an_integral_that_diverges_is_an_error() -> Result<(), SymplexError> {
     let ctx = Context::new();
     let r = Length::symbol_with(&ctx, "r", &[Assumption::Positive])?;
-    let q = (1 / &r).integrate_over(&r, &(ctx.int(1) * METER), &Length::infinity(&ctx));
+    let q = (1 / &r).try_integrate_definite(&r, &(ctx.int(1) * METER), &Length::infinity(&ctx));
     assert!(matches!(q, Err(SymplexError::Divergent { .. })), "{q:?}");
     Ok(())
 }
@@ -131,7 +131,7 @@ fn quantities_and_units_travel_between_threads() {
     travels::<Force>();
     travels::<Force<f64>>();
     travels::<Unit<kind::Force>>();
-    travels::<CompiledQuantity<(Mass<f64>,), kind::Force>>();
+    travels::<Compiled<(Mass<f64>,), Force<f64>>>();
 }
 
 /// Minus a place has no meaning (`-(5 °C)` was −551.3 °C); minus a
@@ -200,7 +200,7 @@ fn a_temperature_enters_a_formula_by_a_word() -> Result<(), SymplexError> {
     // A temperature may stand under a derivative and as a bound: dT is a
     // difference.
     quantities!(ctx; k: HeatCapacity);
-    let heat = k.integrate_over(&t, &(ctx.int(10) * CELSIUS), &(ctx.int(30) * CELSIUS))?;
+    let heat = k.try_integrate_definite(&t, &(ctx.int(10) * CELSIUS), &(ctx.int(30) * CELSIUS))?;
     assert_eq!(Energy::of(heat).to_string(), "20*k [J]");
     Ok(())
 }

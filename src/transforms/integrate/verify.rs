@@ -254,7 +254,7 @@ fn jumps_at_argument_poles(
 
 /// The first of `points` where `big_f` steps although `f` is continuous and
 /// bounded there.
-fn steps_at(
+pub(super) fn steps_at(
     arena: &mut Arena,
     f: ExprId,
     big_f: ExprId,
@@ -346,7 +346,7 @@ const FTC_PARAMETER_IMAG: [(i64, i64); 8] = [
 
 /// Which values [`bind_parameters`] gives the parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ParameterValues {
+pub(super) enum ParameterValues {
     /// The k-th parameter at the k-th value of [`FTC_PARAMETER_VALUES`]
     /// or its negative, whichever satisfies its declaration.
     Real,
@@ -361,9 +361,9 @@ enum ParameterValues {
 /// `f` and `big_f` with their parameters bound, and whether any of them
 /// may be complex (is not declared real), and so is bound to a complex
 /// value in the [`ParameterValues::Complex`] round.
-struct BoundCandidate {
-    f: ExprId,
-    big_f: ExprId,
+pub(super) struct BoundCandidate {
+    pub(super) f: ExprId,
+    pub(super) big_f: ExprId,
     may_be_complex: bool,
 }
 
@@ -443,7 +443,7 @@ pub(super) fn flaw(
 
 /// `f` and `big_f` with the parameters at real values, and once more at the
 /// values of the other sign when there are any.
-fn bound_both_ways(
+pub(super) fn bound_both_ways(
     arena: &mut Arena,
     f: ExprId,
     big_f: ExprId,

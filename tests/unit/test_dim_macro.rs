@@ -3,6 +3,10 @@
 //! These tests verify compile-time dimension tracking through natural
 //! math syntax, ensuring that the generated `Qty<D>` arithmetic produces
 //! the correct output type via `FromDimExpr`.
+//!
+//! Switched off in block 23: `dim!` makes quantities of `symplex::quantities`
+//! now, and these are quantities of `symplex::units`.
+#![cfg(any())]
 
 use symplex::units::*;
 

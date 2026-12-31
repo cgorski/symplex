@@ -7,5 +7,5 @@ fn main() {
     let ctx = Context::new();
     let t = Time::symbol(&ctx, "t").unwrap();
     let day = ctx.int(1) * DAY;
-    let _ = (ctx.int(20) * CELSIUS).integrate_over(&t, &Time::zero(&ctx), &day);
+    let _ = (ctx.int(20) * CELSIUS).try_integrate_definite(&t, &Time::zero(&ctx), &day);
 }

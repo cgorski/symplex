@@ -1,0 +1,5 @@
+error: `dim!` has no function `gamma` of 1 argument: it has sqrt, abs, sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh, exp and ln of one, and atan2 of two; compute the value before the formula and bind it to a name
+  --> tests/ui_quantities/dim_unknown_function.rs:10:34
+   |
+10 |     let _ = dim!(ctx, Ratio: 1 + gamma(x));
+   |                                  ^^^^^

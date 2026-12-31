@@ -37,7 +37,7 @@ use crate::base::config::EvalConfig;
 use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
 use crate::base::node::{CtxId, ExprId};
-use crate::base::symbol::{Declaration, describe_dimension};
+use crate::base::symbol::{Declaration, Measure};
 
 /// Global counter for unique context IDs.
 static NEXT_CTX_ID: AtomicU32 = AtomicU32::new(0);
@@ -75,23 +75,36 @@ impl ContextInner {
         symbols.get(name).and_then(|sid| symbols.dimension(sid))
     }
 
-    /// Declare the symbol `name` with `facts` and, if given, a physical
-    /// dimension.  The rule for both is that a second declaration only adds:
-    /// a symbol without a dimension takes one (what was built with it stays
-    /// true), the same dimension again changes nothing, and a declaration
-    /// without one leaves a known dimension alone.
-    ///
-    /// # Errors
-    ///
-    /// [`SymplexError::ContradictoryAssumptions`] if the facts contradict each
-    /// other or those known, [`SymplexError::InvalidArgument`] for another
-    /// dimension than the known one or an empty name.  Nothing is declared
-    /// then, neither facts nor dimension.
+    /// [`declare_measured`](Self::declare_measured) with a dimension of no
+    /// named kind.
     pub(crate) fn declare_with_dimension(
         &mut self,
         name: &str,
         facts: &[Assumption],
         dimension: Option<DimValue>,
+    ) -> Result<ExprId, SymplexError> {
+        self.declare_measured(name, facts, dimension.map(Measure::from))
+    }
+
+    /// Declare the symbol `name` with `facts` and, if given, what it
+    /// measures: a physical dimension, and its kind if that has a name.  The
+    /// rule for all is that a second declaration only adds: a symbol without
+    /// a dimension, or without a kind, takes one (what was built with it
+    /// stays true), the same again changes nothing, and a declaration without
+    /// one leaves what is known alone.
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::ContradictoryAssumptions`] if the facts contradict each
+    /// other or those known, [`SymplexError::InvalidArgument`] for another
+    /// dimension than the known one, another named kind of the same dimension
+    /// ([`Measure::conflict`]) or an empty name.  Nothing is declared then,
+    /// neither facts nor dimension nor kind.
+    pub(crate) fn declare_measured(
+        &mut self,
+        name: &str,
+        facts: &[Assumption],
+        measure: Option<Measure>,
     ) -> Result<ExprId, SymplexError> {
         if name.is_empty() {
             return Err(SymplexError::invalid_argument(
@@ -99,58 +112,56 @@ impl ContextInner {
                 "symbol name cannot be empty",
             ));
         }
-        let joined = self.check_declaration(name, facts, dimension)?;
+        let joined = self.check_declaration(name, facts, measure.as_ref())?;
         let id = self.declare(name, joined);
-        self.add_dimension(name, dimension);
+        self.add_measure(name, measure.as_ref());
         Ok(id)
     }
 
-    /// [`declare_with_dimension`](Self::declare_with_dimension) for symbols of
+    /// [`declare_measured`](Self::declare_measured) for symbols of
     /// different names, all or none: each is checked before the first is
     /// stored.
     fn declare_all(&mut self, declarations: &[Declaration]) -> Result<(), SymplexError> {
         let joined = declarations
             .iter()
-            .map(|d| self.check_declaration(&d.name, &d.facts, d.dimension))
+            .map(|d| self.check_declaration(&d.name, &d.facts, d.measure.as_ref()))
             .collect::<Result<Vec<_>, _>>()?;
         let mut stored = Vec::with_capacity(joined.len());
         for (d, facts) in declarations.iter().zip(joined) {
             stored.push((self.declare_in_arena(&d.name, facts), facts));
-            self.add_dimension(&d.name, d.dimension);
+            self.add_measure(&d.name, d.measure.as_ref());
         }
         self.assumptions.lock().set_all_symbol_assumptions(stored);
         Ok(())
     }
 
     /// What the symbol `name` knows once `facts` are declared on it, if they
-    /// and `dimension` can be.
+    /// and `measure` can be.
     fn check_declaration(
         &self,
         name: &str,
         facts: &[Assumption],
-        dimension: Option<DimValue>,
+        measure: Option<&Measure>,
     ) -> Result<crate::base::assumptions::Assumptions, SymplexError> {
-        if let Some(new) = dimension
-            && let Some(known) = self.declared_dimension(name)
-            && known != new
+        let symbols = &self.arena.symbols;
+        if let Some(new) = measure
+            && let Some(known) = symbols.get(name).and_then(|sid| symbols.measure(sid))
+            && let Some(conflict) = known.conflict(new)
         {
             return Err(SymplexError::invalid_argument(
                 DECLARATION,
-                format!(
-                    "`{name}` is already declared as {} in this context; use another name",
-                    describe_dimension(known)
-                ),
+                format!("`{name}` is already declared as {conflict}"),
             ));
         }
         crate::base::assumptions::Assumptions::declare(name, self.declared_facts(name), facts)
     }
 
-    /// Store a dimension that [`check_declaration`](Self::check_declaration)
-    /// accepted.
-    fn add_dimension(&mut self, name: &str, dimension: Option<DimValue>) {
-        if let Some(dimension) = dimension {
+    /// Store a dimension and a kind that
+    /// [`check_declaration`](Self::check_declaration) accepted.
+    fn add_measure(&mut self, name: &str, measure: Option<&Measure>) {
+        if let Some(measure) = measure {
             let symbol = self.arena.symbols.intern(name);
-            self.arena.symbols.add_dimension(symbol, dimension);
+            self.arena.symbols.add_measure(symbol, measure);
         }
     }
 
@@ -1053,7 +1064,8 @@ impl Context {
     /// [`SymplexError::ContradictoryAssumptions`] if a fact contradicts what
     /// this context knows about the symbol, and
     /// [`SymplexError::InvalidArgument`] if the symbol has another physical
-    /// dimension here.  Nothing is declared then.
+    /// dimension here, or is another kind of quantity (a torque, not an
+    /// energy).  Nothing is declared then.
     ///
     /// # Examples
     ///

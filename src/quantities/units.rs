@@ -13,7 +13,8 @@ use std::ops;
 
 use super::dim::{DimDiv, DimMul, DimPow, DimRoot};
 use super::exponent::Exp;
-use super::kinds::{Choice, Compatible, QuantityKind, class};
+use super::kinds::{Choice, Compatible, Factor, QuantityKind, class};
+use super::quantity::Quantity;
 use super::text::{self, Style};
 use crate::api::context::Context;
 use crate::api::expr::Ex;
@@ -98,6 +99,37 @@ impl Part {
             None => Cow::Borrowed(self.sym),
         }
     }
+
+    /// The name of this part in a formula, in ASCII as all of a formula:
+    /// `hbar`, `epsilon_0`.  The elementary charge is `e_0`, because `e` in a
+    /// text is Euler's number.
+    pub(super) fn constant_name(&self) -> String {
+        match text::symbol(Style::Ascii, &self.symbol()) {
+            name if name == "e" => "e_0".into(),
+            name => name,
+        }
+    }
+
+    /// Is it a coherent SI unit, of factor 1?
+    fn is_coherent(&self) -> bool {
+        (self.num, self.den, self.ten, self.pi) == (1, 1, 0, 0)
+    }
+
+    /// Its factor, without its power.
+    fn factor(&self, ctx: &Context) -> Ex {
+        ctx.rational(self.num, self.den)
+            * ctx.int(10).powi(self.ten.into())
+            * ctx.pi().powi(self.pi.into())
+    }
+}
+
+/// `base` to a power that counts in half steps.
+fn raised(base: &Ex, halves: i8) -> Ex {
+    if halves % 2 == 0 {
+        base.powi((halves / 2).into())
+    } else {
+        base.powi(halves.into()).sqrt()
+    }
 }
 
 const NONE: Part = Part {
@@ -133,7 +165,7 @@ impl Problem {
             Problem::NotSimple => "a multiple is taken of a unit with a symbol of its own",
             Problem::Scale => "a scale with a zero of its own (°C, °F) has no multiples",
             Problem::MultipleTooLarge => {
-                "this multiple does not fit: give the factor with a power of ten (`Unit::scaled`)"
+                "this multiple does not fit: give the factor with a power of ten (`Unit::with_factor`)"
             }
         }
     }
@@ -591,10 +623,10 @@ impl<K> Unit<K> {
     /// # Panics
     ///
     /// If `num` or `den` is not positive (a compile error in a `const`);
-    /// [`try_scaled`](Self::try_scaled) returns an error.
+    /// [`try_with_factor`](Self::try_with_factor) returns an error.
     #[track_caller]
     pub const fn new(symbol: &'static str, num: i64, den: i64) -> Self {
-        Self::scaled(symbol, num, den, 0, 0)
+        Self::with_factor(symbol, num, den, 0, 0)
     }
 
     /// A unit of `num/den · 10^ten · π^pi` coherent SI units: an
@@ -603,33 +635,33 @@ impl<K> Unit<K> {
     /// ```
     /// use symplex::quantities::{kind, unit::DEGREE, Unit};
     ///
-    /// const GRADIAN: Unit<kind::Angle> = Unit::scaled("gon", 1, 200, 0, 1);
+    /// const GRADIAN: Unit<kind::Angle> = Unit::with_factor("gon", 1, 200, 0, 1);
     /// assert_eq!(format!("{:.9}", (100.0 * GRADIAN).in_unit(DEGREE)), "90.000000000");
     /// ```
     ///
     /// # Panics
     ///
     /// If `num` or `den` is not positive (a compile error in a `const`);
-    /// [`try_scaled`](Self::try_scaled) returns an error.
+    /// [`try_with_factor`](Self::try_with_factor) returns an error.
     #[track_caller]
-    pub const fn scaled(symbol: &'static str, num: i64, den: i64, ten: i8, pi: i8) -> Self {
+    pub const fn with_factor(symbol: &'static str, num: i64, den: i64, ten: i8, pi: i8) -> Self {
         or_refuse!(Self::simple(symbol, num, den, ten, pi))
     }
 
-    /// [`scaled`](Self::scaled) for numbers that are not written in the
+    /// [`with_factor`](Self::with_factor) for numbers that are not written in the
     /// source.
     ///
     /// # Errors
     ///
     /// [`SymplexError::InvalidArgument`] if `num` or `den` is not positive.
-    pub fn try_scaled(
+    pub fn try_with_factor(
         symbol: &'static str,
         num: i64,
         den: i64,
         ten: i8,
         pi: i8,
     ) -> Result<Self, SymplexError> {
-        Self::simple(symbol, num, den, ten, pi).map_err(|p| p.error("Unit::try_scaled"))
+        Self::simple(symbol, num, den, ten, pi).map_err(|p| p.error("Unit::try_with_factor"))
     }
 
     const fn simple(
@@ -683,7 +715,7 @@ impl<K> Unit<K> {
     ///
     /// If this unit is a product of units or a scale with a zero of its own
     /// (`CELSIUS`; take `KELVIN`), if `num` or `den` is not positive, or if the factor does not fit two `i64` (a compile error in
-    /// a `const`).  [`try_scaled`](Self::try_scaled) returns an error, and
+    /// a `const`).  [`try_with_factor`](Self::try_with_factor) returns an error, and
     /// takes a power of ten for factors that do not fit.
     #[track_caller]
     pub const fn multiple(self, symbol: &'static str, num: i64, den: i64) -> Self {
@@ -696,7 +728,7 @@ impl<K> Unit<K> {
         }
         match (part.num.checked_mul(num), part.den.checked_mul(den)) {
             (Some(n), Some(d)) => {
-                let unit = Self::scaled(symbol, n, d, part.ten, part.pi);
+                let unit = Self::with_factor(symbol, n, d, part.ten, part.pi);
                 if part.measured { unit.measured() } else { unit }
             }
             _ => refuse(Problem::MultipleTooLarge),
@@ -756,7 +788,8 @@ impl<K> Unit<K> {
     }
 
     /// How many coherent SI units this unit is, as an `f64`; correctly
-    /// rounded for every unit of the library and for their products.
+    /// rounded for every unit of the library and for their products.  Where
+    /// two `f64` are equally near, as to 10²³, it is one of them.
     ///
     /// NaN if the factor, or a part of the product on the way to it, is
     /// outside of the range of `f64`; [`factor`](Self::factor) has no such
@@ -769,14 +802,7 @@ impl<K> Unit<K> {
     pub(crate) fn exact(&self, ctx: &Context) -> Exact {
         let mut factor = ctx.one();
         for p in self.parts() {
-            let base = ctx.rational(p.num, p.den)
-                * ctx.int(10).powi(p.ten.into())
-                * ctx.pi().powi(p.pi.into());
-            factor *= if p.halves % 2 == 0 {
-                base.powi((p.halves / 2).into())
-            } else {
-                base.powi(p.halves.into()).sqrt()
-            };
+            factor *= raised(&p.factor(ctx), p.halves);
         }
         let offset = match self.offset {
             Some(o) => ctx.rational(o.num, o.den),
@@ -816,11 +842,6 @@ impl<K> Unit<K> {
         self.parts().all(|p| !p.measured)
     }
 
-    /// The symbol, `km/h`; the same text as `to_string()`.
-    pub fn symbol(&self) -> String {
-        self.write(Style::Unicode)
-    }
-
     /// The symbol in LaTeX, `\mathrm{km}/\mathrm{h}`.
     pub fn to_latex(&self) -> String {
         self.write(Style::Latex)
@@ -851,6 +872,69 @@ type Product<A, B> = Unit<<<A as QuantityKind>::Dim as DimMul<<B as QuantityKind
 type Quotient<A, B> = Unit<<<A as QuantityKind>::Dim as DimDiv<<B as QuantityKind>::Dim>>::Out>;
 /// The unit of `a.pow::<E>()`.
 type Power<A, const E: i8> = Unit<<<A as QuantityKind>::Dim as DimPow<Exp<E>>>::Out>;
+
+impl<K: QuantityKind> Unit<K> {
+    /// One of this unit as a constant with a name: a formula shows `c`, and
+    /// computes with 299792458.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::{unit::*, Energy, Mass};
+    ///
+    /// let ctx = Context::new();
+    /// let (m, c) = (Mass::symbol(&ctx, "m")?, SPEED_OF_LIGHT.constant(&ctx));
+    /// let rest = Energy::of(&m * &c.pow::<2>());
+    /// assert_eq!(rest.to_string(), "m*c^2 [J]");
+    /// let gram = rest.subs(&m, &(ctx.int(1) * GRAM));
+    /// assert_eq!(gram.show(KILOWATT_HOUR, 4)?, "24970000 kWh");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// As a number, which is multiplied out at once, it is `ctx.int(1) *
+    /// SPEED_OF_LIGHT`.
+    ///
+    /// The name is the symbol of the unit in ASCII, as `{:#}` writes it:
+    /// `hbar`, `epsilon_0`, `k_B`, `G_N`, and `h_P` for Planck's constant.  Only the
+    /// elementary charge has another one, `e_0`: an `e` in a text is Euler's
+    /// number.  In a product of units each has its own name, `KILOMETER / HOUR`
+    /// is `km/h`, and the coherent SI units, whose factor is 1, have none.
+    ///
+    /// `show`, `eval_f64` and `compile` put the number in by themselves, and
+    /// [`subs`](Quantity::subs) does where it is wanted in a formula.  Before
+    /// that the name is all that is compared: whether `c` equals 299792458 m/s
+    /// is [`Truth::Unknown`](crate::Truth::Unknown).
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let ctx = Context::new();
+    /// let (name, number) = (SPEED_OF_LIGHT.constant(&ctx), ctx.int(1) * SPEED_OF_LIGHT);
+    /// let twice = &name * 2;
+    /// assert_eq!(twice.to_string(), "2*c [m/s]");
+    /// assert_eq!(twice.subs(&name, &number).to_string(), "599584916 [m/s]");
+    /// assert!(name.equals(&number).is_unknown());
+    /// ```
+    ///
+    /// A symbol that is called `c` as well prints the same and is another
+    /// unknown.
+    ///
+    /// [`dimension_of`](super::dimension_of) knows the units of this library
+    /// by name and value.  A unit of one's own is declared to it with
+    /// [`Context::declare_dimension`].
+    ///
+    /// Not for a place on a scale, `CELSIUS`: it enters no product.
+    pub fn constant(&self, ctx: &Context) -> Quantity<K>
+    where
+        K: Factor,
+    {
+        let named = self.parts().filter(|p| !p.is_coherent());
+        Quantity::raw(named.fold(ctx.one(), |product, p| {
+            let value = p.factor(ctx).eval();
+            product * raised(&ctx.physical_constant(&p.constant_name(), value), p.halves)
+        }))
+    }
+}
 
 impl<A: QuantityKind> Unit<A> {
     #[inline]

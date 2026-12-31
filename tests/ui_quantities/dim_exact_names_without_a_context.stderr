@@ -1,0 +1,39 @@
+error[E0277]: an exact quantity in a `dim!` without a context, which is for `f64`
+  --> tests/ui_quantities/dim_exact_names_without_a_context.rs:10:25
+   |
+10 |     let _ = dim!(Force: m * a);
+   |                         ^ exact, a formula
+   |
+   = help: the trait `symplex::quantities::formula::KeptFast` is not implemented for `Expr<Numeric>`
+   = note: write `dim!(ctx, Force: m * a)`, with the `Context` first
+help: the trait `symplex::quantities::formula::KeptFast` is implemented for `f64`
+  --> src/quantities/formula.rs
+   |
+   | impl KeptFast for f64 {
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `Quantity<symplex::quantities::kind::Mass>` to implement `symplex::quantities::formula::FastName`
+note: required by a bound in `symplex::quantities::formula::fast_name`
+  --> src/quantities/formula.rs
+   |
+   | pub fn fast_name<T: FastName + ?Sized>(name: &T) -> Quantity<T::Kind, f64> {
+   |                     ^^^^^^^^ required by this bound in `fast_name`
+
+error[E0277]: an exact quantity in a `dim!` without a context, which is for `f64`
+  --> tests/ui_quantities/dim_exact_names_without_a_context.rs:10:29
+   |
+10 |     let _ = dim!(Force: m * a);
+   |                             ^ exact, a formula
+   |
+   = help: the trait `symplex::quantities::formula::KeptFast` is not implemented for `Expr<Numeric>`
+   = note: write `dim!(ctx, Force: m * a)`, with the `Context` first
+help: the trait `symplex::quantities::formula::KeptFast` is implemented for `f64`
+  --> src/quantities/formula.rs
+   |
+   | impl KeptFast for f64 {
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `Quantity<symplex::quantities::kind::Acceleration>` to implement `symplex::quantities::formula::FastName`
+note: required by a bound in `symplex::quantities::formula::fast_name`
+  --> src/quantities/formula.rs
+   |
+   | pub fn fast_name<T: FastName + ?Sized>(name: &T) -> Quantity<T::Kind, f64> {
+   |                     ^^^^^^^^ required by this bound in `fast_name`

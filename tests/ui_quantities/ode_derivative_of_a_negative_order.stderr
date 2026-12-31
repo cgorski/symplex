@@ -1,0 +1,25 @@
+error[E0277]: a condition for a derivative of this order does not exist
+ --> tests/ui_quantities/ode_derivative_of_a_negative_order.rs:8:63
+  |
+8 |     let _ = Initial::<kind::Length, kind::Time>::derivative::<-1>(&zero, &(Length::zero(&ctx) * &zero));
+  |                                                               ^^ the order is a number from 0 to 8
+  |
+  = help: the trait `quantities::equations::Order` is not implemented for `symplex::quantities::exponent::Exp<-1>`
+  = help: the following other types implement trait `quantities::equations::Order`:
+            symplex::quantities::exponent::Exp<0>
+            symplex::quantities::exponent::Exp<1>
+            symplex::quantities::exponent::Exp<2>
+            symplex::quantities::exponent::Exp<3>
+            symplex::quantities::exponent::Exp<4>
+            symplex::quantities::exponent::Exp<5>
+            symplex::quantities::exponent::Exp<6>
+            symplex::quantities::exponent::Exp<7>
+            symplex::quantities::exponent::Exp<8>
+note: required by a bound in `symplex::quantities::Initial::<K, X>::derivative`
+ --> src/quantities/equations.rs
+  |
+  |     pub fn derivative<const N: i8>(
+  |            ---------- required by a bound in this associated function
+...
+  |         Exp<N>: Order,
+  |                 ^^^^^ required by this bound in `Initial::<K, X>::derivative`

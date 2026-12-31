@@ -136,29 +136,32 @@ fn the_same_kind_again_is_the_same_symbol() -> Result<(), SymplexError> {
     Ok(())
 }
 
-/// The context remembers the dimension and not the kind, so two kinds of one
-/// dimension share the symbol of a name, without an error.  This test holds
-/// what is documented at `Quantity::symbol`; it does not say that it is good:
-/// `w/f` is 1 here and 2π between a frequency and its angular velocity.
+/// The context remembers the kind and not only the dimension, so two kinds of
+/// one dimension need two names.  Up to 0.64 they shared the symbol of a name:
+/// `w/f` was 1 here, and is 2π between a frequency and its angular velocity.
 #[test]
-fn two_kinds_of_one_dimension_share_the_symbol() -> Result<(), SymplexError> {
+fn two_kinds_of_one_dimension_need_two_names() -> Result<(), SymplexError> {
     quantity!(Width(WidthKind) = Length);
     let ctx = Context::new();
     let f = Frequency::symbol(&ctx, "f")?;
-    let w = AngularVelocity::symbol(&ctx, "f")?;
-    assert_eq!(f.si(), w.si());
-    assert_eq!((&w / &f).to_string(), "1");
+    let said = refusal(AngularVelocity::symbol(&ctx, "f"));
+    assert!(
+        said.contains("`f` is already declared as a Frequency"),
+        "{said}"
+    );
+    let w = AngularVelocity::symbol(&ctx, "w")?;
+    assert_eq!((&w / &f).to_string(), "w/f");
     assert_eq!(
         (f.to_string(), w.to_string()),
-        ("f [Hz]".into(), "f [rad/s]".into())
+        ("f [Hz]".into(), "w [rad/s]".into())
     );
 
-    let e = Energy::symbol(&ctx, "E")?;
-    assert_eq!(Torque::symbol(&ctx, "E")?.si(), e.si());
-    let t = Temperature::symbol(&ctx, "T")?;
-    assert_eq!(TemperatureDifference::symbol(&ctx, "T")?.si(), t.si());
-    let l = Length::symbol(&ctx, "l")?;
-    assert_eq!(Width::symbol(&ctx, "l")?.si(), l.si());
+    Energy::symbol(&ctx, "E")?;
+    refusal(Torque::symbol(&ctx, "E"));
+    Temperature::symbol(&ctx, "T")?;
+    refusal(TemperatureDifference::symbol(&ctx, "T"));
+    Length::symbol(&ctx, "l")?;
+    refusal(Width::symbol(&ctx, "l"));
     Ok(())
 }
 

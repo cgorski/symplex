@@ -1,17 +1,17 @@
 error[E0277]: `symplex::quantities::kind::Force` is not a `symplex::quantities::kind::Energy`
- --> tests/ui_quantities/solve_with_another_kind.rs:9:24
+ --> tests/ui_quantities/solve_with_another_kind.rs:9:33
   |
-9 |     let _ = f.solve_eq(&e, &x)?;
-  |                        ^^ another dimension, or a choice the compiler must not make
+9 |     let _ = x.solve(&f.equation(&e))?;
+  |                                 ^^ another dimension, or a choice the compiler must not make
   |
   = help: the trait `symplex::quantities::kinds::Compatible<symplex::quantities::kind::Energy>` is not implemented for `symplex::quantities::kind::Force`
   = note: `Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)
   = note: if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`
-note: required by a bound in `symplex::quantities::exact::<impl Quantity<K>>::solve_eq`
- --> src/quantities/exact.rs
+note: required by a bound in `symplex::quantities::equations::<impl Quantity<K>>::equation`
+ --> src/quantities/equations.rs
   |
-  |     pub fn solve_eq<B, X>(
+  |     pub fn equation<B>(&self, rhs: &Quantity<B>) -> Equation
   |            -------- required by a bound in this associated function
-...
+  |     where
   |         K: Compatible<B>,
-  |            ^^^^^^^^^^^^^ required by this bound in `symplex::quantities::exact::<impl Quantity<K>>::solve_eq`
+  |            ^^^^^^^^^^^^^ required by this bound in `symplex::quantities::equations::<impl Quantity<K>>::equation`

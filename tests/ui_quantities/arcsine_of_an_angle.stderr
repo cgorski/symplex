@@ -1,4 +1,4 @@
-error[E0277]: `asin`, `acos` and `atan` need a pure number, not `symplex::quantities::kind::Angle`
+error[E0277]: `asin`, `atan`, `atanh` and the like need a pure number, not `symplex::quantities::kind::Angle`
  --> tests/ui_quantities/arcsine_of_an_angle.rs:6:29
   |
 6 |     let _ = (30.0 * DEGREE).asin();

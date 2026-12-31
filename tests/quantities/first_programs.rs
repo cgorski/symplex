@@ -124,7 +124,7 @@ fn seconds_pendulum() -> Result<(), SymplexError> {
     let ctx = Context::new();
     quantities!(ctx; l: Length [Positive], g: Acceleration [Positive], t: Time [Positive]);
     let period = Time::of((&l / &g).sqrt().scaled(&(2 * ctx.pi())));
-    let length = &t.solve_eq(&period, &l)?[0];
+    let length = &l.solve(&t.equation(&period))?[0];
     let here = length
         .subs(&t, &(ctx.int(2) * SECOND))
         .subs(&g, &(ctx.int(1) * STANDARD_GRAVITY));

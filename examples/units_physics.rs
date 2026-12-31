@@ -12,53 +12,38 @@
 //! Run with: cargo run --example units_physics
 
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Compile-time formula verification (checked before main() even runs)
 // ═══════════════════════════════════════════════════════════════════════════
 
 // F = ma
-symplex::const_assert_dim!(
-    ConstDim::MASS.mul(ConstDim::ACCELERATION),
-    ConstDim::FORCE,
-    "F = ma: Mass * Acceleration must equal Force"
-);
+// F = ma: Mass * Acceleration must equal Force
+const _: Unit<kind::Force> = KILOGRAM.times(METER.per(SECOND.pow::<2>())).named();
 
 // E = F·d
-symplex::const_assert_dim!(
-    ConstDim::FORCE.mul(ConstDim::LENGTH),
-    ConstDim::ENERGY,
-    "E = Fd: Force * Length must equal Energy"
-);
+// E = Fd: Force * Length must equal Energy
+const _: Unit<kind::Energy> = NEWTON.times(METER).named();
 
 // P = E / t
-symplex::const_assert_dim!(
-    ConstDim::ENERGY.div(ConstDim::TIME),
-    ConstDim::POWER,
-    "P = E/t: Energy / Time must equal Power"
-);
+// P = E/t: Energy / Time must equal Power
+const _: Unit<kind::Power> = JOULE.per(SECOND).named();
 
 // V = IR
-symplex::const_assert_dim!(
-    ConstDim::CURRENT.mul(ConstDim::RESISTANCE),
-    ConstDim::VOLTAGE,
-    "V = IR: Current * Resistance must equal Voltage"
-);
+// V = IR: Current * Resistance must equal Voltage
+const _: Unit<kind::Voltage> = AMPERE.times(OHM).named();
 
 // P = IV
-symplex::const_assert_dim!(
-    ConstDim::CURRENT.mul(ConstDim::VOLTAGE),
-    ConstDim::POWER,
-    "P = IV: Current * Voltage must equal Power"
-);
+// P = IV: Current * Voltage must equal Power
+const _: Unit<kind::Power> = AMPERE.times(VOLT).named();
 
 // τ = Iα  (moment of inertia × angular acceleration = torque)
-symplex::const_assert_dim!(
-    ConstDim::MOMENT_OF_INERTIA.mul(ConstDim::ANGULAR_ACCELERATION),
-    ConstDim::TORQUE,
-    "tau = I*alpha: MomentOfInertia * AngularAcceleration must equal Torque"
-);
+// tau = I*alpha: MomentOfInertia * AngularAcceleration must equal Torque
+const _: Unit<kind::Torque> = KILOGRAM
+    .times(SQUARE_METER)
+    .times(RADIAN.per(SECOND.pow::<2>()))
+    .named();
 
 fn main() {
     let ctx = Context::new();
@@ -70,8 +55,8 @@ fn main() {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("── Newton's Second Law: F = ma ──");
 
-    let m = Mass::symbol(&ctx, "m");
-    let a = Acceleration::symbol(&ctx, "a");
+    let m = Mass::symbol(&ctx, "m").unwrap();
+    let a = Acceleration::symbol(&ctx, "a").unwrap();
 
     // The type annotation `: Force` is a compile-time assertion.
     // If Mass × Acceleration didn't produce Force, this wouldn't compile.
@@ -81,18 +66,18 @@ fn main() {
     // Substitute numerical values: m = 10 kg, a = 9.81 m/s²
     let f_num = f
         .clone()
-        .subs(&m, &ctx.rational(10, 1))
-        .subs(&a, &ctx.rational(981, 100))
-        .eval();
+        .subs(&m, &(ctx.rational(10, 1) * KILOGRAM))
+        .subs(&a, &Acceleration::from_si(ctx.rational(981, 100)))
+        .rewrite(|e| e.eval());
     println!("  F(m=10, a=9.81) = {}", f_num);
 
     // Work done: W = F·d
-    let d = Length::symbol(&ctx, "d");
+    let d = Length::symbol(&ctx, "d").unwrap();
     let w = symplex::dim!(ctx, Energy: f * d);
     println!("  W = F·d = {}", w);
 
     // Power: P = F·v
-    let v = Velocity::symbol(&ctx, "v");
+    let v = Velocity::symbol(&ctx, "v").unwrap();
     let p = symplex::dim!(ctx, Power: f * v);
     println!("  P = F·v = {}", p);
 
@@ -101,8 +86,8 @@ fn main() {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── Ohm's Law: V = IR, P = IV ──");
 
-    let i = Current::symbol(&ctx, "I");
-    let r = Resistance::symbol(&ctx, "R");
+    let i = Current::symbol(&ctx, "I").unwrap();
+    let r = Resistance::symbol(&ctx, "R").unwrap();
 
     // Ohm's law — the compiler verifies Current × Resistance = Voltage
     let volt = symplex::dim!(ctx, Voltage: i * r);
@@ -113,21 +98,21 @@ fn main() {
     println!("  P = I·V = {}", p_elec);
 
     // Expand P = I·(I·R) to see P = I²·R
-    let p_expanded = p_elec.clone().expand();
+    let p_expanded = p_elec.clone().rewrite(|e| e.expand());
     println!("  P expanded = {}", p_expanded);
 
     // Numerical: I = 3 A, R = 47 Ω → V = 141 V, P = 423 W
     let v_num = volt
         .clone()
-        .subs(&i, &ctx.rational(3, 1))
-        .subs(&r, &ctx.rational(47, 1))
-        .eval();
+        .subs(&i, &(ctx.rational(3, 1) * AMPERE))
+        .subs(&r, &(ctx.rational(47, 1) * OHM))
+        .rewrite(|e| e.eval());
     println!("  V(I=3, R=47) = {}", v_num);
 
     let p_num = p_elec
-        .subs(&i, &ctx.rational(3, 1))
-        .subs(&r, &ctx.rational(47, 1))
-        .eval();
+        .subs(&i, &(ctx.rational(3, 1) * AMPERE))
+        .subs(&r, &(ctx.rational(47, 1) * OHM))
+        .rewrite(|e| e.eval());
     println!("  P(I=3, R=47) = {}", p_num);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -135,10 +120,10 @@ fn main() {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── Pendulum: V = mgl(1 - cos θ) ──");
 
-    let m_pend = Mass::symbol(&ctx, "m");
-    let g = Acceleration::symbol(&ctx, "g");
-    let l = Length::symbol(&ctx, "l");
-    let theta = Angle::symbol(&ctx, "θ");
+    let m_pend = Mass::symbol(&ctx, "m").unwrap();
+    let g = Acceleration::symbol(&ctx, "g").unwrap();
+    let l = Length::symbol(&ctx, "l").unwrap();
+    let theta = Angle::symbol(&ctx, "θ").unwrap();
 
     // Build up step by step — each intermediate has a verified type:
     //   Mass × Acceleration = Force
@@ -149,8 +134,8 @@ fn main() {
 
     // Angle::cos() returns Dimensionless — enforced by the type system.
     // sin/cos/tan are *only* callable on Angle, not on arbitrary quantities.
-    let cos_theta: Dimensionless = theta.cos();
-    let one_minus_cos: Dimensionless = Dimensionless::constant(&ctx, 1) - cos_theta;
+    let cos_theta: Ratio = theta.cos();
+    let one_minus_cos: Ratio = Ratio::from_si(ctx.int(1)) - cos_theta;
 
     // Energy × Dimensionless = Energy (dimensionless scaling preserves units)
     let pe = symplex::dim!(ctx, Energy: mgl * one_minus_cos);
@@ -159,11 +144,11 @@ fn main() {
     // Restoring torque: τ = -mgl·sin(θ)
     // Energy and Torque share the same dimension vector (L²·M·T⁻²),
     // so we convert explicitly with Torque::from_energy().
-    let sin_theta: Dimensionless = Angle::symbol(&ctx, "θ").sin();
+    let sin_theta: Ratio = Angle::symbol(&ctx, "θ").unwrap().sin();
     // Reuse the mgl Energy we already built, scale by sin(θ).
     // Energy × Dimensionless = Energy (dimensionless scaling).
     let torque_magnitude = symplex::dim!(ctx, Energy: mgl * sin_theta);
-    let tau: Torque = Torque::from_energy(-torque_magnitude);
+    let tau: Torque = Torque::of(-torque_magnitude.unnamed());
     println!("  τ = -m·g·l·sin(θ) = {}", tau);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -171,11 +156,11 @@ fn main() {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── Spring-Mass-Damper: F = -kx - cv + F_ext ──");
 
-    let k = Stiffness::symbol(&ctx, "k");
-    let x = Length::symbol(&ctx, "x");
-    let c = Damping::symbol(&ctx, "c");
-    let v_smd = Velocity::symbol(&ctx, "v");
-    let f_ext = Force::symbol(&ctx, "F_ext");
+    let k = Stiffness::symbol(&ctx, "k").unwrap();
+    let x = Length::symbol(&ctx, "x").unwrap();
+    let c = Damping::symbol(&ctx, "c").unwrap();
+    let v_smd = Velocity::symbol(&ctx, "v").unwrap();
+    let f_ext = Force::symbol(&ctx, "F_ext").unwrap();
 
     // Spring force: Stiffness × Length = Force
     let f_spring = symplex::dim!(ctx, Force: -(k * x));
@@ -190,7 +175,7 @@ fn main() {
     println!("  F_total = {}", f_total);
 
     // Acceleration from Newton's second law: Force / Mass = Acceleration
-    let m_smd = Mass::symbol(&ctx, "m");
+    let m_smd = Mass::symbol(&ctx, "m").unwrap();
     let a_smd = symplex::dim!(ctx, Acceleration: f_total / m_smd);
     println!("  a = F/m = {}", a_smd);
 
@@ -199,13 +184,13 @@ fn main() {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── DC Motor Steady-State: V = R·I + Ke·ω ──");
 
-    let r_motor = Resistance::symbol(&ctx, "R");
-    let i_motor = Current::symbol(&ctx, "I");
-    let omega = AngularVelocity::symbol(&ctx, "ω");
+    let r_motor = Resistance::symbol(&ctx, "R").unwrap();
+    let i_motor = Current::symbol(&ctx, "I").unwrap();
+    let omega = AngularVelocity::symbol(&ctx, "ω").unwrap();
 
     // Back-EMF constant Ke has units of Wb (V·s/rad ≡ magnetic flux)
     // MagneticFlux × AngularVelocity = Voltage
-    let ke = MagneticFlux::symbol(&ctx, "Ke");
+    let ke = MagneticFlux::symbol(&ctx, "Ke").unwrap();
 
     // Resistive voltage drop: Resistance × Current = Voltage
     let v_resistive = symplex::dim!(ctx, Voltage: r_motor * i_motor);
@@ -229,25 +214,25 @@ fn main() {
     println!("\n── Unit Conversions ──");
 
     // All quantities store SI internally; constructors convert automatically.
-    let distance = Length::kilometers(&ctx.rational(5, 1));
+    let distance = ctx.rational(5, 1) * KILOMETER;
     println!("  5 km = {}", distance);
 
-    let engine = Power::horsepower(&ctx.rational(300, 1));
+    let engine = ctx.rational(300, 1) * HORSEPOWER;
     println!("  300 hp = {}", engine);
 
-    let boiling = Temperature::from_celsius(&ctx.rational(100, 1));
+    let boiling = ctx.rational(100, 1) * CELSIUS;
     println!("  100 °C = {}", boiling);
 
-    let body_temp = Temperature::from_fahrenheit(&ctx.rational(986, 10));
+    let body_temp = ctx.rational(986, 10) * FAHRENHEIT;
     println!("  98.6 °F = {}", body_temp);
 
-    let highway = Velocity::kilometers_per_hour(&ctx.rational(120, 1));
+    let highway = Velocity::of(ctx.rational(120, 1) * (KILOMETER / HOUR));
     println!("  120 km/h = {}", highway);
 
-    let one_g = Acceleration::standard_gravity(&ctx.int(1));
+    let one_g = ctx.int(1) * STANDARD_GRAVITY;
     println!("  1 g = {}", one_g);
 
-    let atm = Pressure::atmospheres(&ctx.rational(1, 1));
+    let atm = ctx.rational(1, 1) * ATMOSPHERE;
     println!("  1 atm = {}", atm);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -260,62 +245,62 @@ fn main() {
 
     symplex::syms!(ctx; a, t);
 
-    let t_var = Time::symbol(&ctx, "t");
+    let t_var = Time::symbol(&ctx, "t").unwrap();
 
     // Position x(t) = ½at²  (built with expr!, typed with from_ex)
-    let position = Length::from_ex(expr!(ctx, 1 / 2 * a * t ^ 2));
+    let position = Length::from_si(expr!(ctx, 1 / 2 * a * t ^ 2));
     println!("  x(t) = {}", position);
 
     // d(Length)/d(Time) → Velocity  (compiler-verified!)
-    let velocity: Velocity = position.diff_wrt(&t_var);
+    let velocity: Velocity = Velocity::of(position.diff(&t_var));
     println!("  v(t) = dx/dt = {}", velocity);
 
     // d(Velocity)/d(Time) → Acceleration  (compiler-verified!)
-    let acceleration: Acceleration = velocity.diff_wrt(&t_var);
+    let acceleration: Acceleration = Acceleration::of(velocity.diff(&t_var));
     println!("  a(t) = dv/dt = {}", acceleration);
 
     // ∫ Acceleration dt → Velocity  (IntWrt: reverse of differentiation)
-    let v_back: Velocity = acceleration.integrate_wrt(&t_var);
+    let v_back: Velocity = Velocity::of(acceleration.integrate(&t_var));
     println!("  ∫ a dt = {} (Velocity)", v_back);
 
     // ∫ Velocity dt → Length
-    let x_back: Length = velocity.integrate_wrt(&t_var);
+    let x_back: Length = Length::of(velocity.integrate(&t_var));
     println!("  ∫ v dt = {} (Length)", x_back);
 
     // ── More DiffWrt examples ──
 
     // Energy / Time → Power
-    let energy = Energy::from_ex(expr!(ctx, 1 / 2 * a * t ^ 2));
-    let power: Power = energy.diff_wrt(&t_var);
+    let energy = Energy::from_si(expr!(ctx, 1 / 2 * a * t ^ 2));
+    let power: Power = Power::of(energy.diff(&t_var));
     println!("  dE/dt = {} (Power)", power);
 
     // Momentum / Time → Force (Newton's second law: F = dp/dt)
-    let momentum = Momentum::from_ex(expr!(ctx, a * t));
-    let force_from_p: Force = momentum.diff_wrt(&t_var);
+    let momentum = Momentum::from_si(expr!(ctx, a * t));
+    let force_from_p: Force = Force::of(momentum.diff(&t_var));
     println!("  dp/dt = {} (Force)", force_from_p);
 
     // Charge / Time → Current (I = dQ/dt)
-    let charge = Charge::from_ex(expr!(ctx, a * t));
-    let current_from_q: Current = charge.diff_wrt(&t_var);
+    let charge = Charge::from_si(expr!(ctx, a * t));
+    let current_from_q: Current = Current::of(charge.diff(&t_var));
     println!("  dQ/dt = {} (Current)", current_from_q);
 
     // MagneticFlux / Time → Voltage (Faraday's law: V = dΦ/dt)
-    let flux = MagneticFlux::from_ex(expr!(ctx, a * t));
-    let emf: Voltage = flux.diff_wrt(&t_var);
+    let flux = MagneticFlux::from_si(expr!(ctx, a * t));
+    let emf: Voltage = Voltage::of(flux.diff(&t_var));
     println!("  dΦ/dt = {} (Voltage — Faraday's law)", emf);
 
     // Energy / Length → Force (F = -dU/dx)
     symplex::syms!(ctx; k, x);
-    let x_var = Length::symbol(&ctx, "x");
-    let spring_pe = Energy::from_ex(expr!(ctx, 1 / 2 * k * x ^ 2));
-    let spring_force: Force = spring_pe.diff_wrt(&x_var);
+    let x_var = Length::symbol(&ctx, "x").unwrap();
+    let spring_pe = Energy::from_si(expr!(ctx, 1 / 2 * k * x ^ 2));
+    let spring_force: Force = Force::of(spring_pe.diff(&x_var));
     println!("  dU/dx = {} (Force from spring PE)", spring_force);
 
     // Power / Current → Voltage (dP/dI)
     symplex::syms!(ctx; i_p, r_p);
-    let i_var = Current::symbol(&ctx, "i_p");
-    let power_expr = Power::from_ex(expr!(ctx, i_p ^ 2 * r_p));
-    let dp_di: Voltage = power_expr.diff_wrt(&i_var);
+    let i_var = Current::symbol(&ctx, "i_p").unwrap();
+    let power_expr = Power::from_si(expr!(ctx, i_p ^ 2 * r_p));
+    let dp_di: Voltage = Voltage::of(power_expr.diff(&i_var));
     println!("  dP/dI = {} (Voltage)", dp_di);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -325,13 +310,13 @@ fn main() {
 
     // assert_dim! is a compile-time check disguised as an expression.
     // If the dimension is wrong, the code won't compile at all.
-    let m_check = Mass::symbol(&ctx, "m");
-    let a_check = Acceleration::symbol(&ctx, "a");
+    let m_check = Mass::symbol(&ctx, "m").unwrap();
+    let a_check = Acceleration::symbol(&ctx, "a").unwrap();
     let f_check = symplex::dim!(ctx, Force: m_check * a_check);
     println!("  dim!(ctx, Force: m*a) ✓ = {}", f_check);
 
-    let v_check = Velocity::symbol(&ctx, "v");
-    let t_check = Time::symbol(&ctx, "t");
+    let v_check = Velocity::symbol(&ctx, "v").unwrap();
+    let t_check = Time::symbol(&ctx, "t").unwrap();
     let x_check = symplex::dim!(ctx, Length: v_check * t_check);
     println!("  dim!(ctx, Length: v*t) ✓ = {}", x_check);
 
@@ -344,7 +329,7 @@ fn main() {
     println!("  dim!(ctx, Momentum: m*v) ✓ = {}", impulse);
 
     // Energy: Force × Length
-    let l_check = Length::symbol(&ctx, "d");
+    let l_check = Length::symbol(&ctx, "d").unwrap();
     let w_check = symplex::dim!(ctx, Energy: f_check * l_check);
     println!("  dim!(ctx, Energy: F*d) ✓ = {}", w_check);
 
@@ -364,15 +349,19 @@ fn main() {
 
     println!("\n── Physical Constants ──");
     {
-        use symplex::units::constants;
-        let c = constants::speed_of_light(&ctx);
-        let m = Mass::symbol(&ctx, "m");
+        use symplex::quantities::unit::*;
+        let c = SPEED_OF_LIGHT.constant(&ctx);
+        let m = Mass::symbol(&ctx, "m").unwrap();
         let energy = symplex::dim!(ctx, Energy: m * c * c);
         println!("  E = mc² = {}", energy);
         println!("  (Displays symbolically — 'c' not '299792458')");
         println!(
             "  E(m=1kg) = {:.3e} J",
-            energy.subs(&m, &ctx.int(1)).eval_f64().unwrap()
+            energy
+                .subs(&m, &(ctx.int(1) * KILOGRAM))
+                .si()
+                .eval_f64()
+                .unwrap()
         );
     }
 

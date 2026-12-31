@@ -1,0 +1,9 @@
+error[E0308]: `?` operator has incompatible types
+  --> tests/ui_quantities/ode_answer_of_another_kind.rs:11:23
+   |
+11 |     let _: Velocity = x.solve_ode(&newton, &t, &[])?;
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Quantity<Velocity>`, found `Quantity<Length>`
+   |
+   = note: `?` operator cannot convert from `Quantity<symplex::quantities::kind::Length>` to `Quantity<symplex::quantities::kind::Velocity>`
+   = note: expected struct `Quantity<symplex::quantities::kind::Velocity>`
+              found struct `Quantity<symplex::quantities::kind::Length>`

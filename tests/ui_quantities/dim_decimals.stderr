@@ -1,0 +1,11 @@
+error: a decimal in `dim!` has no exponent: write `1e-3` with all its digits (`0.001`) or as a fraction (`1/1000`), or bind it to a name before the formula
+  --> tests/ui_quantities/dim_decimals.rs:10:29
+   |
+10 |     let _ = dim!(ctx, Mass: 1e-3 * m);
+   |                             ^^^^
+
+error: a decimal in `dim!` has at most 18 digits: bind this number to a name before the formula
+  --> tests/ui_quantities/dim_decimals.rs:11:29
+   |
+11 |     let _ = dim!(ctx, Mass: 1.2345678901234567890 * m);
+   |                             ^^^^^^^^^^^^^^^^^^^^^

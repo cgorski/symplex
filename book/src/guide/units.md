@@ -10,25 +10,26 @@
 
 ```rust
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
-fn main() {
+fn main() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let m = Mass::symbol(&ctx, "m");
-    let a = Acceleration::symbol(&ctx, "a");
+    quantities!(ctx; m: Mass, a: Acceleration, d: Length);
 
-    // The `: Force` annotation is checked by the compiler.
+    // The formula has the dimension of a force, or it does not compile.
     let f = dim!(ctx, Force: m * a);
     println!("F = {f}");                          // a*m [N]
 
-    let d = Length::symbol(&ctx, "d");
     let w = dim!(ctx, Energy: f * d);
     println!("W = {w}");                          // a*d*m [J]
 
-    // Substitute and evaluate like any Ex
-    let f_num = f.subs(&m, &ctx.int(10)).subs(&a, &ctx.rational(981, 100)).eval();
-    println!("{f_num}");                          // 981/10 [N]
-    println!("{}", f_num.eval_f64().unwrap());    // 98.1
+    // A value has a unit.
+    let here = f
+        .subs(&m, &(ctx.int(10) * KILOGRAM))
+        .subs(&a, &(ctx.rational(981, 100) * (METER / SECOND.pow::<2>())));
+    assert_eq!(here.to_string(), "981/10 [N]");
+    assert_eq!(here.show(KILONEWTON, 4)?, "0.0981 kN");
+    Ok(())
 }
 ```
 
@@ -42,17 +43,19 @@ The rules of a formula:
 
 ```rust
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
-fn main() {
+fn main() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let l = Length::symbol(&ctx, "l");
-    let g = Acceleration::symbol(&ctx, "g");
-    let pi = Dimensionless::from_ex(ctx.pi());
+    quantities!(ctx; l: Length, g: Acceleration);
+    let pi = Ratio::from_si(ctx.pi());
 
     let period = dim!(ctx, Time: 2 * pi * sqrt(l / g));
-    let one_metre = period.subs(&l, &ctx.int(1)).subs(&g, &ctx.rational(981, 100));
-    println!("{:.3} s", one_metre.eval_f64().unwrap());   // 2.006 s
+    let one_metre = period
+        .subs(&l, &(ctx.int(1) * METER))
+        .subs(&g, &(ctx.rational(981, 100) * (METER / SECOND.pow::<2>())));
+    assert_eq!(one_metre.show(SECOND, 4)?, "2.006 s");
+    Ok(())
 }
 ```
 

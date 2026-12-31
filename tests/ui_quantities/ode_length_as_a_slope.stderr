@@ -1,0 +1,17 @@
+error[E0277]: `symplex::quantities::kind::Length` is not a `symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+  --> tests/ui_quantities/ode_length_as_a_slope.rs:12:62
+   |
+12 |     let _ = x.solve_ode(&newton, &t, &[Initial::slope(&zero, &x0)])?;
+   |                                                              ^^^ another dimension, or a choice the compiler must not make
+   |
+   = help: the trait `symplex::quantities::kinds::Compatible<symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>` is not implemented for `symplex::quantities::kind::Length`
+   = note: `Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)
+   = note: if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`
+note: required by a bound in `symplex::quantities::Initial::<K, X>::slope`
+  --> src/quantities/equations.rs
+   |
+   |     pub fn slope(
+   |            ----- required by a bound in this associated function
+   |         at: &Quantity<impl Compatible<X>>,
+   |         value: &Quantity<impl Compatible<<K::Dim as DimDiv<X::Dim>>::Out>>,
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Initial::<K, X>::slope`

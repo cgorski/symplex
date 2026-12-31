@@ -460,6 +460,7 @@ const WITHOUT_TWIN: &[(&str, &str)] = &[
     // The number of a `Quantity<K, Ex>` is the result of arithmetic, which is no symbol.
     ("Storage for Ex", "a storage of quantities holds results"),
     ("Arithmetic for Ex", "a storage of quantities holds results"),
+    ("KeptExact for Ex", "a storage of quantities holds results"),
     (
         "Display for AnyQuantity<Ex>",
         "a storage of quantities holds results",

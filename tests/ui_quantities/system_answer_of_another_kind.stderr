@@ -1,0 +1,10 @@
+error[E0308]: mismatched types
+  --> tests/ui_quantities/system_answer_of_another_kind.rs:11:22
+   |
+11 |     let _: Voltage = i;
+   |            -------   ^ expected `Quantity<Voltage>`, found `Quantity<Current>`
+   |            |
+   |            expected due to this
+   |
+   = note: expected struct `Quantity<symplex::quantities::kind::Voltage>`
+              found struct `Quantity<symplex::quantities::kind::Current>`

@@ -112,6 +112,7 @@ MILLIMETER_OF_MERCURY | millimeter_Hg
 CELSIUS | delta_degree_Celsius
 FAHRENHEIT | delta_degree_Fahrenheit
 KELVIN | kelvin
+RANKINE | degree_Rankine
 KELVINS | kelvin
 CELSIUS_DEGREES | delta_degree_Celsius
 FAHRENHEIT_DEGREES | delta_degree_Fahrenheit
@@ -125,14 +126,18 @@ KILOVOLT | kilovolt
 OHM | ohm
 KILOOHM | kiloohm
 MEGOHM | megaohm | 0 | pint has it under this name only
+MILLIOHM | milliohm
 COULOMB | coulomb
 AMPERE_HOUR | ampere_hour
+MILLIAMPERE_HOUR | milliampere_hour
 ELEMENTARY_CHARGE | elementary_charge
 FARAD | farad
 MICROFARAD | microfarad
+NANOFARAD | nanofarad
 PICOFARAD | picofarad
 HENRY | henry
 MILLIHENRY | millihenry
+MICROHENRY | microhenry
 WEBER | weber
 TESLA | tesla
 GAUSS | tesla / 10000 | 0 | pint's gauss is the unit of the Gaussian system, of another dimension; the SI value is written out
@@ -141,6 +146,7 @@ HERTZ | 1 / second | 0 | pint has 1 Hz = 1/s as well
 KILOHERTZ | 1000 / second
 MEGAHERTZ | 1000000 / second
 GIGAHERTZ | 1000000000 / second
+BPM | beats_per_minute
 RPM | revolution / minute | 1
 RADIAN_PER_SECOND | radian / second | 0 | pint has no name for it
 BECQUEREL | becquerel
@@ -153,7 +159,10 @@ BARN | barn
 LITER | liter
 MILLILITER | milliliter
 US_GALLON | gallon
+US_QUART | quart
+US_PINT | pint
 US_FLUID_OUNCE | fluid_ounce
+US_TABLESPOON | tablespoon
 IMPERIAL_GALLON | imperial_gallon
 MOLE | mole
 KATAL | katal

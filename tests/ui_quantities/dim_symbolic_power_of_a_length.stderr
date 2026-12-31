@@ -1,0 +1,28 @@
+error[E0277]: `symplex::quantities::kind::Length` has no power with this exponent
+  --> tests/ui_quantities/dim_symbolic_power_of_a_length.rs:10:31
+   |
+10 |     let _ = dim!(ctx, Length: l^n);
+   |                               ^^ only a pure number has
+   |
+   = help: the trait `symplex::quantities::formula::AnyPower` is not implemented for `symplex::quantities::kind::Length`
+   = note: beside a dimension an exponent is a number, whole or half, from −12 to 12: `l^3`, `l^(-1/2)`; for any other divide by a quantity of the same kind first: `(l / l0)^n`
+note: required by a bound in `symplex::quantities::formula::power`
+  --> src/quantities/formula.rs
+   |
+   | pub fn power<A: AnyPower, B: Exponent, V: Storage>(
+   |                 ^^^^^^^^ required by this bound in `power`
+
+error[E0277]: `symplex::quantities::kind::Ratio` is not a `symplex::quantities::kind::Length`
+  --> tests/ui_quantities/dim_symbolic_power_of_a_length.rs:10:32
+   |
+10 |     let _ = dim!(ctx, Length: l^n);
+   |                                ^ another dimension, or a choice the compiler must not make
+   |
+   = help: the trait `symplex::quantities::kinds::Compatible<symplex::quantities::kind::Length>` is not implemented for `symplex::quantities::kind::Ratio`
+   = note: `Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)
+   = note: if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`
+note: required by a bound in `Quantity::<K, V>::of`
+  --> src/quantities/quantity.rs
+   |
+   |     pub fn of<A: Compatible<K>>(q: Quantity<A, V>) -> Self {
+   |                  ^^^^^^^^^^^^^ required by this bound in `Quantity::<K, V>::of`

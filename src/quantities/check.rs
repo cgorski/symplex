@@ -17,9 +17,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use super::Quantity;
+use super::any::AnyUnit;
 use super::kinds::QuantityKind;
 use super::quantity::unit_of;
-use super::tables::{KINDS, UNITS};
+use super::tables::KINDS;
 use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::arena::Arena;
@@ -615,9 +616,7 @@ impl<'a> Pass<'a> {
             return Value::Any;
         };
         let text = self.arena.symbol_name(*name);
-        if let Some(number) = self.arena.as_num(value)
-            && let Some(dim) = library_constant(text, number)
-        {
+        if let Some(dim) = library_constant(self.arena, text, value) {
             return Value::Of(Form::of(dim));
         }
         if let Some(dim) = self.arena.symbols.dimension(*name) {
@@ -1409,24 +1408,49 @@ impl<'a> Pass<'a> {
     }
 }
 
-/// The constants of nature that `Context::physical_constant` is given by this
-/// library, by name and value: `c` with another value is not the speed of
-/// light.
-fn library_constant(name: &str, value: &Q) -> Option<DimValue> {
-    let unit = match name {
-        "c" => "SPEED_OF_LIGHT",
-        "g_0" => "STANDARD_GRAVITY",
-        "e_0" => "ELEMENTARY_CHARGE",
-        "h" => "PLANCK",
-        "k_B" => "BOLTZMANN",
-        "N_A" => "AVOGADRO",
-        "G" => "GRAVITATIONAL_CONSTANT",
-        _ => return None,
+/// The units that [`Unit::constant`](super::Unit::constant) gives a name in a
+/// formula, by name and value: `c` with another value is not the speed of
+/// light.  The letters of the books for Planck's and Newton's constant are
+/// known as well, for a [`Context::physical_constant`].
+fn library_constant(arena: &Arena, name: &str, value: ExprId) -> Option<DimValue> {
+    let (number, pi) = rational_and_pi(arena, value)?;
+    let ten = Q::from_integer(10.into());
+    let is_worth_it = |unit: &AnyUnit| {
+        unit.single_part().is_some_and(|p| {
+            i64::from(p.pi) == pi
+                && Q::new(p.num.into(), p.den.into()) * ten.pow(p.ten.into()) == number
+        })
     };
-    let unit = UNITS.iter().find(|u| u.name == unit)?;
-    let ten = Q::from_integer(10.into()).pow(i32::from(unit.part.ten));
-    let number = Q::from_integer(unit.part.num.into()) * ten;
-    (number == value * Q::from_integer(unit.part.den.into())).then_some(unit.dim)
+    let symbols = match name {
+        "e_0" => ["e", ""],
+        // An hour, too.
+        "h" => ["h", "h_P"],
+        "G" => ["G_N", ""],
+        name => [name, ""],
+    };
+    let known = symbols.into_iter().filter(|symbol| !symbol.is_empty());
+    let mut units = known.filter_map(|symbol| AnyUnit::parse(symbol).ok());
+    units.find(is_worth_it).map(|unit| unit.dimension())
+}
+
+/// `value` as a fraction times a power of π.
+fn rational_and_pi(arena: &Arena, value: ExprId) -> Option<(Q, i64)> {
+    let (mut number, mut pi) = (Q::one(), 0);
+    let factors = match arena.node(value) {
+        ExprNode::Mul(factors) => &factors[..],
+        _ => std::slice::from_ref(&value),
+    };
+    for &factor in factors {
+        match arena.node(factor) {
+            ExprNode::Pi => pi += 1,
+            ExprNode::Pow(base, power) if matches!(arena.node(*base), ExprNode::Pi) => {
+                let power = arena.as_num(*power).filter(|p| p.is_integer())?;
+                pi += power.to_i64()?;
+            }
+            _ => number *= arena.as_num(factor)?,
+        }
+    }
+    Some((number, pi))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

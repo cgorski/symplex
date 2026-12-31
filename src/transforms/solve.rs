@@ -434,6 +434,7 @@ fn solve_impl_checked(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx
                 kept: s,
                 undecided,
                 partly,
+                guarded,
             } = match drop_certain_non_roots(arena, expr, var, candidates, cx) {
                 Ok(checked) => checked,
                 Err(reason) => return Solutions::refused(Reason::said(reason)),
@@ -457,6 +458,9 @@ fn solve_impl_checked(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx
                 });
             let missing = Missing::merged(missing, undecided);
             let missing = Missing::merged(missing, partly);
+            let guarded =
+                (!guarded.is_empty()).then_some(Missing::Alternative(Reason::Conditional(guarded)));
+            let missing = Missing::merged(missing, guarded);
             if s.is_empty() {
                 // A refused alternative may hold roots (see `Solutions::union`).
                 if missing.is_some() {
@@ -1046,6 +1050,15 @@ fn is_undefined_value(arena: &Arena, at: ExprId) -> bool {
 /// 0` (`π/2`, `iπ/2`; SymPy's `acot(0)`, `acoth(0)`): a reciprocal that is
 /// only the argument of `atan` or `atanh` is not a pole.
 fn part_at_a_pole(arena: &mut Arena, expr: ExprId, var: ExprId, candidate: ExprId) -> bool {
+    parts_with_poles(arena, expr, var).into_iter().any(|base| {
+        let v = crate::transforms::subs::subs(arena, base, var, candidate);
+        let v = crate::transforms::eval::eval(arena, v);
+        arena.is_zero_structural(v) || proved_zero_constant(arena, v)
+    })
+}
+
+/// The parts of `expr` at whose zeros it has a pole (see [`part_at_a_pole`]).
+fn parts_with_poles(arena: &mut Arena, expr: ExprId, var: ExprId) -> Vec<ExprId> {
     let ids = crate::base::walk::post_order_ids(arena, expr);
     let mut outside_atan: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
     outside_atan.insert(expr);
@@ -1072,11 +1085,7 @@ fn part_at_a_pole(arena: &mut Arena, expr: ExprId, var: ExprId, candidate: ExprI
             vanishing.push(base);
         }
     }
-    vanishing.into_iter().any(|base| {
-        let v = crate::transforms::subs::subs(arena, base, var, candidate);
-        let v = crate::transforms::eval::eval(arena, v);
-        arena.is_zero_structural(v) || proved_zero_constant(arena, v)
-    })
+    vanishing
 }
 
 /// The candidates of a solve after their check ([`drop_certain_non_roots`]).
@@ -1088,6 +1097,9 @@ struct Checked {
     /// Candidates with parameters that certainly fail for some of their
     /// values, given in words ([`failing_sample`]).
     partly: Vec<(ExprId, String)>,
+    /// Candidates that are poles for some signs of the parameters, with the
+    /// condition under which they are roots ([`root_off_the_poles`]).
+    guarded: Vec<Guarded>,
 }
 
 /// Remove the candidates that certainly do not solve `expr = 0`.
@@ -1138,6 +1150,7 @@ fn drop_certain_non_roots(
             kept: solutions,
             undecided: Vec::new(),
             partly: Vec::new(),
+            guarded: Vec::new(),
         });
     }
     let whole = expr;
@@ -1145,6 +1158,7 @@ fn drop_certain_non_roots(
     let mut out = Vec::with_capacity(solutions.len());
     let mut undecided = Vec::new();
     let mut partly = Vec::new();
+    let mut guarded = Vec::new();
     // (real for no value of the parameters: [`lists_lower_branch_root`])
     let mut complex_branches = Vec::new();
     for s in solutions {
@@ -1175,21 +1189,35 @@ fn drop_certain_non_roots(
             _ => match residual_at(arena, expr, var, s) {
                 Residual::Nonzero => {}
                 Residual::Undecided => undecided.push(s),
-                Residual::Zero => out.push(s),
-                Residual::Unchecked => match failing_sample(arena, expr, var, s, cx) {
-                    None => out.push(s),
-                    Some(sample) => partly.push((s, sample)),
+                r => match root_off_the_poles(arena, expr, var, s, cx) {
+                    RootFor::None => {}
+                    RootFor::When(cond) => guarded.push(Guarded {
+                        cond,
+                        roots: RootSet::Points(vec![s]),
+                    }),
+                    RootFor::Every | RootFor::Undecided => {
+                        let fails = pole_on_a_region(arena, expr, var, s, cx).or_else(|| {
+                            (r == Residual::Unchecked)
+                                .then(|| failing_sample(arena, expr, var, s, cx))
+                                .flatten()
+                        });
+                        match fails {
+                            None => out.push(s),
+                            Some(sample) => partly.push((s, sample)),
+                        }
+                    }
                 },
             },
         }
     }
-    if out.is_empty() && undecided.is_empty() && partly.is_empty() {
+    if out.is_empty() && undecided.is_empty() && partly.is_empty() && guarded.is_empty() {
         out = complex_branches;
     }
     Ok(Checked {
         kept: out,
         undecided,
         partly,
+        guarded,
     })
 }
 
@@ -1694,10 +1722,13 @@ fn solve_raw(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solu
             }
         }
         let mut product = Solutions::none(Reason::said("no factor of the product has a solution"));
+        // the denominators with parameters
+        let parametric_dens = parametric_denominators(arena, children, var);
         for &child in children {
             if !expr_contains_var(arena, child, var) {
                 continue;
             }
+            let reduced = without_parametric_poles(arena, child, &parametric_dens, var);
             let outcome = match polybridge::expr_to_poly(arena, child, var) {
                 Some(p) if !denominator.is_constant() && !p.is_constant() => {
                     let p = without_common_factors(p, &denominator);
@@ -1707,7 +1738,13 @@ fn solve_raw(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solu
                         Solutions::found(values(solve_rational_poly(arena, var, &p)))
                     }
                 }
-                _ => solve_raw(arena, child, var, cx),
+                _ => match reduced {
+                    Some(r) if !expr_contains_var(arena, r, var) => {
+                        Solutions::none(Reason::said("every root of the factor is a pole"))
+                    }
+                    Some(r) => solve_raw(arena, r, var, cx),
+                    None => solve_raw(arena, child, var, cx),
+                },
             };
             product = product.union(outcome);
         }
@@ -2988,12 +3025,34 @@ fn try_solve_symbolic_poly(arena: &mut Arena, expr: ExprId, var: ExprId) -> Opti
 /// 2·2^(x + 3/4) + 1 = 0`, `t = 2ˣ`) split the double root `t = −2^(−3/4)`
 /// into two forms whose sign no evaluation decides, and a real `x` got two
 /// logarithms of negative numbers as roots (the left side is positive).
+///
+/// A power of `var` with one more term beside it is divided out, its root is
+/// written `0`.  Up to 0.64 `t² + (c + 1)·t` went through the quadratic
+/// formula, whose root `−(c + 1)/2 + √(c² + 2c + 1)/2` is 0 without saying
+/// so: `e^(2x) + (c + 1)·eˣ = 0` for a positive `c` had the root `ln` of it.
+/// (The rest of a higher degree is factored first, by
+/// [`try_solve_parametric_factors`].)
 fn solve_symbolic_coeffs(arena: &mut Arena, coeffs: &[ExprId]) -> Option<Vec<Solution>> {
     let mut len = coeffs.len();
     while len > 1 && proved_zero_constant(arena, coeffs[len - 1]) {
         len -= 1;
     }
     let coeffs = &coeffs[..len];
+    let low = coeffs
+        .iter()
+        .take_while(|&&c| arena.is_zero_structural(c))
+        .count();
+    // (not beside an infinity: `x − x²·tan ∞` is undefined at 0 as well)
+    if low > 0
+        && low + 2 == coeffs.len()
+        && !coeffs
+            .iter()
+            .any(|&c| value_class::holds_special_atom_outside_formal(arena, c))
+    {
+        let mut roots = vec![Solution { value: arena.zero }];
+        roots.extend(solve_symbolic_coeffs(arena, &coeffs[low..])?);
+        return Some(roots);
+    }
     let degree = coeffs.len().checked_sub(1)?;
     match degree {
         0 => None,

@@ -7,8 +7,8 @@ use std::ops;
 use super::dim::{Dim, DimDiv, DimMul, DimPow, DimRoot};
 use super::exponent::{Exp, N1, N2, Z0};
 use super::kinds::{
-    AddKind, Choice, Compatible, DimOf, Factor, IsQuantity, MeasuredIn, Opposite, PlusNumber,
-    Point, PureNumber, QuantityKind, SineOrTangent, SubKind,
+    AddKind, AnyPower, Choice, Compatible, DimOf, Factor, IsQuantity, MeasuredIn, Opposite,
+    PlusNumber, Point, PureNumber, QuantityKind, SineOrTangent, SubKind,
 };
 use super::storage::Storage;
 use super::tables::{KINDS, KindInfo, kind};
@@ -118,6 +118,27 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
         Self::raw(q.value)
     }
 
+    /// **Taken on trust**: a number that counts coherent SI units, as a
+    /// quantity of this kind; nothing is checked.  The inverse of
+    /// [`si`](Self::si), for what was computed outside of the types.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, Force, Ratio};
+    ///
+    /// let f = Force::from_si(9.81); // whoever writes this knows that it is newtons
+    /// assert_eq!(f, 9.81 * NEWTON);
+    /// assert_eq!(Ratio::from_si(0.5).to_string(), "0.5");
+    /// ```
+    ///
+    /// Two ways are checked, and to be preferred where they are open.  A
+    /// number with its unit is `9.81 * NEWTON`.  An expression whose symbols
+    /// have dimensions, such as the result of a solver, goes through
+    /// [`try_from_ex`](Quantity::try_from_ex).
+    #[inline]
+    pub const fn from_si(value: V) -> Self {
+        Self::raw(value)
+    }
+
     /// Drops the name and keeps the dimension.  The way from one named kind
     /// to another of the same dimension:
     /// `Energy::of(torque.unnamed())`.
@@ -126,7 +147,8 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
         Quantity::raw(self.value)
     }
 
-    /// The number in coherent SI units.
+    /// The number in coherent SI units.  [`from_si`](Self::from_si) is the
+    /// way back.
     #[inline]
     pub fn si(&self) -> &V {
         &self.value
@@ -258,6 +280,79 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
         Quantity::raw(self.value.atan())
     }
 
+    /// The hyperbolic sine of a pure number.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, Length};
+    ///
+    /// // A cable between two poles 100 m apart, with a = 200 m: the sag.
+    /// let (a, half) = (200.0 * METER, 50.0 * METER);
+    /// let sag = Length::of(a * ((half / a).cosh() - 1.0));
+    /// assert_eq!(format!("{sag:.3}"), "6.283 m");
+    /// ```
+    #[inline]
+    pub fn sinh(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.sinh())
+    }
+
+    /// The hyperbolic cosine of a pure number.
+    #[inline]
+    pub fn cosh(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.cosh())
+    }
+
+    /// The hyperbolic tangent of a pure number.
+    #[inline]
+    pub fn tanh(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: PureNumber,
+    {
+        Quantity::raw(self.value.tanh())
+    }
+
+    /// The inverse of [`sinh`](Self::sinh).  Its value is a number and no
+    /// angle.
+    #[inline]
+    pub fn asinh(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: SineOrTangent,
+    {
+        Quantity::raw(self.value.asinh())
+    }
+
+    /// The inverse of [`cosh`](Self::cosh), at least 0; NaN for an `f64`
+    /// below 1.
+    #[inline]
+    pub fn acosh(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: SineOrTangent,
+    {
+        Quantity::raw(self.value.acosh())
+    }
+
+    /// The inverse of [`tanh`](Self::tanh); NaN for an `f64` beyond ±1.
+    ///
+    /// ```
+    /// use symplex::quantities::unit::*;
+    ///
+    /// // Two speeds of 0.6 c, one on top of the other: the rapidities add.
+    /// let rapidity = (0.6 * SPEED_OF_LIGHT / (1.0 * SPEED_OF_LIGHT)).atanh();
+    /// assert_eq!(format!("{:.4}", (2.0 * rapidity).tanh()), "0.8824");
+    /// ```
+    #[inline]
+    pub fn atanh(&self) -> Quantity<kind::Ratio, V>
+    where
+        K: SineOrTangent,
+    {
+        Quantity::raw(self.value.atanh())
+    }
+
     /// The exponential of a pure number.
     #[inline]
     pub fn exp(&self) -> Quantity<kind::Ratio, V>
@@ -274,6 +369,37 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
         K: PureNumber,
     {
         Quantity::raw(self.value.ln())
+    }
+
+    /// A pure number to any power, `Re^0.8`; NaN for an `f64` below 0 and an
+    /// exponent that is no integer.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::Ratio;
+    ///
+    /// // Dittus and Boelter: the heat transfer in a pipe.
+    /// let (re, pr) = (Ratio::from_si(5e4), Ratio::from_si(7.0));
+    /// let nu = 0.023 * (re.powf(&0.8) * pr.powf(&0.4));
+    /// assert_eq!(format!("{nu:.1}"), "287.7");
+    ///
+    /// // The same as a formula.
+    /// let ctx = Context::new();
+    /// let re = Ratio::symbol(&ctx, "Re")?;
+    /// assert_eq!(re.powf(&ctx.rational(4, 5)).to_string(), "Re^(4/5)");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// The exponent is a plain number; that of an `n` which is a quantity is
+    /// `&n.number()`.  A quantity with a unit has only the powers that the
+    /// compiler can count: [`pow`](Self::pow) and [`sqrt`](Self::sqrt), and
+    /// `h.sqrt().pow::<3>()` for h^(3/2).
+    #[inline]
+    pub fn powf(&self, exponent: &V) -> Quantity<kind::Ratio, V>
+    where
+        K: AnyPower,
+    {
+        Quantity::raw(self.value.powf(exponent))
     }
 
     /// The angle of the point `(x, self)`, from −π to π.
@@ -399,7 +525,7 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     /// The name of the kind, `"Force"`.  For an unnamed product the name of
     /// the kind of the library with this dimension, if there is exactly
     /// one.
-    pub fn name(&self) -> Option<&'static str> {
+    pub fn kind_name(&self) -> Option<&'static str> {
         if K::NAME.is_empty() {
             unique_kind(K::DIM).map(|k| k.name)
         } else {
@@ -493,14 +619,6 @@ impl<V: Storage> AngularAcceleration<V> {
     #[inline]
     pub fn radians(q: Quantity<PerSecondSquared, V>) -> Self {
         Quantity::raw(q.value)
-    }
-}
-
-impl<V: Storage> super::Ratio<V> {
-    /// A pure number as a quantity.
-    #[inline]
-    pub fn from_number(value: V) -> Self {
-        Quantity::raw(value)
     }
 }
 

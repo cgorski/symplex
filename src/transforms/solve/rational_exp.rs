@@ -116,7 +116,7 @@ pub(super) fn try_solve_rational(
     // Coefficients with parameters: the common factors divided out over
     // ℚ[x, parameters] (`(x² − a²)/(x − a) = 0` is `x + a = 0`; SymPy
     // `[-a]`, before 0.39 `±√(a²)`, the pole `a` among them).
-    let num = match without_common_factors_multi(arena, num, den, var) {
+    let num = match without_common_factors_over_functions(arena, num, den, var) {
         Some(reduced) if !expr_contains_var(arena, reduced, var) => {
             return Solutions::none(Reason::said(
                 "every root of the numerator is a pole (a root of the denominator)",
@@ -285,6 +285,24 @@ pub(super) fn drop_poles_of_product(
     if dens.is_empty() && lambert_args.is_empty() {
         return Ok(candidates);
     }
+    // (`δ(y)·(x − 2)/(x − y)`: a factor that is 0 on a whole region of the
+    // parameters is not nonzero generically)
+    let by_regions = crate::base::walk::post_order_ids(arena, expr)
+        .into_iter()
+        .any(|id| {
+            !arena.is_symbol_free(id)
+                && matches!(
+                    arena.node(id),
+                    ExprNode::DiracDelta(_)
+                        | ExprNode::Heaviside(_)
+                        | ExprNode::Floor(_)
+                        | ExprNode::Ceiling(_)
+                        | ExprNode::Min(_)
+                        | ExprNode::Max(_)
+                        | ExprNode::KroneckerDelta(..)
+                        | ExprNode::Piecewise(..)
+                )
+        });
     let mut out = Vec::with_capacity(candidates.len());
     'cand: for s in candidates {
         // A Lambert argument with parameters left is nonzero generically, as
@@ -339,6 +357,16 @@ pub(super) fn drop_poles_of_product(
             if arena.is_zero_structural(d) || is_undefined_value(arena, d) {
                 continue 'cand;
             }
+            // Parameters left (`x − b` at `x = 0`): an entire function of them
+            // that is not 0 identically is nonzero generically, like the
+            // denominator of a rational function with parameters (up to 0.64
+            // refused).  `√(b²) − b` is 0 on a half plane.
+            if !arena.is_symbol_free(d) && !by_regions && entire_in_symbols(arena, d) {
+                if arena.vanishes_identically(d) || arena.vanishes_by_identity(d) {
+                    continue 'cand;
+                }
+                continue;
+            }
             match crate::poly::algebraic::is_zero_checked(arena, d) {
                 Some(true) => continue 'cand,
                 Some(false) => {}
@@ -353,6 +381,29 @@ pub(super) fn drop_poles_of_product(
         out.push(s);
     }
     Ok(out)
+}
+
+/// Is `e` built from its symbols and constants by sums, products, integer
+/// powers, `exp`, `sin`, `cos`, `sinh` and `cosh` alone?  Then the zeros of
+/// its numerator, unless it is 0 identically, are a set of measure zero.
+fn entire_in_symbols(arena: &Arena, e: ExprId) -> bool {
+    !arena.facts(e).has_binder()
+        && crate::base::walk::post_order_ids(arena, e)
+            .into_iter()
+            .filter(|&id| !arena.is_symbol_free(id))
+            .all(|id| match *arena.node(id) {
+                ExprNode::Symbol(_)
+                | ExprNode::Add(_)
+                | ExprNode::Mul(_)
+                | ExprNode::Neg(_)
+                | ExprNode::Exp(_)
+                | ExprNode::Sin(_)
+                | ExprNode::Cos(_)
+                | ExprNode::Sinh(_)
+                | ExprNode::Cosh(_) => true,
+                ExprNode::Pow(_, n) => arena.as_num(n).is_some_and(|q| q.is_integer()),
+                _ => false,
+            })
 }
 
 /// The arguments `b` (with `var`) of the Lambert W branches `W_k(b)`, `k ≠
@@ -414,6 +465,109 @@ pub(super) fn is_rational_function_of(arena: &Arena, expr: ExprId, var: ExprId) 
         }
     }
     negative
+}
+
+/// The numerators of the denominators (`b^(−k)` with `var`) among the factors
+/// `children` of a product with parameters (the products of polynomials over
+/// ℚ in all symbols are left to [`try_solve_rational`]).
+pub(super) fn parametric_denominators(
+    arena: &mut Arena,
+    children: &[ExprId],
+    var: ExprId,
+) -> Vec<ExprId> {
+    let mut dens: Vec<ExprId> = Vec::new();
+    let mut parameters = false;
+    for &child in children {
+        if !expr_contains_var(arena, child, var) {
+            continue;
+        }
+        parameters |= crate::base::walk::free_symbols(arena, child).len() > 1;
+        if let ExprNode::Pow(b, e) = *arena.node(child)
+            && arena
+                .as_num(e)
+                .is_some_and(|r| r.is_integer() && r.is_negative())
+        {
+            dens.push(arena.as_numer_denom_expr(b).0);
+        }
+    }
+    if parameters { dens } else { Vec::new() }
+}
+
+/// The numerator of the factor `child` without the factors it shares with one
+/// of `dens` over ℚ in all symbols and functions of the parameters; `None`
+/// when it shares none (or is no such quotient).  `(x² − (1/a)²)·(x − 1/a)⁻¹`
+/// has the root `−1/a` alone: up to 0.64 its first factor was solved by
+/// itself, and for a real `a` the answer was `±1/|a|`, one of which is the
+/// pole `1/a`.
+pub(super) fn without_parametric_poles(
+    arena: &mut Arena,
+    child: ExprId,
+    dens: &[ExprId],
+    var: ExprId,
+) -> Option<ExprId> {
+    if let ExprNode::Pow(_, e) = *arena.node(child)
+        && !arena
+            .as_num(e)
+            .is_some_and(|r| r.is_integer() && r.is_positive())
+    {
+        return None;
+    }
+    let mut reduced = None;
+    let (mut num, _) = arena.as_numer_denom_expr(child);
+    for &den in dens {
+        if let Some(r) = without_common_factors_over_functions(arena, num, den, var) {
+            num = r;
+            reduced = Some(r);
+        }
+    }
+    reduced
+}
+
+/// [`without_common_factors_multi`] with the functions and roots of the
+/// parameters in `num` and `den` (`e^a`, `|a|`, `√a`) as further symbols: a
+/// common factor over these is one whatever relations they have.
+fn without_common_factors_over_functions(
+    arena: &mut Arena,
+    num: ExprId,
+    den: ExprId,
+    var: ExprId,
+) -> Option<ExprId> {
+    let (mut n, mut d) = (num, den);
+    let mut functions: Vec<(ExprId, ExprId)> = Vec::new();
+    // (outermost first: `e^(|a|)` is one generator)
+    let mut stack = vec![num, den];
+    let mut seen: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
+    while let Some(id) = stack.pop() {
+        if arena.is_symbol_free(id) || !seen.insert(id) {
+            continue;
+        }
+        let polynomial = match *arena.node(id) {
+            ExprNode::Symbol(_) | ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_) => true,
+            ExprNode::Pow(_, e) => arena
+                .as_num(e)
+                .is_some_and(|r| r.is_integer() && !r.is_negative()),
+            _ => false,
+        };
+        if polynomial {
+            stack.extend(arena.children(id));
+        } else if expr_contains_var(arena, id, var) || functions.len() == 3 {
+            return None;
+        } else {
+            let avoid = [num, den, var];
+            let name = format!("__param_{}", functions.len());
+            let t = arena.fresh_internal_symbol(&name, Default::default(), &avoid);
+            functions.push((id, t));
+        }
+    }
+    for &(function, t) in &functions {
+        n = arena.subs_structural(n, function, t);
+        d = arena.subs_structural(d, function, t);
+    }
+    let mut out = without_common_factors_multi(arena, n, d, var)?;
+    for &(function, t) in &functions {
+        out = arena.subs_structural(out, t, function);
+    }
+    Some(crate::transforms::eval::eval(arena, out))
 }
 
 /// [`without_common_factors`] for polynomials in `var` and up to three
@@ -1506,6 +1660,11 @@ pub(super) fn try_log_sum(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &Sol
             RootFor::Every | RootFor::Undecided => kept.push(r),
             RootFor::None => {}
             RootFor::When(_) if cx.conditional_roots_as_candidates() => kept.push(r),
+            // (outside the declared domain of the unknown, whatever the
+            // condition: the complex cube roots of `2·ln x + ln((a² + 1)·x) =
+            // 0` for a real `x`)
+            RootFor::When(_)
+                if crate::base::truth::Truth::from(assumptions_hold(arena, var, r)).is_false() => {}
             RootFor::When(cond) => guarded.push(Guarded {
                 cond,
                 roots: RootSet::Points(vec![r]),

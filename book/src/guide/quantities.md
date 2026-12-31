@@ -144,7 +144,7 @@ fn main() -> Result<(), SymplexError> {
     // How fast is it after falling from the height h?
     let kinetic = Energy::of(&m * &v.pow::<2>() / 2);
     let potential = Energy::of(&m * &g * &h);
-    assert_eq!(kinetic.solve_eq(&potential, &v)?.len(), 2);    // up and down
+    assert_eq!(v.solve(&kinetic.equation(&potential))?.len(), 2);    // up and down
 
     // A formula becomes a fast function that takes and returns quantities.
     let speed = Velocity::of((2 * (&g * &h)).sqrt()).compile((&g, &h))?;
@@ -276,7 +276,7 @@ fn main() -> Result<(), SymplexError> {
 
     // A parsed formula becomes a quantity, with a check.
     let height = Length::try_from_ex(&ctx.parse("v^2/(2*g)")?)?;
-    assert_eq!(height.name(), Some("Length"));
+    assert_eq!(height.kind_name(), Some("Length"));
     Ok(())
 }
 ```

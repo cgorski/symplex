@@ -1,0 +1,17 @@
+error[E0277]: `symplex::quantities::kind::Voltage` is not a `symplex::quantities::kind::Charge`
+ --> tests/ui_quantities/equation_of_voltage_and_charge.rs:9:24
+  |
+9 |     let _ = u.equation(&q);
+  |                        ^^ another dimension, or a choice the compiler must not make
+  |
+  = help: the trait `symplex::quantities::kinds::Compatible<symplex::quantities::kind::Charge>` is not implemented for `symplex::quantities::kind::Voltage`
+  = note: `Dim<…>` lists the powers of m, kg, s, A, K, mol, cd (`P2` = 2, `N1` = −1, `P1_2` = 1/2)
+  = note: if the dimensions agree: two named kinds are kept apart (energy and torque: go through `unnamed()`), 1/s is rad/s or Hz: say `radians(…)` or `cycles(…)`, and a place on an absolute scale is made by `above_zero(…)`
+note: required by a bound in `symplex::quantities::equations::<impl Quantity<K>>::equation`
+ --> src/quantities/equations.rs
+  |
+  |     pub fn equation<B>(&self, rhs: &Quantity<B>) -> Equation
+  |            -------- required by a bound in this associated function
+  |     where
+  |         K: Compatible<B>,
+  |            ^^^^^^^^^^^^^ required by this bound in `symplex::quantities::equations::<impl Quantity<K>>::equation`

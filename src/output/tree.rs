@@ -79,7 +79,7 @@ use crate::base::assumptions::{Assumption, Assumptions};
 use crate::base::dimension::DimValue;
 use crate::base::interval::IntervalKind;
 use crate::base::node::{ExprId, ExprNode};
-use crate::base::symbol::{BASE_QUANTITIES, Declaration};
+use crate::base::symbol::{BASE_QUANTITIES, Declaration, Measure};
 
 /// A serializable expression tree.
 ///
@@ -1649,16 +1649,24 @@ fn node_to_tree(arena: &Arena, id: ExprId, child: &mut dyn FnMut(ExprId) -> Expr
 /// The field of the root of a JSON document that holds the declarations.
 const DECLARATIONS: &str = "declarations";
 
+/// The field of the root of a JSON document that holds the kinds of the
+/// symbols in [`DECLARATIONS`].  Not a field of their entries: the readers of
+/// 0.63 and 0.64 refuse an entry with a field they do not know, and skip one
+/// of the root.
+const KINDS: &str = "kinds";
+
 /// What is declared about the symbols of an expression: their facts (that
-/// `x` is positive) and their physical dimensions, by name.
+/// `x` is positive), their physical dimensions and the kinds of quantity they
+/// stand for (an energy, not a torque), by name.
 ///
 /// [`Expr::declarations`](crate::api::expr::Expr::declarations) collects
 /// them, [`Context::declare`](crate::api::context::Context::declare) declares
 /// them again, in another context or another program.  In between they are
 /// saved with serde, as the list that
 /// [`to_json`](crate::api::expr::Expr::to_json) describes under
-/// `declarations`.  Reading refuses an unknown fact, a malformed dimension
-/// and two entries of one name.
+/// `declarations`; here the entry of a symbol with a kind has it as one more
+/// field, `"kind":"Energy"`.  Reading refuses an unknown fact, a malformed
+/// dimension, a kind without a dimension and two entries of one name.
 ///
 /// ```
 /// use symplex::prelude::*;
@@ -1697,6 +1705,41 @@ impl Declarations {
     pub(crate) fn as_slice(&self) -> &[Declaration] {
         &self.0
     }
+
+    /// These declarations with the kinds of a document, which stand beside
+    /// them.
+    fn with_kinds(mut self, kinds: Vec<SavedKind>) -> Result<Self, String> {
+        let mut places: BTreeMap<String, usize> = self
+            .0
+            .iter()
+            .enumerate()
+            .map(|(place, d)| (d.name.clone(), place))
+            .collect();
+        for SavedKind { name, kind } in kinds {
+            // (a name is taken out, so a second kind of it finds none)
+            let measure = places
+                .remove(&name)
+                .and_then(|place| self.0.get_mut(place))
+                .and_then(|d| d.measure.as_mut())
+                .filter(|m| m.kind.is_none());
+            let Some(measure) = measure else {
+                return Err(format!(
+                    "the kind '{kind}' of '{name}' needs one declaration of '{name}' with a \
+                     dimension, and no other kind"
+                ));
+            };
+            measure.kind = Some(read_kind(&name, kind)?);
+        }
+        Ok(self)
+    }
+}
+
+/// The name of the kind of the symbol `name`.
+fn read_kind(name: &str, kind: String) -> Result<std::borrow::Cow<'static, str>, String> {
+    if kind.is_empty() {
+        return Err(format!("an empty kind in the declaration of '{name}'"));
+    }
+    Ok(kind.into())
 }
 
 impl From<Declarations> for Vec<SavedDeclaration> {
@@ -1729,16 +1772,55 @@ pub(crate) struct Document {
 }
 
 /// The written form of a document: `data`, an object, with one more field,
-/// [`DECLARATIONS`], when something is declared about the symbols in it.
-/// Without it the text is that of `data`.  A reader that does not know the
-/// field (0.61 and before for a tree, 0.63 and before for a certificate)
-/// skips it.
+/// [`DECLARATIONS`], when something is declared about the symbols in it, and
+/// another, [`KINDS`], when some of them were declared with a kind.  Without
+/// them the text is that of `data`.  A reader that does not know a field
+/// (`declarations`: 0.61 and before for a tree, 0.63 and before for a
+/// certificate; `kinds`: 0.64 and before) skips it.
 #[derive(Serialize)]
 pub(crate) struct SavedDocument<T> {
     #[serde(flatten)]
     pub(crate) data: T,
-    #[serde(skip_serializing_if = "Declarations::is_empty")]
+    #[serde(flatten, serialize_with = "write_declarations")]
     pub(crate) declarations: Declarations,
+}
+
+/// The fields [`DECLARATIONS`] and [`KINDS`] of a document, each if it has
+/// content.
+fn write_declarations<S: serde::Serializer>(
+    declarations: &Declarations,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Fields {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        declarations: Vec<SavedDeclaration>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        kinds: Vec<SavedKind>,
+    }
+    let mut fields = Fields {
+        declarations: declarations.0.iter().map(SavedDeclaration::new).collect(),
+        kinds: Vec::new(),
+    };
+    for d in &mut fields.declarations {
+        if let Some(kind) = d.kind.take() {
+            fields.kinds.push(SavedKind {
+                name: d.name.clone(),
+                kind,
+            });
+        }
+    }
+    fields.serialize(s)
+}
+
+/// An entry of [`KINDS`]: `{"name":"E","kind":"Energy"}`.  A list and not a
+/// map from the names: the readers before 0.65 look at every object of a
+/// document, and a symbol can be called `type` or `declarations`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedKind {
+    name: String,
+    kind: String,
 }
 
 /// The written form of a [`Declaration`]:
@@ -1759,6 +1841,10 @@ struct SavedDeclaration {
         deserialize_with = "read_exponents"
     )]
     dimension: Option<BTreeMap<String, serde_json::Number>>,
+    /// The name of the kind, `"Energy"`; only with a dimension.  In a document
+    /// it stands in [`KINDS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 /// The exponents of a dimension.  Two for one base quantity are an error: a
@@ -1812,7 +1898,11 @@ impl SavedDeclaration {
         SavedDeclaration {
             name: declaration.name.clone(),
             facts: declaration.facts.iter().map(|f| f.keyword()).collect(),
-            dimension: declaration.dimension.map(exponents),
+            dimension: declaration.measure.as_ref().map(|m| exponents(m.dimension)),
+            kind: declaration
+                .measure
+                .as_ref()
+                .and_then(|m| m.kind.as_deref().map(str::to_owned)),
         }
     }
 
@@ -1849,11 +1939,23 @@ impl SavedDeclaration {
             }
             Ok(dimension)
         };
-        let dimension = self.dimension.map(read_dimension).transpose()?;
+        let mut measure = self
+            .dimension
+            .map(read_dimension)
+            .transpose()?
+            .map(Measure::from);
+        if let Some(kind) = self.kind {
+            let Some(measure) = &mut measure else {
+                return Err(format!(
+                    "a kind without a dimension in the declaration of '{name}'"
+                ));
+            };
+            measure.kind = Some(read_kind(&name, kind)?);
+        }
         Ok(Declaration {
             name,
             facts,
-            dimension,
+            measure,
         })
     }
 }
@@ -1868,7 +1970,7 @@ pub(crate) fn declarations_in(
     arena: &Arena,
     roots: impl IntoIterator<Item = ExprId>,
 ) -> Declarations {
-    let mut declared: BTreeMap<&str, (Assumptions, Option<DimValue>)> = BTreeMap::new();
+    let mut declared: BTreeMap<&str, (Assumptions, Option<&Measure>)> = BTreeMap::new();
     for root in roots {
         for id in crate::base::walk::post_order_ids(arena, root) {
             let (symbol, facts) = match arena.node(id) {
@@ -1876,24 +1978,24 @@ pub(crate) fn declarations_in(
                 ExprNode::Apply(s, _) => (*s, Assumptions::default()),
                 _ => continue,
             };
-            let dimension = arena.symbols.dimension(symbol);
-            if (facts == Assumptions::default() && dimension.is_none())
+            let measure = arena.symbols.measure(symbol);
+            if (facts == Assumptions::default() && measure.is_none())
                 || arena.is_internal_symbol(symbol)
             {
                 continue;
             }
             let entry = declared.entry(arena.symbol_name(symbol)).or_default();
             entry.0.merge(&facts);
-            entry.1 = dimension;
+            entry.1 = measure;
         }
     }
     Declarations(
         declared
             .into_iter()
-            .map(|(name, (facts, dimension))| Declaration {
+            .map(|(name, (facts, measure))| Declaration {
                 name: name.to_owned(),
                 facts: facts.generators(),
-                dimension,
+                measure: measure.cloned(),
             })
             .collect(),
     )
@@ -1917,24 +2019,32 @@ pub(crate) fn read_document(json: &str) -> Result<Document, serde_json::Error> {
 }
 
 /// The declarations of the JSON document `json`, which `document` is, taken
-/// out of its root.
+/// out of its root, with their kinds.
 fn take_declarations(
     json: &str,
     document: &mut serde_json::Value,
 ) -> Result<Declarations, serde_json::Error> {
+    use serde::de::Error as _;
     /// Its other fields are skipped.
     #[derive(Deserialize)]
     struct Root {
+        #[serde(default)]
         declarations: Declarations,
+        #[serde(default)]
+        kinds: Vec<SavedKind>,
     }
-    let field = document
-        .as_object_mut()
-        .and_then(|root| root.remove(DECLARATIONS));
-    match field {
-        // From the text: a value has lost what stands there twice.
-        Some(_) => serde_json::from_str::<Root>(json).map(|root| root.declarations),
-        None => Ok(Declarations::default()),
+    let Some(root) = document.as_object_mut() else {
+        return Ok(Declarations::default());
+    };
+    let (declarations, kinds) = (root.remove(DECLARATIONS), root.remove(KINDS));
+    if declarations.is_none() && kinds.is_none() {
+        return Ok(Declarations::default());
     }
+    // From the text: a value has lost what stands there twice.
+    let root: Root = serde_json::from_str(json)?;
+    root.declarations
+        .with_kinds(root.kinds)
+        .map_err(serde_json::Error::custom)
 }
 
 /// The data of a JSON document that holds trees in a structure of its own

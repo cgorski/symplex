@@ -1,0 +1,9 @@
+error[E0308]: `?` operator has incompatible types
+  --> tests/ui_quantities/compiled_in_a_field_of_another_kind.rs:14:17
+   |
+14 |         _drive: Force::of(&m * &a).compile((&m, &a))?,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `symplex::quantities::kind::Power`, found `symplex::quantities::kind::Force`
+   |
+   = note: `?` operator cannot convert from `symplex::quantities::Compiled<(Quantity<symplex::quantities::kind::Mass, f64>, Quantity<symplex::quantities::kind::Acceleration, f64>), Quantity<symplex::quantities::kind::Force, f64>>` to `symplex::quantities::Compiled<(Quantity<symplex::quantities::kind::Mass, f64>, Quantity<symplex::quantities::kind::Acceleration, f64>), Quantity<symplex::quantities::kind::Power, f64>>`
+   = note: expected struct `symplex::quantities::Compiled<(Quantity<symplex::quantities::kind::Mass, f64>, Quantity<symplex::quantities::kind::Acceleration, f64>), Quantity<symplex::quantities::kind::Power, f64>>`
+              found struct `symplex::quantities::Compiled<(Quantity<symplex::quantities::kind::Mass, f64>, Quantity<symplex::quantities::kind::Acceleration, f64>), Quantity<symplex::quantities::kind::Force, f64>>`

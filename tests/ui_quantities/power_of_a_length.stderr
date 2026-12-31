@@ -1,0 +1,17 @@
+error[E0277]: `powf` needs a pure number, not `symplex::quantities::kind::Length`
+ --> tests/ui_quantities/power_of_a_length.rs:9:13
+  |
+9 |     let _ = l.powf(&ctx.rational(3, 2));
+  |             ^ has a physical dimension, and the compiler cannot count its powers here
+  |
+  = help: the trait `symplex::quantities::kinds::AnyPower` is not implemented for `symplex::quantities::kind::Length`
+  = note: a power in the source is `h.pow::<3>()`, and h^(3/2) is `h.sqrt().pow::<3>()`
+  = note: for any other divide by a quantity of the same kind first, as in `(h / h0).powf(…)`
+note: required by a bound in `Quantity::<K, V>::powf`
+ --> src/quantities/quantity.rs
+  |
+  |     pub fn powf(&self, exponent: &V) -> Quantity<kind::Ratio, V>
+  |            ---- required by a bound in this associated function
+  |     where
+  |         K: AnyPower,
+  |            ^^^^^^^^ required by this bound in `Quantity::<K, V>::powf`

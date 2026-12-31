@@ -5881,7 +5881,8 @@ impl Expr<Numeric> {
     /// Upper incomplete gamma function `Γ(s, self) = ∫_x^∞ t^{s−1} e^{−t} dt`
     /// (SymPy `uppergamma(s, x)`).
     ///
-    /// Exact: `Γ(s, 0) = Γ(s)`, `Γ(s, ∞) = 0`, `Γ(1, x) = e^{−x}`,
+    /// Exact: `Γ(s, 0) = Γ(s)` where `re s > 0` is known (the integral
+    /// diverges for `re s ≤ 0`; since 0.65), `Γ(s, ∞) = 0`, `Γ(1, x) = e^{−x}`,
     /// `Γ(0, x) = E₁(x)`, `Γ(1/2, x) = √π erfc(√x)`, and closed forms for
     /// small integer and half-integer `s`; `∂/∂x Γ(s, x) = −x^{s−1} e^{−x}`.
     #[must_use]
@@ -5895,8 +5896,10 @@ impl Expr<Numeric> {
 
     /// Polylogarithm `Li_s(self) = Σ_{k≥1} self^k / k^s` (SymPy `polylog(s, z)`).
     ///
-    /// Exact: `Li_s(0) = 0`, `Li_s(1) = ζ(s)`, `Li_s(−1) = −η(s)`,
-    /// `Li_1(z) = −ln(1 − z)`, `Li_0(z) = z/(1 − z)`, `Li_{−n}(z)` rational,
+    /// Exact: `Li_s(0) = 0`, `Li_s(−1) = −η(s)`, `Li_s(1) = ζ(s)` where
+    /// `re s > 1` is known and `zoo` where `re s < 1` is (the series diverges;
+    /// since 0.65), `Li_1(z) = −ln(1 − z)`, `Li_0(z) = z/(1 − z)`, `Li_{−n}(z)`
+    /// rational,
     /// `Li_2(1/2) = π²/12 − ln²2/2`; `d/dz Li_s(z) = Li_{s−1}(z)/z`.
     ///
     /// ```
@@ -6110,7 +6113,9 @@ impl Expr<Numeric> {
     /// `x2.betainc(&a, &b, &x1)` displays as `betainc(a, b, x1, x2)`.  The
     /// classical incomplete beta `B_x(a, b)` is `x.betainc(&a, &b, &zero)`.
     ///
-    /// Exact: `betainc(a, b, x, x) = 0`, `betainc(a, b, 0, 1) = B(a, b)`, and
+    /// Exact: `betainc(a, b, x, x) = 0`, `betainc(a, b, 0, 1) = B(a, b)` where
+    /// `re a > 0` and `re b > 0` are known (the integral diverges elsewhere;
+    /// since 0.65), and
     /// for positive integers `a`, `b` the integrand is a polynomial, so the
     /// node expands to an explicit polynomial in `x₁`, `x₂`;
     /// `∂/∂x₂ = x₂^{a−1}(1 − x₂)^{b−1}`, `∂/∂x₁ = −x₁^{a−1}(1 − x₁)^{b−1}`
@@ -6147,7 +6152,8 @@ impl Expr<Numeric> {
     /// `betainc_regularized(a, b, x1, x2)`.  `x.betainc_regularized(&a, &b, &zero)`
     /// is the Beta-distribution CDF `I_x(a, b)`.
     ///
-    /// Exact: `I_{(x, x)} = 0`, `I_{(0, 1)}(a, b) = 1`, and the polynomial
+    /// Exact: `I_{(x, x)} = 0`, `I_{(0, 1)}(a, b) = 1` where `re a > 0` and
+    /// `re b > 0` are known, and the polynomial
     /// expansion (divided by `B(a, b)`) for positive integers `a`, `b`;
     /// `∂/∂x₂ = x₂^{a−1}(1 − x₂)^{b−1} / B(a, b)`.
     ///

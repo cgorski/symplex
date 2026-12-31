@@ -6,8 +6,7 @@
 //! Run with: cargo run --example units_lagrangian
 
 use symplex::prelude::*;
-use symplex::units::constants;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 fn main() {
     println!("═══════════════════════════════════════════════════════════════");
@@ -31,16 +30,16 @@ fn main() {
 
     // Typed variables for DiffWrt — the compiler tracks dimensions
     // and verifies that differentiation produces the correct output type.
-    let theta_var = Angle::symbol(&ctx, "theta");
-    let theta_dot_var = AngularVelocity::symbol(&ctx, "theta_dot");
+    let theta_var = Angle::symbol(&ctx, "theta").unwrap();
+    let theta_dot_var = AngularVelocity::symbol(&ctx, "theta_dot").unwrap();
 
     // ── Build energies with expr! ──
     // Kinetic energy: T = ½ml²θ̇²
-    let ke = Energy::from_ex(expr!(ctx, 1 / 2 * m * l ^ 2 * theta_dot ^ 2));
+    let ke = Energy::from_si(expr!(ctx, 1 / 2 * m * l ^ 2 * theta_dot ^ 2));
     println!("  T = {}", ke);
 
     // Potential energy: V = mgl(1 − cos θ)
-    let pe = Energy::from_ex(expr!(ctx, m * g * l * (1 - cos(theta))));
+    let pe = Energy::from_si(expr!(ctx, m * g * l * (1 - cos(theta))));
     println!("  V = {}", pe);
 
     // ── Lagrangian: Energy − Energy = Energy (dimension checked!) ──
@@ -49,12 +48,12 @@ fn main() {
 
     // ── ∂L/∂θ̇ → AngularMomentum (typed DiffWrt!) ──
     // The compiler verifies: d(Energy)/d(AngularVelocity) = AngularMomentum
-    let dl_dthetadot: AngularMomentum = lagrangian.diff_wrt(&theta_dot_var);
+    let dl_dthetadot: AngularMomentum = AngularMomentum::of(lagrangian.diff(&theta_dot_var));
     println!("  ∂L/∂θ̇ = {}", dl_dthetadot);
 
     // ── ∂L/∂θ → Torque (typed DiffWrt!) ──
     // The compiler verifies: d(Energy)/d(Angle) = Torque
-    let dl_dtheta: Torque = lagrangian.diff_wrt(&theta_var);
+    let dl_dtheta: Torque = Torque::of(lagrangian.diff(&theta_var));
     println!("  ∂L/∂θ  = {}", dl_dtheta);
 
     // Simplify the torque expression
@@ -68,7 +67,7 @@ fn main() {
     println!("  → ml²θ̈ = ∂L/∂θ");
 
     // Using the physical constant for g:
-    let g_const = constants::standard_gravity(&ctx);
+    let g_const = STANDARD_GRAVITY.constant(&ctx);
     println!("  g₀ = {} (physical constant, exact)", g_const);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -82,11 +81,11 @@ fn main() {
 
     // Named typed variables — compile-time dimension checking for
     // every multiplication, division, and addition.
-    let k = Stiffness::symbol(&ctx, "k");
-    let x = Length::symbol(&ctx, "x");
-    let c = Damping::symbol(&ctx, "c");
-    let v = Velocity::symbol(&ctx, "v");
-    let mass = Mass::symbol(&ctx, "m");
+    let k = Stiffness::symbol(&ctx, "k").unwrap();
+    let x = Length::symbol(&ctx, "x").unwrap();
+    let c = Damping::symbol(&ctx, "c").unwrap();
+    let v = Velocity::symbol(&ctx, "v").unwrap();
+    let mass = Mass::symbol(&ctx, "m").unwrap();
 
     // Spring force: Stiffness × Length → Force (compile-time verified)
     let f_spring = symplex::dim!(ctx, Force: -(k * x));
@@ -107,13 +106,13 @@ fn main() {
     // ── Potential energy approach: PE = ½kx² ──
     // Use expr! for the formula, then derive force via differentiation
     symplex::syms!(ctx; k_var, x_var);
-    let spring_pe = Energy::from_ex(expr!(ctx, 1 / 2 * k_var * x_var ^ 2));
+    let spring_pe = Energy::from_si(expr!(ctx, 1 / 2 * k_var * x_var ^ 2));
     println!("\n  PE = ½kx² = {}", spring_pe);
 
     // Force from potential: F = −dPE/dx
     // Energy.diff_wrt(Length) → Force, then negate
-    let x_typed = Length::symbol(&ctx, "x_var");
-    let f_from_pe: Force = spring_pe.diff_wrt(&x_typed);
+    let x_typed = Length::symbol(&ctx, "x_var").unwrap();
+    let f_from_pe: Force = Force::of(spring_pe.diff(&x_typed));
     let f_from_pe_neg: Force = -f_from_pe;
     println!("  F = −dPE/dx = {}", f_from_pe_neg);
     println!("  ✓ This equals −kx (force from Hooke's law)");
@@ -121,7 +120,7 @@ fn main() {
     // ── Energy conservation check ──
     // KE = ½mv² using expr!
     symplex::syms!(ctx; m_raw, v_raw);
-    let spring_ke = Energy::from_ex(expr!(ctx, 1 / 2 * m_raw * v_raw ^ 2));
+    let spring_ke = Energy::from_si(expr!(ctx, 1 / 2 * m_raw * v_raw ^ 2));
     println!("\n  KE = ½mv² = {}", spring_ke);
 
     // Total energy: Energy + Energy = Energy
@@ -139,26 +138,27 @@ fn main() {
     println!("  Parameters: m=1 kg, l=0.5 m, g=9.81 m/s², θ=0.1 rad");
 
     // Evaluate the angular momentum ∂L/∂θ̇ at θ̇ = 2 rad/s
-    let ang_mom_num = dl_dthetadot
-        .clone()
-        .subs(&m, &ctx.int(1))
-        .subs(&l, &ctx.rational(1, 2))
-        .subs(&theta_dot, &ctx.int(2))
-        .eval();
+    let ang_mom_num = dl_dthetadot.clone().rewrite(|e| {
+        e.subs(&m, &ctx.int(1))
+            .subs(&l, &ctx.rational(1, 2))
+            .subs(&theta_dot, &ctx.int(2))
+            .eval()
+    });
     println!("  ∂L/∂θ̇(m=1, l=0.5, θ̇=2) = {}", ang_mom_num);
 
     // Evaluate the torque ∂L/∂θ at θ = 0.1 rad
-    let torque_num = dl_dtheta
-        .clone()
-        .subs(&m, &ctx.int(1))
-        .subs(&g, &ctx.rational(981, 100))
-        .subs(&l, &ctx.rational(1, 2))
-        .subs(&theta, &ctx.rational(1, 10))
-        .eval();
+    let torque_num = dl_dtheta.clone().rewrite(|e| {
+        e.subs(&m, &ctx.int(1))
+            .subs(&g, &ctx.rational(981, 100))
+            .subs(&l, &ctx.rational(1, 2))
+            .subs(&theta, &ctx.rational(1, 10))
+            .eval()
+    });
     println!("  ∂L/∂θ(m=1, g=9.81, l=0.5, θ=0.1) = {}", torque_num);
 
     // Use eval_f64_with for a quick numeric answer on KE
     let ke_f64 = ke
+        .si()
         .eval_f64_with(&[(&m, 1), (&l, 1), (&theta_dot, 3)])
         .unwrap();
     println!("  T(m=1, l=1, θ̇=3) = {:.4} J (f64)", ke_f64);
@@ -166,15 +166,15 @@ fn main() {
     // Evaluate PE at various angles
     println!("\n  PE at various angles (m=1, g=10, l=1):");
     for angle_deg in [0, 15, 30, 45, 60, 90] {
-        let pe_val = pe
-            .clone()
-            .subs(&m, &ctx.int(1))
-            .subs(&g, &ctx.int(10))
-            .subs(&l, &ctx.int(1))
-            .subs(&theta, &Angle::degrees(&ctx.int(angle_deg)).into_inner())
-            .eval();
+        let pe_val = pe.clone().rewrite(|e| {
+            e.subs(&m, &ctx.int(1))
+                .subs(&g, &ctx.int(10))
+                .subs(&l, &ctx.int(1))
+                .subs(&theta, &(ctx.int(angle_deg) * DEGREE).si().clone())
+                .eval()
+        });
         // Use eval_f64 for a readable number
-        if let Ok(f) = pe_val.eval_f64() {
+        if let Ok(f) = pe_val.si().eval_f64() {
             println!("    θ = {:>3}° → V ≈ {:.4} J", angle_deg, f);
         } else {
             println!("    θ = {:>3}° → V = {}", angle_deg, pe_val);
@@ -183,11 +183,11 @@ fn main() {
 
     // Spring-mass numerical check: PE = ½kx²
     // k = 100 N/m, x = 0.2 m → PE = ½·100·0.04 = 2 J
-    let spring_pe_num = spring_pe
-        .clone()
-        .subs(&k_var, &ctx.int(100))
-        .subs(&x_var, &ctx.rational(1, 5))
-        .eval();
+    let spring_pe_num = spring_pe.clone().rewrite(|e| {
+        e.subs(&k_var, &ctx.int(100))
+            .subs(&x_var, &ctx.rational(1, 5))
+            .eval()
+    });
     println!(
         "\n  Spring PE(k=100, x=0.2) = {} (expect 2 J)",
         spring_pe_num
@@ -208,7 +208,7 @@ fn main() {
     // .to_rust_fn() performs Common Subexpression Elimination (CSE)
     // and emits a clean Rust function.
     let torque_code = dl_dtheta
-        .inner()
+        .si()
         .to_rust_fn("pendulum_torque", &["m", "l", "g", "theta"])
         .unwrap();
     println!("{torque_code}");
@@ -216,7 +216,7 @@ fn main() {
     // Also generate code for the kinetic energy
     println!("  --- Kinetic energy function ---\n");
     let ke_code = ke
-        .inner()
+        .si()
         .to_rust_fn("pendulum_kinetic_energy", &["m", "l", "theta_dot"])
         .unwrap();
     println!("{ke_code}");
@@ -224,7 +224,7 @@ fn main() {
     // And the spring potential energy
     println!("  --- Spring PE function ---\n");
     let spring_code = spring_pe
-        .inner()
+        .si()
         .to_rust_fn("spring_potential_energy", &["k_var", "x_var"])
         .unwrap();
     println!("{spring_code}");

@@ -1,0 +1,125 @@
+Acceleration	feet_per_second_squared	C	FOOT / SECOND.pow::<2>()
+Acceleration	meters_per_second_squared	C	METER / SECOND.pow::<2>()
+Acceleration	standard_gravity	C	STANDARD_GRAVITY
+Angle	cos	A	
+Angle	degrees	C	DEGREE
+Angle	from_dimensionless	C	
+Angle	radians	C	RADIAN
+Angle	revolutions	C	REVOLUTION
+Angle	sin	A	
+Angle	tan	A	
+AngularVelocity	degrees_per_second	C	DEGREE / SECOND
+AngularVelocity	radians_per_second	C	RADIAN_PER_SECOND
+AngularVelocity	rpm	C	RPM
+Area	hectares	C	HECTARE
+Area	square_centimeters	C	CENTIMETER.pow::<2>()
+Area	square_kilometers	C	KILOMETER.pow::<2>()
+Area	square_meters	C	SQUARE_METER
+Capacitance	farads	C	FARAD
+Capacitance	microfarads	C	MICROFARAD
+Capacitance	nanofarads	C	NANOFARAD
+Capacitance	picofarads	C	PICOFARAD
+Charge	ampere_hours	C	AMPERE_HOUR
+Charge	coulombs	C	COULOMB
+Charge	milliampere_hours	C	MILLIAMPERE_HOUR
+Current	amperes	C	AMPERE
+Current	microamperes	C	MICROAMPERE
+Current	milliamperes	C	MILLIAMPERE
+Damping	newton_seconds_per_meter	C	NEWTON * SECOND / METER
+Dimensionless	per_mille	C	PER_MILLE
+Dimensionless	percent	C	PERCENT
+Energy	btu	C	BTU
+Energy	calories	C	CALORIE
+Energy	ergs	C	ERG
+Energy	foot_pounds	C	FOOT_POUND
+Energy	joules	C	JOULE
+Energy	kilocalories	C	KILOCALORIE
+Energy	kilojoules	C	KILOJOULE
+Energy	kilowatt_hours	C	KILOWATT_HOUR
+Force	dynes	C	DYNE
+Force	kilogram_force	C	KILOGRAM_FORCE
+Force	kilonewtons	C	KILONEWTON
+Force	newtons	C	NEWTON
+Force	pound_force	C	POUND_FORCE
+Frequency	bpm	C	BPM
+Frequency	from_angular_velocity	C	
+Frequency	gigahertz	C	GIGAHERTZ
+Frequency	hertz	C	HERTZ
+Frequency	kilohertz	C	KILOHERTZ
+Frequency	megahertz	C	MEGAHERTZ
+Frequency	rpm	C	Frequency::cycles / (n * RPM).to_frequency()
+Inductance	henrys	C	HENRY
+Inductance	microhenrys	C	MICROHENRY
+Inductance	millihenrys	C	MILLIHENRY
+Length	centimeters	C	CENTIMETER
+Length	fathoms	C	FATHOM
+Length	feet	C	FOOT
+Length	inches	C	INCH
+Length	kilometers	C	KILOMETER
+Length	meters	C	METER
+Length	micrometers	C	MICROMETER
+Length	miles	C	MILE
+Length	millimeters	C	MILLIMETER
+Length	mils	C	THOU
+Length	nautical_miles	C	NAUTICAL_MILE
+Length	yards	C	YARD
+MagneticFlux	webers	C	WEBER
+Mass	grains	C	GRAIN
+Mass	grams	C	GRAM
+Mass	kilograms	C	KILOGRAM
+Mass	long_tons	C	LONG_TON
+Mass	milligrams	C	MILLIGRAM
+Mass	ounces	C	OUNCE
+Mass	pounds	C	POUND
+Mass	short_tons	C	SHORT_TON
+Mass	slugs	C	SLUG
+Mass	tonnes	C	TONNE
+Momentum	kilogram_meters_per_second	C	KILOGRAM * METER / SECOND
+Power	horsepower	C	HORSEPOWER
+Power	kilowatts	C	KILOWATT
+Power	megawatts	C	MEGAWATT
+Power	metric_horsepower	C	METRIC_HORSEPOWER
+Power	watts	C	WATT
+Pressure	atmospheres	C	ATMOSPHERE
+Pressure	bars	C	BAR
+Pressure	kilopascals	C	KILOPASCAL
+Pressure	megapascals	C	MEGAPASCAL
+Pressure	pascals	C	PASCAL
+Pressure	psi	C	PSI
+Pressure	torr	C	TORR
+Resistance	kilohms	C	KILOOHM
+Resistance	megohms	C	MEGOHM
+Resistance	milliohms	C	MILLIOHM
+Resistance	ohms	C	OHM
+Stiffness	kilonewtons_per_meter	C	KILONEWTON / METER
+Stiffness	newtons_per_meter	C	NEWTON / METER
+Temperature	from_celsius	C	CELSIUS
+Temperature	from_fahrenheit	C	FAHRENHEIT
+Temperature	from_rankine	C	RANKINE
+Temperature	kelvins	C	KELVIN
+Time	days	C	DAY
+Time	hours	C	HOUR
+Time	microseconds	C	MICROSECOND
+Time	milliseconds	C	MILLISECOND
+Time	minutes	C	MINUTE
+Time	nanoseconds	C	NANOSECOND
+Time	seconds	C	SECOND
+Torque	from_energy	C	
+Torque	newton_meters	C	NEWTON * METER
+Velocity	feet_per_second	C	FOOT / SECOND
+Velocity	kilometers_per_hour	C	KILOMETER / HOUR
+Velocity	knots	C	KNOT
+Velocity	meters_per_second	C	METER / SECOND
+Velocity	miles_per_hour	C	MILE / HOUR
+Voltage	kilovolts	C	KILOVOLT
+Voltage	millivolts	C	MILLIVOLT
+Voltage	volts	C	VOLT
+Volume	cubic_meters	C	CUBIC_METER
+Volume	imperial_gallons	C	IMPERIAL_GALLON
+Volume	liters	C	LITER
+Volume	milliliters	C	MILLILITER
+Volume	us_fluid_ounces	C	US_FLUID_OUNCE
+Volume	us_gallons	C	US_GALLON
+Volume	us_pints	C	US_PINT
+Volume	us_quarts	C	US_QUART
+Volume	us_tablespoons	C	US_TABLESPOON

@@ -652,6 +652,12 @@ fn accept_or_unevaluated(
         return candidate;
     }
     let candidate = analytic_log_of_complex_arguments(arena, candidate, var_sym);
+    // (the variable of a substitution need not be real)
+    let candidate = if SUBST_DEPTH.with(std::cell::Cell::get) == 0 {
+        without_arctangent_steps(arena, f, candidate, var, var_sym)
+    } else {
+        candidate
+    };
     if candidate_rejected(arena, f, candidate, var, var_sym) {
         tracing::debug!("integrate: rejecting an unverified closed form");
         return unevaluated;

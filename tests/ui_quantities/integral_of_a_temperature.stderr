@@ -1,0 +1,19 @@
+error[E0277]: a temperature on a scale: use `.absolute()` for kelvin above zero, or `CELSIUS_DEGREES` for a difference
+ --> tests/ui_quantities/integral_of_a_temperature.rs:9:18
+  |
+9 |     let _ = warm.integrate(&t);
+  |                  ^^^^^^^^^ `symplex::quantities::kind::Temperature` enters no product, quotient, power or root
+  |
+  = help: the trait `symplex::quantities::kinds::TemperatureInProduct<symplex::quantities::kind::Temperature>` is not implemented for `Absolute`
+  = note: the gas law is `n * r * t.absolute()`; heating by 20 °C is `m * c * (20.0 * CELSIUS_DEGREES)`
+  = note: required for `TemperatureDifference` to implement `symplex::quantities::kinds::StepOf<symplex::quantities::kind::Temperature>`
+  = note: required for `Absolute` to implement `symplex::quantities::kinds::rule::FactorOf<symplex::quantities::kind::Temperature>`
+  = note: required for `symplex::quantities::kind::Temperature` to implement `symplex::quantities::kinds::Factor`
+note: required by a bound in `symplex::quantities::exact::<impl Quantity<K>>::integrate`
+ --> src/quantities/exact.rs
+  |
+  |     pub fn integrate<X>(&self, var: &Quantity<X>) -> Integral<K, X>
+  |            --------- required by a bound in this associated function
+...
+  |         K: Factor,
+  |            ^^^^^^ required by this bound in `symplex::quantities::exact::<impl Quantity<K>>::integrate`

@@ -827,7 +827,10 @@ impl<S: Sort> Expr<S> {
     ///   `temperature`, `amount` and `luminous_intensity` that are not 0, as
     ///   in `{"length":1,"time":-2}`; multiples of 0.5.
     ///
-    /// A field without content is left out.
+    /// A field without content is left out.  Symbols declared with a kind of
+    /// quantity (`Energy::symbol(&ctx, "E")` of `symplex::quantities`) have it
+    /// in another field of the outermost object, `kinds`:
+    /// `[{"name":"E","kind":"Energy"}]`.  Versions before 0.65 skip it.
     ///
     /// # Examples
     ///

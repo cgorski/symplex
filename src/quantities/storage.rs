@@ -30,8 +30,16 @@ pub trait Arithmetic: Clone + Sized + 'static {
     fn asin(&self) -> Self;
     fn acos(&self) -> Self;
     fn atan(&self) -> Self;
+    fn sinh(&self) -> Self;
+    fn cosh(&self) -> Self;
+    fn tanh(&self) -> Self;
+    fn asinh(&self) -> Self;
+    fn acosh(&self) -> Self;
+    fn atanh(&self) -> Self;
     fn exp(&self) -> Self;
     fn ln(&self) -> Self;
+    /// `self` to any power.
+    fn powf(&self, exponent: &Self) -> Self;
     fn atan2(&self, x: &Self) -> Self;
     /// `2π · self`.
     fn times_tau(&self) -> Self;
@@ -107,12 +115,40 @@ impl Arithmetic for f64 {
         f64::atan(*self)
     }
     #[inline]
+    fn sinh(&self) -> Self {
+        f64::sinh(*self)
+    }
+    #[inline]
+    fn cosh(&self) -> Self {
+        f64::cosh(*self)
+    }
+    #[inline]
+    fn tanh(&self) -> Self {
+        f64::tanh(*self)
+    }
+    #[inline]
+    fn asinh(&self) -> Self {
+        f64::asinh(*self)
+    }
+    #[inline]
+    fn acosh(&self) -> Self {
+        f64::acosh(*self)
+    }
+    #[inline]
+    fn atanh(&self) -> Self {
+        f64::atanh(*self)
+    }
+    #[inline]
     fn exp(&self) -> Self {
         f64::exp(*self)
     }
     #[inline]
     fn ln(&self) -> Self {
         f64::ln(*self)
+    }
+    #[inline]
+    fn powf(&self, exponent: &Self) -> Self {
+        f64::powf(*self, *exponent)
     }
     #[inline]
     fn atan2(&self, x: &Self) -> Self {
@@ -198,11 +234,32 @@ impl Arithmetic for Ex {
     fn atan(&self) -> Self {
         Ex::atan(self)
     }
+    fn sinh(&self) -> Self {
+        Ex::sinh(self)
+    }
+    fn cosh(&self) -> Self {
+        Ex::cosh(self)
+    }
+    fn tanh(&self) -> Self {
+        Ex::tanh(self)
+    }
+    fn asinh(&self) -> Self {
+        Ex::asinh(self)
+    }
+    fn acosh(&self) -> Self {
+        Ex::acosh(self)
+    }
+    fn atanh(&self) -> Self {
+        Ex::atanh(self)
+    }
     fn exp(&self) -> Self {
         Ex::exp(self)
     }
     fn ln(&self) -> Self {
         Ex::ln(self)
+    }
+    fn powf(&self, exponent: &Self) -> Self {
+        Ex::pow(self, exponent)
     }
     fn atan2(&self, x: &Self) -> Self {
         Ex::atan2(self, x)

@@ -165,10 +165,10 @@ fn an_absolute_value_is_not_negative() {
 }
 
 /// Strategies that only imply the equation, without logarithms: squaring (`sqrt(x)*exp(x) = a` gave `W(2*a^2)/2` for
-/// a negative `a` too) and a denominator (`(x^2 - a*x)/sqrt(x) = 0` gave `a/2 +- |a|/2`, one of which is 0, where the
-/// denominator vanishes).
+/// a negative `a` too).  `(x^2 - a*x)/sqrt(x) = 0` gave `a/2 +- |a|/2`, one of which is 0, where the denominator
+/// vanishes; refused in 0.64, and since 0.65 the numerator has the roots `0` and `a`, of which `a` stays.
 ///
-/// Oracle: mpmath at `a = -1`: `sqrt(x)*exp(x) = +1` at `x = W(2)/2`.
+/// Oracle: mpmath at `a = -1`: `sqrt(x)*exp(x) = +1` at `x = W(2)/2`; `(1 - 1)/sqrt(-1) = 0` at `x = -1`.
 #[test]
 fn candidates_that_fail_for_some_parameters_are_not_roots() {
     let text = refusal("prp", "sqrt(x)*exp(x) - a");
@@ -176,7 +176,7 @@ fn candidates_that_fail_for_some_parameters_are_not_roots() {
     let text = refusal("ppp", "sqrt(x)*exp(x) - a");
     assert!(text.contains("not a root for every value"), "{text}");
     assert_eq!(roots("p+p", "sqrt(x)*exp(x) - a").len(), 1);
-    refusal("prp", "(x^2 - a*x)/sqrt(x)");
+    assert_eq!(roots("prp", "(x^2 - a*x)/sqrt(x)"), ["a"]);
 }
 
 /// `x^2 = a*exp(x)` for a positive `a` gave `-2*W(+-sqrt(a)/2)` and no word about the third real root, on the branch

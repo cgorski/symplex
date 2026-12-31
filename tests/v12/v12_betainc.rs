@@ -113,9 +113,16 @@ fn exact_special_values() {
     // Coincident limits.
     assert_eq!(x.betainc(&a, &b, &x).eval(), zero);
     assert_eq!(x.betainc_regularized(&a, &b, &x).eval(), zero);
-    // Full interval: B(a, b) resp. 1 (sympy: betainc(2, 3, 0, 1) → beta(2, 3) = 1/12).
-    assert_eq!(one.betainc(&a, &b, &zero).eval(), a.beta(&b));
-    assert_eq!(one.betainc_regularized(&a, &b, &zero).eval(), one);
+    // Full interval: B(a, b) resp. 1 (sympy: betainc(2, 3, 0, 1) → beta(2, 3) = 1/12),
+    // for shapes with a positive real part.  Up to 0.64 also for plain `a`, `b` (these
+    // lines pinned it), where the integral can diverge (0.65, B-C01-13).
+    let whole = one.betainc(&a, &b, &zero);
+    assert_eq!(whole.eval(), whole);
+    let whole = one.betainc_regularized(&a, &b, &zero);
+    assert_eq!(whole.eval(), whole);
+    let [ap, bp] = ["ap", "bp"].map(|name| ctx.symbol_with(name, &[Assumption::Positive]).unwrap());
+    assert_eq!(one.betainc(&ap, &bp, &zero).eval(), ap.beta(&bp));
+    assert_eq!(one.betainc_regularized(&ap, &bp, &zero).eval(), one);
     assert_eq!(
         format!("{}", one.betainc(&ctx.int(2), &ctx.int(3), &zero).eval()),
         "1/12"

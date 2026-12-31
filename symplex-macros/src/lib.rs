@@ -1,8 +1,9 @@
 //! Proc macros for the symplex symbolic mathematics library.
 //!
-//! This crate provides two proc macros:
+//! This crate provides these proc macros:
 //!
 //! - [`expr!`] — build symbolic expressions with natural math syntax.
+//! - [`dim!`] — the same syntax for quantities with units.
 //! - [`rule!`] — define rewrite rules with pattern/template syntax.
 //!
 //! This crate should not be used directly.  Instead, depend on `symplex`
@@ -19,8 +20,8 @@ use parse::{
 use parse::{KNOWN_FUNCTIONS, is_known_constant, is_known_function};
 
 use proc_macro::TokenStream;
-use proc_macro2::Span;
 use proc_macro2::TokenStream as TokenStream2;
+use proc_macro2::{Literal, Span};
 use quote::{format_ident, quote, quote_spanned};
 use syn::Ident;
 use syn::spanned::Spanned;
@@ -150,7 +151,7 @@ fn generate_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
             Ok(quote! { (#inner_code).not() })
         }
 
-        MathExpr::BinOp { op, lhs, rhs } => {
+        MathExpr::BinOp { op, lhs, rhs, .. } => {
             // `2 ^ 10`, `2 + 3`, `(2*3) - 1`: lift the left operand to an
             // `Ex` so the arithmetic is symbolic (exact `i64` folding would
             // otherwise happen in Rust, or fail to compile for `^`).
@@ -506,227 +507,316 @@ fn generate_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
 // dim! macro
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Build a dimension-checked physical quantity using natural math syntax.
-///
-/// # Syntax
+/// A formula with units, in the notation of mathematics, checked by the
+/// compiler.
 ///
 /// ```ignore
-/// dim!(ctx, OutputType: math_expression)
+/// dim!(ctx, Energy: m * v^2 / 2)      // exact, with a `Context`
+/// dim!(Energy: m * v^2 / 2)           // `f64`
 /// ```
 ///
-/// The macro parses the formula (the syntax of [`expr!`]) and computes its
-/// dimension at compile time.  A formula whose dimension is inconsistent, or
-/// is not that of `OutputType`, does not compile.  `OutputType` is any of the
-/// named quantities, `Torque`, `Frequency` and `Angle` included.
+/// It is another way of writing the ordinary operators and methods of
+/// [`symplex::quantities`](https://docs.rs/symplex/latest/symplex/quantities/),
+/// and has no rules of its own: what they refuse, it refuses, with the same
+/// words.  `T: formula` is `T::of(formula)`, and in the formula
 ///
-/// # Rules
+/// - a name is the variable of that name, borrowed and not moved.  No name is
+///   reserved: `pi` and `E` are what you bind to them.  It is a quantity; for
+///   `f64` a plain `f64` will do as well.
+/// - an integer, a decimal and a quotient of the two is one exact number:
+///   `1/2` is a half (in Rust it is 0), `9.81` is 981/100.
+/// - `x^3`, `x^(-1/2)`, `x^2.5` are powers, whole and half, from −12 to 12.  A
+///   pure number may have any power: `re^0.8`, `2^(t / t0)`.
+/// - `sqrt`, `abs`, `exp`, `ln`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
+///   `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` and `atan2(y, x)` are the
+///   methods of these names.
 ///
-/// - An identifier is the variable of that name, always.  There are no
-///   reserved names: `pi` and `E` are what you bind to them.  A variable is a
-///   named quantity (`Mass`, `Length`, …) or a `Qty<D>`; a pure number is
-///   bound as one, `let pi = Dimensionless::from_ex(ctx.pi());`.
-/// - An integer, and a quotient of two integers (`1/2`), is an exact pure
-///   number.
-/// - `+` and `-` need operands of one dimension; `*` and `/` add and subtract
-///   the exponents.
-/// - `x^n` with an integer literal `n`, of any size and sign, multiplies the
-///   exponents by `n`.  `sqrt(x)`, `x^(1/2)` and `x^(p/q)` need exponents that
-///   stay whole: `sqrt(area)` is a length, `sqrt(length)` does not compile.
-/// - `x^y` with any other exponent needs pure numbers for `x` and `y`.
-/// - `abs(x)` has the dimension of `x`.
-/// - `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`,
-///   `asinh`, `acosh`, `atanh`, `exp` and `ln` take a pure number or an angle
-///   and give a pure number.  Any other function does not compile.
-///
-/// # What is not checked: the factor 2π
-///
-/// The radian is the pure number 1, so an angular velocity and a frequency
-/// have one dimension, `1/s`, and the compiler cannot tell them apart:
-/// `dim!(ctx, AngularVelocity: 1 / t)` is `1 rad/s` for `t = 1 s`, while one
-/// revolution per second is `2π rad/s`.  For a period `t` write
-/// `dim!(ctx, AngularVelocity: 2 * pi / t)` or `dim!(ctx, Frequency: 1 / t)`,
-/// and convert between the two types with `From`, which multiplies by `2π`.
-/// In the same way `Energy` and `Torque` have one dimension.
+/// A 1/s is a choice, here as everywhere: write
+/// `AngularVelocity::radians(1 / &t)` or `Frequency::cycles(1 / &t)`.
 ///
 /// # Examples
 ///
 /// ```ignore
+/// use symplex::dim;
 /// use symplex::prelude::*;
-/// use symplex::units::*;
+/// use symplex::quantities::{unit::*, *};
 ///
 /// let ctx = Context::new();
-/// let m = Mass::symbol(&ctx, "m");
-/// let g = Acceleration::symbol(&ctx, "g");
-/// let l = Length::symbol(&ctx, "l");
-/// let pe = symplex::dim!(ctx, Energy: m * g * l);
+/// quantities!(ctx; m: Mass, v: Velocity, g: Acceleration, h: Length);
+/// let e = dim!(ctx, Energy: 1/2 * m * v^2 + m * g * h);
 ///
-/// let pi = Dimensionless::from_ex(ctx.pi());
-/// let period = symplex::dim!(ctx, Time: 2 * pi * sqrt(l / g));
+/// let (m, v) = (2.0 * KILOGRAM, 3.0 * (METER / SECOND));
+/// assert_eq!(dim!(Energy: 1/2 * m * v^2), 9.0 * JOULE);
 /// ```
 #[proc_macro]
 pub fn dim(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as DimMacroInput);
-    let output_type = &input.output_type;
-    match generate_dim_expr(&input.ctx, &input.expr) {
-        Ok(expr_tokens) => {
-            let named = quote_spanned! {output_type.span()=>
-                ::symplex::units::dim_ops::Formula::<#output_type>::named
-            };
-            quote! { #named(#expr_tokens) }.into()
-        }
-        Err(e) => e.to_compile_error().into(),
-    }
+    let formula = Formula {
+        ctx: input.ctx.as_ref(),
+    };
+    formula
+        .named(&input.output_type, &input.expr)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
-/// Generate Rust code for a `dim!` invocation.
-///
-/// Each `MathExpr` node is translated to code producing a `Qty<D>`,
-/// where the dimension `D` is computed at the type level by Rust's
-/// type system: via the `Qty` arithmetic operator impls for `+ - * /`, via
-/// `symplex::units::dim_ops` for everything else.  No arm may unwrap an
-/// operand and re-wrap the result as `Dimensionless` itself: that is how
-/// `sin(length)` used to compile.
-fn generate_dim_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
-    match expr {
-        MathExpr::Int(n, _span) => Ok(quote! {
-            ::symplex::units::Dimensionless::from_ex(#ctx.int(#n)).as_qty()
-        }),
+/// A part of a formula, as code.
+enum Part {
+    /// A number, `p/q`: it stands beside an operator as a plain number does,
+    /// so that `2 * w` is an angular velocity if `w` is one.
+    Number(i64, i64, Span),
+    /// An expression of a type `Quantity<_, _>`: a call.
+    Quantity(TokenStream2),
+    /// The same with an operator outermost: in parentheses wherever something
+    /// stands beside it, and without where nothing does, because the compiler
+    /// warns of parentheses that are not needed.
+    Operation(TokenStream2, Span),
+}
 
-        // No reserved names: `pi` and `E` are the caller's variables.
-        MathExpr::Ident(id) => Ok(quote_spanned! {id.span()=>
-            ::symplex::units::dim_ops::variable(&#id)
-        }),
+/// The largest whole power, and the largest count of halves, that
+/// `Quantity::pow` takes.
+const MAX_POWER: i64 = 12;
 
-        MathExpr::Neg(inner) => {
-            let inner_code = generate_dim_expr(ctx, inner)?;
-            Ok(quote! { (-(#inner_code)) })
+/// How a formula is translated: with a context for the exact storage, without
+/// one for `f64`.
+struct Formula<'a> {
+    ctx: Option<&'a Ident>,
+}
+
+impl Formula<'_> {
+    fn named(&self, output: &syn::Type, formula: &MathExpr) -> syn::Result<TokenStream2> {
+        let value = match self.part(formula)? {
+            Part::Operation(code, _) => code,
+            part => self.lifted(part),
+        };
+        Ok(match self.ctx {
+            Some(ctx) => {
+                let of = quote_spanned! {output.span()=> <#output>::of };
+                // A formula without a number does not use the context.
+                let context = quote_spanned! {ctx.span()=>
+                    let _: &::symplex::prelude::Context = &#ctx;
+                };
+                quote! { { #context #of(#value) } }
+            }
+            None => {
+                let of = quote_spanned! {output.span()=>
+                    ::symplex::quantities::Quantity::<
+                        ::symplex::quantities::__private::formula::KindOf<#output>, f64
+                    >::of
+                };
+                quote! { #of(#value) }
+            }
+        })
+    }
+
+    /// `p/q` as an `Ex` or an `f64`.
+    fn number(&self, p: i64, q: i64, span: Span) -> TokenStream2 {
+        // The compiler marks an expression from its first to its last token.
+        let ctx = self.ctx.map(|ctx| {
+            let mut ctx = ctx.clone();
+            ctx.set_span(ctx.span().located_at(span));
+            ctx
+        });
+        match (ctx, q) {
+            (Some(ctx), 1) => quote_spanned! {span=> #ctx.int(#p) },
+            (Some(ctx), _) => quote_spanned! {span=> #ctx.rational(#p, #q) },
+            (None, _) => {
+                let mut size = Literal::f64_suffixed(nearest_f64(p.unsigned_abs(), q));
+                size.set_span(span);
+                if p < 0 {
+                    quote_spanned! {span=> (-#size) }
+                } else {
+                    quote! { #size }
+                }
+            }
         }
+    }
 
-        MathExpr::LogicalNot(_) => Err(syn::Error::new(
-            Span::call_site(),
-            "logical NOT (!) is not supported in dim!()",
-        )),
+    /// The part as an expression of a type `Quantity<_, _>`.
+    fn quantity(&self, expr: &MathExpr) -> syn::Result<TokenStream2> {
+        let part = self.part(expr)?;
+        Ok(self.lifted(part))
+    }
 
-        MathExpr::BinOp { op, lhs, rhs } => match op {
-            BinOp::Add => {
-                let l = generate_dim_expr(ctx, lhs)?;
-                let r = generate_dim_expr(ctx, rhs)?;
-                Ok(quote! { ((#l) + (#r)) })
+    fn lifted(&self, part: Part) -> TokenStream2 {
+        match part {
+            Part::Quantity(code) => code,
+            Part::Operation(code, span) => quote_spanned! {span=> (#code) },
+            Part::Number(p, q, span) => {
+                let number = self.number(p, q, span);
+                quote_spanned! {span=> ::symplex::quantities::Ratio::from_si(#number) }
             }
-            BinOp::Sub => {
-                let l = generate_dim_expr(ctx, lhs)?;
-                let r = generate_dim_expr(ctx, rhs)?;
-                Ok(quote! { ((#l) - (#r)) })
-            }
-            BinOp::Mul => {
-                let l = generate_dim_expr(ctx, lhs)?;
-                let r = generate_dim_expr(ctx, rhs)?;
-                Ok(quote! { ((#l) * (#r)) })
-            }
-            BinOp::Div => {
-                // int / int → exact rational (dimensionless)
-                if let (Some(p), Some(q)) = (lhs.as_int(), rhs.as_int()) {
-                    if q == 0 {
-                        return Err(syn::Error::new(
-                            Span::call_site(),
-                            "division by zero in dim!()",
-                        ));
-                    }
-                    return Ok(quote! {
-                        ::symplex::units::Dimensionless::from_ex(#ctx.rational(#p, #q)).as_qty()
-                    });
+        }
+    }
+
+    fn part(&self, expr: &MathExpr) -> syn::Result<Part> {
+        if let Some((p, q)) = literal_number(expr) {
+            return Ok(Part::Number(p, q, leading_span(expr)));
+        }
+        let code = match expr {
+            // An integer is a literal number.
+            MathExpr::Int(n, span) => return Ok(Part::Number(*n, 1, *span)),
+            MathExpr::Ident(id) => {
+                let name = match self.ctx {
+                    Some(_) => Ident::new("exact_name", id.span()),
+                    None => Ident::new("fast_name", id.span()),
+                };
+                quote_spanned! {id.span()=>
+                    ::symplex::quantities::__private::formula::#name(&#id)
                 }
-                // -int / int → rational(-n, q)
-                if let MathExpr::Neg(inner_lhs) = lhs.as_ref()
-                    && let (Some(p), Some(q)) = (inner_lhs.as_int(), rhs.as_int())
-                {
-                    if q == 0 {
-                        return Err(syn::Error::new(
-                            Span::call_site(),
-                            "division by zero in dim!()",
-                        ));
-                    }
-                    let neg_p = -p;
-                    return Ok(quote! {
-                        ::symplex::units::Dimensionless::from_ex(#ctx.rational(#neg_p, #q)).as_qty()
-                    });
-                }
-                let l = generate_dim_expr(ctx, lhs)?;
-                let r = generate_dim_expr(ctx, rhs)?;
-                Ok(quote! { ((#l) / (#r)) })
             }
-            BinOp::Pow => {
-                if let Some((p, q)) = literal_exponent(rhs) {
-                    return generate_dim_pow(ctx, lhs, p, q);
+            MathExpr::Neg(inner) => {
+                let (code, span) = (self.quantity(inner)?, leading_span(inner));
+                return Ok(Part::Operation(quote_spanned! {span=> -#code }, span));
+            }
+            MathExpr::LogicalNot(inner) => return Err(no_condition(leading_span(inner))),
+            MathExpr::BinOp { op, span, lhs, rhs } => match op {
+                BinOp::Pow => self.power(lhs, rhs, *span)?,
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
+                    return self.operation(*op, *span, lhs, rhs);
                 }
-                let b = generate_dim_expr(ctx, lhs)?;
-                let e = generate_dim_expr(ctx, rhs)?;
-                Ok(quote_spanned! {leading_span(lhs)=>
-                    ::symplex::units::dim_ops::pow_symbolic(#b, #e)
-                })
+                _ => return Err(no_condition(*span)),
+            },
+            MathExpr::Func { name, span, args } => self.function(name, *span, args)?,
+        };
+        Ok(Part::Quantity(code))
+    }
+
+    /// `+`, `-`, `*` and `/`: the ordinary operators.
+    fn operation(
+        &self,
+        op: BinOp,
+        span: Span,
+        lhs: &MathExpr,
+        rhs: &MathExpr,
+    ) -> syn::Result<Part> {
+        let (l, r) = (self.part(lhs)?, self.part(rhs)?);
+        if op == BinOp::Div && matches!(r, Part::Number(0, ..)) {
+            return Err(syn::Error::new(span, "a division by zero"));
+        }
+        let scaled = |part: Part, p: i64, q: i64, at: Span| {
+            let (code, number) = (self.lifted(part), self.number(p, q, at));
+            Part::Quantity(quote_spanned! {span=> #code.scaled(&#number) })
+        };
+        let (l, r) = match (op, l, r) {
+            // Exact numbers that are no integers have no `*` with a quantity.
+            (
+                BinOp::Mul,
+                Part::Number(p, q, at),
+                part @ (Part::Quantity(_) | Part::Operation(..)),
+            )
+            | (BinOp::Mul, part, Part::Number(p, q, at)) => return Ok(scaled(part, p, q, at)),
+            (BinOp::Div, part, Part::Number(p, q, at)) if self.ctx.is_some() => {
+                return Ok(scaled(part, if p < 0 { -q } else { q }, p.abs(), at));
+            }
+            (_, l, Part::Number(p, q, at)) => (self.lifted(l), self.number(p, q, at)),
+            (_, l, r) => (self.lifted(l), self.lifted(r)),
+        };
+        let code = match op {
+            BinOp::Add => quote_spanned! {span=> #l + #r },
+            BinOp::Sub => quote_spanned! {span=> #l - #r },
+            BinOp::Mul => quote_spanned! {span=> #l * #r },
+            _ => quote_spanned! {span=> #l / #r },
+        };
+        Ok(Part::Operation(code, span))
+    }
+
+    /// `base ^ exponent`.  A half power is the root first and then the whole
+    /// power, `(√x)³`, which is right for a negative base too: `√(x³)` has
+    /// the other sign there.
+    fn power(&self, base: &MathExpr, exponent: &MathExpr, span: Span) -> syn::Result<TokenStream2> {
+        let code = self.quantity(base)?;
+        if let Some((p, q @ (1 | 2))) = literal_number(exponent)
+            && p.abs() <= MAX_POWER
+        {
+            let mut n = Literal::i8_suffixed(p.unsigned_abs() as i8);
+            n.set_span(span);
+            let minus = (p < 0).then(|| quote_spanned! {span=> - });
+            return Ok(match (p, q) {
+                (1, 2) => quote_spanned! {span=> #code.sqrt() },
+                (_, 2) => quote_spanned! {span=> #code.sqrt().pow::<{ #minus #n }>() },
+                _ => quote_spanned! {span=> #code.pow::<{ #minus #n }>() },
+            });
+        }
+        let exponent = self.quantity(exponent)?;
+        Ok(quote_spanned! {span=>
+            ::symplex::quantities::__private::formula::power(&#code, &#exponent)
+        })
+    }
+
+    fn function(&self, name: &str, span: Span, args: &[MathExpr]) -> syn::Result<TokenStream2> {
+        match (name, args) {
+            (
+                "sqrt" | "abs" | "exp" | "ln" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan"
+                | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh",
+                [x],
+            ) => {
+                let (x, method) = (self.quantity(x)?, Ident::new(name, span));
+                Ok(quote_spanned! {span=> #x.#method() })
+            }
+            ("atan2", [y, x]) => {
+                let (y, x) = (self.quantity(y)?, self.quantity(x)?);
+                Ok(quote_spanned! {span=> #y.atan2(&#x) })
             }
             _ => Err(syn::Error::new(
-                Span::call_site(),
-                format!("operator {:?} is not supported in dim!()", op),
+                span,
+                format!(
+                    "`dim!` has no function `{name}` of {} argument{}: it has sqrt, abs, sin, \
+                     cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh, exp and \
+                     ln of one, and atan2 of two; compute the value before the formula and bind \
+                     it to a name",
+                    args.len(),
+                    if args.len() == 1 { "" } else { "s" }
+                ),
             )),
-        },
-
-        MathExpr::Func { name, span, args } => {
-            let func_str = name.as_str();
-            if args.len() == 1 {
-                let arg = generate_dim_expr(ctx, &args[0])?;
-                match func_str {
-                    "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh"
-                    | "asinh" | "acosh" | "atanh" | "exp" | "ln" => {
-                        let method = format_ident!("{}", func_str);
-                        Ok(quote_spanned! {*span=>
-                            ::symplex::units::Dimensionless::from_ex(
-                                ::symplex::units::dim_ops::number(#arg).#method()
-                            ).as_qty()
-                        })
-                    }
-                    "sqrt" => Ok(quote_spanned! {leading_span(&args[0])=>
-                        ::symplex::units::dim_ops::sqrt(#arg)
-                    }),
-                    "abs" => Ok(quote_spanned! {*span=>
-                        ::symplex::units::dim_ops::abs(#arg)
-                    }),
-                    _ => Err(syn::Error::new(
-                        *span,
-                        format!("dim!: unsupported function '{}'", func_str),
-                    )),
-                }
-            } else {
-                Err(syn::Error::new(
-                    *span,
-                    format!(
-                        "dim!: function '{}' with {} args is not supported",
-                        func_str,
-                        args.len()
-                    ),
-                ))
-            }
         }
     }
 }
 
-/// The exponent `p/q` in lowest terms, `q > 0`, of an exponent written as an
-/// integer or a fraction of integers (`3`, `-2`, `(1/2)`, `(-3/2)`), whose
-/// value `dim!` can multiply into a dimension.  `None` for anything else.
-fn literal_exponent(expr: &MathExpr) -> Option<(i64, i64)> {
+fn no_condition(span: Span) -> syn::Error {
+    syn::Error::new(
+        span,
+        "a formula in `dim!` has a value and is no condition: compare the finished quantities, \
+         with `is_less_than` or `equals`",
+    )
+}
+
+/// The `f64` nearest to `p/q`, as the compiler reads a decimal; `q > 0`.
+fn nearest_f64(p: u64, q: i64) -> f64 {
+    let q = u128::from(q.unsigned_abs());
+    let mut rest = u128::from(p);
+    let mut text = format!("{}.", rest / q);
+    // The quotient, and the halfway point of two `f64` that is closest to it,
+    // differ by more than 10⁻⁵⁵ if they differ: q is below 2⁶³, and the
+    // halfway points of numbers from 2⁻⁶³ on are multiples of 2⁻¹¹⁷.
+    for _ in 0..60 {
+        rest = rest % q * 10;
+        text.push_str(&(rest / q).to_string());
+    }
+    if rest % q != 0 {
+        text.push('1');
+    }
+    text.parse().unwrap_or(f64::NAN)
+}
+
+/// The number `p/q` in lowest terms, `q > 0`, of a part of a formula written
+/// as an integer or a fraction of integers (`3`, `-2`, `(1/2)`, `(-3/2)`);
+/// `parse` has made a fraction of each decimal.  `None` for anything else.
+fn literal_number(expr: &MathExpr) -> Option<(i64, i64)> {
     let (p, q) = match expr {
         MathExpr::Int(n, _) => (*n, 1),
         MathExpr::Neg(inner) => {
-            let (p, q) = literal_exponent(inner)?;
+            let (p, q) = literal_number(inner)?;
             (p.checked_neg()?, q)
         }
         MathExpr::BinOp {
             op: BinOp::Div,
             lhs,
             rhs,
+            ..
         } => {
-            let (p1, q1) = literal_exponent(lhs)?;
-            let (p2, q2) = literal_exponent(rhs)?;
+            let (p1, q1) = literal_number(lhs)?;
+            let (p2, q2) = literal_number(rhs)?;
             let (p, q) = (p1.checked_mul(q2)?, q1.checked_mul(p2)?);
             if q < 0 {
                 (p.checked_neg()?, q.checked_neg()?)
@@ -741,7 +831,7 @@ fn literal_exponent(expr: &MathExpr) -> Option<(i64, i64)> {
         (a, b) = (b, a % b);
     }
     let gcd = i64::try_from(a).ok()?;
-    // `q == 0` is a division by zero, reported where the quotient is built.
+    // `q == 0` is a division by zero, reported where the quotient is written.
     (q != 0).then(|| (p / gcd, q / gcd))
 }
 
@@ -756,45 +846,6 @@ fn leading_span(expr: &MathExpr) -> Span {
             MathExpr::Neg(inner) | MathExpr::LogicalNot(inner) => inner,
         };
     }
-}
-
-/// `n` as a type-level integer: its binary digits, most significant first.
-fn type_level_integer(n: i64) -> TokenStream2 {
-    let ops = quote! { ::symplex::units::dim_ops };
-    let magnitude = n.unsigned_abs();
-    let mut digits = quote! { #ops::NoDigits };
-    for k in (0..64 - magnitude.leading_zeros()).rev() {
-        digits = if (magnitude >> k) & 1 == 1 {
-            quote! { #ops::Digit1<#digits> }
-        } else {
-            quote! { #ops::Digit0<#digits> }
-        };
-    }
-    match n.signum() {
-        0 => quote! { #ops::Zero },
-        1 => quote! { #ops::Positive<#digits> },
-        _ => quote! { #ops::Negative<#digits> },
-    }
-}
-
-/// Generate code for `base^(p/q)`, the exponent a literal in lowest terms.
-///
-/// The exponent goes into the generated code as a type, so that the same
-/// number raises the value and multiplies the dimension; the size of the code
-/// does not depend on it.
-fn generate_dim_pow(ctx: &Ident, base: &MathExpr, p: i64, q: i64) -> syn::Result<TokenStream2> {
-    let base_code = generate_dim_expr(ctx, base)?;
-    let p_type = type_level_integer(p);
-    let span = leading_span(base);
-    if q == 1 {
-        return Ok(quote_spanned! {span=>
-            ::symplex::units::dim_ops::pow_integer::<#p_type, _>(#base_code)
-        });
-    }
-    let q_type = type_level_integer(q);
-    Ok(quote_spanned! {span=>
-        ::symplex::units::dim_ops::pow_fraction::<#p_type, #q_type, _>(#base_code)
-    })
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1047,7 +1098,7 @@ impl RuleCodeGen {
                 Ok(temp)
             }
 
-            MathExpr::BinOp { op, lhs, rhs } => {
+            MathExpr::BinOp { op, lhs, rhs, .. } => {
                 let lhs_temp = self.generate_arena_expr(lhs)?;
                 let rhs_temp = self.generate_arena_expr(rhs)?;
                 let temp = self.fresh_temp();

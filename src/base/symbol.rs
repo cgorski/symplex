@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use rustc_hash::FxHashMap;
 
 use crate::base::assumptions::Assumption;
@@ -5,13 +7,88 @@ use crate::base::dimension::DimValue;
 use crate::base::node::SymbolId;
 
 /// One declaration of a symbol: its facts, as `Context::symbol_with` takes
-/// them, and its physical dimension.
+/// them, and what it measures.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Declaration {
     pub(crate) name: String,
     pub(crate) facts: Vec<Assumption>,
-    pub(crate) dimension: Option<DimValue>,
+    pub(crate) measure: Option<Measure>,
 }
+
+/// What a symbol measures: a physical dimension and, where it was declared
+/// with one, the name of its kind.  An energy and a torque have one dimension
+/// and are two kinds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Measure {
+    pub(crate) dimension: DimValue,
+    /// `"Energy"`; never empty.
+    pub(crate) kind: Option<Cow<'static, str>>,
+}
+
+impl From<DimValue> for Measure {
+    /// A dimension of no named kind.
+    fn from(dimension: DimValue) -> Self {
+        Measure {
+            dimension,
+            kind: None,
+        }
+    }
+}
+
+impl Measure {
+    /// The kind `name` of a dimension; an empty name is that of a bare
+    /// dimension.
+    pub(crate) fn of_kind(name: &'static str, dimension: DimValue) -> Self {
+        Measure {
+            dimension,
+            kind: (!name.is_empty()).then_some(Cow::Borrowed(name)),
+        }
+    }
+
+    /// Why a symbol that measures this cannot be declared as `new`: what it
+    /// is, and what to do instead.  `None` if it can.  Another dimension is
+    /// refused, and another named kind of the same one; a side without a
+    /// kind says nothing about it.
+    pub(crate) fn conflict(&self, new: &Measure) -> Option<String> {
+        const RENAME: &str = "use another name";
+        if self.dimension != new.dimension {
+            let known = describe_dimension(self.dimension);
+            return Some(format!("{known} in this context; {RENAME}"));
+        }
+        let (Some(known), Some(new)) = (self.kind.as_deref(), new.kind.as_deref()) else {
+            return None;
+        };
+        if known == new {
+            return None;
+        }
+        let article = match known.as_bytes().first() {
+            Some(b'A' | b'E' | b'I' | b'O') => "an",
+            _ => "a",
+        };
+        // A place on a scale and its distance from zero are often written with
+        // one letter; there is a word that leads from each to the other.
+        let instead = SCALES.iter().find_map(|&(place, above_zero)| {
+            if (known, new) == (place, above_zero) {
+                Some(", or its `.absolute()`".to_owned())
+            } else if (known, new) == (above_zero, place) {
+                Some(format!(", or `{place}::above_zero` of it"))
+            } else {
+                None
+            }
+        });
+        Some(format!(
+            "{article} {known} in this context; {RENAME}{}",
+            instead.unwrap_or_default()
+        ))
+    }
+}
+
+/// The kinds that are a place on a scale, with the kind of the distance from
+/// its zero (`Point::AboveZero` in `quantities`, which this layer cannot name).
+const SCALES: [(&str, &str); 2] = [
+    ("Temperature", "ThermodynamicTemperature"),
+    ("AbsolutePressure", "Pressure"),
+];
 
 /// A base quantity of the SI: its key in a JSON document and its name in a
 /// sentence.
@@ -60,10 +137,10 @@ pub struct SymbolTable {
     names: Vec<String>,
     /// Per-symbol mathematical assumptions, parallel to `names`.
     assumptions: Vec<crate::base::assumptions::Assumptions>,
-    /// The physical dimension of the symbols declared with one.  A map, not
-    /// a third parallel list: few symbols have a dimension, and neither
+    /// What the symbols declared with a physical dimension measure.  A map,
+    /// not a third parallel list: few symbols have a dimension, and neither
     /// interning a name nor reading the assumptions pays for them.
-    dimensions: FxHashMap<SymbolId, DimValue>,
+    measures: FxHashMap<SymbolId, Measure>,
     /// Reverse lookup from name to [`SymbolId`] for deduplication.
     lookup: FxHashMap<String, SymbolId>,
     /// The library's own dummy symbols, by name: a second name space,
@@ -84,7 +161,7 @@ impl SymbolTable {
         Self {
             names: Vec::new(),
             assumptions: Vec::new(),
-            dimensions: FxHashMap::default(),
+            measures: FxHashMap::default(),
             lookup: FxHashMap::default(),
             reserved: FxHashMap::default(),
         }
@@ -186,14 +263,24 @@ impl SymbolTable {
 
     /// The dimension the symbol was declared with, if it was.
     pub(crate) fn dimension(&self, id: SymbolId) -> Option<DimValue> {
-        self.dimensions.get(&id).copied()
+        self.measures.get(&id).map(|m| m.dimension)
     }
 
-    /// Give the symbol `dimension` unless it has one: a dimension is added,
-    /// never changed.  Returns the dimension the symbol has afterwards, so
-    /// the caller sees a conflict as another value than the one it passed.
-    pub(crate) fn add_dimension(&mut self, id: SymbolId, dimension: DimValue) -> DimValue {
-        *self.dimensions.entry(id).or_insert(dimension)
+    /// The dimension the symbol was declared with, and its kind if one was
+    /// named.
+    pub(crate) fn measure(&self, id: SymbolId) -> Option<&Measure> {
+        self.measures.get(&id)
+    }
+
+    /// Give the symbol what it lacks of `measure`: a dimension and a kind are
+    /// added, never changed, and a kind only to its own dimension.  Returns
+    /// what the symbol measures afterwards.
+    pub(crate) fn add_measure(&mut self, id: SymbolId, measure: &Measure) -> &Measure {
+        let known = self.measures.entry(id).or_insert_with(|| measure.clone());
+        if known.kind.is_none() && known.dimension == measure.dimension {
+            known.kind.clone_from(&measure.kind);
+        }
+        known
     }
 }
 
@@ -224,10 +311,21 @@ mod tests {
         );
         let x = table.intern("x");
         let dummy = table.intern_reserved("x");
-        assert_eq!(table.add_dimension(x, length), length);
-        assert_eq!(table.add_dimension(x, time), length);
+        assert_eq!(table.add_measure(x, &length.into()).dimension, length);
+        assert_eq!(table.add_measure(x, &time.into()).dimension, length);
         assert_eq!(table.dimension(x), Some(length));
         assert_eq!(table.dimension(dummy), None);
+        // A kind is added to its own dimension, once.
+        table.add_measure(x, &Measure::of_kind("Time", time));
+        assert_eq!(table.measure(x), Some(&length.into()));
+        for kind in ["Length", "Width", ""] {
+            table.add_measure(x, &Measure::of_kind(kind, length));
+            assert_eq!(
+                table.measure(x),
+                Some(&Measure::of_kind("Length", length)),
+                "{kind}"
+            );
+        }
     }
 
     /// A symbol costs what it did before it could have a dimension: its name
@@ -238,6 +336,6 @@ mod tests {
         assert_eq!(size_of::<crate::base::assumptions::Assumptions>(), 8);
         let mut table = SymbolTable::new();
         table.intern("x");
-        assert_eq!(table.dimensions.capacity(), 0);
+        assert_eq!(table.measures.capacity(), 0);
     }
 }

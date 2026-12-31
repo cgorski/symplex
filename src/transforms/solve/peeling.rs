@@ -546,6 +546,13 @@ pub(super) fn solve_by_peeling(
             if let Some(n) = arena.as_num(inner_exp) {
                 let n = n.clone();
                 if !n.is_zero() {
+                    if let ExprNode::Pow(b, e) = *arena.node(rhs)
+                        && e == inner_exp
+                        && !n.is_integer()
+                        && let Some(outcome) = same_power(arena, inner_base, b, &n, var, cx)
+                    {
+                        return outcome;
+                    }
                     return match power_preimages(arena, rhs, &n, cx) {
                         None => not_inverted(),
                         Some(Preimages::Values(branches)) => {
@@ -656,6 +663,15 @@ pub(super) fn solve_by_peeling(
                         }
                         power *= &b_int;
                     }
+                }
+
+                // `a^f = a^d`: `f = d`, for every `a`.  `ln(a^d)/ln a` differs
+                // from `d` by a whole turn where `im(d·ln a)` is outside `(−π,
+                // π]`: up to 0.64 `c^x = c^d` for negative `c` and `d` had the
+                // one root `ln(c^d)/ln c`, not real, and the real root `d` was
+                // missing without a word.
+                if let Some(d) = exponent_over(arena, inner_base, rhs) {
+                    return principal_only(solve_by_peeling(arena, inner_exp, d, var, cx));
                 }
 
                 // General case: f(x) = ln(rhs) / ln(base)
@@ -1549,6 +1565,129 @@ pub(super) fn power_equals_zero(
         }
         Truth::Unknown => Solutions::refused(Reason::NotFound),
     }
+}
+
+/// Largest integer `|k|` that [`exponent_over`] recognizes in a power of a
+/// product, which is stored multiplied out.
+const MAX_WRITTEN_EXPONENT: i64 = 8;
+
+/// `d` with `value = base^d`, when `value` is written so: as that power, or
+/// as an integer power of a product (`(2a)² = 4a²`).
+fn exponent_over(arena: &mut Arena, base: ExprId, value: ExprId) -> Option<ExprId> {
+    if let ExprNode::Pow(b, d) = *arena.node(value)
+        && b == base
+    {
+        return Some(d);
+    }
+    // (`(y − ∞)^(−8)` is 0: no power tells the exponent there)
+    if arena.is_symbol_free(base)
+        || arena.is_zero_structural(value)
+        || value_class::holds_special_atom(arena, base)
+        || value_class::holds_special_atom(arena, value)
+    {
+        return None;
+    }
+    (-MAX_WRITTEN_EXPONENT..=MAX_WRITTEN_EXPONENT)
+        .filter(|&k| k != 0)
+        .find_map(|k| {
+            let k = arena.int(k);
+            let power = arena.pow(base, k);
+            let power = crate::transforms::eval::eval(arena, power);
+            (power == value).then_some(k)
+        })
+}
+
+/// The roots of `f^n = b^n` for a rational `n = ±p/q` that is no integer and a
+/// `b` with parameters: `f = b`, and for `p > q` also `f = b·e^(2πikq/p)`, `k ≠
+/// 0`, where its argument `arg b + 2πkq/p` is in `(−π, π]`.  That is decided
+/// for a `b` of known argument, needs a sign for a real one, and otherwise is
+/// a condition on `arg b`.  Up to 0.64 the principal `(b^n)^(1/n)` was the only
+/// root: `x^(3/2) = c^(3/2)` for a negative `c` had `|c|·e^(−iπ/3)`, and `c` was
+/// missing without a word.  `None` for more than [`MAX_POWER_PREIMAGES`].
+fn same_power(
+    arena: &mut Arena,
+    f: ExprId,
+    b: ExprId,
+    n: &Q,
+    var: ExprId,
+    cx: &SolveCx,
+) -> Option<Solutions> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    if arena.is_symbol_free(b)
+        || cx
+            .period()
+            .is_some_and(|k| crate::base::walk::contains(arena, b, k))
+    {
+        return None;
+    }
+    let (p, q) = (n.numer().abs(), n.denom().clone());
+    let p_abs = num_traits::ToPrimitive::to_i64(&p).filter(|&p| p <= MAX_POWER_PREIMAGES)?;
+    let real = crate::base::truth::Truth::from(AssumptionCache::new().query(arena, b, Props::REAL))
+        .is_true();
+    let mut every = vec![b];
+    let mut guarded: Vec<(ExprId, ExprId)> = Vec::new();
+    // (for real `b` and `f` only `b`: `2kq = p` has no solution for coprime `p`
+    // and `q ≥ 2`; the root searches take candidates)
+    let only_real =
+        real && !cx.unknown_may_be_nonreal(arena, var) && cx.real_for_real_var(arena, f, var);
+    if !only_real && !cx.conditional_roots_as_candidates() {
+        let point = arg_range(arena, b)
+            .filter(|r| r.half.is_zero() && !r.maybe_zero)
+            .map(|r| r.center);
+        let zero = arena.zero;
+        for k in 1..=p_abs {
+            // the turn `2kq/p` in units of `π`
+            let turn = Ratio::new(BigInt::from(2 * k) * &q, p.clone());
+            if turn >= Q::from_integer(2.into()) {
+                break;
+            }
+            for up in [true, false] {
+                let shift = if up { turn.clone() } else { -turn.clone() };
+                let in_range = |t: &Q| {
+                    let t = t + &shift;
+                    t <= Q::one() && t > -Q::one()
+                };
+                let angle = arena.num_ratio(shift.clone());
+                let angle = arena.mul(&[angle, arena.pi, arena.i_unit]);
+                let turned = arena.exp(angle);
+                let value = arena.mul(&[b, turned]);
+                let value = crate::transforms::eval::eval(arena, value);
+                if let Some(t) = &point {
+                    if in_range(t) {
+                        every.push(value);
+                    }
+                } else if real {
+                    match (in_range(&Q::zero()), in_range(&Q::one())) {
+                        (true, true) => every.push(value),
+                        (true, false) => guarded.push((value, arena.gt(b, zero))),
+                        (false, true) => guarded.push((value, arena.gt(zero, b))),
+                        (false, false) => {}
+                    }
+                } else {
+                    let arg = arena.arg(b);
+                    let end = if up {
+                        Q::one() - &turn
+                    } else {
+                        &turn - Q::one()
+                    };
+                    let end = arena.num_ratio(end);
+                    let end = arena.mul(&[end, arena.pi]);
+                    let cond = if up {
+                        arena.ge(end, arg)
+                    } else {
+                        arena.gt(arg, end)
+                    };
+                    guarded.push((value, cond));
+                }
+            }
+        }
+    }
+    let mut out = peel_branches(arena, f, &every, var, cx);
+    for (value, cond) in guarded {
+        let branch = peel_branches(arena, f, &[value], var, cx).under(arena, cond);
+        out = out.union(branch);
+    }
+    Some(out)
 }
 
 /// The values `f` with `f^n = c` ([`power_preimages`]).

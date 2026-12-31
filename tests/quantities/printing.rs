@@ -30,11 +30,14 @@ fn an_unnamed_product_is_written_in_base_units() {
 #[test]
 fn the_special_unit_if_one_kind_has_the_dimension() {
     let p = 2.0 * VOLT * (3.0 * AMPERE);
-    assert_eq!((p.to_string().as_str(), p.name()), ("6 W", Some("Power")));
+    assert_eq!(
+        (p.to_string().as_str(), p.kind_name()),
+        ("6 W", Some("Power"))
+    );
     let f = 2.0 * KILOGRAM * (3.0 * STANDARD_GRAVITY);
-    assert_eq!(f.name(), Some("Force"));
-    assert_eq!((2.0 * NEWTON * (3.0 * METER)).name(), None);
-    assert_eq!((6.0 * JOULE).name(), Some("Energy"));
+    assert_eq!(f.kind_name(), Some("Force"));
+    assert_eq!((2.0 * NEWTON * (3.0 * METER)).kind_name(), None);
+    assert_eq!((6.0 * JOULE).kind_name(), Some("Energy"));
 }
 
 /// Angular acceleration is the only kind with 1/s², but g/l is no rad/s² by
@@ -43,7 +46,7 @@ fn the_special_unit_if_one_kind_has_the_dimension() {
 fn a_choice_is_not_made_by_the_printer() {
     let q = 1.0 * STANDARD_GRAVITY / (2.0 * METER);
     assert_eq!(q.to_string(), "4.903325 1/s²");
-    assert_eq!(q.name(), None);
+    assert_eq!(q.kind_name(), None);
 }
 
 #[test]
@@ -183,10 +186,10 @@ fn sizes() {
 fn an_unnamed_product_is_not_taken_for_a_rare_kind() {
     let screen = 250.0 * CANDELA / (1.0 * SQUARE_METER);
     assert_eq!(screen.to_string(), "250 cd/m²");
-    assert_eq!(screen.name(), None);
+    assert_eq!(screen.kind_name(), None);
     let flow = 5.0 * MOLE / (1.0 * SECOND);
     assert_eq!(flow.to_string(), "5 mol/s");
-    assert_eq!(flow.name(), None);
+    assert_eq!(flow.kind_name(), None);
     // With the name they have their unit.
     assert_eq!(Illuminance::of(screen).to_string(), "250 lx");
     assert_eq!(CatalyticActivity::of(flow).to_string(), "5 kat");

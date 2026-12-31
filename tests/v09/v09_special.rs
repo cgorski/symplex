@@ -392,7 +392,15 @@ fn incomplete_gamma() {
         format!("{}", ctx.infinity().lowergamma(&s).eval()),
         "Gamma(s)"
     );
-    assert_eq!(format!("{}", ctx.int(0).uppergamma(&s).eval()), "Gamma(s)");
+    // (`Γ(s, 0) = Γ(s)` needs `re s > 0` too: up to 0.64 it folded for a plain
+    // `s`, and this line pinned `Gamma(s)`; the integral diverges at 0 for
+    // `re s ≤ 0`, DLMF 8.2.2)
+    assert_eq!(
+        format!("{}", ctx.int(0).uppergamma(&s).eval()),
+        "uppergamma(s, 0)"
+    );
+    let sp = ctx.symbol_with("sp", &[Assumption::Positive]).unwrap();
+    assert_eq!(ctx.int(0).uppergamma(&sp).eval(), sp.gamma());
     assert_eq!(format!("{}", ctx.infinity().uppergamma(&s).eval()), "0");
     assert_eq!(format!("{}", x.uppergamma(&ctx.int(1)).eval()), "exp(-x)");
     assert_eq!(x.lowergamma(&ctx.int(1)).eval(), 1 - (-&x).exp());
@@ -482,7 +490,12 @@ fn polylog() {
     assert_eq!(d.eval(), -(1 - &z).ln() / &z);
     // exact values
     assert_eq!(format!("{}", ctx.int(0).polylog(&s).eval()), "0");
-    assert_eq!(format!("{}", ctx.int(1).polylog(&s).eval()), "zeta(s)");
+    // (`Li_s(1) = ζ(s)` needs `re s > 1`, DLMF 25.12.10: up to 0.64 it folded for
+    // a plain `s`, and this line pinned `zeta(s)`)
+    assert_eq!(
+        format!("{}", ctx.int(1).polylog(&s).eval()),
+        "polylog(s, 1)"
+    );
     assert_eq!(
         format!("{}", ctx.int(1).polylog(&ctx.int(2)).eval()),
         "1/6*pi^2"

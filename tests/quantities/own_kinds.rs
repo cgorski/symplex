@@ -44,7 +44,10 @@ fn dimensions_of_formulas() {
 #[test]
 fn text() {
     let s = Snap::of(3.0 * METER / (1.0 * SECOND).pow::<4>());
-    assert_eq!((s.to_string().as_str(), s.name()), ("3 m/s⁴", Some("Snap")));
+    assert_eq!(
+        (s.to_string().as_str(), s.kind_name()),
+        ("3 m/s⁴", Some("Snap"))
+    );
     assert_eq!(
         Stokes::of(3.0 * SQUARE_METER / (2.0 * SECOND)).to_string(),
         "1.5 St"
@@ -71,10 +74,10 @@ fn units_of_ones_own() {
 
 #[test]
 fn units_that_are_not_written_in_the_source() {
-    let good = Unit::<kind::Length>::try_scaled("ell", 1143, 1000, 0, 0);
+    let good = Unit::<kind::Length>::try_with_factor("ell", 1143, 1000, 0, 0);
     assert_eq!((2.0 * good.unwrap()).to_string(), "2.286 m");
     for (num, den) in [(0, 1), (1, 0), (-1, 1), (1, -1), (i64::MIN, 1)] {
-        let bad = Unit::<kind::Length>::try_scaled("bad", num, den, 0, 0);
+        let bad = Unit::<kind::Length>::try_with_factor("bad", num, den, 0, 0);
         assert!(matches!(bad, Err(SymplexError::InvalidArgument { .. })));
     }
 }

@@ -1,0 +1,21 @@
+error[E0277]: `&Quantity<symplex::quantities::kind::Force, f64>` is no reference to an exact quantity
+  --> tests/ui_quantities/system_with_a_number_as_unknown.rs:10:50
+   |
+10 |     let _ = solve_system(&[f.equation(&a)], (&a, &b))?;
+   |             ------------                         ^^ write `&m`, for a symbol or a formula `m`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `symplex::quantities::tuple::Entry` is not implemented for `&Quantity<symplex::quantities::kind::Force, f64>`
+   = note: a `Mass<f64>` is a number, no symbol and no formula
+help: the trait `symplex::quantities::tuple::Entry` is implemented for `&Quantity<K>`
+  --> src/quantities/tuple.rs
+   |
+   | impl<K: QuantityKind> Entry for &Quantity<K> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `(&Quantity<symplex::quantities::kind::Force>, &Quantity<symplex::quantities::kind::Force, f64>)` to implement `Quantities`
+note: required by a bound in `symplex::quantities::solve_system`
+  --> src/quantities/equations.rs
+   |
+   | pub fn solve_system<T, U: Quantities<Exact = T>>(
+   |                           ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `solve_system`

@@ -255,7 +255,11 @@ pub fn integrate_definite(
         }
         return Ok(result);
     }
-    let result = integrate_range(arena, f, x, a, b, 0)?;
+    let result = match integrate_range(arena, f, x, a, b, 0) {
+        Ok(v) => v,
+        Err(e @ SymplexError::Divergent { .. }) => return Err(e),
+        Err(e) => return for_a_nonzero_parameter(arena, f, x, a, b).ok_or(e),
+    };
     let result = safe_eval(arena, result);
     if walk::contains(arena, result, x) {
         return Err(SymplexError::computation_failed(
@@ -286,6 +290,64 @@ pub fn integrate_definite(
         ));
     }
     Ok(result)
+}
+
+/// Most parameters [`for_a_nonzero_parameter`] tries, one after the other
+/// (each a whole integration).
+const MAX_NONZERO_TRIALS: usize = 3;
+
+/// `∫ₐᵇ f dx` where its closed form holds for a nonzero value of a real
+/// parameter `s` only: `Piecewise((value, s ≠ 0), (the integral, True))`.
+/// `∫₀¹ (x² + s²)^(−3/2) dx` is `s⁻²/√(s² + 1)`, and infinite at `s = 0`: 0.63
+/// gave the value without the condition, 0.64 nothing.
+///
+/// The value is that of the integral with a stand-in for `s`, declared like
+/// it and nonzero.  `None` when no such parameter gives one.
+fn for_a_nonzero_parameter(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    a: ExprId,
+    b: ExprId,
+) -> Option<ExprId> {
+    let mut tried = 0;
+    for s in walk::free_symbols(arena, f) {
+        let ExprNode::Symbol(sid) = *arena.node(s) else {
+            continue;
+        };
+        let mut cache = AssumptionCache::new();
+        if s == x
+            || !Truth::from(cache.query(arena, s, Props::REAL)).is_true()
+            || !Truth::from(cache.query(arena, s, Props::NONZERO)).is_unknown()
+        {
+            continue;
+        }
+        if tried == MAX_NONZERO_TRIALS || arena.stopped_by_caller() {
+            return None;
+        }
+        tried += 1;
+        let mut nonzero = arena.symbol_assumptions(sid);
+        nonzero.assert_true(Props::NONZERO);
+        let t = arena.fresh_internal_symbol("__nonzero", nonzero, &[f, a, b]);
+        let [f_t, a_t, b_t] = [f, a, b].map(|e| {
+            let e = subs::subs(arena, e, s, t);
+            safe_eval(arena, e)
+        });
+        let Ok(v) = integrate_range(arena, f_t, x, a_t, b_t, 0) else {
+            continue;
+        };
+        let v = subs::subs(arena, v, t, s);
+        let v = safe_eval(arena, v);
+        if !is_finite_value(arena, v, x) {
+            continue;
+        }
+        let zero = arena.zero;
+        let condition = arena.ne_(s, zero);
+        let open = unevaluated_definite(arena, f, x, a, b);
+        let otherwise = arena.bool_true();
+        return Some(arena.piecewise(&[(v, condition), (open, otherwise)]));
+    }
+    None
 }
 
 /// `∫_lo^hi body d(var)` (all in `arena`) by [`integrate_definite`], for

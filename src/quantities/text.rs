@@ -3,7 +3,7 @@
 
 use std::fmt::{self, Write as _};
 
-pub(crate) use crate::base::dimension::{Style, write};
+pub(crate) use crate::base::dimension::{Style, symbol, write};
 use crate::base::errors::SymplexError;
 
 /// The value of a fast quantity as text: `{}` of the number, in powers of

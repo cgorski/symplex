@@ -89,6 +89,7 @@ MILLIMETER_OF_MERCURY	millimeter_Hg	26664477483	200000000	0
 CELSIUS	delta_degree_Celsius	1	1	0	
 FAHRENHEIT	delta_degree_Fahrenheit	5	9	0	
 KELVIN	kelvin	1	1	0	
+RANKINE	degree_Rankine	5	9	0	
 KELVINS	kelvin	1	1	0	
 CELSIUS_DEGREES	delta_degree_Celsius	1	1	0	
 FAHRENHEIT_DEGREES	delta_degree_Fahrenheit	5	9	0	
@@ -102,14 +103,18 @@ KILOVOLT	kilovolt	1000	1	0
 OHM	ohm	1	1	0	
 KILOOHM	kiloohm	1000	1	0	
 MEGOHM	megaohm	1000000	1	0	pint has it under this name only
+MILLIOHM	milliohm	1	1000	0	
 COULOMB	coulomb	1	1	0	
 AMPERE_HOUR	ampere_hour	3600	1	0	
+MILLIAMPERE_HOUR	milliampere_hour	18	5	0	
 ELEMENTARY_CHARGE	elementary_charge	801088317	5000000000000000000000000000	0	
 FARAD	farad	1	1	0	
 MICROFARAD	microfarad	1	1000000	0	
+NANOFARAD	nanofarad	1	1000000000	0	
 PICOFARAD	picofarad	1	1000000000000	0	
 HENRY	henry	1	1	0	
 MILLIHENRY	millihenry	1	1000	0	
+MICROHENRY	microhenry	1	1000000	0	
 WEBER	weber	1	1	0	
 TESLA	tesla	1	1	0	
 GAUSS	tesla / 10000	1	10000	0	pint's gauss is the unit of the Gaussian system, of another dimension; the SI value is written out
@@ -118,6 +123,7 @@ HERTZ	1 / second	1	1	0	pint has 1 Hz = 1/s as well
 KILOHERTZ	1000 / second	1000	1	0	
 MEGAHERTZ	1000000 / second	1000000	1	0	
 GIGAHERTZ	1000000000 / second	1000000000	1	0	
+BPM	beats_per_minute	1	60	0	
 RPM	revolution / minute	1	30	1	
 RADIAN_PER_SECOND	radian / second	1	1	0	pint has no name for it
 BECQUEREL	becquerel	1	1	0	
@@ -130,7 +136,10 @@ BARN	barn	1	10000000000000000000000000000	0
 LITER	liter	1	1000	0	
 MILLILITER	milliliter	1	1000000	0	
 US_GALLON	gallon	473176473	125000000000	0	
+US_QUART	quart	473176473	500000000000	0	
+US_PINT	pint	473176473	1000000000000	0	
 US_FLUID_OUNCE	fluid_ounce	473176473	16000000000000	0	
+US_TABLESPOON	tablespoon	473176473	32000000000000	0	
 IMPERIAL_GALLON	imperial_gallon	454609	100000000	0	
 MOLE	mole	1	1	0	
 KATAL	katal	1	1	0	

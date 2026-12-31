@@ -1,0 +1,5 @@
+error: a division by zero
+  --> tests/ui_quantities/dim_division_by_zero.rs:10:31
+   |
+10 |     let _ = dim!(ctx, Mass: m / 0);
+   |                               ^

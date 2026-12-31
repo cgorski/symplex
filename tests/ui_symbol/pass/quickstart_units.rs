@@ -12,8 +12,8 @@ fn main() {
         let m = Mass::symbol(&ctx, "m");
         let a = Acceleration::symbol(&ctx, "a");
 
-        // Mass × Acceleration → Force (compile-time verified!)
-        let f = symplex::dim!(ctx, Force: m * a);
+        // `dim!` makes quantities of `symplex::quantities` now.
+        let f = Force::from_ex(m.inner() * a.inner());
         println!("\n--- Physics with Units ---");
         println!("F = m·a = {}", f);
 

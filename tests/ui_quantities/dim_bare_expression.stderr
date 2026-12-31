@@ -1,0 +1,21 @@
+error[E0277]: `Expr<Numeric>` in `dim!` is no quantity
+  --> tests/ui_quantities/dim_bare_expression.rs:11:34
+   |
+11 |     let _ = dim!(ctx, Force: 2 * pi * f);
+   |                                  ^^ no quantity
+   |
+   = help: the trait `symplex::quantities::formula::ExactName` is not implemented for `Expr<Numeric>`
+   = note: an expression that stands for a length is `&x * METER`, one that stands for a pure number `Ratio::from_si(x)`; a unit or a constant of nature is bound first: `let c = ctx.int(1) * SPEED_OF_LIGHT;`
+help: the following other types implement trait `symplex::quantities::formula::ExactName`
+  --> src/quantities/formula.rs
+   |
+   | impl<K: QuantityKind, V: KeptExact> ExactName for Quantity<K, V> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Quantity<K, V>`
+...
+   | impl<T: ExactName + ?Sized> ExactName for &T {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&T`
+note: required by a bound in `symplex::quantities::formula::exact_name`
+  --> src/quantities/formula.rs
+   |
+   | pub fn exact_name<T: ExactName + ?Sized>(name: &T) -> Quantity<T::Kind> {
+   |                      ^^^^^^^^^ required by this bound in `exact_name`
