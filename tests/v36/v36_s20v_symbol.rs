@@ -39,7 +39,8 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `(path relative to src/, text)` of every source file.
+/// `(path relative to src/, text)` of every source file, with `/` in the path
+/// and `\n` at the end of a line on every system.
 fn sources() -> Vec<(String, String)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
@@ -48,8 +49,9 @@ fn sources() -> Vec<(String, String)> {
     files
         .into_iter()
         .map(|p| {
-            let rel = p.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
-            let text = fs::read_to_string(&p).unwrap();
+            let rel = p.strip_prefix(&src).unwrap().to_string_lossy();
+            let rel = rel.replace('\\', "/");
+            let text = fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
             (rel, text)
         })
         .collect()

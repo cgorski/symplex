@@ -32,10 +32,17 @@ fn matrix(ctx: &Context, rows: [[&str; 2]; 2]) -> Matrix {
 /// overflow and a failed allocation end the process and cannot be caught.
 fn survives_in_a_child(name: &str, limit: &str) -> bool {
     let exe = std::env::current_exe().unwrap();
-    let out = Command::new("sh")
-        .arg("-c")
-        .arg(format!("{limit} exec \"$0\" \"$@\""))
-        .arg(exe)
+    // Windows has no `sh` and no `ulimit`: there the test runs without the limit.
+    let mut child = if cfg!(windows) {
+        Command::new(exe)
+    } else {
+        let mut sh = Command::new("sh");
+        sh.arg("-c")
+            .arg(format!("{limit} exec \"$0\" \"$@\""))
+            .arg(exe);
+        sh
+    };
+    let out = child
         .args([&format!("v36_s21t_triage::{name}"), "--exact"])
         .args(["--include-ignored", "--test-threads=1"])
         .env(CHILD, "1")
