@@ -110,8 +110,10 @@ pub fn convolution(a: &[Q], b: &[Q]) -> Vec<Q> {
 /// Cyclic convolution of length `n` (SymPy `convolution(a, b, cycle=n)`):
 /// the linear convolution folded modulo `n`, `c[k] = Σ_{i ≡ k (mod n)} lin[i]`.
 ///
-/// Returns `n` entries (zero-padded when `n` exceeds the linear length);
-/// `n = 0` or an empty input gives an empty vector.
+/// Returns `n` entries (zero-padded when `n` exceeds the linear length):
+/// `n` zeros when an input is empty, each a sum over nothing (up to 0.65 the
+/// vector was empty; SymPy 1.14 raises an error).  `n = 0` gives an empty
+/// vector.
 ///
 /// # Refusal
 ///
@@ -164,11 +166,11 @@ pub fn convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Vec<Q> {
 /// assert!(try_convolution_cyclic(&a, &b, usize::MAX).is_err());
 /// ```
 pub fn try_convolution_cyclic(a: &[Q], b: &[Q], n: usize) -> Result<Vec<Q>, SymplexError> {
-    if n == 0 || a.is_empty() || b.is_empty() {
+    if n == 0 {
         return Ok(vec![]);
     }
     // The linear length is allocated anyway; beyond it the entries are 0.
-    let linear = (a.len() - 1).saturating_add(b.len());
+    let linear = a.len().saturating_add(b.len()).saturating_sub(1);
     let cap = linear.max(crate::base::cast::MAX_DENSE_LIST);
     let Some(n) = crate::base::cast::bounded_len(n, cap) else {
         return Err(SymplexError::computation_failed(

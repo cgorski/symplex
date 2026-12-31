@@ -25,6 +25,7 @@
 //! assert_eq!(sum_of_two_squares(25), Some((Integer::from(3), Integer::from(4))));
 //! ```
 
+use crate::base::numeric::gcd_u64;
 use crate::domains::ntheory;
 use crate::num::{ExtendedGcd, Integer};
 
@@ -410,10 +411,15 @@ pub fn sum_of_two_squares(n: impl Into<Integer>) -> Option<(Integer, Integer)> {
     if n.is_zero() {
         return Some((Integer::zero(), Integer::zero()));
     }
+    two_squares_from_factors(ntheory::factorint(n))
+}
+
+/// [`sum_of_two_squares`] of `n ≥ 1` from its prime factorisation.
+fn two_squares_from_factors(factors: Vec<(Integer, u32)>) -> Option<(Integer, Integer)> {
     // Gaussian-integer product (a + bi)(c + di).
     let mut a = Integer::one();
     let mut b = Integer::zero();
-    for (p, e) in ntheory::factorint(n) {
+    for (p, e) in factors {
         let (pa, pb) = if p == 2 {
             (Integer::one(), Integer::one())
         } else if p.mod_floor(&Integer::from(4)) == 3 {
@@ -510,7 +516,20 @@ pub fn sum_of_four_squares(n: impl Into<Integer>) -> Option<(Integer, Integer, I
             let mut c = rest.floor_sqrt();
             while c >= Integer::zero() {
                 let rest2 = &rest - &c * &c;
-                if let Some((a, b)) = sum_of_two_squares(rest2) {
+                // A remainder that is not cheap to factor is passed over:
+                // the next `c` with a prime one comes soon.  (Up to 0.65
+                // each was factored completely.)
+                let (factors, cofactor) = ntheory::factorint_bounded(&rest2, 64);
+                if rest2.is_zero() {
+                    // `factorint_bounded(0)` lists nothing: 0 = 0² + 0².
+                    let mut v = [Integer::zero(), Integer::zero(), &c * &scale, &d * &scale];
+                    v.sort();
+                    let [a, b, c, d] = v;
+                    return Some((a, b, c, d));
+                }
+                if cofactor.is_one()
+                    && let Some((a, b)) = two_squares_from_factors(factors)
+                {
                     let mut v = [a * &scale, b * &scale, &c * &scale, &d * &scale];
                     v.sort();
                     let [a, b, c, d] = v;
@@ -546,7 +565,7 @@ pub fn pythagorean_triples(limit: u64) -> Vec<(u64, u64, u64)> {
         let start = if m.is_multiple_of(2) { 1 } else { 2 };
         let mut n = start;
         while n < m && m * m + n * n <= limit {
-            if ntheory::gcd(m, n).is_one() {
+            if gcd_u64(m, n) == 1 {
                 let a = m * m - n * n;
                 let b = 2 * m * n;
                 let c = m * m + n * n;

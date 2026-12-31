@@ -329,7 +329,10 @@ fn cyclic_convolution_of_a_huge_length_is_refused() {
         q(&[4, 13, 28, 27, 18, 0])
     );
     assert!(try_convolution_cyclic(&a, &b, 0).unwrap().is_empty());
-    assert!(try_convolution_cyclic(&[], &b, 4).unwrap().is_empty());
+    // An empty list has `n` zeros since 0.66, sums over nothing, within the
+    // same bound.
+    assert_eq!(try_convolution_cyclic(&[], &b, 4).unwrap(), q(&[0; 4]));
+    assert!(try_convolution_cyclic(&[], &b, usize::MAX).is_err());
 }
 
 // ── B-C10-01: the Z-transform of a huge power of the index ─────────────

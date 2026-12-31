@@ -57,18 +57,34 @@ fn gcd_all_of_huge_exponents_is_none_not_a_panic() {
 /// `stirling2(2⁴⁰, 2⁴⁰ − 2)` through, and the triangle sized its rows by
 /// `k + 1 = 2⁴⁰ − 1` big integers (35 TB): the process aborted up to 0.57.
 /// For `n = 2³¹` the explicit sum's powers `j^(2³¹)` (8 GB each) did the
-/// same.  Beyond 2³² triangle cells both kinds refuse (`None`), at once;
-/// values within the bounds are unchanged (oracle: SymPy
-/// `stirling(10, 7) = 5880`, `stirling(10, 7, kind=1, signed=True) = -9450`).
+/// same.  Both kinds were refused from 0.58 to 0.65; since 0.66 a `k` within
+/// 512 of `n` has its value, at once, and what is farther away and beyond
+/// 2³² triangle cells is refused (`None`).  Oracle: `S(n, n − 2) =
+/// C(n, 3) + 3·C(n, 4)` and `s(n, n − 2) = (3n − 1)·C(n, 3)/4` in Python's
+/// integers; SymPy `stirling(10, 7) = 5880`, `stirling(10, 7, kind=1,
+/// signed=True) = -9450`.
 #[test]
-fn stirling_numbers_with_k_close_to_a_huge_n_are_refused_not_allocated() {
+fn stirling_numbers_with_k_close_to_a_huge_n_are_not_allocated() {
+    let value = |s: &str| Some(s.parse::<Integer>().unwrap());
     let n = Integer::from(1u64 << 40);
     let k: Integer = &n - 2;
-    assert_eq!(stirling2(n.clone(), k.clone()), None);
-    assert_eq!(stirling1(n, k), None);
+    assert_eq!(
+        stirling2(n.clone(), k.clone()),
+        value("182687704665587481777920460973766985680892723200")
+    );
+    assert_eq!(
+        stirling1(n.clone(), k),
+        value("182687704665809019777217342489674479909522636800")
+    );
+    let far: Integer = &n - 513;
+    assert_eq!(stirling2(n.clone(), far.clone()), None);
+    assert_eq!(stirling1(n, far), None);
     let n31 = Integer::from(1u64 << 31);
     let k31: Integer = &n31 - 2;
-    assert_eq!(stirling2(n31, k31), None);
+    assert_eq!(
+        stirling2(n31, k31),
+        value("2658455985792778233177731436260622336")
+    );
     assert_eq!(stirling2(10, 7), Some(Integer::from(5880)));
     assert_eq!(stirling1(10, 7), Some(Integer::from(-9450)));
 }

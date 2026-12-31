@@ -146,6 +146,11 @@ fn stirling2_u64(n: u64, k: u64) -> Option<Integer> {
         return Some(Integer::from(n) * Integer::from(n - 1) / Integer::from(2));
     }
 
+    // Close to the diagonal the number is small and its triangle is not.
+    if let Some(v) = stirling_near_diagonal(n, n - k, false) {
+        return Some(v);
+    }
+
     // General case: S(n, k) = (1/k!)·Σⱼ (−1)^(k−j)·C(k, j)·jⁿ (DLMF
     // 26.8.6), k powers and one exact division, in the memory of the
     // result.  Up to 0.39 the triangle S(i, j), j ≤ k, was built row by
@@ -173,6 +178,53 @@ fn stirling2_u64(n: u64, k: u64) -> Option<Integer> {
         }
     }
     Some(sum / crate::base::combinatorics::factorial(k))
+}
+
+/// The largest `m = n − k` for which `S(n, n − m)` and `s(n, n − m)` come
+/// from [`stirling_near_diagonal`]: a table of `2m²` entries (0.2 s at 512).
+const STIRLING_DIAGONAL_MAX_M: u64 = 512;
+
+/// `S(n, n − m)`, or `s(n, n − m)` with `first_kind`, for `1 ≤ m < n`,
+/// `m ≤` [`STIRLING_DIAGONAL_MAX_M`] and `3m ≤ n`; `None` elsewhere.
+///
+/// A partition of `n` elements into `n − m` blocks has `j ≤ m` blocks of two
+/// or more elements, and these hold `m + j` elements, so
+/// `S(n, n − m) = Σⱼ C(n, m + j)·b(m + j, j)` with the associated Stirling
+/// numbers `b(a, j) = j·b(a − 1, j) + (a − 1)·b(a − 2, j − 1)` (partitions
+/// without singletons; Comtet, *Advanced Combinatorics*, p. 221).  For
+/// cycles `d(a, j) = (a − 1)·(d(a − 1, j) + d(a − 2, j − 1))`.
+fn stirling_near_diagonal(n: u64, m: u64, first_kind: bool) -> Option<Integer> {
+    if m == 0 || n / 3 < m {
+        return None;
+    }
+    let top = crate::base::cast::bounded_len(m, STIRLING_DIAGONAL_MAX_M)?;
+    // Rows a − 2 and a − 1 of the table; row a holds j = 0, …, m.
+    let mut before = vec![Integer::zero(); top + 1];
+    let mut last = vec![Integer::zero(); top + 1];
+    before[0] = Integer::one(); // a = 0; row a = 1 is zero
+    let mut binom = Integer::from(n); // C(n, a)
+    let mut sum = Integer::zero();
+    for a in 2..=2 * m {
+        binom = binom * (n - a + 1) / a;
+        let mut row = vec![Integer::zero(); top + 1];
+        for j in 1..=top {
+            if 2 * j as u64 > a {
+                break;
+            }
+            row[j] = if first_kind {
+                (&last[j] + &before[j - 1]) * (a - 1)
+            } else {
+                &last[j] * j + &before[j - 1] * (a - 1)
+            };
+        }
+        if a > m
+            && let Some(entry) = usize::try_from(a - m).ok().and_then(|j| row.get(j))
+        {
+            sum += &binom * entry;
+        }
+        before = std::mem::replace(&mut last, row);
+    }
+    Some(if first_kind && m % 2 == 1 { -sum } else { sum })
 }
 
 /// `S(n, k)` from the triangle `S(i, j) = j·S(i−1, j) + S(i−1, j−1)`, row
@@ -280,6 +332,10 @@ fn stirling1_u64(n: u64, k: u64) -> Option<Integer> {
         } else {
             return Some(-fact);
         }
+    }
+
+    if let Some(v) = stirling_near_diagonal(n, n - k, true) {
+        return Some(v);
     }
 
     // The tree's top products cost about k·log₂ n times the triangle's
@@ -420,9 +476,10 @@ fn partition_count_usize(n: usize) -> Integer {
     table[0] = Integer::one();
 
     for i in 1..=n {
-        // Use i128 for pentagonal number arithmetic to avoid overflow.
-        // k can reach ~sqrt(2n/3); for n up to usize::MAX (~1.8e19),
-        // k*(3k+1) can exceed i64::MAX but fits comfortably in i128.
+        // `g1`, `g2 ≤ i ≤ n`: k stays below √n + 1 and the products in
+        // i128 whatever `n` is.
+        let (done, rest) = table.split_at_mut(i);
+        let entry = &mut rest[0];
         let mut k: i128 = 1;
         loop {
             let g1 = (k * (3 * k - 1) / 2) as usize;
@@ -433,20 +490,14 @@ fn partition_count_usize(n: usize) -> Integer {
             }
 
             if k % 2 == 1 {
-                // sign = +1
-                let term1 = table[i - g1].clone();
-                table[i] += term1;
+                *entry += &done[i - g1];
                 if g2 <= i {
-                    let term2 = table[i - g2].clone();
-                    table[i] += term2;
+                    *entry += &done[i - g2];
                 }
             } else {
-                // sign = -1
-                let term1 = table[i - g1].clone();
-                table[i] -= term1;
+                *entry -= &done[i - g1];
                 if g2 <= i {
-                    let term2 = table[i - g2].clone();
-                    table[i] -= term2;
+                    *entry -= &done[i - g2];
                 }
             }
 

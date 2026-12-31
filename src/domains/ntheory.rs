@@ -435,13 +435,18 @@ fn isprime_big_internal(n: &Integer) -> bool {
             return false;
         }
     }
-    // Deterministic bound for the 13-witness Miller–Rabin test.
-    static BOUND: OnceLock<Integer> = OnceLock::new();
-    let bound = BOUND.get_or_init(|| Integer::from(33u64) * Integer::from(10u64).pow(23));
-    if n < bound {
+    if n < deterministic_prime_bound() {
         return miller_rabin_big(n, &DETERMINISTIC_WITNESSES);
     }
     bpsw_big(n)
+}
+
+/// `3.3·10²⁴`: below it the Miller–Rabin test with the 13 bases of
+/// [`DETERMINISTIC_WITNESSES`] is a proof (the first composite that passes
+/// is 3317044064679887385961981, Sorenson and Webster 2015).
+fn deterministic_prime_bound() -> &'static Integer {
+    static BOUND: OnceLock<Integer> = OnceLock::new();
+    BOUND.get_or_init(|| Integer::from(33u64) * Integer::from(10u64).pow(23))
 }
 
 /// Pollard–Brent rho on a `u64` composite.  Returns a non-trivial factor,
@@ -1193,14 +1198,36 @@ fn perfect_power_base_above(n: &Integer, base_bits: u64) -> Option<(Integer, u32
         return None;
     }
     // 2^bits > m ≥ (2^base_bits)^q.
-    let max_exp = u32::try_from(m.bits() / base_bits.max(1)).unwrap_or(u32::MAX);
+    let max_exp_for =
+        |base_bits: u64| u32::try_from(m.bits() / base_bits.max(1)).unwrap_or(u32::MAX);
+    let mut max_exp = max_exp_for(base_bits);
+    // An exponent beyond the prime table: `q` divides the exponent of every
+    // prime of `m`, so one small prime factor leaves only its divisors, and
+    // without one the base has more than 16 bits.
+    let mut valuation: Option<u32> = None;
+    if max_exp >= TRIAL_DIVISION_LIMIT {
+        match small_primes().iter().find(|&&p| (&m % p).is_zero()) {
+            Some(&p) => {
+                let (v, _) = split_valuation(&m, &Integer::from(p));
+                max_exp = max_exp.min(v);
+                valuation = Some(v);
+            }
+            None => max_exp = max_exp_for(base_bits.max(16)),
+        }
+    }
+    let beyond_table = (TRIAL_DIVISION_LIMIT + 1..=max_exp)
+        .step_by(2)
+        .filter(|&q| valuation.is_none_or(|v| v.is_multiple_of(q)) && isprime_u64(u64::from(q)));
     let mut result: Option<(Integer, u32)> = None;
     // Test prime exponents from small to large; recurse on the base.
-    for &q in small_primes() {
+    for q in small_primes().iter().copied().chain(beyond_table) {
         if q > max_exp {
             break;
         }
         if negative && q == 2 {
+            continue;
+        }
+        if valuation.is_some_and(|v| !v.is_multiple_of(q)) {
             continue;
         }
         if !may_be_qth_power(&m, q) {
@@ -1372,7 +1399,7 @@ pub fn is_probable_prime(n: impl Into<Integer>, rounds: u32) -> bool {
     if n < 2 {
         return false;
     }
-    if n.to_u64().is_some() {
+    if n < *deterministic_prime_bound() {
         return isprime(n);
     }
     if n.is_even() {
@@ -2338,7 +2365,9 @@ pub fn perfect_power(n: impl Into<Integer>) -> Option<(Integer, u32)> {
     perfect_power_big(&n)
 }
 
-/// Is `n` a perfect power `bᵏ` with `k ≥ 2`?
+/// Is `n` a perfect power `bᵏ` with `k ≥ 2`?  `0`, `1` and `−1` are
+/// (`0²`, `1²`, `(−1)³`), although [`perfect_power`] has no largest
+/// exponent to report for them.  (Up to 0.65 they gave `false`.)
 ///
 /// # Examples
 ///
@@ -2348,7 +2377,8 @@ pub fn perfect_power(n: impl Into<Integer>) -> Option<(Integer, u32)> {
 /// assert!(!is_perfect_power(1000_i64 + 1));
 /// ```
 pub fn is_perfect_power(n: impl Into<Integer>) -> bool {
-    perfect_power(n).is_some()
+    let n: Integer = n.into();
+    n == 0 || n == 1 || n == -1 || perfect_power(n).is_some()
 }
 
 /// The exponents `p` of the known Mersenne primes `2ᵖ − 1` (SymPy's
@@ -2412,7 +2442,9 @@ pub fn is_mersenne_prime(p: impl Into<Integer>) -> bool {
 /// Modular inverse of `a` modulo `n`, if it exists.
 ///
 /// Returns `Some(x)` where `0 ≤ x < n` and `a·x ≡ 1 (mod n)`,
-/// or `None` if `gcd(a, n) ≠ 1`.
+/// or `None` if `gcd(a, n) ≠ 1` or `n ≤ 0`.  Modulo `1` every residue is
+/// `0`, and `0` is its own inverse, as in [`mod_pow`]`(a, −1, 1)` (up to
+/// 0.65 this gave `None`).
 ///
 /// # Examples
 ///
@@ -2426,7 +2458,7 @@ pub fn is_mersenne_prime(p: impl Into<Integer>) -> bool {
 pub fn mod_inverse(a: impl Into<Integer>, n: impl Into<Integer>) -> Option<Integer> {
     let a: Integer = a.into();
     let n: Integer = n.into();
-    if n <= Integer::one() {
+    if !n.is_positive() {
         return None;
     }
     let (g, x, _) = extended_gcd_big(&a, &n);
@@ -3172,18 +3204,40 @@ fn smallest_root(parts: &[PrimePowerRoots]) -> SmallestRoot {
     }
 }
 
-/// `(t, b)` with `a = pᵗ·b`, `p ∤ b`, for `a ≠ 0`.
+/// `(t, b)` with `a = pᵗ·b`, `p ∤ b`, for `a ≠ 0` and `|p| ≥ 2`.
+///
+/// Divides by `p, p², p⁴, …` while that is exact and then by the same powers
+/// downwards: `O(log t)` divisions.  (One division per factor is quadratic:
+/// `multiplicity(2, 2^(10⁶))` had no answer after 20 s up to 0.65.)
 fn split_valuation(a: &Integer, p: &Integer) -> (u32, Integer) {
     let mut t = 0u32;
     let mut b = a.clone();
-    loop {
-        let (q, r) = b.div_rem(p);
+    let mut powers = vec![p.clone()]; // powers[i] = p^(2^i)
+    while let Some(power) = powers.last() {
+        let (q, r) = b.div_rem(power);
         if !r.is_zero() {
-            return (t, b);
+            break;
         }
         b = q;
-        t += 1;
+        t += 1 << (powers.len() - 1);
+        let square = power * power;
+        if square.bits() > b.bits() + 1 {
+            break;
+        }
+        powers.push(square);
     }
+    // What is left is below twice the last power tried.
+    for (i, power) in powers.iter().enumerate().rev() {
+        loop {
+            let (q, r) = b.div_rem(power);
+            if !r.is_zero() {
+                break;
+            }
+            b = q;
+            t += 1 << i;
+        }
+    }
+    (t, b)
 }
 
 /// The square roots of a unit `b` modulo `pᵐ` (`m ≥ 1`), sorted.
@@ -5353,16 +5407,11 @@ fn big_prime_poly_roots(c: &[Integer], p: &Integer) -> Vec<Integer> {
 /// ```
 pub fn multiplicity(p: impl Into<Integer>, n: impl Into<Integer>) -> u32 {
     let p: Integer = p.into().abs();
-    let mut n: Integer = n.into().abs();
+    let n: Integer = n.into().abs();
     if p <= Integer::one() || n.is_zero() {
         return 0;
     }
-    let mut k = 0u32;
-    while (&n % &p).is_zero() {
-        n /= &p;
-        k += 1;
-    }
-    k
+    split_valuation(&n, &p).0
 }
 
 /// `ν(n)`: the number of *distinct* prime factors of `|n|` (SymPy
@@ -5593,6 +5642,13 @@ pub fn is_carmichael(n: impl Into<Integer>) -> bool {
     if n < 3 || n.is_even() {
         return false;
     }
+    // A Carmichael number is composite and passes Fermat's test to every
+    // coprime base: one power of 2 settles nearly every other `n` without
+    // factoring it.
+    let two = Integer::from(2);
+    if isprime_big_internal(&n) || !two.modpow(&(&n - 1u32), &n).is_one() {
+        return false;
+    }
     let factors = factorint(n.clone());
     if factors.len() < 2 {
         return false;
@@ -5723,9 +5779,10 @@ pub fn binomial_coefficients(n: u32) -> Vec<((u32, u32), Integer)> {
 /// The rational number with the finite simple continued fraction
 /// `[a₀; a₁, …, aₙ]` (SymPy `continued_fraction_reduce` on a plain list).
 ///
-/// Evaluated from the tail: `x ← aₙ`, then `x ← aᵢ + 1/x`.  Returns
-/// `None` for the empty list and when an intermediate value is `0`
-/// (`[1; 0]` would be `1 + 1/0`; SymPy returns `zoo` there).
+/// This is the last convergent `hₙ/kₙ`.  Returns `None` for the empty list
+/// and when `kₙ = 0` (`[1; 0]` would be `1 + 1/0`; SymPy returns `zoo`
+/// there).  A zero further inside is no obstacle: `[1; 2, 0]` is
+/// `1 + 1/(2 + 1/0) = 1` (up to 0.65 it gave `None`).
 ///
 /// # Examples
 ///
@@ -5742,15 +5799,11 @@ pub fn binomial_coefficients(n: u32) -> Vec<((u32, u32), Integer)> {
 /// assert_eq!(continued_fraction_reduce(&[]), None);
 /// ```
 pub fn continued_fraction_reduce(terms: &[Integer]) -> Option<Q> {
-    let (last, init) = terms.split_last()?;
-    let mut x = Rational::from(last.clone());
-    for a in init.iter().rev() {
-        if x.is_zero() {
-            return None;
-        }
-        x = Rational::from(a.clone()) + x.inverse();
+    if terms.is_empty() {
+        return None;
     }
-    Some(x)
+    let (h, _, k, _) = convergent_pair(terms);
+    (!k.is_zero()).then(|| Rational::from_parts(h, k))
 }
 
 /// The quadratic surd **`(p + √d) / q`** with integer `p`, `q` and `d`.

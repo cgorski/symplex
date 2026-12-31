@@ -911,7 +911,8 @@ fn convolution_cyclic_values() {
         q(&[51, 77, 67])
     );
     assert!(convolution_cyclic(&q(&[1, 2]), &q(&[3]), 0).is_empty());
-    assert!(convolution_cyclic(&[], &q(&[3]), 4).is_empty());
+    // The sum over nothing is 0 at each of the four places (empty up to 0.65).
+    assert_eq!(convolution_cyclic(&[], &q(&[3]), 4), q(&[0, 0, 0, 0]));
 }
 
 #[test]
