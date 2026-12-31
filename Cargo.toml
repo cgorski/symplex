@@ -27,7 +27,7 @@ exclude = [
 
 # The version floors are tested weekly by `.github/workflows/dependencies.yml`.
 [dependencies]
-symplex-macros = { version = "0.4.0", path = "symplex-macros" }
+symplex-macros = { version = "0.5.0", path = "symplex-macros" }
 # 0.4.7 keeps a one-digit `BigUint` inline (0.4.8 fixes 0.4.7's division
 # regression): `matrix_exp` of a 6×6 unitary matrix over ℚ(√2, √3, i) makes
 # 31 M allocations instead of 194 M and takes 6.0 s instead of 8.9 s.

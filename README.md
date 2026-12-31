@@ -1032,7 +1032,7 @@ The repository holds four crates:
 | Crate | Version | What it is |
 |---|---|---|
 | `symplex` | 0.64 | the library (this README) |
-| `symplex-macros` | 0.4.0 | the proc macros `expr!`, `eq!`, `matrix!`, `dim!`, `rule!`; a dependency of `symplex`, re-exported by it — not meant to be used directly |
+| `symplex-macros` | 0.5.0 | the proc macros `expr!`, `eq!`, `matrix!`, `dim!`, `rule!`; a dependency of `symplex`, re-exported by it — not meant to be used directly |
 | [`symplex-build`](symplex-build/README.md) | 0.64 | build-time code generation for `no_std` firmware (`build.rs`); released with the same version as `symplex` |
 | [`symplex-wasm`](symplex-wasm/README.md) | not published | browser bindings through `wasm-bindgen`; build it from the repository |
 
