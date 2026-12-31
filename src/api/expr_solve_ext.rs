@@ -957,6 +957,9 @@ impl Ex {
     /// Solve the ODE `self = 0` for `func(var)` subject to initial
     /// conditions.
     ///
+    /// The unknown is written `y(x)`, or as a plain symbol `y`; see
+    /// [`solve_ode`](Ex::solve_ode) for the two forms.
+    ///
     /// Each [`InitialCondition`] `{ order: k, x: x0, value }` means
     /// `d^k func / d var^k (x0) = value` (`k = 0` is `func(x0) = value`).
     /// The general solution is found with [`solve_ode`](Ex::solve_ode),
@@ -983,6 +986,9 @@ impl Ex {
     ///
     /// # Errors
     ///
+    /// - [`SymplexError::InvalidArgument`] if the equation has the unknown
+    ///   in a form that [`solve_ode`](Ex::solve_ode) refuses, or a condition
+    ///   contains it; the reason says what to write.
     /// - [`SymplexError::ComputationFailed`] if the ODE cannot be solved
     ///   or the constants cannot be determined.
     /// - [`SymplexError::NoSolution`] if the initial conditions are
@@ -994,9 +1000,10 @@ impl Ex {
     /// use symplex::prelude::*;
     ///
     /// let ctx = Context::new();
-    /// let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    /// // y'' + y = 0, y(0) = 0, y'(0) = 1  →  y = sin(x)
-    /// let ode = &y.formal_diff(&x).formal_diff(&x) + &y;
+    /// let x = ctx.symbol("x");
+    /// let y = ctx.function("y")?.apply(&[&x]);
+    /// // y''(x) + y(x) = 0, y(0) = 0, y'(0) = 1  →  y = sin(x)
+    /// let ode = &y.diff(&x).diff(&x) + &y;
     /// let sol = ode
     ///     .solve_ode_ivp(
     ///         &y,
@@ -1005,9 +1012,9 @@ impl Ex {
     ///             InitialCondition { order: 0, x: ctx.int(0), value: ctx.int(0) },
     ///             InitialCondition { order: 1, x: ctx.int(0), value: ctx.int(1) },
     ///         ],
-    ///     )
-    ///     .unwrap();
+    ///     )?;
     /// assert_eq!(format!("{}", sol.simplify()), "sin(x)");
+    /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn solve_ode_ivp(
         &self,
@@ -1015,11 +1022,33 @@ impl Ex {
         var: &Ex,
         ics: &[InitialCondition],
     ) -> Result<Ex, SymplexError> {
-        for ic in ics {
-            let _ = self.checked_id(&ic.x);
-            let _ = self.checked_id(&ic.value);
-        }
-        let (families, constants) = self.ode_families(func, var, "solve_ode_ivp")?;
+        let given: Vec<ExprId> = ics
+            .iter()
+            .flat_map(|ic| [self.checked_id(&ic.x), self.checked_id(&ic.value)])
+            .collect();
+        let posed = self.pose_ode(func, var, &given, "solve_ode_ivp")?;
+        let ics: Vec<InitialCondition> = ics
+            .iter()
+            .zip(posed.given.as_chunks::<2>().0)
+            .map(|(ic, &[x, value])| InitialCondition {
+                order: ic.order,
+                x: self.wrap(x),
+                value: self.wrap(value),
+            })
+            .collect();
+        let solution = self.wrap(posed.equation).solve_posed_ivp(&posed, &ics)?;
+        Ok(self.written(&posed, &solution))
+    }
+
+    /// [`solve_ode_ivp`](Ex::solve_ode_ivp) of the equation `self = 0` in the
+    /// form of the engines, `posed`; so is the solution.
+    fn solve_posed_ivp(
+        &self,
+        posed: &crate::calculus::ode::Posed,
+        ics: &[InitialCondition],
+    ) -> Result<Ex, SymplexError> {
+        let (func, var) = (&self.wrap(posed.func), &self.wrap(posed.var));
+        let (families, constants) = self.ode_families(posed, "solve_ode_ivp")?;
         // A fitted candidate is taken only when its residual at the initial
         // points is proved 0 there, or it solves the equation identically
         // (`check_ode_solution` proves that by identities only, among them
@@ -1057,7 +1086,10 @@ impl Ex {
             if general.has_unevaluated() {
                 last_error = Some(SymplexError::computation_failed(
                     "solve_ode_ivp",
-                    format!("general solution contains unevaluated forms: {general}"),
+                    format!(
+                        "general solution contains unevaluated forms: {}",
+                        self.written(posed, general)
+                    ),
                 ));
                 continue;
             }
@@ -1065,7 +1097,11 @@ impl Ex {
             if general.contains(func) {
                 last_error = Some(SymplexError::computation_failed(
                     "solve_ode_ivp",
-                    format!("general solution is implicit in {func}: {general}"),
+                    format!(
+                        "general solution is implicit in {}: {}",
+                        self.written(posed, func),
+                        self.written(posed, general)
+                    ),
                 ));
                 continue;
             }
@@ -1088,12 +1124,16 @@ impl Ex {
     /// returns the first; together they are the complete set (`y′ = y³` has
     /// `(C1 − 2x)^(−1/2)` and `−(C1 − 2x)^(−1/2)`, `y″ = y′³` has
     /// `C2 ∓ √(C1 − 2x)`).  An implicit family still contains `func` (its
-    /// zero set is the family; see [`solve_ode`](Ex::solve_ode)).
+    /// zero set is the family; see [`solve_ode`](Ex::solve_ode)).  The
+    /// unknown is written `y(x)` or `y`, as there.
     ///
     /// # Errors
     ///
-    /// [`SymplexError::ComputationFailed`] if the ODE cannot be solved or its
-    /// solution contains unevaluated forms.
+    /// - [`SymplexError::ComputationFailed`] if the ODE cannot be solved or
+    ///   its solution contains unevaluated forms.
+    /// - [`SymplexError::InvalidArgument`] if the equation has the unknown in
+    ///   a form that [`solve_ode`](Ex::solve_ode) refuses; the reason says
+    ///   what to write.
     ///
     /// # Examples
     ///
@@ -1101,16 +1141,19 @@ impl Ex {
     /// use symplex::prelude::*;
     ///
     /// let ctx = Context::new();
-    /// let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    /// // y' = y³: y = ±(C1 − 2x)^(−1/2)
-    /// let ode = &y.formal_diff(&x) - &y.powi(3);
+    /// let x = ctx.symbol("x");
+    /// let y = ctx.apply("y", &[&x]).unwrap();
+    /// // y'(x) = y(x)³: y = ±(C1 − 2x)^(−1/2)
+    /// let ode = &y.diff(&x) - &y.powi(3);
     /// let all = ode.solve_ode_all(&y, &x).unwrap();
     /// assert_eq!(all.len(), 2);
     /// assert!(all.iter().all(|s| ode.check_ode_solution(s, &y, &x)));
     /// assert_eq!(all[1], -&all[0]);
     /// ```
     pub fn solve_ode_all(&self, func: &Ex, var: &Ex) -> Result<Vec<Ex>, SymplexError> {
-        let (families, _) = self.ode_families(func, var, "solve_ode_all")?;
+        let posed = self.pose_ode(func, var, &[], "solve_ode_all")?;
+        let (families, _) = self.ode_families(&posed, "solve_ode_all")?;
+        let families: Vec<Ex> = families.iter().map(|f| self.written(&posed, f)).collect();
         if let Some(bad) = families.iter().find(|f| f.has_unevaluated()) {
             return Err(SymplexError::computation_failed(
                 "solve_ode_all",
@@ -1120,19 +1163,43 @@ impl Ex {
         Ok(families)
     }
 
-    /// The families of the general solution (`solution`, then `branches`)
-    /// and the integration constants.
-    fn ode_families(
+    /// The ODE `self = 0` for `func(var)` and the `given` expressions, all
+    /// in the form of the engines (see [`Posed`](crate::calculus::ode::Posed)).
+    pub(crate) fn pose_ode(
         &self,
         func: &Ex,
         var: &Ex,
+        given: &[ExprId],
         operation: &'static str,
-    ) -> Result<(Vec<Ex>, Vec<Ex>), SymplexError> {
+    ) -> Result<crate::calculus::ode::Posed, SymplexError> {
         let func_id = self.checked_id(func);
         let var_id = self.checked_id(var);
         let mut inner = self.inner.write();
+        let arena = &mut inner.arena;
+        crate::calculus::ode::Posed::new(arena, self.raw_id(), func_id, var_id, given).map_err(
+            |refused| {
+                let reason = ode_refusal(arena, refused, func_id, var_id);
+                SymplexError::invalid_argument(operation, reason)
+            },
+        )
+    }
+
+    /// The answer `e` of an engine as the caller of `posed` writes it.
+    pub(crate) fn written(&self, posed: &crate::calculus::ode::Posed, e: &Ex) -> Ex {
+        let id = posed.written(&mut self.inner.write().arena, e.raw_id());
+        self.wrap(id)
+    }
+
+    /// The families of the general solution (`solution`, then `branches`)
+    /// and the integration constants, in the form of the engines.
+    fn ode_families(
+        &self,
+        posed: &crate::calculus::ode::Posed,
+        operation: &'static str,
+    ) -> Result<(Vec<Ex>, Vec<Ex>), SymplexError> {
+        let mut inner = self.inner.write();
         let Some(res) =
-            crate::calculus::ode::dsolve(&mut inner.arena, self.raw_id(), func_id, var_id)
+            crate::calculus::ode::dsolve(&mut inner.arena, posed.equation, posed.func, posed.var)
         else {
             return Err(SymplexError::computation_failed(
                 operation,
@@ -1146,6 +1213,98 @@ impl Ex {
             .collect();
         let constants = res.constants.into_iter().map(|c| self.wrap(c)).collect();
         Ok((families, constants))
+    }
+}
+
+/// `refused` in words that say what to write, for an equation whose unknown
+/// was given as `func` and its variable as `var`.
+fn ode_refusal(
+    arena: &crate::base::arena::Arena,
+    refused: crate::calculus::ode::Refused,
+    func: ExprId,
+    var: ExprId,
+) -> String {
+    use crate::base::node::ExprNode;
+    use crate::calculus::ode::Refused;
+    let text = |e: ExprId| crate::output::display::format_expr(arena, e);
+    let (given, x) = (text(func), text(var));
+    let y = match arena.node(func) {
+        ExprNode::Symbol(name) | ExprNode::Apply(name, _) => arena.symbols.name(*name),
+        _ => given.as_str(),
+    };
+    match refused {
+        Refused::Variable => format!("the variable must be a symbol, not `{x}`"),
+        Refused::UnknownOfSeveral => format!(
+            "`{given}` is a function of several variables, and an equation for it a partial \
+             differential equation; an ordinary one has an unknown of one variable, `{y}({x})`"
+        ),
+        Refused::UnknownOfAnother => format!(
+            "the unknown `{given}` is not a function of the variable `{x}`: write `{y}({x})`"
+        ),
+        Refused::Mixed => format!(
+            "the equation has both the symbol `{y}` and `{y}({x})`: write the unknown in one way, \
+             `{y}({x})` everywhere (a parameter named `{y}` needs another name)"
+        ),
+        Refused::SymbolInEquation => format!(
+            "the equation has the symbol `{y}`, the unknown is given as `{given}`: write \
+             `{given}` in the equation, or give `{y}` as the unknown"
+        ),
+        Refused::ApplicationInEquation => format!(
+            "the equation has `{y}({x})`, the unknown is given as the symbol `{y}`: give \
+             `{y}({x})` as the unknown"
+        ),
+        Refused::At(at) if crate::base::walk::has_free_var(arena, at, var) => format!(
+            "the equation has the unknown at `{0}`, `{y}({0})`: a delay or functional equation, \
+             not an ordinary differential equation, which has `{y}({x})` only",
+            text(at)
+        ),
+        Refused::At(at) if matches!(arena.node(at), ExprNode::Symbol(_)) => format!(
+            "the equation has `{y}({0})`, and its variable is `{x}`: write `{y}({x})`, or solve \
+             with respect to `{0}`",
+            text(at)
+        ),
+        Refused::At(at) => format!(
+            "the equation has the unknown at the point `{0}`, `{y}({0})`: give values at a point \
+             as initial conditions (`solve_ode_ivp`), or write a symbol for the constant",
+            text(at)
+        ),
+        Refused::OfSeveral(application) => format!(
+            "the equation has `{}`; the unknown of an ordinary differential equation is a \
+             function of one variable, `{y}({x})`",
+            text(application)
+        ),
+        Refused::Derivative(derivative) => format!(
+            "the equation has `{}`; it may contain the derivatives of `{given}` with respect to \
+             `{x}` only",
+            text(derivative)
+        ),
+        Refused::Inside(node) => {
+            let place = match arena.node(node) {
+                ExprNode::Integral(..) | ExprNode::DefiniteIntegral(..) => {
+                    "an integral (an integral equation: differentiate it first)"
+                }
+                ExprNode::Sum(..) => "a sum",
+                ExprNode::Product_(..) => "a product over an index",
+                ExprNode::Limit(..) => "a limit",
+                ExprNode::LaplaceTransform(..) | ExprNode::InverseLaplaceTransform(..) => {
+                    "an integral transform"
+                }
+                _ => "an unevaluated expression",
+            };
+            format!(
+                "`{given}` stands inside {place}; an ordinary differential equation has the \
+                 unknown and its derivatives outside of it"
+            )
+        }
+        Refused::NotTaken => format!(
+            "a derivative of an expression in `{given}` cannot be taken: write the equation with \
+             the derivatives of `{given}` itself"
+        ),
+        Refused::Given(value) => format!(
+            "the given expression `{}` contains the unknown `{given}` (a parameter of that name \
+             needs another name)",
+            text(value)
+        ),
     }
 }
 
@@ -1383,12 +1542,14 @@ impl Ex {
     ///
     /// The substitution `y = y_p + 1/v` reduces the equation to the linear
     /// ODE `v' + (q₁ + 2·q₂·y_p)·v = −q₂`; the result is `y_p + 1/v` with the
-    /// integration constant `C1`.
+    /// integration constant `C1`.  The unknown is written `y(x)` or `y`, as in
+    /// [`solve_ode`](Ex::solve_ode).
     ///
     /// # Errors
     ///
     /// - [`SymplexError::InvalidArgument`] if `self` is not a Riccati
-    ///   equation in `func` or `particular` does not satisfy it.
+    ///   equation in `func`, `particular` does not satisfy it, or the unknown
+    ///   is in a form that [`solve_ode`](Ex::solve_ode) refuses.
     /// - [`SymplexError::ComputationFailed`] if the linear equation for
     ///   `v` cannot be solved in closed form.
     ///
@@ -1398,29 +1559,29 @@ impl Ex {
     /// use symplex::prelude::*;
     ///
     /// let ctx = Context::new();
-    /// let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    /// // y' = y² - 2/x² has the particular solution y = 1/x
-    /// let ode = &y.formal_diff(&x) - &y.powi(2) + &(&ctx.int(2) / &x.powi(2));
+    /// let x = ctx.symbol("x");
+    /// let y = ctx.apply("y", &[&x]).unwrap();
+    /// // y'(x) = y(x)² - 2/x² has the particular solution y = 1/x
+    /// let ode = &y.diff(&x) - &y.powi(2) + &(&ctx.int(2) / &x.powi(2));
     /// let sol = ode.solve_riccati(&y, &x, &(&ctx.int(1) / &x)).unwrap();
     /// assert!(sol.contains(&ctx.symbol("C1")));
     /// assert!(ode.check_ode_solution(&sol, &y, &x));
     /// ```
     pub fn solve_riccati(&self, func: &Ex, var: &Ex, particular: &Ex) -> Result<Ex, SymplexError> {
-        let func_id = self.checked_id(func);
-        let var_id = self.checked_id(var);
         let part_id = self.checked_id(particular);
+        let posed = self.pose_ode(func, var, &[part_id], "solve_riccati")?;
         let mut inner = self.inner.write();
         match crate::calculus::ode::solve_riccati(
             &mut inner.arena,
-            self.raw_id(),
-            func_id,
-            var_id,
-            part_id,
+            posed.equation,
+            posed.func,
+            posed.var,
+            posed.given[0],
         ) {
             Some(res) => {
                 let sol = res.solution;
                 drop(inner);
-                let sol = self.wrap(sol);
+                let sol = self.written(&posed, &self.wrap(sol));
                 if sol.has_unevaluated() {
                     return Err(SymplexError::computation_failed(
                         "solve_riccati",

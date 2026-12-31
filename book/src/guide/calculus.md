@@ -26,7 +26,7 @@ fn main() {
 
 ### Formal derivatives
 
-`formal_diff` builds a `Derivative` node without evaluating it. This is how you write differential equations (see [Solving Equations](./solving.md)) and finite-difference stencils:
+`formal_diff` builds a `Derivative` node without evaluating it. It writes a differential equation whose unknown is a plain symbol `y`; with the unknown written `y(x)`, `diff` does the same (see [Solving Equations](./solving.md)). The second example is a finite-difference stencil:
 
 ```rust
 use symplex::prelude::*;

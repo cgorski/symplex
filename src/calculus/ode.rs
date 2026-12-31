@@ -39,6 +39,9 @@
 //! - **Riccati with a rational particular solution:** `y′ = b₀ + b₁y + b₂y²`
 //!   with rational coefficients, without a given particular solution (SymPy's
 //!   `1st_rational_riccati`)
+//! - **Riccati of one weight:** `y′ = b·x^{−m−2} + (c/x)·y + a·x^m·y²` —
+//!   `y = x^{−m−1}·u` makes it separable (`y′ = y² + 1/x²`; SymPy's
+//!   `Riccati_special_minus2` is `m = 0`)
 //! - **Linear argument:** `y′ = F(a·x + b·y + c)` — `u = a·x + b·y + c`
 //!   (`y′ = (y − x)²`, `y′ = sin(x + y)`); **linear coefficients:**
 //!   `y′ = F((a₁x + b₁y + c₁)/(a₂x + b₂y + c₂))` — a shift to the lines'
@@ -65,6 +68,23 @@
 //! `y` alone (`y·(y′ − cos x·(1 + y²))`, whose solution `y = 0` is then
 //! not reported), or expanded after such a product, with the coefficient of
 //! the highest derivative divided out (see [`dsolve`]).
+//!
+//! # The unknown: `y(x)` or `y`
+//!
+//! The methods of [`Ex`](crate::api::expr::Ex) take the unknown in the
+//! textbook form, `y(x)` with its derivatives `y(x).diff(x)`, or as a plain
+//! symbol `y` with the formal derivatives `y.formal_diff(x)`; the answer is
+//! the same.  One equation has one form: `y` beside `y(x)` is refused, and so
+//! are the unknown at another argument (`y(x − 1)`, `y(2x)`: a delay
+//! equation), its value at a point (`y(0)`), an unknown of several variables
+//! and an unknown inside an integral, each with the reason.  The functions of
+//! this module that take an `Arena` read the plain form only.
+//!
+//! # The constants
+//!
+//! They are the symbols `C1`, `C2`, …, without those that the problem uses
+//! for something else: `y′ + C1·y = 0` has the solution `C2·e^{−C1·x}`.  Up
+//! to 0.63.0 it was `C1·e^{−C1·x}`.
 //!
 //! # Implicit solutions
 //!
@@ -124,6 +144,7 @@ mod linear_exact_homog;
 mod reducible;
 mod separable;
 mod systems;
+mod unknown;
 mod variation;
 mod verify;
 use bernoulli_euler::*;
@@ -134,6 +155,8 @@ use linear_exact_homog::*;
 use reducible::*;
 use separable::*;
 pub use systems::*;
+use unknown::constant_number;
+pub(crate) use unknown::{Posed, Refused, Unknown};
 use variation::*;
 pub use verify::*;
 
@@ -159,7 +182,8 @@ pub struct OdeResult {
 ///
 /// The ODE is given as `expr = 0` where `expr` may contain:
 /// - `var` (the independent variable, typically `x`)
-/// - `func` (the dependent variable, typically `y`)
+/// - `func` (the dependent variable, typically `y`; a symbol — the methods
+///   of [`Ex`](crate::api::expr::Ex) take `y(x)` too)
 /// - `Derivative(func, var)` (first derivative `y'`)
 /// - `Derivative(Derivative(func, var), var)` (second derivative `y''`)
 ///
@@ -587,6 +611,11 @@ fn dsolve_as_given(
     attempt!(try_solve_for_highest_derivative(
         arena, expr, func, var, func_sym
     ));
+
+    // Type 4c: Riccati whose terms have one weight, `y′ = a·y² + b/x²`.
+    if implicit.is_none() {
+        attempt!(try_power_riccati(arena, expr, func, var, func_sym, var_sym));
+    }
 
     // Type 7 (last): first-order linear with a non-elementary ∫P dx, in
     // formal integrals.

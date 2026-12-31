@@ -404,20 +404,20 @@ There is no SymPy equivalent for this. The closest is SymPy's `physics.units` mo
 
 | SymPy | symplex |
 |-------|---------|
-| `dsolve(Eq(f(x).diff(x), f(x)), f(x))` | (see below) |
+| `f = Function('f')`, `f(x)` | `let f = ctx.function("f")?;`, `f.apply(&[&x])` |
+| `dsolve(Eq(f(x).diff(x), f(x)), f(x))` | `(f.diff(&x) - &f).solve_ode(&f, &x)` with `f` for `f(x)` |
 | `classify_ode(ode)` | `ode_expr.classify_ode(&y, &x)` |
 
-ODE solving in symplex uses a different interface from SymPy. Instead of wrapping the ODE in `Eq()` and using `Function('f')`, you build the ODE as an expression involving `y.formal_diff(&x)`:
+The ODE is an expression that is zero, not an `Eq()`, and the variable is a second argument. The unknown is written `y(x)` as in SymPy, or as a plain symbol `y` with the derivatives `y.formal_diff(&x)`:
 
 ```rust
 # use symplex::prelude::*;
 let ctx = Context::new();
 symplex::syms!(ctx; x);
-let y = ctx.symbol("y");
-let dy = y.formal_diff(&x);
+let y = ctx.apply("y", &[&x]).unwrap();   // y(x)
 
-// y' + 2y = 0
-let ode = &dy + &y * 2;
+// y'(x) + 2 y(x) = 0
+let ode = y.diff(&x) + &y * 2;
 let solution = ode.solve_ode(&y, &x);
 println!("{solution}");   // C1*exp(-2*x)
 ```

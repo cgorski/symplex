@@ -744,3 +744,116 @@ pub(super) fn try_rational_riccati(
         branches: Vec::new(),
     })
 }
+
+/// Solve the Riccati equation `y′ = b·x^{−m−2} + (c/x)·y + a·x^m·y²` with `a`,
+/// `b`, `c`, `m` free of `x` (`y′ = y²/2 − 1/x²`, `y′ = x·y² + k/x³`), the one
+/// whose terms have one weight: `y = x^{−m−1}·u` makes it separable,
+/// `x·u′ = a·u² + s·u + b` with `s = c + m + 1`, and with
+/// `Δ = s² − 4ab`
+///
+/// - `Δ = 0`: `u = −s/(2a) − 1/(a·(ln x + C1))`;
+/// - `Δ < 0`: `u = (−s + d·tan(d/2·ln x + C1))/(2a)`, `d = √(−Δ)`;
+/// - otherwise `u = −((s − d)/2 + d·x^d/(x^d + C1))/a`, `d = √Δ`: also for a
+///   `Δ` with parameters whose sign is not known (the generic solution, no
+///   case split, as in [`try_linear_cc_symbolic`]).
+///
+/// Like the Cauchy–Euler solutions, for `x > 0`.  The constant solution
+/// `u = −(s − d)/(2a)` is the limit `C1 → ∞` and is not in the family.
+/// Up to 0.63.0 it was refused where `Δ` is not the square of a rational
+/// number ([`try_rational_riccati`] finds the rational solutions).  SymPy's
+/// `Riccati_special_minus2` is the case `m = 0`.
+pub(super) fn try_power_riccati(
+    arena: &mut Arena,
+    expr: ExprId,
+    func: ExprId,
+    var: ExprId,
+    func_sym: SymbolId,
+    var_sym: SymbolId,
+) -> Option<OdeResult> {
+    let rhs = first_order_rhs(arena, expr, func, var)?;
+    let coeffs = crate::transforms::solve::symbolic_poly_coeffs(arena, rhs, func)?;
+    let &[q0, q1, q2] = coeffs.as_slice() else {
+        return None;
+    };
+    if coeffs.iter().any(|&c| contains_sym(arena, c, func_sym))
+        || arena.is_zero_structural(q0)
+        || arena.is_zero_structural(q2)
+    {
+        return None;
+    }
+    // `e` in lowest terms, when that is free of the variable.
+    let constant = |arena: &mut Arena, e: ExprId| -> Option<ExprId> {
+        let e = crate::transforms::eval::eval(arena, e);
+        let e = crate::simplify::ratsimp::ratsimp(arena, e);
+        let e = crate::transforms::eval::eval(arena, e);
+        (!contains_sym(arena, e, var_sym)).then_some(e)
+    };
+    let (one, two) = (arena.one, arena.int(2));
+    // m = x·q₂′/q₂, a = q₂·x^{−m}, b = q₀·x^{m+2}, c = q₁·x.
+    let dq2 = crate::transforms::diff::diff(arena, q2, var);
+    let inverse = arena.pow(q2, arena.neg_one);
+    let m = arena.mul(&[var, dq2, inverse]);
+    let m = constant(arena, m)?;
+    let neg_m = arena.neg(m);
+    let power = arena.pow(var, neg_m);
+    let a = arena.mul(&[q2, power]);
+    let a = constant(arena, a)?;
+    let exponent = arena.add(&[m, two]);
+    let power = arena.pow(var, exponent);
+    let b = arena.mul(&[q0, power]);
+    let b = constant(arena, b)?;
+    let c = arena.mul(&[q1, var]);
+    let c = constant(arena, c)?;
+
+    let s = arena.add(&[c, m, one]);
+    let square = arena.mul(&[s, s]);
+    let minus_four = arena.int(-4);
+    let product = arena.mul(&[minus_four, a, b]);
+    let delta = arena.add(&[square, product]);
+    let delta = crate::transforms::expand::expand(arena, delta);
+    let delta = crate::transforms::eval::eval(arena, delta);
+
+    let c1 = arena.symbol("C1");
+    let ln_x = arena.ln(var);
+    let half = arena.rational(1, 2);
+    let minus_inverse_a = {
+        let inverse = arena.pow(a, arena.neg_one);
+        arena.neg(inverse)
+    };
+    let sign = crate::calculus::transform_util::param_sign(arena, delta);
+    // −a·u.
+    let scaled = if arena.is_zero_structural(delta) {
+        let shifted = arena.add(&[ln_x, c1]);
+        let pole = arena.pow(shifted, arena.neg_one);
+        let half_s = arena.mul(&[half, s]);
+        arena.add(&[half_s, pole])
+    } else if sign == Some(-1) {
+        let minus_delta = arena.neg(delta);
+        let d = arena.sqrt(minus_delta);
+        let phase = arena.mul(&[half, d, ln_x]);
+        let phase = arena.add(&[phase, c1]);
+        let tan = arena.tan(phase);
+        let wave = arena.mul(&[d, tan]);
+        let difference = arena.sub(s, wave);
+        arena.mul(&[half, difference])
+    } else {
+        let d = arena.sqrt(delta);
+        let difference = arena.sub(s, d);
+        let root = arena.mul(&[half, difference]);
+        let power = arena.pow(var, d);
+        let denominator = arena.add(&[power, c1]);
+        let inverse = arena.pow(denominator, arena.neg_one);
+        let quotient = arena.mul(&[d, power, inverse]);
+        arena.add(&[root, quotient])
+    };
+    let exponent = arena.add(&[m, one]);
+    let exponent = arena.neg(exponent);
+    let weight = arena.pow(var, exponent);
+    let solution = arena.mul(&[minus_inverse_a, weight, scaled]);
+    let solution = crate::transforms::eval::eval(arena, solution);
+    Some(OdeResult {
+        solution,
+        constants: vec![c1],
+        branches: Vec::new(),
+    })
+}

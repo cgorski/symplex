@@ -253,7 +253,7 @@ fn main() {
 
 ## Ordinary differential equations
 
-Build the ODE as an expression in `y` and `y.formal_diff(&x)` (nested for higher orders) and call `solve_ode(&y, &x)`. `classify_ode` names the class; there are 16: simple/full separable, first-order linear (constant/variable coefficient), exact, integrating factor, Bernoulli, Riccati, Euler–Cauchy, homogeneous-coefficient, second-order constant-coefficient (homogeneous/non-homogeneous), variation of parameters, reduction of order, **nth-order constant-coefficient**, and **Clairaut**.
+Write the unknown as in a textbook, `y(x)`: `ctx.function("y")?.apply(&[&x])` (or `ctx.apply("y", &[&x])?`). Its derivatives are `y.diff(&x)`, `y.diff(&x).diff(&x)`, …; build the ODE as an expression that is zero and call `solve_ode(&y, &x)`. `classify_ode` names the class; there are 16: simple/full separable, first-order linear (constant/variable coefficient), exact, integrating factor, Bernoulli, Riccati, Euler–Cauchy, homogeneous-coefficient, second-order constant-coefficient (homogeneous/non-homogeneous), variation of parameters, reduction of order, **nth-order constant-coefficient**, and **Clairaut**.
 
 `solve_ode_ivp(&y, &x, &[InitialCondition { order: k, x: x0, value }, …])` pins the constants with conditions `y^(k)(x0) = value`. `solve_riccati` takes a known particular solution. `ode::solve_ode_system_ivp(&A, &t, &x0)` solves `x' = A x` with initial state.
 
@@ -263,9 +263,9 @@ use symplex::prelude::*;
 fn main() {
     let ctx = Context::new();
     symplex::syms!(ctx; x, t);
-    let y = ctx.symbol("y");
-    let d1 = y.formal_diff(&x);
-    let d2 = d1.formal_diff(&x);
+    let y = ctx.function("y").unwrap().apply(&[&x]);         // y(x)
+    let d1 = y.diff(&x);                                     // y'(x)
+    let d2 = d1.diff(&x);                                    // y''(x)
     let zero = ctx.int(0);
 
     let ode = &d2 + &y;
@@ -278,7 +278,7 @@ fn main() {
     let sol = ode.solve_ode_ivp(&y, &x, &ics).unwrap();
     println!("{}", sol.simplify());                          // sin(x)
 
-    let third = &d2.formal_diff(&x) - &d1;                   // y''' − y' = 0
+    let third = &d2.diff(&x) - &d1;                          // y''' − y' = 0
     println!("{:?} {}", third.classify_ode(&y, &x), third.solve_ode(&y, &x));
     // NthOrderLinearConstCoeff C1*exp(x) + C2 + C3*exp(-x)
 
@@ -296,6 +296,37 @@ fn main() {
 ```
 
 `solve_ode` returns an unevaluated `DSolve` node when no method applies; `try_solve_ode` makes that an error, and `check_ode_solution` verifies a candidate: `true` is a proof, `false` means "not proved" (refuted at a point, or undecided).
+
+**The short form.** A plain symbol `y` can stand for `y(x)`: `let y = ctx.symbol("y")`, with the formal derivatives `y.formal_diff(&x)` (`y.diff(&x)` is 0, because a symbol does not depend on `x`). All of these functions take both forms and give the same answer; what was declared for `y`, such as positive, holds in both.
+
+**What is refused.** One equation has one form. `try_solve_ode`, `solve_ode_all` and `solve_ode_ivp` return `InvalidArgument` with a reason that says what to write instead for: `y` beside `y(x)`; the unknown at another argument, `y(x - 1)` or `y(2*x)` (a delay equation is not an ordinary one); its value at a point, `y(0)`, inside the equation (give it as an initial condition); an unknown of several variables; the unknown inside an integral or a sum.
+
+**As text** a derivative is `Derivative(y(x), x)`, the form in which it is printed; the parser reads `y(x)` once the context has an application of `y`.
+
+**The constants** are `C1`, `C2`, … without the names that the equation uses for its own parameters: `y' + C1*y = 0` has the solution `C2*exp(-C1*x)`.
+
+```rust
+use symplex::prelude::*;
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    let t = ctx.symbol("t");
+    let k = ctx.symbol_with("k", &[Assumption::Positive])?;
+    let x = ctx.function("x")?;
+
+    let xt = x.apply(&[&t]);
+    let spring = xt.diff(&t).diff(&t) + &k * &xt;            // x''(t) + k x(t) = 0
+    println!("{}", spring.try_solve_ode(&xt, &t)?);          // C1*cos(t*sqrt(k)) + C2*sin(t*sqrt(k))
+
+    let text = ctx.parse("Derivative(Derivative(x(t), t), t) + k*x(t)")?;
+    assert_eq!(text, spring);
+
+    let delayed = xt.diff(&t) + x.apply(&[&t - 1]);          // x'(t) + x(t − 1) = 0
+    println!("{}", delayed.try_solve_ode(&xt, &t).unwrap_err());
+    // … a delay or functional equation, not an ordinary differential equation …
+    Ok(())
+}
+```
 
 ## Recurrences
 

@@ -4400,14 +4400,31 @@ impl Expr<Numeric> {
         ))
     }
 
-    /// Solve an ODE represented as `self = 0`.
+    /// Solve an ODE represented as `self = 0` for the unknown function
+    /// `func` of the variable `var`.
     ///
-    /// `self` should contain formal derivative nodes (created via
-    /// [`formal_diff`](Self::formal_diff)). `func` is the dependent
-    /// variable (e.g., `y`) and `var` is the independent variable (e.g., `x`).
+    /// The unknown is written in one of two forms, with the same answer:
     ///
-    /// Returns the general solution expression. If the ODE cannot be solved,
-    /// returns an unevaluated `DSolve(expr, func, var)` node.
+    /// - as in a textbook, `y(x)`: the application of an undefined function
+    ///   ([`Context::function`](crate::api::context::Context::function),
+    ///   [`Context::apply`](crate::api::context::Context::apply), or the text
+    ///   `y(x)`, which the parser reads once the context has such an
+    ///   application), with its derivatives [`y(x).diff(x)`](Self::diff), as
+    ///   text `Derivative(y(x), x)`;
+    /// - as a plain symbol `y` that stands for `y(x)`, with the formal
+    ///   derivatives [`y.formal_diff(x)`](Self::formal_diff) (`y.diff(x)` is
+    ///   0: a symbol does not depend on `x`).
+    ///
+    /// What was declared for `y` (positive, real) holds in both forms.
+    ///
+    /// Returns the general solution, an expression in `var` and the constants
+    /// `C1`, `C2`, … (a name that the equation uses for a parameter is left
+    /// out: `y′ + C1·y = 0` has `C2·e^{−C1·x}`).  A solution that could not
+    /// be solved for the unknown is an expression that still contains it and
+    /// is zero on the solutions.  If the ODE cannot be solved, or has the
+    /// unknown in a form that is refused, returns an unevaluated
+    /// `DSolve(expr, func, var)` node; [`try_solve_ode`](Self::try_solve_ode)
+    /// says why.
     ///
     /// # Examples
     ///
@@ -4416,46 +4433,89 @@ impl Expr<Numeric> {
     ///
     /// let ctx = Context::new();
     /// let x = ctx.symbol("x");
-    /// let y = ctx.symbol("y");
-    /// let dy = y.formal_diff(&x);  // y'
-    /// let ode = &dy + &(&y * 2);   // y' + 2y = 0
+    /// let y = ctx.function("y")?.apply(&[&x]); // y(x)
+    /// let ode = y.diff(&x) + &y * 2; // y'(x) + 2·y(x) = 0
     /// let sol = ode.solve_ode(&y, &x);
-    /// let s = format!("{sol}");
-    /// assert!(s.contains("exp"), "solution should contain exp: {s}");
+    /// assert_eq!(sol.to_string(), "C1*exp(-2*x)");
+    ///
+    /// // The same equation with a plain symbol for the unknown.
+    /// let y = ctx.symbol("y");
+    /// let ode = y.formal_diff(&x) + &y * 2;
+    /// assert_eq!(ode.solve_ode(&y, &x), sol);
+    /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn solve_ode(&self, func: &Ex, var: &Ex) -> Ex {
+        if let Ok(Some(solution)) = self.first_ode_family(func, var) {
+            return solution;
+        }
         let func_id = self.checked_id(func);
         let var_id = self.checked_id(var);
-        let mut inner = self.inner.write();
-        match crate::calculus::ode::dsolve(&mut inner.arena, self.raw_id(), func_id, var_id) {
-            Some(ode_result) => {
-                let sol_id = ode_result.solution;
-                drop(inner);
-                self.wrap(sol_id)
-            }
-            None => {
-                let id = inner.arena.intern(crate::base::node::ExprNode::DSolve(
-                    self.raw_id(),
-                    func_id,
-                    var_id,
-                ));
-                drop(inner);
-                self.wrap(id)
-            }
-        }
+        let id = self
+            .inner
+            .write()
+            .arena
+            .intern(crate::base::node::ExprNode::DSolve(
+                self.raw_id(),
+                func_id,
+                var_id,
+            ));
+        self.wrap(id)
+    }
+
+    /// The first family of the general solution; `Ok(None)` when no method
+    /// solves the equation.
+    fn first_ode_family(&self, func: &Ex, var: &Ex) -> Result<Option<Ex>, SymplexError> {
+        let posed = self.pose_ode(func, var, &[], "solve_ode")?;
+        let result = crate::calculus::ode::dsolve(
+            &mut self.inner.write().arena,
+            posed.equation,
+            posed.func,
+            posed.var,
+        );
+        Ok(result.map(|r| self.written(&posed, &self.wrap(r.solution))))
     }
 
     /// Like [`solve_ode`](Ex::solve_ode), but returns `Err` if the result
     /// contains unevaluated forms (i.e., the ODE could not be solved).
+    ///
+    /// # Errors
+    ///
+    /// - [`SymplexError::ComputationFailed`] if no method solves the
+    ///   equation.
+    /// - [`SymplexError::InvalidArgument`] if the equation is not an ordinary
+    ///   differential equation for `func`; the reason says what to write:
+    ///   `y` and `y(x)` in one equation, the unknown at another argument
+    ///   (`y(x − 1)`, `y(2x)`) or at a point (`y(0)`), an unknown of several
+    ///   variables or of another variable than `var`, an unknown inside an
+    ///   integral or a sum.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    ///
+    /// let ctx = Context::new();
+    /// let (x, t) = (ctx.function("x")?, ctx.symbol("t"));
+    /// let k = ctx.symbol_with("k", &[Assumption::Positive])?;
+    /// let xt = x.apply(&[&t]);
+    /// // The motion of a spring: x''(t) + k·x(t) = 0
+    /// let ode = xt.diff(&t).diff(&t) + &k * &xt;
+    /// let motion = ode.try_solve_ode(&xt, &t)?;
+    /// assert_eq!(motion.to_string(), "C1*cos(t*sqrt(k)) + C2*sin(t*sqrt(k))");
+    ///
+    /// // A delay equation is not an ordinary one.
+    /// let delayed = xt.diff(&t) + x.apply(&[&t - 1]);
+    /// let refused = delayed.try_solve_ode(&xt, &t).unwrap_err();
+    /// assert!(refused.to_string().contains("a delay or functional equation"));
+    /// # Ok::<(), SymplexError>(())
+    /// ```
     pub fn try_solve_ode(&self, func: &Ex, var: &Ex) -> Result<Ex, SymplexError> {
-        let result = self.solve_ode(func, var);
-        if result.has_unevaluated() {
-            Err(SymplexError::computation_failed(
+        match self.first_ode_family(func, var)? {
+            Some(solution) if !solution.has_unevaluated() => Ok(solution),
+            _ => Err(SymplexError::computation_failed(
                 "solve_ode",
                 "could not solve ODE",
-            ))
-        } else {
-            Ok(result)
+            )),
         }
     }
 
@@ -5349,13 +5409,13 @@ impl Expr<Numeric> {
 
     /// Classify an ODE represented as `self = 0`.
     ///
-    /// `self` should contain formal derivative nodes (created via
-    /// [`formal_diff`](Self::formal_diff)). `func` is the dependent
-    /// variable (e.g., `y`) and `var` is the independent variable (e.g., `x`).
+    /// `func` is the unknown, written `y(x)` or as a plain symbol `y` (see
+    /// [`solve_ode`](Self::solve_ode)), and `var` the variable `x`.
     ///
     /// Returns an [`OdeType`](crate::calculus::ode::OdeType) describing the
     /// recognized ODE class, or [`OdeType::Unknown`](crate::calculus::ode::OdeType::Unknown)
-    /// if the form is not recognized.
+    /// if the form is not recognized or the unknown is in a form that
+    /// [`try_solve_ode`](Self::try_solve_ode) refuses.
     ///
     /// # Examples
     ///
@@ -5365,24 +5425,33 @@ impl Expr<Numeric> {
     ///
     /// let ctx = Context::new();
     /// let x = ctx.symbol("x");
-    /// let y = ctx.symbol("y");
-    /// let dy = y.formal_diff(&x);
-    /// let ode = &dy - &x; // y' = x
+    /// let y = ctx.apply("y", &[&x]).unwrap();
+    /// let ode = y.diff(&x) - &x; // y'(x) = x
     /// assert_eq!(ode.classify_ode(&y, &x), OdeType::SimpleSeparable);
     /// ```
     #[must_use]
     pub fn classify_ode(&self, func: &Ex, var: &Ex) -> crate::calculus::ode::OdeType {
+        use crate::calculus::ode::{OdeType, Unknown, classify_ode};
         let func_id = self.checked_id(func);
         let var_id = self.checked_id(var);
         let mut guard = self.inner.write();
-        crate::calculus::ode::classify_ode(&mut guard.arena, self.raw_id(), func_id, var_id)
+        let arena = &mut guard.arena;
+        let Ok(Some(unknown)) = Unknown::read(arena, func_id, var_id) else {
+            return OdeType::Unknown;
+        };
+        match unknown.equation_with_symbol(arena, self.raw_id()) {
+            Ok(equation) => classify_ode(arena, equation, unknown.symbol, var_id),
+            Err(_) => OdeType::Unknown,
+        }
     }
 
     /// Check whether `solution` satisfies the ODE `self = 0`.
     ///
     /// Substitutes the solution for `func` and its derivative for
     /// `Derivative(func, var)`, then evaluates and checks whether the
-    /// residual is zero.
+    /// residual is zero.  The unknown `func` is written `y(x)` or as a plain
+    /// symbol `y` (see [`solve_ode`](Self::solve_ode)); in the solution
+    /// `y(0)` is a constant.
     ///
     /// `true` is a proof: the residual is zero wherever it is defined, by
     /// expansion, the simplifier, the normal forms of radicals, of `sin`
@@ -5394,7 +5463,9 @@ impl Expr<Numeric> {
     /// three values): the residual is certified nonzero at a point of the
     /// symbols' declared domain — the formula is not a solution on the whole
     /// domain — or no route reduced the residual to zero, which also happens
-    /// to a correct solution written in a form the routes do not reduce.
+    /// to a correct solution written in a form the routes do not reduce.  An
+    /// equation that [`try_solve_ode`](Self::try_solve_ode) refuses for the
+    /// form of its unknown is `false` too.
     /// Up to 0.60.0 the zero test of expressions with symbols was not asked,
     /// and `y = 2*atan(exp(x))` for `y' = 1/cosh(x)` was `false`.
     ///
@@ -5405,9 +5476,8 @@ impl Expr<Numeric> {
     ///
     /// let ctx = Context::new();
     /// let x = ctx.symbol("x");
-    /// let y = ctx.symbol("y");
-    /// let dy = y.formal_diff(&x);
-    /// let ode = &dy - &x; // y' - x = 0
+    /// let y = ctx.apply("y", &[&x]).unwrap();
+    /// let ode = y.diff(&x) - &x; // y'(x) - x = 0
     /// // Solution: y = x²/2
     /// let sol = &x.powi(2) / 2;
     /// assert!(ode.check_ode_solution(&sol, &y, &x));
@@ -5417,17 +5487,24 @@ impl Expr<Numeric> {
         let solution_id = self.checked_id(solution);
         let func_id = self.checked_id(func);
         let var_id = self.checked_id(var);
-        {
-            let mut guard = self.inner.write();
-            crate::calculus::ode::ode_solution_verdict(
-                &mut guard.arena,
-                self.raw_id(),
-                solution_id,
-                func_id,
-                var_id,
-            )
+        let mut guard = self.inner.write();
+        let arena = &mut guard.arena;
+        let (equation, solution, func) =
+            match crate::calculus::ode::Unknown::read(arena, func_id, var_id) {
+                Ok(Some(unknown)) => {
+                    let Ok(equation) = unknown.equation_with_symbol(arena, self.raw_id()) else {
+                        return false;
+                    };
+                    let Some(solution) = unknown.solution_with_symbol(arena, solution_id) else {
+                        return false;
+                    };
+                    (equation, solution, unknown.symbol)
+                }
+                Ok(None) => (self.raw_id(), solution_id, func_id),
+                Err(_) => return false,
+            };
+        crate::calculus::ode::ode_solution_verdict(arena, equation, solution, func, var_id)
             .is_true()
-        }
     }
 
     // ── Set construction from numeric expressions ──────────────────

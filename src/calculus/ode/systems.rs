@@ -10,7 +10,10 @@ use super::*;
 ///
 /// Given `dx/dt = A·x` where `A` is a constant n×n matrix,
 /// returns the general solution `x(t)` as a vector of `n` expressions,
-/// each containing arbitrary constants `C1, C2, ..., Cn`.
+/// each containing arbitrary constants `C1, C2, ..., Cn` (a name that `A`
+/// uses for a parameter is left out).  The unknowns are the components of the
+/// result and have no names, so there is no choice between `y` and `y(t)`
+/// here.
 ///
 /// # Algorithm
 ///
@@ -50,7 +53,7 @@ use super::*;
 /// assert_eq!(sol.len(), 2);
 /// ```
 pub fn solve_ode_system(a_matrix: &Matrix, t_var: &Ex) -> Option<Vec<Ex>> {
-    solve_ode_system_with_form(a_matrix, t_var).map(|(sol, _)| sol)
+    solve_ode_system_with_form(a_matrix, t_var, &[]).map(|(sol, _, _)| sol)
 }
 
 /// Is the general solution of [`solve_ode_system_with_form`] `e^{At}·c`
@@ -63,8 +66,13 @@ enum SystemForm {
     Modes,
 }
 
-/// [`solve_ode_system`] together with the shape of the solution.
-fn solve_ode_system_with_form(a_matrix: &Matrix, t_var: &Ex) -> Option<(Vec<Ex>, SystemForm)> {
+/// [`solve_ode_system`] together with the shape of the solution and its
+/// constants, whose names occur neither in the system nor in `given`.
+fn solve_ode_system_with_form(
+    a_matrix: &Matrix,
+    t_var: &Ex,
+    given: &[Ex],
+) -> Option<(Vec<Ex>, SystemForm, Vec<Ex>)> {
     let n = a_matrix.nrows();
     if !a_matrix.is_square() || n == 0 {
         return None;
@@ -79,21 +87,23 @@ fn solve_ode_system_with_form(a_matrix: &Matrix, t_var: &Ex) -> Option<(Vec<Ex>,
         }
     }
 
+    let problem: Vec<&Ex> = a_matrix.iter().chain([t_var]).chain(given).collect();
+    let constants = free_constants(n, &problem, t_var);
+
     // Special case: diagonal matrix → exact closed-form per component
     if ode_system_is_diagonal(a_matrix, n) {
-        return Some((
-            solve_ode_system_diagonal(a_matrix, t_var, n),
-            SystemForm::ExpTimesConstants,
-        ));
+        let sol = solve_ode_system_diagonal(a_matrix, t_var, &constants);
+        return Some((sol, SystemForm::ExpTimesConstants, constants));
     }
 
     // Try eigenvalue-based exact solution
-    if let Some(sol) = solve_ode_system_eigen(a_matrix, t_var, n) {
-        return Some((sol, SystemForm::Modes));
+    if let Some(sol) = solve_ode_system_eigen(a_matrix, t_var, &constants) {
+        return Some((sol, SystemForm::Modes, constants));
     }
 
     // Otherwise the exact matrix exponential.
-    solve_ode_system_expm(a_matrix, t_var, n).map(|sol| (sol, SystemForm::ExpTimesConstants))
+    let sol = solve_ode_system_expm(a_matrix, t_var, &constants)?;
+    Some((sol, SystemForm::ExpTimesConstants, constants))
 }
 
 /// Solve the initial-value problem `dx/dt = A·x`, `x(0) = x0`.
@@ -146,14 +156,14 @@ pub fn solve_ode_system_ivp(
             format!("expected {n} initial values, got {}", x0.len()),
         ));
     }
-    let (general, form) = solve_ode_system_with_form(a_matrix, t_var).ok_or_else(|| {
-        SymplexError::computation_failed(
-            "solve_ode_system_ivp",
-            "could not solve the homogeneous system",
-        )
-    })?;
+    let (general, form, constants) =
+        solve_ode_system_with_form(a_matrix, t_var, x0).ok_or_else(|| {
+            SymplexError::computation_failed(
+                "solve_ode_system_ivp",
+                "could not solve the homogeneous system",
+            )
+        })?;
     let ctx = t_var.context();
-    let constants: Vec<Ex> = (1..=n).map(|i| ctx.symbol(&format!("C{i}"))).collect();
     if form == SystemForm::ExpTimesConstants {
         let pairs: Vec<(&Ex, &Ex)> = constants.iter().zip(x0).collect();
         return Ok(general
@@ -239,7 +249,7 @@ pub fn solve_ode_system_nonhomogeneous(
     }
 
     // Homogeneous part (exact when possible)
-    let x_h = solve_ode_system(a_matrix, t_var)?;
+    let (x_h, _, _) = solve_ode_system_with_form(a_matrix, t_var, b_vec)?;
 
     // Particular solution via variation of parameters:
     //   x_p = exp(At) · ∫ exp(-At) · b(t) dt
@@ -298,6 +308,23 @@ pub fn classify_ode_system_is_constant(a_matrix: &Matrix, t_var: &Ex) -> bool {
 
 // ── ODE system helpers ─────────────────────────────────────────────────
 
+/// The first `n` names of `C1`, `C2`, … that no free symbol of `problem` has
+/// (a parameter `C1` of the system is not a constant of its solution), in the
+/// context of `t_var`.
+fn free_constants(n: usize, problem: &[&Ex], t_var: &Ex) -> Vec<Ex> {
+    let ctx = t_var.context();
+    let taken: Vec<u64> = problem
+        .iter()
+        .flat_map(|e| e.free_symbols())
+        .filter_map(|s| constant_number(&s.to_string()))
+        .collect();
+    (1u64..)
+        .filter(|k| !taken.contains(k))
+        .take(n)
+        .map(|k| ctx.symbol(&format!("C{k}")))
+        .collect()
+}
+
 /// Check whether a matrix is diagonal (off-diagonal entries are structurally zero).
 fn ode_system_is_diagonal(m: &Matrix, n: usize) -> bool {
     for i in 0..n {
@@ -311,30 +338,29 @@ fn ode_system_is_diagonal(m: &Matrix, n: usize) -> bool {
 }
 
 /// Solve a diagonal system: each row decouples to `x_i' = a_{ii} x_i`.
-fn solve_ode_system_diagonal(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Vec<Ex> {
-    let ctx = t_var.context();
-    (0..n)
-        .map(|i| {
-            let ci = ctx.symbol(&format!("C{}", i + 1));
+fn solve_ode_system_diagonal(a_matrix: &Matrix, t_var: &Ex, constants: &[Ex]) -> Vec<Ex> {
+    constants
+        .iter()
+        .enumerate()
+        .map(|(i, ci)| {
             let aii = a_matrix.get(i, i);
             if aii.is_zero_structural() {
-                ci // x_i' = 0 → x_i = constant
+                ci.clone() // x_i' = 0 → x_i = constant
             } else {
                 let exp_term = (aii * t_var).exp();
-                &ci * &exp_term
+                ci * &exp_term
             }
         })
         .collect()
 }
 
 /// `e^{At}·c` with the exact matrix exponential ([`Matrix::matrix_exp_t`],
-/// from the Jordan form), `c = (C1, …, Cn)`.  `None` when the Jordan form
+/// from the Jordan form), `c` the `constants`.  `None` when the Jordan form
 /// is not available in closed form.
-fn solve_ode_system_expm(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec<Ex>> {
-    let ctx = t_var.context();
+fn solve_ode_system_expm(a_matrix: &Matrix, t_var: &Ex, constants: &[Ex]) -> Option<Vec<Ex>> {
+    let n = constants.len();
     let exp_m = a_matrix.matrix_exp_t(t_var).ok()?;
-    let constants: Vec<Ex> = (1..=n).map(|i| ctx.symbol(&format!("C{i}"))).collect();
-    let c_vec = Matrix::col_vector(constants).ok()?;
+    let c_vec = Matrix::col_vector(constants.to_vec()).ok()?;
     let result = exp_m.matmul(&c_vec).ok()?;
     Some((0..n).map(|i| result.get(i, 0).eval()).collect())
 }
@@ -354,7 +380,8 @@ fn solve_ode_system_expm(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec<
 /// which is empty for every complex or irrational `λ` (its entries are not
 /// recognised as zero), and the real part of an entry was taken by
 /// substituting `I → 0`, which is wrong for `1/(1 − I)` (real part `1/2`).
-fn solve_ode_system_eigen(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec<Ex>> {
+fn solve_ode_system_eigen(a_matrix: &Matrix, t_var: &Ex, constants: &[Ex]) -> Option<Vec<Ex>> {
+    let n = constants.len();
     let ctx = t_var.context();
     let i_unit = ctx.i_unit();
     let eigen = a_matrix.eigenvects().ok()?;
@@ -382,7 +409,7 @@ fn solve_ode_system_eigen(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec
         (clean(&re) && clean(&im)).then_some((re, im))
     };
     let mut solution: Vec<Ex> = (0..n).map(|_| ctx.int(0)).collect();
-    let mut const_idx = 1_usize;
+    let mut unused = constants.iter();
     for (ev, _, vectors) in &eigen {
         let (alpha, beta) = split(ev)?;
         if beta.is_zero_structural() {
@@ -392,15 +419,14 @@ fn solve_ode_system_eigen(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec
                 (&alpha * t_var).exp()
             };
             for v in vectors {
-                let ci = ctx.symbol(&format!("C{const_idx}"));
-                const_idx += 1;
+                let ci = unused.next()?;
                 for (row, sol_row) in solution.iter_mut().enumerate() {
                     let (vr, vi) = split(v.get(row, 0))?;
                     if !vi.is_zero_structural() {
                         return None;
                     }
                     if !vr.is_zero_structural() {
-                        *sol_row = &*sol_row + &(&ci * &(&exp_ev_t * &vr));
+                        *sol_row = &*sol_row + &(ci * &(&exp_ev_t * &vr));
                     }
                 }
             }
@@ -419,18 +445,17 @@ fn solve_ode_system_eigen(a_matrix: &Matrix, t_var: &Ex, n: usize) -> Option<Vec
         let cos_bt = (&beta * t_var).cos();
         let sin_bt = (&beta * t_var).sin();
         for v in vectors {
-            let c_a = ctx.symbol(&format!("C{const_idx}"));
-            let c_b = ctx.symbol(&format!("C{}", const_idx + 1));
-            const_idx += 2;
+            let c_a = unused.next()?;
+            let c_b = unused.next()?;
             for (row, sol_row) in solution.iter_mut().enumerate() {
                 let (u, w) = split(v.get(row, 0))?;
                 let m1 = &exp_alpha_t * &(&(&cos_bt * &u) - &(&sin_bt * &w));
                 let m2 = &exp_alpha_t * &(&(&sin_bt * &u) + &(&cos_bt * &w));
-                *sol_row = &*sol_row + &(&(&c_a * &m1) + &(&c_b * &m2));
+                *sol_row = &*sol_row + &(&(c_a * &m1) + &(c_b * &m2));
             }
         }
     }
-    if const_idx != n + 1 {
+    if unused.next().is_some() {
         return None;
     }
     Some(solution.into_iter().map(|s| s.eval()).collect())
