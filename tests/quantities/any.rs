@@ -178,7 +178,7 @@ fn exact_numbers() {
     let g = Acceleration::parse_in(&ctx, "9.81 m/s^2").unwrap();
     assert_eq!(g.show(METER / SECOND.pow::<2>(), 4).unwrap(), "9.81 m/s²");
     assert_eq!(
-        AnyQuantity::from(g).show(&unit("ft/s^2"), 5).unwrap(),
+        AnyQuantity::from(g).show(unit("ft/s^2"), 5).unwrap(),
         "32.185 ft/s²"
     );
 }
@@ -536,30 +536,30 @@ fn temperatures() {
 
     assert!(t.try_add(&read("10 °C")).is_err());
     let warmer = t.try_add(&(10.0 * KELVINS).into()).unwrap();
-    assert_eq!(warmer.in_unit(&unit("°C")).unwrap(), 30.0);
+    assert_eq!(warmer.in_unit(unit("°C")).unwrap(), 30.0);
     let rise = read("30 °C").try_sub(&t).unwrap();
     assert_eq!(
         (rise.to_string(), rise.kind_name()),
         ("10 K".into(), Some("TemperatureDifference"))
     );
-    assert_eq!(rise.in_unit(&unit("°C")).unwrap(), 10.0);
+    assert_eq!(rise.in_unit(unit("°C")).unwrap(), 10.0);
     assert_eq!(
         k.try_sub(&t).unwrap().kind_name(),
         Some("TemperatureDifference")
     );
     assert!(t.try_sub(&k).is_err());
     assert!(t.try_mul(&read("2 kg")).is_err() && t.try_pow(4).is_err() && t.try_sqrt().is_err());
-    assert_eq!(read("293.15 K").in_unit(&unit("°C")).unwrap(), 20.0);
+    assert_eq!(read("293.15 K").in_unit(unit("°C")).unwrap(), 20.0);
     // Kelvin above zero are not read in degrees, 20 °C would be 293.15.
     let above = Any::from((20.0 * CELSIUS).absolute());
-    assert_eq!(above.in_unit(&unit("K")).unwrap(), 293.15);
+    assert_eq!(above.in_unit(unit("K")).unwrap(), 293.15);
     assert_eq!(above.in_unit(KELVINS).unwrap(), 293.15);
-    assert!(above.in_unit(&unit("°C")).is_err() && above.in_unit(CELSIUS_DEGREES).is_err());
+    assert!(above.in_unit(unit("°C")).is_err() && above.in_unit(CELSIUS_DEGREES).is_err());
     // In a product a degree is a distance.
     assert_eq!(read("5 W/(m²·°C)").si(), &5.0);
     let kelvin = read("6 J").try_div(&read("2 J/K")).unwrap();
-    assert!(kelvin.in_unit(&unit("°C")).is_err());
-    assert_eq!(kelvin.in_unit(&unit("K")).unwrap(), 3.0);
+    assert!(kelvin.in_unit(unit("°C")).is_err());
+    assert_eq!(kelvin.in_unit(unit("K")).unwrap(), 3.0);
 }
 
 /// Hertz and radians per second differ by 2π, also where a text says it.
@@ -623,10 +623,10 @@ fn twins() {
         AnyUnit::from(REVOLUTION / MINUTE).kind_name(),
         Some("AngularVelocity")
     );
-    assert!(read("50 Hz").in_unit(&unit("rpm")).is_err());
-    assert_eq!(read("50 Hz").in_unit(&unit("1/min")).unwrap(), 3000.0);
-    assert!(read("5 rad/s").in_unit(&unit("1/s")).is_err());
-    assert!(read("50 1/s").in_unit(&unit("Hz")).is_err());
+    assert!(read("50 Hz").in_unit(unit("rpm")).is_err());
+    assert_eq!(read("50 Hz").in_unit(unit("1/min")).unwrap(), 3000.0);
+    assert!(read("5 rad/s").in_unit(unit("1/s")).is_err());
+    assert!(read("50 1/s").in_unit(unit("Hz")).is_err());
     assert!(read("50 Hz").try_add(&read("5 1/s")).is_err());
     assert_eq!(unit("rad/s^2").kind_name(), Some("AngularAcceleration"));
     assert_eq!(unit("1/s").kind_name(), None);
@@ -697,30 +697,30 @@ fn arithmetic() {
 
     // 6 L/100 km and miles per gallon are reciprocals.
     let e = read("0.06 L/km")
-        .in_unit(&unit("mi/gal_US"))
+        .in_unit(unit("mi/gal_US"))
         .unwrap_err()
         .to_string();
     assert!(e.contains("one is the reciprocal of the other"), "{e}");
     let ratio = read("1").try_div(&read("0.06 L/km")).unwrap();
-    assert_eq!(ratio.in_unit(&unit("mi/gal_US")).unwrap().round(), 39.0);
+    assert_eq!(ratio.in_unit(unit("mi/gal_US")).unwrap().round(), 39.0);
 
     assert_eq!(read("200 g").try_scaled(&2.0).unwrap(), read("400 g"));
     assert!(read("20 °C").try_scaled(&2.0).is_err());
-    assert_eq!(read("5 km").show(&unit("mi"), 3).unwrap(), "3.11 mi");
-    assert_eq!(read("20 °C").show(&unit("°F"), 5).unwrap(), "68 °F");
-    assert!(read("5 km").show(&unit("mi"), 0).is_err());
+    assert_eq!(read("5 km").show(unit("mi"), 3).unwrap(), "3.11 mi");
+    assert_eq!(read("20 °C").show(unit("°F"), 5).unwrap(), "68 °F");
+    assert!(read("5 km").show(unit("mi"), 0).is_err());
     assert_eq!((5.0 * KILOMETER).show(MILE, 3).unwrap(), "3.11 mi");
     assert_eq!(
         (0.5 * METER / (1.0 * METER)).show(PERCENT, 2).unwrap(),
         "50 %"
     );
     assert_eq!((1.0 * METER).show(LIGHT_YEAR, 4).unwrap(), "1.057e-16 ly");
-    let e = read("5 km").in_unit(&unit("1")).unwrap_err().to_string();
+    let e = read("5 km").in_unit(unit("1")).unwrap_err().to_string();
     assert!(e.contains("not measured in `1`"), "{e}");
 
     // A pressure is read as an absolute one if that is asked for.
     let p: AbsolutePressure<f64> = "2 bar".parse().unwrap();
-    assert_eq!(Any::from(p).in_unit(&unit("bar")).unwrap(), 2.0);
+    assert_eq!(Any::from(p).in_unit(unit("bar")).unwrap(), 2.0);
 }
 
 /// The message names both sides, with their units.

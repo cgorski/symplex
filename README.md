@@ -790,8 +790,8 @@ assert_eq!(format!("{:.1}", distance.in_unit(FOOT)), "164.0");
 // `speed + distance` does not compile
 
 // What arrives while the program runs is checked then.
-let speed: Velocity<f64> = "55 mi/h".parse()?;
-assert_eq!(speed.show(KILOMETER / HOUR, 3)?, "88.5 km/h");
+let speed: Velocity<f64> = "55 mi/h".parse().unwrap();
+assert_eq!(speed.show(KILOMETER / HOUR, 3).unwrap(), "88.5 km/h");
 assert!("55 mi".parse::<Velocity<f64>>().is_err());
 ```
 

@@ -195,7 +195,8 @@ fn a_text_where_a_unit_is_wanted() -> Result<(), SymplexError> {
     assert_eq!(speed.in_unit("km/h")?, 90.0);
     assert_eq!(speed.in_unit(&name)?, 90.0);
     assert_eq!(speed.in_unit(KILOMETER / HOUR)?, 90.0);
-    assert_eq!(speed.in_unit(&AnyUnit::parse(&name)?)?, 90.0);
+    let kmh = AnyUnit::parse(&name)?;
+    assert_eq!((speed.in_unit(&kmh)?, speed.in_unit(kmh)?), (90.0, 90.0));
     let shown = ["km/h", "kn"].iter().map(|unit| speed.show(unit, 3));
     assert_eq!(
         shown.collect::<Result<Vec<_>, _>>()?,

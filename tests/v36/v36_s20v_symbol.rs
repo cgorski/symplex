@@ -460,6 +460,10 @@ const WITHOUT_TWIN: &[(&str, &str)] = &[
     // The number of a `Quantity<K, Ex>` is the result of arithmetic, which is no symbol.
     ("Storage for Ex", "a storage of quantities holds results"),
     ("Arithmetic for Ex", "a storage of quantities holds results"),
+    (
+        "Display for AnyQuantity<Ex>",
+        "a storage of quantities holds results",
+    ),
     // The impls for `Ex` itself, of which these are the twins.
     ("From<Symbol> for Ex", "the conversion out of `Symbol`"),
     ("From<&Symbol> for Ex", "the conversion out of `Symbol`"),
