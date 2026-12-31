@@ -233,6 +233,9 @@ program.
   of two seconds, so an input takes the same path on every machine, and in two
   tiers: a slow input among order statistics, mixtures and transformed laws no
   longer fails the job, a failed check does.  See `fuzz/README.md`.
+- The randomized check of `series` chooses its sample points from the function.
+  It took points up to 1/100 from the point of expansion and called the right
+  series of `tan(tan(tan(x)))` at 3/2, which has a pole 8.4e-6 away, wrong.
 
 ### Known issues
 
@@ -261,7 +264,7 @@ New, or not listed before:
 
 ### Measured
 
-15,859 tests pass, and 72,254 integrals of the Rubi collection as before (0
+15,860 tests pass, and 72,254 integrals of the Rubi collection as before (0
 wrong).  Of 6.2 million printed results of the comparison corpus 132 differ from
 0.61.1, each looked at with an independent computation: 76 by the zero identities
 and the region rule, 56 by the repaired limits and delta integrals.

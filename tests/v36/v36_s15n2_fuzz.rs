@@ -269,3 +269,36 @@ fn series_through_atanh_of_atanh_at_its_singular_point_is_refused() {
         assert!(s.has_unevaluated(), "{f}: {s}");
     }
 }
+
+// ── fuzz_calculus: a right series called wrong ─────────────────────────────
+
+/// fuzz_calculus (run 52866306804, input `crash-1b17109effda`) called
+/// `series(tan(tan(tan(x))), x, 3/2, 5)` wrong.  The series is right, in 0.61.1
+/// too: the function has a pole `8.4·10⁻⁶` from `3/2`, and three of the four
+/// radii of the check, `10⁻² … 10⁻⁵`, were outside the disc of convergence.
+/// Oracle: mpmath 1.3.0 `taylor(f, 3/2, 4)` and the recurrence `t′ = 1 + t²`,
+/// both at 60 and at 120 digits.
+#[test]
+fn the_series_of_a_threefold_tangent_near_its_poles() {
+    let ctx = Context::new();
+    let (x, p) = (ctx.symbol("x"), ctx.rational(3, 2));
+    let s = x.tan().tan().tan().series(&x, &p, 5);
+    let mut rest = s.subs(&x, &(&x + &p));
+    for (k, want) in [
+        "-3.2239104397674917e-1",
+        "1.7272455424888773e5",
+        "-7.7449170237578776e9",
+        "1.7567435115133061e15",
+        "-1.3407541285954496e20",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let c = rest.subs_i64(&x, 0).eval_f64().unwrap();
+        assert!(
+            rel(c, want.parse().unwrap()) < 1e-15,
+            "coefficient {k}: {c}, not {want}"
+        );
+        rest = rest.diff(&x) / (k as i64 + 1);
+    }
+}

@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | [`check_defint`] | `∫ₐᵇ f` (a closed form, or `Divergent`) | quadrature |
 //! | [`check_limit`] | `lim f` (a value, `±∞`, or "the sides differ") | `f` at `p ± 10⁻ᵏ`, `k = 10..40` |
-//! | [`check_series`] | `f − S = O(hⁿ)` | the residual at `h = ±10⁻²..10⁻⁵` must not grow like a lower power |
+//! | [`check_series`] | `f − S = O(hⁿ)` | the order of the residual at a radius `h ≤ 10⁻³⁰` that fits the steepest part of `f` |
 //! | [`check_diff`] | `f′(p)` | central differences at `h = 10⁻¹², 10⁻¹⁴` (25 digits) |
 //! | [`check_solve`] | every solution satisfies the equation; no real root missed | substitution; sign changes on `[−12, 12]` |
 //! | [`check_sum`] | `Σ_{k≥a} t(k)` / `Σ_{k=a}^{n} t(k)` | Richardson on partial sums / the partial sums |
@@ -986,46 +986,152 @@ pub fn check_series(f: &E, p: &Pt, n: u32) -> V {
     if s.has_unevaluated() {
         return V::Skip("unevaluated".into());
     }
-    // residual r(h) = f(p+h) - S(p+h), q(h) = |r|/|h|^n must not blow up.
-    let mut report = String::new();
-    let mut bad_sides = 0;
-    let mut tested = 0;
-    for side in [1i32, -1] {
-        let mut qs = Vec::new();
-        for k in [2u32, 3, 4, 5] {
-            let Ok(pt) = ctx.parse(&format!("{} + ({side})/10^{k}", p.s())) else {
-                continue;
-            };
-            let fv = fe.subs(&x, &pt);
-            if num(&fv, 10).is_err() {
-                break; // f undefined there
-            }
-            let resid = &fv - &s.subs(&x, &pt);
-            match num(&resid, 12) {
-                Ok(v) => qs.push(cabs(v) * 10f64.powi((k * n) as i32)),
-                Err(e) if is_precision_refusal(&e) => qs.push(0.0), // exactly zero residual
-                Err(_) => break,
-            }
-        }
-        if qs.len() < 4 {
-            continue;
-        }
-        tested += 1;
-        // growth by ≥ 5x per decade twice in a row, and not tiny
-        let g1 = qs[2] > 5.0 * qs[1] && qs[1] > 5.0 * qs[0];
-        let g2 = qs[3] > 5.0 * qs[2] && qs[2] > 5.0 * qs[1];
-        if (g1 || g2) && qs[3] > 1e-6 {
-            bad_sides += 1;
-            report += &format!("side {side}: q = {qs:?}; ");
-        }
+    let verdict = series_order(&ctx, f, &fe, &x, p, &s, n);
+    if !matches!(verdict, V::Ok) || std::env::var_os("FUZZ_PERTURB").is_none() {
+        return verdict;
     }
-    if tested == 0 {
-        return V::Skip("series-unevaluable".into());
-    }
-    if bad_sides > 0 {
-        return V::Bad("series:wrong".into(), format!("S = {s}; {report}"));
+    // The check checked: no coefficient may be off by 10⁻⁶ unnoticed.
+    for j in 0..n {
+        let off = &s + &((&x - &pe).powi(i64::from(j)) / 1_000_000);
+        let seen = series_order(&ctx, f, &fe, &x, p, &off, n);
+        if !matches!(seen, V::Bad(..)) {
+            return V::Bad(
+                "series:blind".into(),
+                format!("coefficient {j} of S = {s} changed by 1e-6 gives {seen:?}"),
+            );
+        }
     }
     V::Ok
+}
+
+/// `log₁₀` of the larger part of the value of `e` (`−∞` for 0).  The
+/// residuals below go far under the range of an `f64`.
+fn log10_abs(e: &Ex, digits: u32) -> Option<f64> {
+    log10_of(&e.eval_decimal(digits).ok()?)
+}
+
+/// [`log10_abs`] of `eval_decimal`'s output.
+fn log10_of(s: &str) -> Option<f64> {
+    let mut top = f64::NEG_INFINITY;
+    for part in s.split_whitespace().filter(|t| !matches!(*t, "+" | "-")) {
+        let part = part.trim_start_matches('-');
+        let part = part.strip_suffix("*i").unwrap_or(part);
+        let (mantissa, exponent) = match part {
+            "i" => ("1", "0"),
+            _ => part.split_once('e').unwrap_or((part, "0")),
+        };
+        let mantissa: f64 = mantissa.parse().ok().filter(|m: &f64| m.is_finite())?;
+        top = top.max(mantissa.log10() + exponent.parse::<f64>().ok()?);
+    }
+    Some(top)
+}
+
+/// The point `p + side/10^k`.
+fn beside(ctx: &Context, p: &Pt, side: i32, k: u32) -> Option<Ex> {
+    ctx.parse(&format!("{} + ({side})/10^{k}", p.s())).ok()
+}
+
+/// Is `f(p + h) − S(p + h) = O(hⁿ)`?
+///
+/// The order of the residual `r` is `log₁₀|r(h)/r(h/10¹⁰)| / 10`: at least
+/// `n` for the right `S`, at most `n − 1` when a coefficient below `hⁿ` is
+/// wrong, whatever its size.  That holds inside the disc of convergence only.
+/// Outside, the last term of a right `S` is all of the residual, and its
+/// order is `n − 1` too: `tan(tan(tan(x)))` has a pole `8.4·10⁻⁶` from
+/// `3/2`, and the radii `10⁻² … 10⁻⁵`, used up to 0.61, called its right
+/// series wrong.
+///
+/// So the radius comes from the function: with `10ᵍ` the largest slope of a
+/// part of `f` ([`steepness`]) it is `h = 10^−(30 + n·g)`.  No part changes
+/// by more than `10⁻³⁰` on it, so no function of a part meets a singularity
+/// there, unless the value of the part at `p` is one or is within `10⁻³⁰` of
+/// one, which the small constants of the generator do not make.  The first
+/// term left out, about `(10ᵍ·h)ⁿ`, is far below an error of `10⁻⁶` in the
+/// coefficient before it.
+fn series_order(ctx: &Context, tree: &E, f: &Ex, x: &Ex, p: &Pt, s: &Ex, n: u32) -> V {
+    let undecided = || V::Skip("series-unevaluable".into());
+    let Some(k) = steepness(ctx, tree, x, p).map(|g| 30 + n * g) else {
+        return undecided();
+    };
+    let mut tested = false;
+    for side in [1, -1] {
+        let residual = |k: u32| {
+            let pt = beside(ctx, p, side, k)?;
+            let (fv, sv) = (f.subs(x, &pt), s.subs(x, &pt));
+            let size = log10_abs(&fv, 10)?.max(log10_abs(&sv, 10)?).max(0.0);
+            // The digits that cancel in a right series, and 20 more.
+            let digits = k * n + size as u32 + 20;
+            if digits > 2900 {
+                return None; // 10,000 bits are the most an evaluation uses
+            }
+            let r = &fv - &sv;
+            match r.eval_decimal(digits) {
+                Ok(v) => log10_of(&v),
+                // Both have a value, and they agree to all these digits, or one
+                // of the parts does: `−10⁻⁶ + 10⁻³⁷²·i` shows with fewer digits.
+                Err(e) if is_precision_refusal(&e.to_string()) => {
+                    Some(log10_abs(&r, 10).unwrap_or(f64::NEG_INFINITY))
+                }
+                Err(_) => None,
+            }
+        };
+        let (Some(outer), Some(inner)) = (residual(k), residual(k + 10)) else {
+            continue; // f undefined there
+        };
+        tested = true;
+        // A residual that is 0 to all its digits is far below `hⁿ`.
+        let measured = outer > f64::NEG_INFINITY && inner > f64::NEG_INFINITY;
+        let order = (outer - inner) / 10.0;
+        if measured && order < f64::from(n) - 0.5 {
+            return V::Bad(
+                "series:wrong".into(),
+                format!("S = {s}; side {side}: the residual has the order {order} at 1e-{k}"),
+            );
+        }
+    }
+    if tested { V::Ok } else { undecided() }
+}
+
+/// `log₁₀` of the largest slope of a part of `f` at `p`, rounded up, at
+/// least 0; `None` where a part has no value beside `p`.  The slope comes from
+/// a difference over `2·10⁻³⁰`.  Where that is too wide for a part
+/// (`tan(x^1296)` at `3/2`), a part inside it (`x^1296`, slope `10²³¹`) has
+/// the large slope.
+///
+/// A part without a value at `p` itself, `C·h^−m` or a logarithm, has its
+/// singularity at `p` and reaches a singular value of the function around it
+/// at a distance that `C` decides: `|log₁₀ C|` counts for it.
+fn steepness(ctx: &Context, tree: &E, x: &Ex, p: &Pt) -> Option<u32> {
+    let at = ctx.parse(&p.s()).ok()?;
+    let mut top: f64 = 0.0;
+    let mut parts = vec![tree];
+    while let Some(part) = parts.pop() {
+        if !part.has_x() {
+            continue;
+        }
+        let e = ctx.parse(&part.to_string()).ok()?;
+        let value = |side, k| Some(e.subs(x, &beside(ctx, p, side, k)?));
+        let slope = if num(&e.subs(x, &at), 10).is_ok() {
+            log10_abs(&(&value(1, 30)? - &value(-1, 30)?), 20)? + 30.0
+        } else {
+            let (outer, inner) = (
+                log10_abs(&value(1, 30)?, 20)?,
+                log10_abs(&value(1, 40)?, 20)?,
+            );
+            (outer - 3.0 * (inner - outer)).abs()
+        };
+        top = top.max(slope);
+        match part {
+            E::Un(_, a) | E::PowI(a, _) | E::PowQ(a, ..) | E::Fact(a) | E::Binom(a, _) => {
+                parts.push(a);
+            }
+            E::Add(a, b) | E::Sub(a, b) | E::Mul(a, b) | E::Div(a, b) | E::PowE(a, b) => {
+                parts.extend([&**a, &**b]);
+            }
+            E::X | E::Int(_) | E::Rat(..) | E::Pi | E::Lit(..) => {}
+        }
+    }
+    Some(top.ceil() as u32)
 }
 
 // ───────────────────────── diff ─────────────────────────

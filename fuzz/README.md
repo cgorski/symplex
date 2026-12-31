@@ -51,6 +51,11 @@ quadrature, domain problems, unevaluated results) — a failure is a wrong
 answer.  Typical rates: `fuzz_evalf` ~500 exec/s, `fuzz_calculus` ~100,
 `fuzz_roundtrip` several thousand.
 
+`FUZZ_PERTURB=1` checks the check of `series`: each coefficient of a series that
+passed is changed by `10⁻⁶` in turn, and one that goes unnoticed is reported as
+`series:blind`.  Use it with `-runs=0` or on single inputs after a change of
+`series_order`.
+
 To keep fuzzing past the first finding and collect every failing input,
 run in fork mode: `$B/fuzz_simplify -fork=6 -ignore_crashes=1
 -ignore_timeouts=1 -max_total_time=300 -artifact_prefix=… fuzz/corpus/fuzz_simplify`,
