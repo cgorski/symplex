@@ -977,29 +977,48 @@ impl Polytope {
         }
     }
 
-    /// The half-spaces that are tight at some vertex, i.e. the description
-    /// with redundant half-spaces removed — for a **bounded, full-
-    /// dimensional** polytope.  (For an unbounded or lower-dimensional
-    /// polyhedron a half-space can be irredundant without touching a
-    /// vertex; the result is then a superset of the input polyhedron.)
+    /// The same set without redundant half-spaces: none of the half-spaces
+    /// left contains the intersection of the others.  Exact for every
+    /// non-empty polyhedron, bounded or not, of any dimension; at most one LP
+    /// per half-space.  Of two that say the same the first is kept.
+    ///
+    /// Up to 0.65 the half-spaces that are tight at some vertex were kept: the
+    /// same set, but duplicates and those that only touch it stayed, and a
+    /// polyhedron without a vertex was an error.
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`] if the polytope has no vertices.
+    /// [`SymplexError::InvalidArgument`] if the polytope is empty, or is the
+    /// whole space (a [`Polytope`] has at least one half-space);
+    /// [`SymplexError::ComputationFailed`] if an LP exceeds its pivot cap.
     pub fn irredundant(&self) -> Result<Polytope, SymplexError> {
-        let verts = self.vertices()?;
-        if verts.is_empty() {
-            return Err(invalid(
-                "Polytope::irredundant",
-                "the polytope has no vertices",
-            ));
+        const OP: &str = "Polytope::irredundant";
+        if self.is_empty()? {
+            return Err(invalid(OP, "the polytope is empty"));
         }
-        let kept: Vec<HalfSpace> = self
+        let mut kept: Vec<HalfSpace> = self
             .halfspaces
             .iter()
-            .filter(|h| verts.iter().any(|v| h.value(v).is_zero()))
+            .filter(|h| !h.is_trivial())
             .cloned()
             .collect();
+        for i in (0..kept.len()).rev() {
+            let h = kept.remove(i);
+            // `h` is implied if its minimum over the others is not negative.
+            // They contain the polytope, so `None` is "unbounded below".
+            let implied = match kept.is_empty() {
+                true => false,
+                false => Polytope::new(kept.clone())?
+                    .minimize(&h.coeffs)?
+                    .is_some_and(|(v, _)| v + &h.constant >= Q::zero()),
+            };
+            if !implied {
+                kept.insert(i, h);
+            }
+        }
+        if kept.is_empty() {
+            return Err(invalid(OP, "the polytope is the whole space"));
+        }
         Polytope::new(kept)
     }
 
@@ -1588,7 +1607,8 @@ mod tests {
         let t2 = Polytope::from_rows(&rows).unwrap();
         assert_eq!(t2.vertices().unwrap().len(), 4);
         assert_eq!(t2.volume().unwrap(), q(1, 6));
-        assert_eq!(t2.irredundant().unwrap().num_halfspaces(), 5); // tight at vertices, kept
+        // It touches in an edge and is implied by the others.
+        assert_eq!(t2.irredundant().unwrap(), t);
     }
 
     #[test]

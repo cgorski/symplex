@@ -48,13 +48,13 @@ use crate::base::budget::deadline_passed;
 use crate::base::dense_f64::{self, EigenOpts, EigenTol, OnExhaust, RegSchedule};
 use crate::base::errors::SymplexError;
 use crate::domains::certificates::serial::{
-    document, from_document, not_real, q_from_str, q_to_str, require_real,
+    document, from_document, over_the_reals, q_from_str, q_to_str, require_real,
 };
 use crate::domains::certificates::{Certificate, Outcome};
 use crate::domains::exact_matrix::QMatrix;
 use crate::domains::linprog::{Budget, BudgetHit, LpProblem, LpStatus, Q};
 use crate::num::{Integer, Rational};
-use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, wrap_lean};
+use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, theorem_variables, wrap_lean};
 use crate::output::tree::{Declarations, ExprTree};
 
 const OP: &str = "prove_sos";
@@ -321,9 +321,13 @@ impl SosCertificate {
     }
 
     /// Recompute `Σ dₖ pₖ²` exactly and compare with the goal; also checks
-    /// `dₖ > 0`, `goal = mᵀ Q m` and `Q ⪰ 0`.
+    /// `dₖ > 0`, `goal = mᵀ Q m` and `Q ⪰ 0`, that the coefficients are
+    /// rational numbers, and that no variable is known not to be real.
     pub fn verify(&self) -> bool {
-        if not_real(self.goal.gens()).is_some()
+        let n = self.basis.len();
+        if !over_the_reals(self.squares.iter().map(|(_, p)| p).chain([&self.goal]))
+            || self.basis.iter().any(|m| m.len() != self.goal.num_gens())
+            || self.gram.nrows() != n
             || self.squares.iter().any(|(d, _)| !d.is_positive())
         {
             return false;
@@ -352,7 +356,6 @@ impl SosCertificate {
             return false;
         }
         // mᵀ Q m = goal as well.
-        let n = self.basis.len();
         let Ok(mut gram_sum) = Poly::zero(&ctx, &gens) else {
             return false;
         };
@@ -412,12 +415,9 @@ impl SosCertificate {
         theorem_name: &str,
         opts: &LeanOpts,
     ) -> Result<String, SymplexError> {
-        let vars: Vec<String> = self
-            .goal
-            .gens()
-            .iter()
-            .map(|g| lean_ident(&g.to_string()))
-            .collect();
+        // The one name of the proof, `h`, is not used after the variables are.
+        let (vars, opts) = theorem_variables(self.goal.gens(), opts, |_| false)?;
+        let opts = &opts;
         let goal = self.goal.to_ex().to_lean_with(opts)?;
         let mut terms: Vec<String> = Vec::with_capacity(self.squares.len());
         for (d, p) in &self.squares {
@@ -492,6 +492,11 @@ impl SosCertificate {
         let n = data.basis.len();
         if n == 0 || data.gram.len() != n * n {
             return Err(invalid("Gram matrix size does not match the basis"));
+        }
+        if data.basis.iter().any(|m| m.len() != vars.len()) {
+            return Err(invalid(
+                "a monomial of the basis must have one exponent per variable",
+            ));
         }
         let entries: Vec<Q> = data
             .gram
@@ -790,7 +795,9 @@ struct SosProblem {
 }
 
 impl SosProblem {
-    fn new(goal: &Poly, basis: &[Vec<u32>]) -> Result<Self, SymplexError> {
+    /// `None` if a monomial of the goal is no product of two of `basis`: then
+    /// no combination of squares of polynomials over `basis` is the goal.
+    fn new(goal: &Poly, basis: &[Vec<u32>]) -> Result<Option<Self>, SymplexError> {
         let n = basis.len();
         // Group the entries (i ≤ j) by the monomial e_i + e_j.
         let mut groups: std::collections::BTreeMap<Vec<u32>, Vec<usize>> =
@@ -801,13 +808,8 @@ impl SosProblem {
                 groups.entry(m).or_default().push(tri_index(i, j, n));
             }
         }
-        // Every monomial of the goal must be reachable.
-        for (m, _) in goal.terms_iter() {
-            if !groups.contains_key(m) {
-                return Err(invalid(format!(
-                    "the goal monomial with exponents {m:?} is not a product of two basis monomials"
-                )));
-            }
+        if goal.terms_iter().any(|(m, _)| !groups.contains_key(m)) {
+            return Ok(None);
         }
         let tri = n * (n + 1) / 2;
         let mut constraints = Vec::with_capacity(groups.len());
@@ -824,7 +826,7 @@ impl SosProblem {
                 .ok_or_else(|| invalid("goal must have rational coefficients"))?;
             constraints.push(Constraint { coeffs, target });
         }
-        Ok(SosProblem { n, constraints })
+        Ok(Some(SosProblem { n, constraints }))
     }
 
     /// Restrict to the face `Q = B Q' Bᵀ` (`B` is `n × r`): the constraints
@@ -1861,7 +1863,9 @@ fn refute_by_descent(goal: &Poly, best: Option<(Vec<Q>, Q)>) -> Option<(Vec<Q>, 
 /// it with an exact point, or report `Unknown`.
 ///
 /// `goal` must be a polynomial with rational coefficients in `vars` (all
-/// of its symbols must be listed).  A goal of odd degree, or whose
+/// of its symbols must be listed).  The statement is about all real values of
+/// them, whatever is declared: `x ≥ 0` is refuted at `x = −3` also for an `x`
+/// declared positive.  A goal of odd degree, or whose
 /// leading form is not a sum of squares, cannot be SOS; the search
 /// notices the first case immediately and the others through the SDP.
 ///
@@ -1985,7 +1989,12 @@ pub fn prove_sos(goal: &Ex, vars: &[Ex], opts: &SosOpts) -> Result<SosOutcome, S
     if check_deadline(deadline).is_err() {
         return budget_exhausted("before the SDP was assembled");
     }
-    let problem = SosProblem::new(&goal_poly, &basis)?;
+    let Some(problem) = SosProblem::new(&goal_poly, &basis)? else {
+        // Up to 0.65 an error that called the goal an invalid argument.
+        return Ok(Outcome::Unknown(SosUnknown::new(
+            "the goal has a monomial that no square within its Newton polytope can give, so it is not a sum of squares",
+        )));
+    };
 
     // 3. Solve, reduce, round.
     let mut face: Option<QMatrix> = None; // B with Q = B Q' Bᵀ

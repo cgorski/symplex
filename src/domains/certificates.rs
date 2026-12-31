@@ -120,7 +120,7 @@ use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
 use crate::base::truth::Truth;
 use crate::domains::linprog::{Feasibility, LpProblem, LpStatus, nonneg_combination};
-use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, wrap_lean};
+use crate::output::lean::{LeanOpts, MATHLIB_LINE_WIDTH, lean_ident, theorem_variables, wrap_lean};
 use crate::output::tree::Declarations;
 
 mod outcome;
@@ -143,7 +143,7 @@ pub use sos::{
 /// What the serialisable forms of the certificates share: exact rationals as
 /// `"p/q"` strings, and the JSON document with the declarations of the symbols.
 pub(crate) mod serial {
-    use super::{Context, Ex, Q, SymplexError, Truth};
+    use super::{Context, Ex, Poly, Q, SymplexError, Truth};
     use crate::num::Integer;
     use crate::output::tree::{Declarations, SavedDocument, read_data};
 
@@ -177,6 +177,25 @@ pub(crate) mod serial {
             ctx.declare(&declarations)?;
         }
         build(ctx, &data)
+    }
+
+    /// The largest exponent (of a factor, of a multiplier, of `λ`, of the
+    /// Pólya multiplier) with which a certificate is checked: that of the
+    /// conversion of an expression to a polynomial, which the half-lines
+    /// have always had.  A larger one in a file is refused; it was
+    /// multiplied out one factor at a time.
+    pub(crate) const MAX_EXPONENT: u32 = 10_000;
+
+    /// Is `polys` what a certificate can speak about: polynomials with
+    /// rational coefficients in variables that may be real?  Everything a
+    /// checker concludes from "a square is not negative" needs that: with
+    /// `g = i·x` the identity `−x² = g²` is right and `−x² ≥ 0` is false,
+    /// and a coefficient may hold another symbol, which nobody has asked
+    /// whether it is real.
+    pub(crate) fn over_the_reals<'a>(polys: impl IntoIterator<Item = &'a Poly>) -> bool {
+        polys
+            .into_iter()
+            .all(|p| p.has_rational_coeffs() && not_real(p.gens()).is_none())
     }
 
     /// The certificates are about real variables: `x² ≥ 0` is false for an
@@ -307,9 +326,18 @@ pub struct HandelmanTerm {
 impl HandelmanTerm {
     /// Total degree of the product.
     pub fn degree(&self) -> u32 {
-        self.lower_powers.iter().sum::<u32>() + self.upper_powers.iter().sum::<u32>()
+        self.lower_powers
+            .iter()
+            .chain(&self.upper_powers)
+            .fold(0, |acc, &e| acc.saturating_add(e))
     }
 }
+
+/// The word operations ([`BoxCertificate::product`]) that
+/// [`BoxCertificate::verify`] spends on the products: about 7 s in one
+/// variable, where the numbers get longest (degree 800 with a bound `1/3`).
+/// A certificate of degree 12 in three variables needs under `2²⁰`.
+const MAX_EXPANSION_COST: u64 = 1 << 24;
 
 /// A verified Handelman certificate: `goal = square² · Σ weightₖ · productₖ`
 /// on the box, every `weightₖ > 0`.  The square factor is `1` unless the
@@ -358,38 +386,96 @@ impl BoxCertificate {
     }
 
     /// The product `Πᵢ (xᵢ − lᵢ)^{aᵢ} (uᵢ − xᵢ)^{bᵢ}` of one term as a `Poly`.
-    pub fn product(&self, term: &HandelmanTerm) -> Poly {
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::InvalidArgument`] if `term` does not have one exponent
+    /// per variable for either side, or multiplying it out takes more than
+    /// `2²⁴` word operations.
+    pub fn product(&self, term: &HandelmanTerm) -> Result<Poly, SymplexError> {
+        const OP: &str = "BoxCertificate::product";
+        let n = self.bounds.len();
+        if term.lower_powers.len() != n || term.upper_powers.len() != n {
+            return Err(SymplexError::invalid_argument(
+                OP,
+                "a term's power vectors must have one entry per variable",
+            ));
+        }
+        if self.expansion_cost(term) > MAX_EXPANSION_COST {
+            return Err(SymplexError::invalid_argument(
+                OP,
+                format!("a product of degree {} is too large", term.degree()),
+            ));
+        }
         let ctx = self.goal.context();
         let gens: Vec<&Ex> = self.goal.gens().iter().collect();
-        let mut acc = Poly::one(&ctx, &gens).unwrap_or_else(|_| self.goal.clone());
-        for (i, b) in self.bounds.iter().enumerate() {
-            let lower = &b.var - &b.lo;
-            let upper = &b.hi - &b.var;
-            for _ in 0..term.lower_powers.get(i).copied().unwrap_or(0) {
-                if let Some(p) = Poly::new(&lower, &gens)
-                    && let Ok(m) = acc.mul(&p)
-                {
-                    acc = m;
-                }
-            }
-            for _ in 0..term.upper_powers.get(i).copied().unwrap_or(0) {
-                if let Some(p) = Poly::new(&upper, &gens)
-                    && let Ok(m) = acc.mul(&p)
-                {
-                    acc = m;
+        let mut acc = Poly::one(&ctx, &gens)?;
+        for ((b, &lower), &upper) in self
+            .bounds
+            .iter()
+            .zip(&term.lower_powers)
+            .zip(&term.upper_powers)
+        {
+            for (factor, power) in [(&b.var - &b.lo, lower), (&b.hi - &b.var, upper)] {
+                if power > 0 {
+                    let factor = Poly::try_new(&factor, &gens)?;
+                    for _ in 0..power {
+                        acc = acc.mul(&factor)?;
+                    }
                 }
             }
         }
-        acc
+        Ok(acc)
+    }
+
+    /// Word operations of [`product`](Self::product): one factor at a time,
+    /// over at most `Πᵢ (aᵢ + bᵢ + 1)` monomials, whose coefficients get as
+    /// many bits longer with each factor as the bounds have.
+    fn expansion_cost(&self, term: &HandelmanTerm) -> u64 {
+        let degree = u64::from(term.degree());
+        let bits = self
+            .bounds
+            .iter()
+            .flat_map(|b| [&b.lo, &b.hi])
+            .filter_map(Ex::as_rational)
+            .map(|q| q.numer().bits().max(q.denom().bits()))
+            .max()
+            .unwrap_or(0);
+        term.lower_powers
+            .iter()
+            .zip(&term.upper_powers)
+            .map(|(&a, &b)| u64::from(a) + u64::from(b) + 1)
+            .fold(degree, u64::saturating_mul)
+            .saturating_mul(1 + degree.saturating_mul(bits) / 64)
     }
 
     /// Recompute `Σ weightₖ · productₖ` with exact polynomial arithmetic and
-    /// compare it structurally with the goal.  `prove_nonnegative_on_box`
-    /// only returns certificates for which this holds; call it again when
-    /// the certificate has crossed a trust boundary (serialisation, another
-    /// process).
+    /// compare it structurally with the goal; also checks that every weight
+    /// is positive, and that this proves something: the coefficients and the
+    /// bounds are rational numbers, `lo < hi` (on an empty box everything
+    /// holds), and no variable is known not to be real.
+    /// `prove_nonnegative_on_box` only returns certificates for which this
+    /// holds; call it again when the certificate has crossed a trust boundary
+    /// (serialisation, another process).
+    ///
+    /// `false` also for products that take more than `2²⁴` word operations
+    /// together (degree 800 in one variable).
     pub fn verify(&self) -> bool {
-        if serial::not_real(self.goal.gens()).is_some() {
+        let is_interval = |b: &BoxBound| match (b.lo.as_rational(), b.hi.as_rational()) {
+            (Some(lo), Some(hi)) => lo < hi,
+            _ => false,
+        };
+        if !serial::over_the_reals([&self.goal].into_iter().chain(&self.square))
+            || !self.bounds.iter().map(|b| &b.var).eq(self.goal.gens())
+            || !self.bounds.iter().all(is_interval)
+            || self.terms.iter().any(|t| t.weight <= Q::zero())
+            || self
+                .terms
+                .iter()
+                .map(|t| self.expansion_cost(t))
+                .fold(0, u64::saturating_add)
+                > MAX_EXPANSION_COST
+        {
             return false;
         }
         let ctx = self.goal.context();
@@ -398,23 +484,18 @@ impl BoxCertificate {
             return false;
         };
         for t in &self.terms {
-            if t.weight <= Q::zero() {
-                return false;
-            }
             let w = ctx.from_rational(t.weight.clone());
-            let Ok(scaled) = self.product(t).scale(&w) else {
-                return false;
-            };
-            let Ok(sum) = acc.add(&scaled) else {
+            let Ok(sum) = self
+                .product(t)
+                .and_then(|p| p.scale(&w))
+                .and_then(|p| acc.add(&p))
+            else {
                 return false;
             };
             acc = sum;
         }
         if let Some(g) = &self.square {
-            let Ok(g2) = g.mul(g) else {
-                return false;
-            };
-            let Ok(prod) = acc.mul(&g2) else {
+            let Ok(prod) = g.mul(g).and_then(|g2| acc.mul(&g2)) else {
                 return false;
             };
             acc = prod;
@@ -477,12 +558,20 @@ impl BoxCertificate {
         theorem_name: &str,
         opts: &LeanOpts,
     ) -> Result<String, SymplexError> {
+        let bound_names = |v: &str| {
+            ["_h", "h"].map(|h| {
+                [
+                    bound_name(h, v, &Ray::AtLeast),
+                    bound_name(h, v, &Ray::AtMost),
+                ]
+            })
+        };
+        let names: Vec<String> = self.bounds.iter().map(|b| b.var.to_string()).collect();
+        let hyp_names: Vec<String> = names.iter().flat_map(|v| bound_names(v).concat()).collect();
+        let (vars, opts) =
+            theorem_variables(self.goal.gens(), opts, |v| hyp_names.iter().any(|h| h == v))?;
+        let opts = &opts;
         let real = &opts.real_type;
-        let vars: Vec<String> = self
-            .bounds
-            .iter()
-            .map(|b| lean_ident(&b.var.to_string()))
-            .collect();
         // Which bounds the certificate actually uses (others are named with a
         // leading underscore so Mathlib's unused-variable linter stays quiet).
         let n = self.bounds.len();
@@ -501,9 +590,9 @@ impl BoxCertificate {
         for (i, (b, v)) in self.bounds.iter().zip(&vars).enumerate() {
             let lo = b.lo.to_lean_with(opts)?;
             let hi = b.hi.to_lean_with(opts)?;
-            let base = v.trim_matches(['«', '»']);
-            let lo_name = format!("{}h_{base}_lo", if uses_lo[i] { "" } else { "_" });
-            let hi_name = format!("{}h_{base}_hi", if uses_hi[i] { "" } else { "_" });
+            let h = |used: bool| if used { "h" } else { "_h" };
+            let lo_name = bound_name(h(uses_lo[i]), &names[i], &Ray::AtLeast);
+            let hi_name = bound_name(h(uses_hi[i]), &names[i], &Ray::AtMost);
             hyps.push(format!("({lo_name} : {lo} ≤ {v})"));
             hyps.push(format!("({hi_name} : {v} ≤ {hi})"));
             lo_names.push(lo_name);
@@ -575,6 +664,16 @@ impl BoxCertificate {
     }
 }
 
+/// The Lean name of the hypothesis that bounds the variable `var` from below
+/// (`h_x_lo`) or from above (`h_x_hi`), with `h` or `_h` in front.
+fn bound_name(h: &str, var: &str, side: &Ray) -> String {
+    let side = match side {
+        Ray::AtLeast => "lo",
+        Ray::AtMost => "hi",
+    };
+    lean_ident(&format!("{h}_{var}_{side}"))
+}
+
 impl BoxCertificate {
     /// The certificate as plain data for serialisation with serde.
     ///
@@ -633,8 +732,8 @@ impl BoxCertificate {
             .iter()
             .map(|b| BoxBound {
                 var: ctx.from_tree(&b.var),
-                lo: ctx.from_tree(&b.lo),
-                hi: ctx.from_tree(&b.hi),
+                lo: ctx.from_tree(&b.lo).eval(),
+                hi: ctx.from_tree(&b.hi).eval(),
             })
             .collect();
         if bounds.is_empty() {
@@ -887,7 +986,8 @@ fn sparse_nonneg_combination(
 /// most `degree`, or refute it with an exact counterexample.
 ///
 /// `goal` must be a polynomial with rational coefficients in exactly the
-/// box variables.  The search cost grows with `C(2n + degree, degree)`
+/// box variables; the statement is about every real point of the box,
+/// whatever is declared about the symbols.  The search cost grows with `C(2n + degree, degree)`
 /// products; `degree ≤ 4` with a handful of variables is instantaneous,
 /// `degree = 6` in three variables is a few hundred columns.
 ///
@@ -1438,9 +1538,17 @@ impl HalfLineCertificate {
     }
 
     /// Recompute `(1 + k)^N · goal` and `square² · Σ cᵢ kⁱ` exactly and
-    /// compare them; also checks every `cᵢ ≥ 0`.
+    /// compare them; also checks every `cᵢ ≥ 0`, that the endpoint and the
+    /// coefficients of the goal and of the square are rational numbers, and
+    /// that the variable is not known not to be real.
+    ///
+    /// `false` also for a power above 10,000.
     pub fn verify(&self) -> bool {
-        if serial::not_real(self.goal.gens()).is_some()
+        if !serial::over_the_reals([&self.goal].into_iter().chain(&self.square))
+            || self.goal.gens() != std::slice::from_ref(&self.var)
+            || self.endpoint.as_rational().is_none()
+            || self.polya_power > serial::MAX_EXPONENT
+            || self.coefficients.len() > serial::MAX_EXPONENT as usize + 1
             || self.coefficients.iter().any(|c| *c < Q::zero())
         {
             return false;
@@ -1536,6 +1644,14 @@ impl HalfLineCertificate {
         Ok(hints)
     }
 
+    /// The variable in the binder of the theorem, and the options to render
+    /// with: another name than that of the variable if the proof uses that.
+    fn theorem_variable(&self, opts: &LeanOpts) -> Result<(String, LeanOpts), SymplexError> {
+        let var = std::slice::from_ref(&self.var);
+        let (vars, opts) = theorem_variables(var, opts, |v| matches!(v, "hk" | "hpos" | "hprod"))?;
+        Ok((vars.concat(), opts))
+    }
+
     /// A Lean 4 / Mathlib theorem `0 ≤ goal` for `a ≤ x` (or `x ≤ a`).
     ///
     /// Shape for `N = 0`:
@@ -1558,22 +1674,15 @@ impl HalfLineCertificate {
         theorem_name: &str,
         opts: &LeanOpts,
     ) -> Result<String, SymplexError> {
+        let (vars, opts) = self.theorem_variable(opts)?;
+        let (v, opts) = (&vars, &opts);
         let real = &opts.real_type;
-        let v = lean_ident(&self.var.to_string());
-        let base = v.trim_matches(['«', '»']);
+        let hyp_name = bound_name("h", &self.var.to_string(), &self.ray);
         let a = self.endpoint.to_lean_with(opts)?;
         let goal = self.goal.to_ex().to_lean_with(opts)?;
-        let (hyp_name, hyp, k) = match self.ray {
-            Ray::AtLeast => (
-                format!("h_{base}_lo"),
-                format!("{a} ≤ {v}"),
-                format!("{v} - {a}"),
-            ),
-            Ray::AtMost => (
-                format!("h_{base}_hi"),
-                format!("{v} ≤ {a}"),
-                format!("{a} - {v}"),
-            ),
+        let (hyp, k) = match self.ray {
+            Ray::AtLeast => (format!("{a} ≤ {v}"), format!("{v} - {a}")),
+            Ray::AtMost => (format!("{v} ≤ {a}"), format!("{a} - {v}")),
         };
         let square_hint = self.square.is_some();
         // One hint per power of k that carries a positive coefficient.
@@ -1620,23 +1729,37 @@ impl fmt::Display for HalfLineCertificate {
 /// `point` has the single entry `(var, value)`.
 pub type HalfLineOutcome = Outcome<HalfLineCertificate, HalfLineUnknown>;
 
-/// Why [`prove_nonnegative_on_halfline`] could not decide: the goal is
-/// non-negative on the half-line (decided exactly by Sturm's theorem) but
-/// no certificate was found within the Pólya budget — this happens when
-/// the goal has an interior zero that is not an even-multiplicity factor
-/// over ℚ (an irreducible sum of squares with an irrational double root).
+/// Why [`prove_nonnegative_on_halfline`] gave neither a certificate nor a
+/// counterexample.  As a rule the goal is non-negative on the half-line
+/// (decided exactly by Sturm's theorem) but no certificate was found within
+/// the Pólya budget — this happens when the goal has an interior zero that is
+/// not an even-multiplicity factor over ℚ (an irreducible sum of squares with
+/// an irrational double root); [`nonnegative`](Self::nonnegative) says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HalfLineUnknown {
     /// The largest Pólya exponent tried.
     pub max_polya_power: u32,
+    /// Is the goal non-negative on the half-line by Sturm's theorem?
+    /// `None` for a goal of a degree above 10,000, for which that is not
+    /// computed; `Some(false)` if it is negative between two roots that are
+    /// too close for a rational point between them to be found.
+    pub nonnegative: Option<bool>,
 }
 
 impl fmt::Display for HalfLineUnknown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.nonnegative {
+            Some(true) => write!(f, "non-negative by Sturm's theorem, but ")?,
+            Some(false) => write!(
+                f,
+                "negative somewhere by Sturm's theorem, but no point found; "
+            )?,
+            None => {}
+        }
         write!(
             f,
-            "non-negative by Sturm's theorem, but no certificate up to Pólya power {}",
+            "no certificate up to Pólya power {}",
             self.max_polya_power
         )
     }
@@ -1666,8 +1789,8 @@ fn shifted_coefficients(p: &Poly, var: &Ex, a: &Ex, ray: &Ray) -> Option<Vec<Q>>
 }
 
 /// Multiply the coefficient list by `(1 + k)`.
-fn times_one_plus_k(c: &[Q]) -> Vec<Q> {
-    let mut out = vec![Q::zero(); c.len() + 1];
+fn times_one_plus_k(c: &[Integer]) -> Vec<Integer> {
+    let mut out = vec![Integer::zero(); c.len() + 1];
     for (i, ci) in c.iter().enumerate() {
         out[i] += ci;
         out[i + 1] += ci;
@@ -1675,8 +1798,12 @@ fn times_one_plus_k(c: &[Q]) -> Vec<Q> {
     out
 }
 
-/// Find a point of the half-line where `p < 0`, using the isolating
-/// intervals of the real roots and the Cauchy bound.
+/// Find a point of the half-line where `p < 0`.
+///
+/// Between two neighbouring roots `p` has one sign, so a point of every gap
+/// decides.  The isolating intervals are disjoint, hold one root each, and
+/// end at no root of their own: their ends, the middles between neighbours
+/// and a point beyond all roots are such points.
 fn halfline_counterexample(p: &Poly, var: &Ex, a: &Q, ray: &Ray) -> Option<(Q, Q)> {
     let ctx = p.context();
     let e = p.to_ex();
@@ -1707,12 +1834,40 @@ fn halfline_counterexample(p: &Poly, var: &Ex, a: &Q, ray: &Ray) -> Option<(Q, Q
         Ray::AtMost => a - Q::from(1000),
     };
     candidates.push(far);
+    // Up to 0.65 the list ended here, and a goal that is negative only
+    // between two roots less than 1 apart was called non-negative.
+    let half = |x: Q, y: &Q| (x + y) / Q::from(2);
+    let mut cells: Vec<(Q, Q)> = iv
+        .iter()
+        .filter_map(|i| Some((i.lower.as_rational()?, i.upper.as_rational()?)))
+        .collect();
+    cells.push((a.clone(), a.clone()));
+    cells.sort();
+    candidates.extend(cells.windows(2).map(|w| half(w[0].1.clone(), &w[1].0)));
+    candidates.extend(cells.iter().flat_map(|(l, h)| [l.clone(), h.clone()]));
+    let negative_at = |x: &Q| eval(x).filter(|v| inside(x) && *v < Q::zero());
     for x in candidates {
-        if inside(&x)
-            && let Some(v) = eval(&x)
-            && v < Q::zero()
-        {
+        if let Some(v) = negative_at(&x) {
             return Some((x, v));
+        }
+    }
+    // Two roots within the width of an interval (1/1024), the first of them
+    // rational and the lower end of the second's interval: halve towards it.
+    // Integer polynomials of degree n with coefficients of b bits have roots
+    // at least 2^(−n·(b + log₂ n)) apart (Mahler); 4096 steps are enough for
+    // degree 20 with numbers of 60 digits.
+    let is_root = |x: &Q| eval(x).is_some_and(|v| v.is_zero());
+    for w in cells.windows(2) {
+        let root = &w[0].1;
+        if *root != w[1].0 || !is_root(root) {
+            continue;
+        }
+        let mut x = half(w[1].1.clone(), root);
+        for _ in 0..4096 {
+            if let Some(v) = negative_at(&x) {
+                return Some((x, v));
+            }
+            x = half(x, root);
         }
     }
     None
@@ -1723,11 +1878,16 @@ fn halfline_counterexample(p: &Poly, var: &Ex, a: &Q, ray: &Ray) -> Option<(Q, Q
 ///
 /// The search: shift to `k ≥ 0`; if every coefficient of the shifted
 /// polynomial is non-negative that is the certificate (`N = 0`); otherwise
-/// multiply by `(1 + k)` up to `max_polya_power` times; if that fails, split
+/// multiply by `(1 + k)` up to `max_polya_power` times (at most 10,000, which
+/// take about 8 s); if that fails, split
 /// off even-multiplicity factors (`goal = g²·h`) and retry on `h`.  A goal
 /// that is negative somewhere on the half-line is refuted with an exact
 /// point; a goal that is non-negative (by Sturm's theorem) but has no
 /// certificate of this form is reported as [`HalfLineOutcome::Unknown`].
+///
+/// The statement is about every real `var` of the half-line, whatever is
+/// declared about the symbol: `x ≥ 0` is refuted on `x ≥ −1`, also for an `x`
+/// declared positive.
 ///
 /// # Errors
 ///
@@ -1765,6 +1925,8 @@ pub fn prove_nonnegative_on_halfline(
     let bad =
         |reason: &str| SymplexError::invalid_argument("prove_nonnegative_on_halfline", reason);
     serial::require_real(std::slice::from_ref(var), "prove_nonnegative_on_halfline")?;
+    // No certificate with a larger power verifies.
+    let max_polya_power = max_polya_power.min(serial::MAX_EXPONENT);
     let a_ex = a.eval();
     let a_q = a_ex
         .as_rational()
@@ -1782,27 +1944,44 @@ pub fn prove_nonnegative_on_halfline(
         Ray::AtLeast => (a_ex.clone(), ctx.infinity()),
         Ray::AtMost => (ctx.neg_infinity(), a_ex.clone()),
     };
-    if Truth::from(goal_poly.is_nonnegative_on(&lo, &hi)).is_false()
-        && let Some((point, value)) = halfline_counterexample(&goal_poly, var, &a_q, &ray)
-    {
-        return Ok(Outcome::Refuted {
-            point: vec![(var.clone(), point)],
-            value,
-            param_value: None,
+    let nonnegative = goal_poly.is_nonnegative_on(&lo, &hi);
+    if Truth::from(nonnegative).is_false() {
+        return Ok(match halfline_counterexample(&goal_poly, var, &a_q, &ray) {
+            Some((point, value)) => Outcome::Refuted {
+                point: vec![(var.clone(), point)],
+                value,
+                param_value: None,
+            },
+            None => Outcome::Unknown(HalfLineUnknown {
+                max_polya_power,
+                nonnegative,
+            }),
         });
     }
 
     let try_certify = |p: &Poly, square: Option<&Poly>| -> Option<HalfLineCertificate> {
-        let mut coeffs = shifted_coefficients(p, var, &a_ex, &ray)?;
+        // Over the integers: a sum of two fractions costs a gcd, and 2,000
+        // steps took 37 s.
+        let rational = shifted_coefficients(p, var, &a_ex, &ray)?;
+        let scale = rational
+            .iter()
+            .fold(Integer::one(), |l, c| l.lcm(c.denom()));
+        let mut coeffs: Vec<Integer> = rational
+            .iter()
+            .map(|c| c.numer() * (&scale / c.denom()))
+            .collect();
         for n in 0..=max_polya_power {
-            if coeffs.iter().all(|c| *c >= Q::zero()) {
+            if coeffs.iter().all(|c| !c.is_negative()) {
                 let cert = HalfLineCertificate {
                     goal: goal_poly.clone(),
                     var: var.clone(),
                     endpoint: a_ex.clone(),
                     ray: ray.clone(),
                     polya_power: n,
-                    coefficients: coeffs,
+                    coefficients: coeffs
+                        .into_iter()
+                        .map(|c| Q::from_parts(c, scale.clone()))
+                        .collect(),
                     square: square.cloned(),
                 };
                 return cert.verify().then_some(cert);
@@ -1820,14 +1999,21 @@ pub fn prove_nonnegative_on_halfline(
     {
         return Ok(HalfLineOutcome::Proved(c));
     }
-    if let Some((point, value)) = halfline_counterexample(&goal_poly, var, &a_q, &ray) {
+    // Undecided by Sturm's theorem (degree above 10,000): the sample points
+    // may still show that the goal is false.
+    if nonnegative.is_none()
+        && let Some((point, value)) = halfline_counterexample(&goal_poly, var, &a_q, &ray)
+    {
         return Ok(Outcome::Refuted {
             point: vec![(var.clone(), point)],
             value,
             param_value: None,
         });
     }
-    Ok(Outcome::Unknown(HalfLineUnknown { max_polya_power }))
+    Ok(Outcome::Unknown(HalfLineUnknown {
+        max_polya_power,
+        nonnegative,
+    }))
 }
 
 /// A verified proof that a univariate polynomial is non-negative on all of
@@ -1954,8 +2140,11 @@ impl RealLineCertificate {
                 .map(|(_, b)| b.to_string())
                 .unwrap_or_default()
         };
-        let v = lean_ident(&self.upper.var.to_string());
-        let base = v.trim_matches(['«', '»']).to_string();
+        let (v, opts) = self.upper.theorem_variable(opts)?;
+        let opts = &opts;
+        let var = self.upper.var.to_string();
+        let [lo_name, hi_name] =
+            [Ray::AtLeast, Ray::AtMost].map(|side| bound_name("h", &var, &side));
         let a = self.upper.endpoint.to_lean_with(opts)?;
         let goal = self.upper.goal.to_ex().to_lean_with(opts)?;
         let indent = |b: String| -> String {
@@ -1965,7 +2154,7 @@ impl RealLineCertificate {
                 .join("\n")
         };
         let text = format!(
-            "theorem {} ({v} : {}) : 0 ≤ {goal} := by\n  rcases le_total {a} {v} with h_{base}_lo | h_{base}_hi\n  · -- {a} ≤ {v}\n{}\n  · -- {v} ≤ {a}\n{}\n",
+            "theorem {} ({v} : {}) : 0 ≤ {goal} := by\n  rcases le_total {a} {v} with {lo_name} | {hi_name}\n  · -- {a} ≤ {v}\n{}\n  · -- {v} ≤ {a}\n{}\n",
             lean_ident(theorem_name),
             opts.real_type,
             indent(body(&up)),

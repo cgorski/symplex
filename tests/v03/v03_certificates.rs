@@ -51,6 +51,7 @@ fn check_identity_numerically(cert: &BoxCertificate) {
         for t in cert.terms() {
             let v = cert
                 .product(t)
+                .unwrap()
                 .to_ex()
                 .subs_map(&refs)
                 .eval()

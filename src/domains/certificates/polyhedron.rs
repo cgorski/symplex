@@ -44,13 +44,13 @@ use crate::base::budget::Budget;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Bounds;
 use crate::domains::certificates::serial::{
-    document, from_document, not_real, q_from_str, q_to_str, require_real,
+    MAX_EXPONENT, document, from_document, over_the_reals, q_from_str, q_to_str, require_real,
 };
 use crate::domains::certificates::{Certificate, Outcome};
 use crate::domains::linprog::{BudgetHit, LpMeter, LpProblem, LpStatus, Q, Stop};
 use crate::num::Rational;
 use crate::output::lean::{
-    Block, LeanOpts, MATHLIB_LINE_WIDTH, Proof, Tactic, lean_ident, wrap_lean,
+    Block, LeanOpts, MATHLIB_LINE_WIDTH, Proof, Tactic, lean_ident, theorem_variables, wrap_lean,
 };
 use crate::output::tree::{Declarations, ExprTree};
 use crate::poly::multipoly::{GrevLex, MultiPoly};
@@ -259,7 +259,7 @@ pub struct PolyhedronTerm {
 impl PolyhedronTerm {
     /// Total degree of the parameter multiplier, `a + b`.
     pub fn multiplier_degree(&self) -> u32 {
-        self.var_power + self.shift_power
+        self.var_power.saturating_add(self.shift_power)
     }
 }
 
@@ -815,8 +815,26 @@ impl PolyhedronCertificate {
     /// Recompute `Σ weight·product − λ·goal` with exact polynomial
     /// arithmetic and check that it is identically zero, that every weight
     /// is positive and every `λ` coefficient non-negative with `λ(0) = 1`.
+    ///
+    /// Also checked is that every factor is non-negative where the theorem
+    /// speaks: a term has at most two hypotheses, powers of `j` occur only for
+    /// `j₀ ≥ 0` and none of `j` or `λ` without a parameter, the coefficients
+    /// are rational numbers, and no variable is known not to be real.
+    ///
+    /// `false` also for exponents above 10,000.
     pub fn verify(&self) -> bool {
-        if not_real(self.goal.gens()).is_some()
+        // `j ≥ −1` says nothing about the sign of `j`.
+        let var_nonneg = self.param.as_ref().is_some_and(|p| p.var_nonneg);
+        if !over_the_reals(self.hyps.iter().chain([&self.goal]))
+            || self.terms.iter().any(|t| {
+                (t.var_power > 0 && !var_nonneg)
+                    || (t.shift_power > 0 && self.param.is_none())
+                    || t.multiplier_degree() > MAX_EXPONENT
+                    || t.hyps.len() > 2
+                    || t.hyps.iter().any(|&k| k >= self.hyps.len())
+            })
+            || (self.lambda.len() > 1 && self.param.is_none())
+            || self.lambda.len() > MAX_EXPONENT as usize + 1
             || self.lambda.first().is_none_or(|c| !c.is_one())
             || self.lambda.iter().any(Rational::is_negative)
             || self.terms.iter().any(|t| !t.weight.is_positive())
@@ -1076,13 +1094,9 @@ impl PolyhedronCertificate {
         theorem_name: &str,
         opts: &LeanOpts,
     ) -> Result<String, SymplexError> {
+        let (vars, opts) = theorem_variables(self.goal.gens(), opts, is_proof_name)?;
+        let opts = &opts;
         let real = &opts.real_type;
-        let vars: Vec<String> = self
-            .goal
-            .gens()
-            .iter()
-            .map(|g| lean_ident(&g.to_string()))
-            .collect();
         // Hypotheses the certificate does not use get a leading underscore
         // so Mathlib's unused-variable linter stays quiet.
         let used = self.used_hyps();
@@ -1150,6 +1164,22 @@ impl PolyhedronCertificate {
         text.push_str(&steps.to_block("  "));
         Ok(wrap_lean(&text, MATHLIB_LINE_WIDTH))
     }
+}
+
+/// Is `name` one that [`PolyhedronCertificate::to_lean`] gives to a
+/// hypothesis or a product: `h0`, `_h0`, `hj`, `hJ0`, `h0JK`, `h0xh1K`,
+/// `pJK`, `hg`?
+fn is_proof_name(name: &str) -> bool {
+    let name = name.strip_prefix('_').unwrap_or(name);
+    if matches!(name, "hj" | "hJ0" | "hK0" | "hg" | "hg'") {
+        return true;
+    }
+    let base = name.trim_end_matches(['J', 'K']);
+    let numbered = |h: &str| {
+        h.strip_prefix('h')
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    };
+    (base == "p" && base.len() < name.len()) || base.split('x').all(numbered)
 }
 
 fn push_have(

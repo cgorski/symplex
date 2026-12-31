@@ -30,14 +30,14 @@ fn a_decision_tree_cell_round_trips_through_exprs_and_certifies() {
     assert_eq!(verts.len(), 4);
     // Vertices (0,0), (3/4,3/4), (1/2,1), (0,1): area 7/16.
     assert_eq!(cell.volume().unwrap(), q(7, 16));
-    // Redundancy: 1 − r ≥ 0 is implied (r ≤ t ≤ 1) — but it is tight at a
-    // vertex (r = t = 1)?  No: r + t ≤ 3/2 excludes (1, 1); so it is dropped.
+    // Redundancy: 1 − r ≥ 0 is implied (r ≤ t ≤ 1), and so is t ≥ 0
+    // (t ≥ r ≥ 0), which touches the cell in (0, 0) only.  One per edge is left.
     let irr = cell.irredundant().unwrap();
-    assert_eq!(irr.num_halfspaces(), 5);
-    assert!(!irr.halfspaces().contains(&HalfSpace {
-        coeffs: vec![qi(-1), qi(0)],
-        constant: qi(1)
-    }));
+    assert_eq!(irr.num_halfspaces(), 4);
+    for (coeffs, constant) in [(vec![qi(-1), qi(0)], qi(1)), (vec![qi(0), qi(1)], qi(0))] {
+        let implied = HalfSpace { coeffs, constant };
+        assert!(!irr.halfspaces().contains(&implied));
+    }
     // Every facet of the cell is a valid goal on the cell (Farkas, λ = 1).
     let hyps = irr.to_exprs(&vars).unwrap();
     for goal in &hyps {

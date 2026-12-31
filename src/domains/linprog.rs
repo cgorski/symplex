@@ -1,5 +1,5 @@
-//! Exact linear programming over ℚ: two-phase simplex with Bland's rule,
-//! dual values and Farkas infeasibility certificates.
+//! Exact linear programming over ℚ: two-phase simplex, dual values and
+//! Farkas infeasibility certificates.
 //!
 //! Everything is exact — no tolerances, no "numerically infeasible"
 //! verdicts.  Problem data, optima, duals and certificates are
@@ -27,10 +27,9 @@
 //! # Algorithm and cost
 //!
 //! Two-phase dense simplex.  Pivots follow Dantzig's rule; after twelve
-//! consecutive degenerate (zero-length) steps Bland's rule takes over until
-//! the next improving step, so cycling is impossible while the highly
-//! degenerate certificate LPs are not condemned to Bland's slow walk from
-//! their first zero pivot.  Every `≤`/`≥` row gets a
+//! consecutive degenerate (zero-length) steps ties in the ratio test are
+//! broken lexicographically until the next improving step, so cycling is
+//! impossible.  Every `≤`/`≥` row gets a
 //! slack, every row gets an artificial (their columns double as `B⁻¹`, from
 //! which the duals are read), free variables are split `x = x⁺ − x⁻`, finite
 //! lower bounds are shifted away and a finite *upper* bound on a variable
@@ -52,9 +51,12 @@
 //! When the status is [`LpStatus::Optimal`], [`LpSolution::duals`] holds one
 //! **shadow price** `yᵢ` per constraint, in insertion order: the rate of
 //! change of the optimal objective value *of the problem as posed* with
-//! respect to `bᵢ`.  Consequently, for a minimisation `yᵢ ≤ 0` on `≤` rows
-//! and `yᵢ ≥ 0` on `≥` rows (the signs flip for a maximisation), `yᵢ` is
-//! free on `=` rows, and with the reduced costs `r = c − Aᵀy`:
+//! respect to `bᵢ`.  (At a degenerate optimum that rate may differ between
+//! raising and lowering `bᵢ`; the duals are then one optimal solution of the
+//! dual problem, and `yᵢ` lies between the two rates.)  For a minimisation
+//! `yᵢ ≤ 0` on `≤` rows and `yᵢ ≥ 0` on `≥` rows (the signs flip for a
+//! maximisation), `yᵢ` is free on `=` rows, and with the reduced costs
+//! `r = c − Aᵀy`:
 //!
 //! * complementary slackness: `yᵢ·(aᵢ·x* − bᵢ) = 0` for every row;
 //! * `rⱼ = 0` unless `x*ⱼ` sits at a finite bound (for a minimisation
@@ -364,7 +366,7 @@ impl LpProblem {
     ///   or a bound set for a variable index `≥ c.len()`.
     /// * [`SymplexError::ComputationFailed`] if the pivot cap
     ///   (`10 000 + 50·(m + n)`) is exceeded — not expected in practice,
-    ///   since Bland's rule rules out cycling.
+    ///   since cycling is impossible.
     pub fn solve(&self) -> Result<LpSolution, SymplexError> {
         self.solve_report().map(|r| r.solution)
     }
@@ -448,7 +450,8 @@ pub struct LpSolution {
     /// The optimal objective value `cᵀx` (`None` unless `Optimal`).
     pub objective: Option<Q>,
     /// Shadow prices, one per constraint in insertion order (empty unless
-    /// `Optimal`): `yᵢ = ∂(optimal objective)/∂bᵢ`.
+    /// `Optimal`): `yᵢ = ∂(optimal objective)/∂bᵢ` where that derivative
+    /// exists (see the [module docs](self#duals-and-certificates)).
     pub duals: Vec<Q>,
     /// Farkas infeasibility certificate, one entry per constraint (`Some`
     /// only when `Infeasible` and the constraints — not the bounds alone —
@@ -723,8 +726,8 @@ fn standardize(p: &LpProblem) -> Standardized {
 /// Scaling row `i` by `sᵢ` turns its artificial `aᵢ` into `a'ᵢ = sᵢ·aᵢ`.
 /// Phase 1 therefore gives `a'ᵢ` the cost `1/sᵢ`, so that its objective is
 /// still `Σ aᵢ`, every reduced cost is the same rational a `Ratio` tableau
-/// of the unscaled system would hold, and the pivot sequence (Dantzig /
-/// Bland choices, ratio tests, tie-breaks) is identical to it.
+/// of the unscaled system would hold, and the pivot sequence (Dantzig's
+/// choices, ratio tests, tie-breaks) is identical to it.
 ///
 /// `obj` holds `d·obj_scale` times the reduced costs
 /// `cⱼ − c_B B⁻¹ Aⱼ` and, in its last entry, `−(current objective value)`
@@ -776,16 +779,17 @@ struct Tableau<'a, T: Cell> {
     spent: &'a mut usize,
     /// Number of consecutive degenerate pivots (zero-length steps) so far.
     /// Dantzig's rule can only cycle through degenerate pivots, so after
-    /// [`STALL_LIMIT`] of them in a row the entering rule switches to
-    /// Bland's (which cannot cycle) until the next improving pivot resets
-    /// the count.  Permanent Bland after the *first* degenerate pivot —
-    /// the previous policy — made the highly degenerate certificate LPs
-    /// (many zero right-hand sides) take tens of thousands of pivots.
+    /// [`STALL_LIMIT`] of them in a row ties in the ratio test are broken
+    /// lexicographically (which cannot cycle) until the next improving pivot
+    /// resets the count.  Up to 0.65 Bland's rule took over there: it cannot
+    /// cycle either, but walks so slowly that the certificate LPs of degree 6
+    /// in three variables (84 rows, nearly all right-hand sides zero) ran into
+    /// the pivot cap.
     stall: usize,
 }
 
-/// Consecutive degenerate pivots tolerated under Dantzig's rule before
-/// Bland's rule takes over for the rest of the stall.
+/// Consecutive degenerate pivots tolerated under Dantzig's rule before the
+/// lexicographic ratio test takes over for the rest of the stall.
 const STALL_LIMIT: usize = 12;
 
 enum Step {
@@ -980,7 +984,18 @@ impl<'a, T: Cell> Tableau<'a, T> {
     /// columns `< limit` as candidates to enter the basis.
     fn run(&mut self, limit: usize) -> Result<Step, Halt> {
         use std::cmp::Ordering;
+        // The columns that break ties during a long stall: the basis at its
+        // start, on which the tableau is the identity.  With them every row
+        // is lexicographically positive, the leaving rule below keeps it so,
+        // and each pivot makes the objective row lexicographically smaller:
+        // no basis comes back.
+        let mut tie_columns: Vec<usize> = Vec::new();
         loop {
+            if self.stall < STALL_LIMIT {
+                tie_columns.clear();
+            } else if tie_columns.is_empty() {
+                tie_columns.clone_from(&self.basis);
+            }
             self.check_deadline()?;
             if self.pivots_done >= self.max_pivots {
                 return Err(failed(
@@ -994,7 +1009,7 @@ impl<'a, T: Cell> Tableau<'a, T> {
                 .into());
             }
             // Entering column: Dantzig (most negative reduced cost, lowest
-            // index on ties) or Bland (lowest index with negative cost).
+            // index on ties).
             // Reduced costs share the positive factor |d|·obj_scale, so the
             // integer entries compare like the rationals once oriented by
             // the sign of d.  The scaled artificial a'ᵢ = sᵢ·aᵢ has reduced
@@ -1020,14 +1035,12 @@ impl<'a, T: Cell> Tableau<'a, T> {
                     Some((_, best)) if v >= *best => {}
                     _ => entering = Some((j, v)),
                 }
-                if self.stall >= STALL_LIMIT {
-                    break;
-                }
             }
             let Some((s, _)) = entering else {
                 return Ok(Step::Optimal);
             };
             // Leaving row: minimum ratio rhsᵢ/aᵢₛ (d cancels), ties broken by
+            // the same ratios of the tie columns (in a stall), then by the
             // smallest basic index.  Every eligible aᵢₛ has the sign of d, so
             // rhsᵢ/aᵢₛ < rhsₗ/aₗₛ  ⇔  rhsᵢ·aₗₛ < rhsₗ·aᵢₛ  (cross-multiplication
             // by a positive product; no gcd needed).
@@ -1043,11 +1056,14 @@ impl<'a, T: Cell> Tableau<'a, T> {
                     Some(l) => {
                         let (ri, rl) = (&self.row(i)[rhs], &self.row(l)[rhs]);
                         let al = &self.row(l)[s];
-                        match T::cmp_products(ri, al, rl, a) {
-                            Ordering::Less => true,
-                            Ordering::Equal => self.basis[i] < self.basis[l],
-                            Ordering::Greater => false,
-                        }
+                        let by_columns = || {
+                            tie_columns
+                                .iter()
+                                .map(|&k| T::cmp_products(&self.row(i)[k], al, &self.row(l)[k], a))
+                                .find(|o| *o != Ordering::Equal)
+                                .unwrap_or_else(|| self.basis[i].cmp(&self.basis[l]))
+                        };
+                        T::cmp_products(ri, al, rl, a).then_with(by_columns).is_lt()
                     }
                 };
                 if better {

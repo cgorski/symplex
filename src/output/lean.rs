@@ -206,8 +206,14 @@ fn unsupported(what: impl std::fmt::Display) -> SymplexError {
     SymplexError::unsupported(format!("to_lean: no Mathlib rendering for {what}"))
 }
 
-/// A Lean identifier: plain when it is one already (letters, digits, `_`,
-/// `'`, Greek letters, subscripts, not a keyword), otherwise `«…»`-quoted.
+/// A Lean identifier: plain when it is one already (ASCII letters, digits,
+/// `_`, `'`, Greek letters but `λ`, `Π`, `Σ`, subscripts, not a keyword),
+/// otherwise `«…»`-quoted.
+///
+/// A name that holds `«`, `»` or a line break has no Lean spelling at all:
+/// what follows the `»` would stand outside the name.  Such a symbol makes
+/// [`Ex::to_lean`](crate::api::expr::Expr::to_lean) and the `to_lean` of the
+/// certificates return an error; the text of this function is no identifier.
 ///
 /// ```
 /// use symplex::lean::lean_ident;
@@ -215,24 +221,73 @@ fn unsupported(what: impl std::fmt::Display) -> SymplexError {
 /// assert_eq!(lean_ident("e3xe7"), "e3xe7");
 /// assert_eq!(lean_ident("a long name"), "«a long name»");
 /// assert_eq!(lean_ident("fun"), "«fun»");
+/// assert_eq!(lean_ident("λ"), "«λ»"); // Lean's other word for `fun`
 /// ```
 pub fn lean_ident(name: &str) -> String {
     let mut chars = name.chars();
     let ok_start = chars
         .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || is_greek(c));
-    let ok_rest = name
-        .chars()
-        .all(|c| c.is_alphanumeric() || c == '_' || c == '\'' || is_greek(c) || is_subscript(c));
-    if ok_start && ok_rest && !is_lean_keyword(name) {
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || is_greek(c));
+    let ok_rest = name.chars().all(|c| {
+        c.is_ascii_alphanumeric() || c == '_' || c == '\'' || is_greek(c) || is_subscript(c)
+    });
+    if ok_start && ok_rest && name != "_" && !is_lean_keyword(name) {
         name.to_string()
     } else {
         format!("«{name}»")
     }
 }
 
+/// The Greek letters Lean takes in an identifier: `λ`, `Π` and `Σ` are words
+/// of its own.
 fn is_greek(c: char) -> bool {
-    ('α'..='ω').contains(&c) || ('Α'..='Ω').contains(&c)
+    (('α'..='ω').contains(&c) || ('Α'..='Ω').contains(&c)) && !matches!(c, 'λ' | 'Π' | 'Σ')
+}
+
+/// An error for a symbol name that [`lean_ident`] cannot quote.
+fn check_name(name: &str) -> Result<(), SymplexError> {
+    if name.contains(|c: char| matches!(c, '«' | '»') || c.is_control()) {
+        return Err(unsupported(format!(
+            "the symbol named {name:?} (a Lean name holds no «, » or line break)"
+        )));
+    }
+    Ok(())
+}
+
+/// The bound variables `vars` of a theorem, as they stand in its binder, and
+/// the options to render its formulas with.  A variable with a name that the
+/// proof gives to a hypothesis (`taken`) is renamed: `(h0 : ℝ) (h0 : 0 ≤ h0)`
+/// would make every later `h0` the hypothesis.
+///
+/// # Errors
+///
+/// [`SymplexError::NotImplemented`] for a name without a Lean spelling.
+pub(crate) fn theorem_variables(
+    vars: &[crate::api::expr::Ex],
+    opts: &LeanOpts,
+    taken: impl Fn(&str) -> bool,
+) -> Result<(Vec<String>, LeanOpts), SymplexError> {
+    let names: Vec<String> = vars.iter().map(ToString::to_string).collect();
+    let mut opts = opts.clone();
+    let mut binders: Vec<String> = Vec::with_capacity(names.len());
+    for name in &names {
+        check_name(name)?;
+        if opts.symbol_text.iter().any(|(s, _)| s == name) {
+            // The caller has a text for it, and declares what that means.
+            binders.push(lean_ident(name));
+            continue;
+        }
+        let mut new = name.clone();
+        while taken(&new) || (new != *name && names.contains(&new)) {
+            new.push('\'');
+        }
+        let text = lean_ident(&new);
+        if new != *name {
+            opts = opts.with_symbol_text(name.clone(), text.clone());
+        }
+        binders.push(text);
+    }
+    Ok((binders, opts))
 }
 
 fn is_subscript(c: char) -> bool {
@@ -287,6 +342,58 @@ fn is_lean_keyword(s: &str) -> bool {
             | "positivity"
             | "norm_num"
             | "field_simp"
+            | "Prop"
+            | "Sort"
+            | "Type"
+            | "abbrev"
+            | "attribute"
+            | "axiom"
+            | "break"
+            | "catch"
+            | "continue"
+            | "deriving"
+            | "elab"
+            | "exists"
+            | "export"
+            | "extends"
+            | "finally"
+            | "for"
+            | "forall"
+            | "hiding"
+            | "include"
+            | "infix"
+            | "infixl"
+            | "infixr"
+            | "initialize"
+            | "local"
+            | "macro"
+            | "mut"
+            | "mutual"
+            | "nofun"
+            | "nomatch"
+            | "noncomputable"
+            | "notation"
+            | "omit"
+            | "opaque"
+            | "partial"
+            | "postfix"
+            | "prefix"
+            | "private"
+            | "protected"
+            | "public"
+            | "renaming"
+            | "return"
+            | "scoped"
+            | "suffices"
+            | "syntax"
+            | "termination_by"
+            | "this"
+            | "try"
+            | "universe"
+            | "unless"
+            | "unsafe"
+            | "using"
+            | "while"
     )
 }
 
@@ -349,7 +456,13 @@ pub(crate) fn render(arena: &Arena, expr: ExprId, opts: &LeanOpts) -> Result<Str
         let rendered = match node {
             // ── Atoms ──────────────────────────────────────────────────
             ExprNode::Num(nid) => ratio_literal(arena.num(*nid), opts, id == expr),
-            ExprNode::Symbol(sid) => Rendered::atom(opts.symbol(arena.symbol_name(*sid))),
+            ExprNode::Symbol(sid) => {
+                let name = arena.symbol_name(*sid);
+                if !opts.symbol_text.iter().any(|(s, _)| s == name) {
+                    check_name(name)?;
+                }
+                Rendered::atom(opts.symbol(name))
+            }
             ExprNode::Pi => Rendered::atom("Real.pi"),
             ExprNode::E => Rendered {
                 text: "Real.exp 1".into(),
@@ -813,6 +926,11 @@ fn wrap_line(line: &str, width: usize, out: &mut String) {
     let mut current: Vec<char> = line.chars().collect();
     let tactic_col = tactic_column(&current);
     let head: String = current[tactic_col..].iter().collect();
+    if head.starts_with("--") {
+        // The second line of a wrapped comment would be code.
+        out.extend(current.iter());
+        return;
+    }
     let is_decl =
         head.starts_with("theorem ") || head.starts_with("lemma ") || head.starts_with("example ");
     let cont_indent = tactic_col + if is_decl { 4 } else { 2 };
