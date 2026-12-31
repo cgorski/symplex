@@ -636,7 +636,7 @@ fn exponential_substitution(
     if g.is_zero() {
         return None;
     }
-    let t = arena.symbol("__t_exp");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__t_exp", &[expr, var]);
     let mut sub = expr;
     for (id, r, factor) in &rated {
         let n = (r / &g).to_integer();
@@ -1415,7 +1415,7 @@ fn half_angle_substitution(
     // After the expansion only sin x, cos x, tan x may carry the variable.
     let (s, c, tn) = (arena.sin(var), arena.cos(var), arena.tan(var));
     walk_var_atoms(arena, expanded, var, |id| id == s || id == c || id == tn)?;
-    let t = arena.symbol("__t_half");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__t_half", &[expr, var]);
     let one = arena.one;
     let two = arena.int(2);
     let t2 = arena.pow(t, two);

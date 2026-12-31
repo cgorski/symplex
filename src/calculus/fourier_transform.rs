@@ -358,7 +358,7 @@ fn compact_support_via_laplace(
         let h = crate::transforms::subs::subs(arena, right_form, t, tp);
         crate::transforms::eval::eval(arena, h)
     };
-    let s = arena.symbol("__fourier_laplace_s");
+    let s = crate::transforms::subs::fresh_symbol(arena, "__fourier_laplace_s", &[f, t, omega]);
     let lt = crate::calculus::laplace::laplace_transform(arena, h, t, s).ok()?;
     if crate::base::walk::has_unevaluated(arena, lt) {
         return None;

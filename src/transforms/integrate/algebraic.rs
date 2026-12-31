@@ -333,7 +333,7 @@ pub(super) fn try_reciprocal_sqrt_substitution(
     //   = −sign(x)·t^{n−1}·(c t² + b t + a)^{-1/2}.
     // sign(x) is locally constant, so F(x) = sign(x)·G(1/x) with
     // G(t) = ∫ −t^{n−1} (c t² + b t + a)^{-1/2} dt.
-    let t = arena.symbol("__rt");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__rt", &[dependent, &[var]].concat());
     let t_sym = match arena.node(t) {
         ExprNode::Symbol(s) => *s,
         _ => return None,

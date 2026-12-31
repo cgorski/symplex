@@ -2033,7 +2033,10 @@ pub(super) fn try_poly_times_quadratic(
     let bases: SmallVec<[ExprId; 2]> = fams
         .iter()
         .enumerate()
-        .map(|(k, _)| arena.symbol(&format!("__gauss_base{k}")))
+        .map(|(k, _)| {
+            let taken = [dependent, &[var]].concat();
+            crate::transforms::subs::fresh_symbol(arena, &format!("__gauss_base{k}"), &taken)
+        })
         .collect();
     let two = arena.int(2);
     let two_a = arena.mul(&[two, a]);

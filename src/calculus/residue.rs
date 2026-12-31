@@ -115,7 +115,7 @@ fn residue_inner(
     essential: bool,
 ) -> Result<ExprId, SymplexError> {
     // Shift the pole to the origin: g(t) = f(point + t).
-    let t = arena.symbol("__res_t");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__res_t", &[expr, var, point]);
     let shifted_var = arena.add(&[point, t]);
     let g = subs::subs(arena, expr, var, shifted_var);
     let g = eval::eval(arena, g);
@@ -479,7 +479,7 @@ fn residue_at_infinity_with(
     if !matches!(arena.node(var), ExprNode::Symbol(_)) {
         return Err(failed("residue variable must be a symbol"));
     }
-    let t = arena.symbol("__res_inf_t");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__res_inf_t", &[expr, var]);
     let one = arena.one();
     let inv_t = arena.div(one, t);
     let f_inv = subs::subs(arena, expr, var, inv_t);

@@ -47,7 +47,7 @@ use crate::base::symbol::{BASE_QUANTITIES, Declaration};
 /// to JSON or any serde-supported format. Use [`Ex::to_tree()`](crate::api::expr::Ex::to_tree) to
 /// convert from an expression handle, and [`Context::from_tree()`](crate::api::context::Context::from_tree) to
 /// convert back.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ExprTree {
     /// A rational number with arbitrary-precision numerator and denominator.
@@ -847,6 +847,358 @@ impl Clone for ExprTree {
     }
 }
 
+/// A field of a node, for [`Debug`](std::fmt::Debug).
+enum Field<'t> {
+    Plain(&'t dyn std::fmt::Debug),
+    Tree(&'t ExprTree),
+    Trees(&'t [ExprTree]),
+    Pairs(&'t [(ExprTree, ExprTree)]),
+    Pair(&'t (ExprTree, ExprTree)),
+    Maybe(Option<&'t ExprTree>),
+}
+
+/// A value in brackets whose items are being written.
+struct OpenGroup<'t> {
+    /// The items still to write, the next one last.
+    rest: Vec<(Option<&'static str>, Field<'t>)>,
+    started: bool,
+    braces: bool,
+    close: &'static str,
+}
+
+/// What the derived implementation wrote, over an explicit stack (derived,
+/// and recursive, up to 0.62.0: 30,000 levels overflowed a stack of 8 MB).
+impl std::fmt::Debug for ExprTree {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let pretty = f.alternate();
+        let indent = |f: &mut std::fmt::Formatter<'_>, depth: usize| {
+            f.write_str("\n")?;
+            (0..depth).try_for_each(|_| f.write_str("    "))
+        };
+        let mut open: Vec<OpenGroup<'_>> = Vec::new();
+        let mut next = Some(Field::Tree(self));
+        loop {
+            if let Some(field) = next.take() {
+                open.extend(field.begin(f)?);
+            }
+            let depth = open.len();
+            let Some(group) = open.last_mut() else {
+                return Ok(());
+            };
+            if let Some((name, field)) = group.rest.pop() {
+                if group.started {
+                    f.write_str(if pretty { "," } else { ", " })?;
+                } else if group.braces && !pretty {
+                    f.write_str(" ")?;
+                }
+                group.started = true;
+                if pretty {
+                    indent(f, depth)?;
+                }
+                if let Some(name) = name {
+                    write!(f, "{name}: ")?;
+                }
+                next = Some(field);
+            } else {
+                if pretty {
+                    f.write_str(",")?;
+                    indent(f, depth - 1)?;
+                } else if group.braces {
+                    f.write_str(" ")?;
+                }
+                f.write_str(group.close)?;
+                open.pop();
+            }
+        }
+    }
+}
+
+impl<'t> Field<'t> {
+    /// Writes the field up to its first item, or all of it when it has none.
+    fn begin(
+        self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> Result<Option<OpenGroup<'t>>, std::fmt::Error> {
+        let (head, close, mut rest) = match self {
+            Field::Plain(value) => {
+                write!(f, "{value:?}")?;
+                return Ok(None);
+            }
+            Field::Tree(tree) => {
+                let (name, fields) = tree.debug_fields();
+                f.write_str(name)?;
+                if fields.is_empty() {
+                    return Ok(None);
+                }
+                let fields = fields.into_iter().map(|(name, field)| (Some(name), field));
+                (" {", "}", fields.collect::<Vec<_>>())
+            }
+            Field::Trees(trees) => {
+                let items = trees.iter().map(|t| (None, Field::Tree(t)));
+                ("[", "]", items.collect())
+            }
+            Field::Pairs(pairs) => {
+                let items = pairs.iter().map(|p| (None, Field::Pair(p)));
+                ("[", "]", items.collect())
+            }
+            Field::Pair((a, b)) => {
+                let items = vec![(None, Field::Tree(a)), (None, Field::Tree(b))];
+                ("(", ")", items)
+            }
+            Field::Maybe(Some(tree)) => ("Some(", ")", vec![(None, Field::Tree(tree))]),
+            Field::Maybe(None) => {
+                f.write_str("None")?;
+                return Ok(None);
+            }
+        };
+        f.write_str(head)?;
+        if rest.is_empty() {
+            f.write_str(close)?;
+            return Ok(None);
+        }
+        rest.reverse();
+        Ok(Some(OpenGroup {
+            rest,
+            started: false,
+            braces: close == "}",
+            close,
+        }))
+    }
+}
+
+impl ExprTree {
+    /// The name of the variant and its fields, in order.
+    fn debug_fields(&self) -> (&'static str, Vec<(&'static str, Field<'_>)>) {
+        use Field::{Maybe, Pairs, Plain, Tree, Trees};
+        match self {
+            ExprTree::Num { numer, denom } => (
+                "Num",
+                vec![("numer", Plain(numer)), ("denom", Plain(denom))],
+            ),
+            ExprTree::Symbol { name } => ("Symbol", vec![("name", Plain(name))]),
+            ExprTree::Pi => ("Pi", vec![]),
+            ExprTree::E => ("E", vec![]),
+            ExprTree::ImaginaryUnit => ("ImaginaryUnit", vec![]),
+            ExprTree::EulerGamma => ("EulerGamma", vec![]),
+            ExprTree::Catalan => ("Catalan", vec![]),
+            ExprTree::GoldenRatio => ("GoldenRatio", vec![]),
+            ExprTree::PhysicalConstant { name, value } => (
+                "PhysicalConstant",
+                vec![("name", Plain(name)), ("value", Tree(value))],
+            ),
+            ExprTree::Infinity => ("Infinity", vec![]),
+            ExprTree::NegInfinity => ("NegInfinity", vec![]),
+            ExprTree::ComplexInfinity => ("ComplexInfinity", vec![]),
+            ExprTree::NaN => ("NaN", vec![]),
+            ExprTree::Add { terms } => ("Add", vec![("terms", Trees(terms))]),
+            ExprTree::Mul { factors } => ("Mul", vec![("factors", Trees(factors))]),
+            ExprTree::Pow { base, exp } => ("Pow", vec![("base", Tree(base)), ("exp", Tree(exp))]),
+            ExprTree::Neg { inner } => ("Neg", vec![("inner", Tree(inner))]),
+            ExprTree::Sin { arg } => ("Sin", vec![("arg", Tree(arg))]),
+            ExprTree::Cos { arg } => ("Cos", vec![("arg", Tree(arg))]),
+            ExprTree::Tan { arg } => ("Tan", vec![("arg", Tree(arg))]),
+            ExprTree::Exp { arg } => ("Exp", vec![("arg", Tree(arg))]),
+            ExprTree::Ln { arg } => ("Ln", vec![("arg", Tree(arg))]),
+            ExprTree::Sqrt { arg } => ("Sqrt", vec![("arg", Tree(arg))]),
+            ExprTree::Abs { arg } => ("Abs", vec![("arg", Tree(arg))]),
+            ExprTree::Asin { arg } => ("Asin", vec![("arg", Tree(arg))]),
+            ExprTree::Acos { arg } => ("Acos", vec![("arg", Tree(arg))]),
+            ExprTree::Atan { arg } => ("Atan", vec![("arg", Tree(arg))]),
+            ExprTree::Atan2 { y, x } => ("Atan2", vec![("y", Tree(y)), ("x", Tree(x))]),
+            ExprTree::Sinh { arg } => ("Sinh", vec![("arg", Tree(arg))]),
+            ExprTree::Cosh { arg } => ("Cosh", vec![("arg", Tree(arg))]),
+            ExprTree::Tanh { arg } => ("Tanh", vec![("arg", Tree(arg))]),
+            ExprTree::Asinh { arg } => ("Asinh", vec![("arg", Tree(arg))]),
+            ExprTree::Acosh { arg } => ("Acosh", vec![("arg", Tree(arg))]),
+            ExprTree::Atanh { arg } => ("Atanh", vec![("arg", Tree(arg))]),
+            ExprTree::Sign { arg } => ("Sign", vec![("arg", Tree(arg))]),
+            ExprTree::Heaviside { arg } => ("Heaviside", vec![("arg", Tree(arg))]),
+            ExprTree::DiracDelta { arg } => ("DiracDelta", vec![("arg", Tree(arg))]),
+            ExprTree::Gamma { arg } => ("Gamma", vec![("arg", Tree(arg))]),
+            ExprTree::LogGamma { arg } => ("LogGamma", vec![("arg", Tree(arg))]),
+            ExprTree::Digamma { arg } => ("Digamma", vec![("arg", Tree(arg))]),
+            ExprTree::Erf { arg } => ("Erf", vec![("arg", Tree(arg))]),
+            ExprTree::Erfc { arg } => ("Erfc", vec![("arg", Tree(arg))]),
+            ExprTree::LambertW { arg } => ("LambertW", vec![("arg", Tree(arg))]),
+            ExprTree::Beta { a, b } => ("Beta", vec![("a", Tree(a)), ("b", Tree(b))]),
+            ExprTree::Re { arg } => ("Re", vec![("arg", Tree(arg))]),
+            ExprTree::Im { arg } => ("Im", vec![("arg", Tree(arg))]),
+            ExprTree::Conjugate { arg } => ("Conjugate", vec![("arg", Tree(arg))]),
+            ExprTree::Arg { arg } => ("Arg", vec![("arg", Tree(arg))]),
+            ExprTree::Si { arg } => ("Si", vec![("arg", Tree(arg))]),
+            ExprTree::Ci { arg } => ("Ci", vec![("arg", Tree(arg))]),
+            ExprTree::Ei { arg } => ("Ei", vec![("arg", Tree(arg))]),
+            ExprTree::Li { arg } => ("Li", vec![("arg", Tree(arg))]),
+            ExprTree::Zeta { arg } => ("Zeta", vec![("arg", Tree(arg))]),
+            ExprTree::Polygamma { n, arg } => {
+                ("Polygamma", vec![("n", Tree(n)), ("arg", Tree(arg))])
+            }
+            ExprTree::KroneckerDelta { i, j } => {
+                ("KroneckerDelta", vec![("i", Tree(i)), ("j", Tree(j))])
+            }
+            ExprTree::Floor { arg } => ("Floor", vec![("arg", Tree(arg))]),
+            ExprTree::Ceiling { arg } => ("Ceiling", vec![("arg", Tree(arg))]),
+            ExprTree::Min { args } => ("Min", vec![("args", Trees(args))]),
+            ExprTree::Max { args } => ("Max", vec![("args", Trees(args))]),
+            ExprTree::BoolTrue => ("BoolTrue", vec![]),
+            ExprTree::BoolFalse => ("BoolFalse", vec![]),
+            ExprTree::Gt { lhs, rhs } => ("Gt", vec![("lhs", Tree(lhs)), ("rhs", Tree(rhs))]),
+            ExprTree::Ge { lhs, rhs } => ("Ge", vec![("lhs", Tree(lhs)), ("rhs", Tree(rhs))]),
+            ExprTree::Eq_ { lhs, rhs } => ("Eq_", vec![("lhs", Tree(lhs)), ("rhs", Tree(rhs))]),
+            ExprTree::Ne { lhs, rhs } => ("Ne", vec![("lhs", Tree(lhs)), ("rhs", Tree(rhs))]),
+            ExprTree::And { args } => ("And", vec![("args", Trees(args))]),
+            ExprTree::Or { args } => ("Or", vec![("args", Trees(args))]),
+            ExprTree::Not { arg } => ("Not", vec![("arg", Tree(arg))]),
+            ExprTree::Piecewise { pieces } => ("Piecewise", vec![("pieces", Pairs(pieces))]),
+            ExprTree::Apply { name, args } => {
+                ("Apply", vec![("name", Plain(name)), ("args", Trees(args))])
+            }
+            ExprTree::Derivative { body, var } => {
+                ("Derivative", vec![("body", Tree(body)), ("var", Tree(var))])
+            }
+            ExprTree::Integral { body, var } => {
+                ("Integral", vec![("body", Tree(body)), ("var", Tree(var))])
+            }
+            ExprTree::DefiniteIntegral {
+                body,
+                var,
+                lower,
+                upper,
+            } => (
+                "DefiniteIntegral",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("lower", Tree(lower)),
+                    ("upper", Tree(upper)),
+                ],
+            ),
+            ExprTree::Sum {
+                body,
+                var,
+                lower,
+                upper,
+            } => (
+                "Sum",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("lower", Tree(lower)),
+                    ("upper", Tree(upper)),
+                ],
+            ),
+            ExprTree::Product_ {
+                body,
+                var,
+                lower,
+                upper,
+            } => (
+                "Product_",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("lower", Tree(lower)),
+                    ("upper", Tree(upper)),
+                ],
+            ),
+            ExprTree::EmptySet => ("EmptySet", vec![]),
+            ExprTree::UniversalSet => ("UniversalSet", vec![]),
+            ExprTree::Interval { start, end, flags } => (
+                "Interval",
+                vec![
+                    ("start", Tree(start)),
+                    ("end", Tree(end)),
+                    ("flags", Plain(flags)),
+                ],
+            ),
+            ExprTree::FiniteSet { elements } => ("FiniteSet", vec![("elements", Trees(elements))]),
+            ExprTree::SetUnion { sets } => ("SetUnion", vec![("sets", Trees(sets))]),
+            ExprTree::SetIntersection { sets } => ("SetIntersection", vec![("sets", Trees(sets))]),
+            ExprTree::SetComplement { set, universe } => (
+                "SetComplement",
+                vec![("set", Tree(set)), ("universe", Tree(universe))],
+            ),
+            ExprTree::Limit { body, var, point } => (
+                "Limit",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("point", Tree(point)),
+                ],
+            ),
+            ExprTree::Series {
+                body,
+                var,
+                point,
+                order,
+            } => (
+                "Series",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("point", Tree(point)),
+                    ("order", Tree(order)),
+                ],
+            ),
+            ExprTree::LaplaceTransform { body, t, s } => (
+                "LaplaceTransform",
+                vec![("body", Tree(body)), ("t", Tree(t)), ("s", Tree(s))],
+            ),
+            ExprTree::InverseLaplaceTransform { body, s, t } => (
+                "InverseLaplaceTransform",
+                vec![("body", Tree(body)), ("s", Tree(s)), ("t", Tree(t))],
+            ),
+            ExprTree::Residue { body, var, point } => (
+                "Residue",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("point", Tree(point)),
+                ],
+            ),
+            ExprTree::RootOf { poly, var, index } => (
+                "RootOf",
+                vec![
+                    ("poly", Tree(poly)),
+                    ("var", Maybe(var.as_deref())),
+                    ("index", Tree(index)),
+                ],
+            ),
+            ExprTree::DSolve { expr, func, var } => (
+                "DSolve",
+                vec![
+                    ("expr", Tree(expr)),
+                    ("func", Tree(func)),
+                    ("var", Tree(var)),
+                ],
+            ),
+            ExprTree::RootSum { poly, body, sumvar } => (
+                "RootSum",
+                vec![
+                    ("poly", Tree(poly)),
+                    ("body", Tree(body)),
+                    ("sumvar", Tree(sumvar)),
+                ],
+            ),
+            ExprTree::ConditionSet { var, condition } => (
+                "ConditionSet",
+                vec![("var", Tree(var)), ("condition", Tree(condition))],
+            ),
+            ExprTree::Subs { body, var, point } => (
+                "Subs",
+                vec![
+                    ("body", Tree(body)),
+                    ("var", Tree(var)),
+                    ("point", Tree(point)),
+                ],
+            ),
+            ExprTree::ImageSet { var, body } => {
+                ("ImageSet", vec![("var", Tree(var)), ("body", Tree(body))])
+            }
+        }
+    }
+}
+
 /// Node by node over an explicit stack (derived, and recursive, up to
 /// 0.60.1).
 impl PartialEq for ExprTree {
@@ -885,11 +1237,47 @@ impl Drop for ExprTree {
 // ExprId → ExprTree (serialization direction)
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Convert an arena expression to a standalone [`ExprTree`].
+/// Convert an arena expression to a standalone [`ExprTree`], node by node
+/// over an explicit stack (up to 0.62.0 a function that called itself: a
+/// chain of 30,000 functions overflowed a stack of 8 MB).
+pub(crate) fn expr_to_tree(arena: &Arena, id: ExprId) -> ExprTree {
+    enum Visit {
+        Enter(ExprId),
+        Leave(ExprId),
+    }
+    let mut done: Vec<ExprTree> = Vec::new();
+    let mut children: Vec<ExprId> = Vec::new();
+    let mut stack = vec![Visit::Enter(id)];
+    while let Some(visit) = stack.pop() {
+        match visit {
+            Visit::Enter(id) => {
+                let bare = node_to_tree(arena, id, &mut |c| {
+                    children.push(c);
+                    ExprTree::NaN
+                });
+                if children.is_empty() {
+                    done.push(bare);
+                } else {
+                    stack.push(Visit::Leave(id));
+                    stack.extend(children.drain(..).map(Visit::Enter));
+                }
+            }
+            // The last child was converted first: the first is on top.
+            Visit::Leave(id) => {
+                let tree = node_to_tree(arena, id, &mut |_| done.pop().unwrap_or(ExprTree::NaN));
+                done.push(tree);
+            }
+        }
+    }
+    done.pop().unwrap_or(ExprTree::NaN)
+}
+
+/// The node `id` as an [`ExprTree`] with the children that `child` gives,
+/// asked for in the order of the fields.
 ///
 /// Uses exhaustive matching on [`ExprNode`] — adding a new variant
 /// without handling it here is a compile error.
-pub(crate) fn expr_to_tree(arena: &Arena, id: ExprId) -> ExprTree {
+fn node_to_tree(arena: &Arena, id: ExprId, child: &mut dyn FnMut(ExprId) -> ExprTree) -> ExprTree {
     match arena.node(id).clone() {
         ExprNode::Num(nid) => {
             let r = arena.num(nid);
@@ -909,307 +1297,307 @@ pub(crate) fn expr_to_tree(arena: &Arena, id: ExprId) -> ExprTree {
         ExprNode::GoldenRatio => ExprTree::GoldenRatio,
         ExprNode::PhysicalConstant(name_id, value_id) => ExprTree::PhysicalConstant {
             name: arena.symbol_name(name_id).to_owned(),
-            value: Box::new(expr_to_tree(arena, value_id)),
+            value: Box::new(child(value_id)),
         },
         ExprNode::Infinity => ExprTree::Infinity,
         ExprNode::NegInfinity => ExprTree::NegInfinity,
         ExprNode::ComplexInfinity => ExprTree::ComplexInfinity,
         ExprNode::NaN => ExprTree::NaN,
         ExprNode::Add(children) => ExprTree::Add {
-            terms: children.iter().map(|&c| expr_to_tree(arena, c)).collect(),
+            terms: children.iter().map(|&c| child(c)).collect(),
         },
         ExprNode::Mul(children) => ExprTree::Mul {
-            factors: children.iter().map(|&c| expr_to_tree(arena, c)).collect(),
+            factors: children.iter().map(|&c| child(c)).collect(),
         },
         ExprNode::Pow(base, exp) => ExprTree::Pow {
-            base: Box::new(expr_to_tree(arena, base)),
-            exp: Box::new(expr_to_tree(arena, exp)),
+            base: Box::new(child(base)),
+            exp: Box::new(child(exp)),
         },
         ExprNode::Neg(inner) => ExprTree::Neg {
-            inner: Box::new(expr_to_tree(arena, inner)),
+            inner: Box::new(child(inner)),
         },
         ExprNode::Sin(x) => ExprTree::Sin {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Cos(x) => ExprTree::Cos {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Tan(x) => ExprTree::Tan {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Exp(x) => ExprTree::Exp {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Ln(x) => ExprTree::Ln {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Abs(x) => ExprTree::Abs {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Asin(x) => ExprTree::Asin {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Acos(x) => ExprTree::Acos {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Atan(x) => ExprTree::Atan {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Atan2(y, x) => ExprTree::Atan2 {
-            y: Box::new(expr_to_tree(arena, y)),
-            x: Box::new(expr_to_tree(arena, x)),
+            y: Box::new(child(y)),
+            x: Box::new(child(x)),
         },
         ExprNode::Sinh(x) => ExprTree::Sinh {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Cosh(x) => ExprTree::Cosh {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Tanh(x) => ExprTree::Tanh {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Asinh(x) => ExprTree::Asinh {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Acosh(x) => ExprTree::Acosh {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Atanh(x) => ExprTree::Atanh {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Sign(x) => ExprTree::Sign {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Heaviside(x) => ExprTree::Heaviside {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::DiracDelta(x) => ExprTree::DiracDelta {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Gamma(x) => ExprTree::Gamma {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::LogGamma(x) => ExprTree::LogGamma {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Digamma(x) => ExprTree::Digamma {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Erf(x) => ExprTree::Erf {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Erfc(x) => ExprTree::Erfc {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::LambertW(x) => ExprTree::LambertW {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Beta(a, b) => ExprTree::Beta {
-            a: Box::new(expr_to_tree(arena, a)),
-            b: Box::new(expr_to_tree(arena, b)),
+            a: Box::new(child(a)),
+            b: Box::new(child(b)),
         },
         ExprNode::Re(x) => ExprTree::Re {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Im(x) => ExprTree::Im {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Conjugate(x) => ExprTree::Conjugate {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Arg(x) => ExprTree::Arg {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Si(x) => ExprTree::Si {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Ci(x) => ExprTree::Ci {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Ei(x) => ExprTree::Ei {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Li(x) => ExprTree::Li {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Zeta(x) => ExprTree::Zeta {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Polygamma(n, x) => ExprTree::Polygamma {
-            n: Box::new(expr_to_tree(arena, n)),
-            arg: Box::new(expr_to_tree(arena, x)),
+            n: Box::new(child(n)),
+            arg: Box::new(child(x)),
         },
         ExprNode::KroneckerDelta(i, j) => ExprTree::KroneckerDelta {
-            i: Box::new(expr_to_tree(arena, i)),
-            j: Box::new(expr_to_tree(arena, j)),
+            i: Box::new(child(i)),
+            j: Box::new(child(j)),
         },
         ExprNode::Floor(x) => ExprTree::Floor {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Ceiling(x) => ExprTree::Ceiling {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Min(children) => ExprTree::Min {
-            args: children.iter().map(|&c| expr_to_tree(arena, c)).collect(),
+            args: children.iter().map(|&c| child(c)).collect(),
         },
         ExprNode::Max(children) => ExprTree::Max {
-            args: children.iter().map(|&c| expr_to_tree(arena, c)).collect(),
+            args: children.iter().map(|&c| child(c)).collect(),
         },
         ExprNode::Apply(sid, args) => ExprTree::Apply {
             name: arena.symbol_name(sid).to_owned(),
-            args: args.iter().map(|&a| expr_to_tree(arena, a)).collect(),
+            args: args.iter().map(|&a| child(a)).collect(),
         },
         ExprNode::Lib(f, args) => ExprTree::Apply {
             name: f.name().to_owned(),
-            args: args.iter().map(|&a| expr_to_tree(arena, a)).collect(),
+            args: args.iter().map(|&a| child(a)).collect(),
         },
         // The head is reserved: `from_json` refuses it, and `from_tree`
         // reads it as a user function, never as the internal one.
         ExprNode::Internal(f, args) => ExprTree::Apply {
             name: f.name().to_owned(),
-            args: args.iter().map(|&a| expr_to_tree(arena, a)).collect(),
+            args: args.iter().map(|&a| child(a)).collect(),
         },
         ExprNode::Derivative(body, var) => ExprTree::Derivative {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
         },
         ExprNode::Integral(body, var) => ExprTree::Integral {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
         },
         ExprNode::DefiniteIntegral(body, var, lo, hi) => ExprTree::DefiniteIntegral {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            lower: Box::new(expr_to_tree(arena, lo)),
-            upper: Box::new(expr_to_tree(arena, hi)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            lower: Box::new(child(lo)),
+            upper: Box::new(child(hi)),
         },
         ExprNode::Sum(body, var, lo, hi) => ExprTree::Sum {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            lower: Box::new(expr_to_tree(arena, lo)),
-            upper: Box::new(expr_to_tree(arena, hi)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            lower: Box::new(child(lo)),
+            upper: Box::new(child(hi)),
         },
         ExprNode::Product_(body, var, lo, hi) => ExprTree::Product_ {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            lower: Box::new(expr_to_tree(arena, lo)),
-            upper: Box::new(expr_to_tree(arena, hi)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            lower: Box::new(child(lo)),
+            upper: Box::new(child(hi)),
         },
         ExprNode::Factorial(x) => ExprTree::Apply {
             name: "factorial".to_owned(),
-            args: vec![expr_to_tree(arena, x)],
+            args: vec![child(x)],
         },
         ExprNode::Binomial(n, k) => ExprTree::Apply {
             name: "binomial".to_owned(),
-            args: vec![expr_to_tree(arena, n), expr_to_tree(arena, k)],
+            args: vec![child(n), child(k)],
         },
         ExprNode::BoolTrue => ExprTree::BoolTrue,
         ExprNode::BoolFalse => ExprTree::BoolFalse,
         ExprNode::Gt(a, b) => ExprTree::Gt {
-            lhs: Box::new(expr_to_tree(arena, a)),
-            rhs: Box::new(expr_to_tree(arena, b)),
+            lhs: Box::new(child(a)),
+            rhs: Box::new(child(b)),
         },
         ExprNode::Ge(a, b) => ExprTree::Ge {
-            lhs: Box::new(expr_to_tree(arena, a)),
-            rhs: Box::new(expr_to_tree(arena, b)),
+            lhs: Box::new(child(a)),
+            rhs: Box::new(child(b)),
         },
         ExprNode::Eq_(a, b) => ExprTree::Eq_ {
-            lhs: Box::new(expr_to_tree(arena, a)),
-            rhs: Box::new(expr_to_tree(arena, b)),
+            lhs: Box::new(child(a)),
+            rhs: Box::new(child(b)),
         },
         ExprNode::Ne(a, b) => ExprTree::Ne {
-            lhs: Box::new(expr_to_tree(arena, a)),
-            rhs: Box::new(expr_to_tree(arena, b)),
+            lhs: Box::new(child(a)),
+            rhs: Box::new(child(b)),
         },
         ExprNode::And(children) => ExprTree::And {
-            args: children.iter().map(|&c| expr_to_tree(arena, c)).collect(),
+            args: children.iter().map(|&c| child(c)).collect(),
         },
         ExprNode::Or(children) => ExprTree::Or {
-            args: children.iter().map(|&c| expr_to_tree(arena, c)).collect(),
+            args: children.iter().map(|&c| child(c)).collect(),
         },
         ExprNode::Not(x) => ExprTree::Not {
-            arg: Box::new(expr_to_tree(arena, x)),
+            arg: Box::new(child(x)),
         },
         ExprNode::Piecewise(children) => ExprTree::Piecewise {
             pieces: children
                 .iter()
-                .map(|&(val, cond)| (expr_to_tree(arena, val), expr_to_tree(arena, cond)))
+                .map(|&(val, cond)| (child(val), child(cond)))
                 .collect(),
         },
         ExprNode::EmptySet => ExprTree::EmptySet,
         ExprNode::UniversalSet => ExprTree::UniversalSet,
         ExprNode::Interval(start, end, kind) => ExprTree::Interval {
-            start: Box::new(expr_to_tree(arena, start)),
-            end: Box::new(expr_to_tree(arena, end)),
+            start: Box::new(child(start)),
+            end: Box::new(child(end)),
             flags: kind.flag_bits(),
         },
         ExprNode::FiniteSet(elems) => ExprTree::FiniteSet {
-            elements: elems.iter().map(|&e| expr_to_tree(arena, e)).collect(),
+            elements: elems.iter().map(|&e| child(e)).collect(),
         },
         ExprNode::SetUnion(sets) => ExprTree::SetUnion {
-            sets: sets.iter().map(|&s| expr_to_tree(arena, s)).collect(),
+            sets: sets.iter().map(|&s| child(s)).collect(),
         },
         ExprNode::SetIntersection(sets) => ExprTree::SetIntersection {
-            sets: sets.iter().map(|&s| expr_to_tree(arena, s)).collect(),
+            sets: sets.iter().map(|&s| child(s)).collect(),
         },
         ExprNode::SetComplement(a, b) => ExprTree::SetComplement {
-            set: Box::new(expr_to_tree(arena, a)),
-            universe: Box::new(expr_to_tree(arena, b)),
+            set: Box::new(child(a)),
+            universe: Box::new(child(b)),
         },
         ExprNode::Limit(body, var, point) => ExprTree::Limit {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            point: Box::new(expr_to_tree(arena, point)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            point: Box::new(child(point)),
         },
         ExprNode::Series(body, var, point, order) => ExprTree::Series {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            point: Box::new(expr_to_tree(arena, point)),
-            order: Box::new(expr_to_tree(arena, order)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            point: Box::new(child(point)),
+            order: Box::new(child(order)),
         },
         ExprNode::LaplaceTransform(body, t, s) => ExprTree::LaplaceTransform {
-            body: Box::new(expr_to_tree(arena, body)),
-            t: Box::new(expr_to_tree(arena, t)),
-            s: Box::new(expr_to_tree(arena, s)),
+            body: Box::new(child(body)),
+            t: Box::new(child(t)),
+            s: Box::new(child(s)),
         },
         ExprNode::InverseLaplaceTransform(body, s, t) => ExprTree::InverseLaplaceTransform {
-            body: Box::new(expr_to_tree(arena, body)),
-            s: Box::new(expr_to_tree(arena, s)),
-            t: Box::new(expr_to_tree(arena, t)),
+            body: Box::new(child(body)),
+            s: Box::new(child(s)),
+            t: Box::new(child(t)),
         },
         ExprNode::Residue(body, var, point) => ExprTree::Residue {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            point: Box::new(expr_to_tree(arena, point)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            point: Box::new(child(point)),
         },
         ExprNode::RootOf(poly, var, index) => ExprTree::RootOf {
-            poly: Box::new(expr_to_tree(arena, poly)),
+            poly: Box::new(child(poly)),
             var: (crate::base::walk::root_of_implied_var(arena, poly) != Some(var))
-                .then(|| Box::new(expr_to_tree(arena, var))),
-            index: Box::new(expr_to_tree(arena, index)),
+                .then(|| Box::new(child(var))),
+            index: Box::new(child(index)),
         },
         ExprNode::DSolve(expr, func, var) => ExprTree::DSolve {
-            expr: Box::new(expr_to_tree(arena, expr)),
-            func: Box::new(expr_to_tree(arena, func)),
-            var: Box::new(expr_to_tree(arena, var)),
+            expr: Box::new(child(expr)),
+            func: Box::new(child(func)),
+            var: Box::new(child(var)),
         },
         ExprNode::RootSum(poly, body, sumvar) => ExprTree::RootSum {
-            poly: Box::new(expr_to_tree(arena, poly)),
-            body: Box::new(expr_to_tree(arena, body)),
-            sumvar: Box::new(expr_to_tree(arena, sumvar)),
+            poly: Box::new(child(poly)),
+            body: Box::new(child(body)),
+            sumvar: Box::new(child(sumvar)),
         },
         ExprNode::ConditionSet(var, condition) => ExprTree::ConditionSet {
-            var: Box::new(expr_to_tree(arena, var)),
-            condition: Box::new(expr_to_tree(arena, condition)),
+            var: Box::new(child(var)),
+            condition: Box::new(child(condition)),
         },
         ExprNode::Subs(body, var, point) => ExprTree::Subs {
-            body: Box::new(expr_to_tree(arena, body)),
-            var: Box::new(expr_to_tree(arena, var)),
-            point: Box::new(expr_to_tree(arena, point)),
+            body: Box::new(child(body)),
+            var: Box::new(child(var)),
+            point: Box::new(child(point)),
         },
         ExprNode::ImageSet(var, body) => ExprTree::ImageSet {
-            var: Box::new(expr_to_tree(arena, var)),
-            body: Box::new(expr_to_tree(arena, body)),
+            var: Box::new(child(var)),
+            body: Box::new(child(body)),
         },
     }
 }

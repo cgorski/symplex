@@ -2529,7 +2529,8 @@ fn hides_var_power(
     hides
 }
 
-/// Stand-in for the argument of `f` in [`compose_at_constant`].
+/// Stand-in for the argument of `f` in [`compose_at_constant`] (this name, or
+/// `__series_u_1`, … where the function has a symbol of the name).
 const COMPOSE_PLACEHOLDER: &str = "__series_u";
 
 /// `f(arg)` in a log-extended expansion from above when `arg` is a function
@@ -2744,7 +2745,7 @@ fn compose_at_constant(
         Some(v_w) => usize::try_from((w.known - 1) / v_w.max(1)).ok()?,
         None => 0,
     };
-    let t = arena.symbol(COMPOSE_PLACEHOLDER);
+    let t = subs::fresh_symbol(arena, COMPOSE_PLACEHOLDER, &[id, var]);
     let mut f = subs::subs(arena, id, arg, t);
     if walk::contains(arena, f, var) {
         return None;

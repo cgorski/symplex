@@ -197,8 +197,8 @@ fn try_bioche_tan_substitution(
     depth: usize,
     keep_undecided: bool,
 ) -> Option<ExprId> {
-    let t = arena.symbol("__bt");
-    let c = arena.symbol("__bc");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__bt", &[expr, var]);
+    let c = crate::transforms::subs::fresh_symbol(arena, "__bc", &[expr, var]);
     let ExprNode::Symbol(t_sym) = *arena.node(t) else {
         return None;
     };
@@ -497,9 +497,9 @@ pub(super) fn try_trig_rational_substitution(
         return None;
     }
     let g = Q::new(num_gcd, den_lcm);
-    let u = arena.symbol("__tru");
-    let s = arena.symbol("__trs");
-    let c = arena.symbol("__trc");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__tru", &[expr, var]);
+    let s = crate::transforms::subs::fresh_symbol(arena, "__trs", &[expr, var]);
+    let c = crate::transforms::subs::fresh_symbol(arena, "__trc", &[expr, var]);
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
         return None;
     };
@@ -669,7 +669,7 @@ fn trig_polynomial_substitution(
     {
         return None;
     }
-    let u = arena.symbol("__trp");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__trp", &[expr, var]);
     let minus_shift = arena.neg(shift);
     let u_minus = arena.add(&[u, minus_shift]);
     let x_of_u = arena.div(u_minus, rate);
@@ -748,7 +748,7 @@ fn trig_rational_single(
     if !contains_var_id(arena, ratio, s) && !contains_var_id(arena, ratio, c) {
         return Some(arena.mul(&[ratio, u]));
     }
-    let t = arena.symbol("__trt");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__trt", &[fraction.0, fraction.1, u]);
     let ExprNode::Symbol(t_sym) = *arena.node(t) else {
         return None;
     };
@@ -780,7 +780,7 @@ fn trig_rational_single(
     let r_s = arena.subs_structural(ratio, s, sin_u);
     let r_u = arena.subs_structural(r_s, c, cos_u);
     let r_u = crate::transforms::eval::eval(arena, r_u);
-    let lam = arena.symbol("__trl");
+    let lam = crate::transforms::subs::fresh_symbol(arena, "__trl", &[fraction.0, fraction.1, u]);
     let joint = |arena: &mut Arena, p: ExprId| -> Option<usize> {
         let ls = arena.mul(&[lam, s]);
         let lc = arena.mul(&[lam, c]);
@@ -868,7 +868,7 @@ fn half_angle_radical_in_u(
     let (w, eps) = base_kind?;
     let eps_positive = arena.as_num(eps).is_some_and(|q| q.is_positive());
     // `√(1 + ε·w)` as the symbol `rad`: `B^(k/2) = κ^(k/2)·rad^k`.
-    let rad = arena.symbol("__hrad");
+    let rad = crate::transforms::subs::fresh_symbol(arena, "__hrad", &[e, u]);
     let mut sub = e;
     for &(id, kappa, k, _) in &radicals {
         let half_k = arena.rational(k, 2);
@@ -924,8 +924,8 @@ fn half_angle_radical_in_u(
         return None;
     };
     // `v = u/2 + φ`; `sin u`, `cos u` in `S = sin v`, `C = cos v`.
-    let big_s = arena.symbol("__hs");
-    let big_c = arena.symbol("__hc");
+    let big_s = crate::transforms::subs::fresh_symbol(arena, "__hs", &[e, u]);
+    let big_c = crate::transforms::subs::fresh_symbol(arena, "__hc", &[e, u]);
     let two = arena.int(2);
     let two_sc = arena.mul(&[two, big_s, big_c]);
     let s_sq = arena.pow(big_s, two);
@@ -1025,7 +1025,7 @@ fn half_angle_radical_in_u(
     } else {
         (a_part, b_part, den_s)
     };
-    let v = arena.symbol("__hv");
+    let v = crate::transforms::subs::fresh_symbol(arena, "__hv", &[e, u]);
     let ExprNode::Symbol(v_sym) = *arena.node(v) else {
         return None;
     };
@@ -1147,7 +1147,7 @@ fn odd_algebraic_in_u(
     u: ExprId,
 ) -> Option<ExprId> {
     let (s, c) = sc;
-    let t = arena.symbol("__toa");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__toa", &[e, u]);
     // The bases of the radicals: every one must be free of `w`.
     let radical_bases: Vec<ExprId> = crate::base::walk::post_order_ids(arena, e)
         .into_iter()
@@ -1217,7 +1217,7 @@ fn tan_algebraic_in_u(
     let ExprNode::Symbol(c_sym) = *arena.node(c) else {
         return None;
     };
-    let t = arena.symbol("__tat");
+    let t = crate::transforms::subs::fresh_symbol(arena, "__tat", &[e, u]);
     let ExprNode::Symbol(t_sym) = *arena.node(t) else {
         return None;
     };

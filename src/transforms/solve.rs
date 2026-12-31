@@ -848,7 +848,9 @@ enum Residual {
     /// whose own value is not certified, or a real value written with `i`
     /// (`−3^(6/11)` as `−3^(6/11)·(−i)^(6/11)·(cos(5π/11) + …)`): on the
     /// real axis, where principal powers and logarithms have their cuts, a
-    /// value known as a complex ball cannot say on which side it is.
+    /// value known as a complex ball cannot say on which side it is.  For a
+    /// candidate with parameters that cancel in the equation, such a value
+    /// under one of its powers or logarithms.
     Undecided,
     /// Not checked: the candidate is not fully evaluated, or the
     /// substituted equation keeps symbols, or its evaluation settles
@@ -895,11 +897,31 @@ fn residual_at(arena: &mut Arena, expr: ExprId, var: ExprId, candidate: ExprId) 
             if arena.is_zero_structural(num) {
                 return unless_a_pole(arena, Residual::Zero);
             }
-            let uncertain_point = arena.is_symbol_free(candidate) && {
-                let s = part_signs(arena, candidate);
+            // A value that `evalf` cannot place beside the real axis: not
+            // certified, or real and written with `i`.
+            let uncertain = |arena: &Arena, value: ExprId| {
+                let s = part_signs(arena, value);
                 !s.certified()
                     || (s.im.is_zero().is_true()
-                        && crate::base::walk::contains(arena, candidate, arena.i_unit))
+                        && crate::base::walk::contains(arena, value, arena.i_unit))
+            };
+            // A candidate with parameters that cancel in the equation is
+            // judged by the values under its powers and logarithms: up to
+            // 0.62.0 it was not, and `i·√(x + y) = (x + y)^(−1/3)` for a
+            // positive `y` had the root `−y − 1`, with `−1` written in
+            // powers of `−i`.
+            let uncertain_point = if arena.is_symbol_free(candidate) {
+                uncertain(arena, candidate)
+            } else {
+                walk::post_order_ids(arena, at)
+                    .into_iter()
+                    .any(|id| match *arena.node(id) {
+                        ExprNode::Pow(b, e) => {
+                            !arena.as_num(e).is_some_and(|q| q.is_integer()) && uncertain(arena, b)
+                        }
+                        ExprNode::Ln(b) => uncertain(arena, b),
+                        _ => false,
+                    })
             };
             let r = if uncertain_point {
                 Residual::Undecided
@@ -2465,7 +2487,7 @@ fn constant_evaluation(
 /// Are two 16-digit values ([`constant_value_f64`]) close enough to be
 /// compared exactly by [`same_constant`]?  A guide only: `same_constant`
 /// decides.
-fn near_values(w: num_complex::Complex64, z: num_complex::Complex64) -> bool {
+pub(crate) fn near_values(w: num_complex::Complex64, z: num_complex::Complex64) -> bool {
     (w - z).norm() <= 1e-9 * (1.0 + z.norm())
 }
 

@@ -294,7 +294,7 @@ fn power_log_candidates(
     if !n.is_integer() && crate::poly::algebraic::sign_checked(arena, scale) != Some(1) {
         return None;
     }
-    let y = arena.symbol("__y_lambert");
+    let y = crate::transforms::subs::fresh_symbol(arena, "__y_lambert", &[expr, var]);
     let n_id = arena.num_ratio(n.clone());
     let neg_n = arena.num_ratio(-n);
     let y_n = arena.pow(y, n_id);
@@ -512,7 +512,7 @@ fn monomial_substitution(
     if u64::from(n) > MAX_LAMBERT_POWER {
         return None;
     }
-    let w = arena.symbol("__w_monomial");
+    let w = crate::transforms::subs::fresh_symbol(arena, "__w_monomial", &[expr, var]);
     let mut sub = expr;
     for (id, k) in &powers {
         let kk = arena.big_int(k / &g);
@@ -586,7 +586,7 @@ fn power_log_in(
     if !has_log || n.is_zero() || n.is_one() || n == -Q::one() {
         return None;
     }
-    let u = arena.symbol("__u_lambert");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__u_lambert", &[expr, var]);
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
         return None;
     };
@@ -1051,7 +1051,7 @@ fn radical_rate(
     {
         return None;
     }
-    let y = arena.symbol("__y_radical_rate");
+    let y = crate::transforms::subs::fresh_symbol(arena, "__y_radical_rate", &[arg, var]);
     let sub = arena.subs_structural(arg, node, y);
     let sub = crate::transforms::eval::eval(arena, sub);
     if expr_contains_var(arena, sub, var) {

@@ -69,7 +69,9 @@ use crate::domains::exact_matrix::PERMANENT_MAX_DIM;
 mod eigen;
 mod zero_test;
 use eigen::*;
-pub(crate) use eigen::{PivotWork, Spectrum, parametric_normal, pivot_truth, undecided_pivot};
+pub(crate) use eigen::{
+    PivotWork, Spectrum, parametric_normal, pivot_truth, provably_nonzero, undecided_pivot,
+};
 pub(crate) use zero_test::*;
 
 /// A dense matrix of symbolic expressions.
@@ -2232,7 +2234,12 @@ impl Matrix {
                             .map(Matrix::col_vector)
                             .collect::<Result<Vec<_>, _>>()?,
                         None => match a_minus_lambda_i.nullspace_within(&mut work) {
-                            Ok(vs) if *alg_mult != 1 || vs.len() == 1 => vs,
+                            Ok(vs)
+                                if (*alg_mult != 1 || vs.len() == 1)
+                                    && vs.iter().all(has_values_on_every_piece) =>
+                            {
+                                vs
+                            }
                             // The elimination met an entry it cannot decide,
                             // or grew beyond its budget (or found no vector:
                             // an eigenvalue in radicals that is one only on a
@@ -2249,16 +2256,30 @@ impl Matrix {
                             found => {
                                 let one = (*alg_mult == 1)
                                     .then(|| simple_eigenvector(&a_minus_lambda_i, &mut work))
-                                    .flatten();
+                                    .flatten()
+                                    .filter(has_values_on_every_piece);
+                                let by_charpoly = |route: &mut _| {
+                                    self.eigenspace_by_charpoly(route, eigenval, *alg_mult)
+                                        .map(|vs| {
+                                            vs.into_iter()
+                                                .map(Matrix::col_vector_unchecked)
+                                                .collect::<Vec<_>>()
+                                        })
+                                        .filter(|vs| vs.iter().all(has_values_on_every_piece))
+                                };
                                 if let Some(v) = one {
                                     vec![v]
-                                } else if let Some(vs) =
-                                    self.eigenspace_by_charpoly(&mut route, eigenval, *alg_mult)
-                                {
-                                    vs.into_iter().map(Matrix::col_vector_unchecked).collect()
+                                } else if let Some(vs) = by_charpoly(&mut route) {
+                                    vs
                                 } else {
                                     return Err(match found {
                                         Err(gap) => gap.refusal("eigenvects"),
+                                        Ok(vs) if *alg_mult != 1 || vs.len() == 1 => failed(
+                                            "eigenvects",
+                                            "an eigenvector has no value on a part of the \
+                                             domain of the symbols (it divides by a quantity \
+                                             that is 0 there)",
+                                        ),
                                         Ok(vs) => failed(
                                             "eigenvects",
                                             format!(

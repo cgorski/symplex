@@ -602,7 +602,16 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
     // The number of distinct complex solutions, exactly: the dimension of
     // the quotient by the radical (`zerodim`).  It certifies that the
     // back-substitution below found every solution.
-    let radical = crate::poly::zerodim::Radical::try_new(&grevlex_gb)?;
+    let mut radical = crate::poly::zerodim::Radical::try_new(&grevlex_gb)?;
+    // Beyond the size of the radical: an upper bound of that number, from
+    // the same solutions with the square-free parts known without it.
+    let mut most = 0;
+    if radical.is_none() {
+        let reduced = crate::poly::zerodim::with_squarefree_parts(&grevlex_gb, &lex_gb)?;
+        most = groebner::standard_monomial_count(&reduced, num_vars, MAX_SYSTEM_SOLUTIONS)
+            .unwrap_or(usize::MAX);
+        radical = crate::poly::zerodim::Radical::try_new(&reduced)?;
+    }
 
     let solutions = {
         let mut guard = first.inner.write();
@@ -660,7 +669,23 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
                 }
                 all
             }
-            _ => verified,
+            Some(_) => verified,
+            // Complete when as many different solutions are found as there
+            // can be.  Up to 0.62.0 what was found was returned as it was:
+            // `y² = 2, x²⁵⁷ + yx + 1 = 0` had no solutions for its 514.
+            None => {
+                let found = count_different(arena, &verified);
+                if found < most {
+                    return Err(SymplexError::computation_failed(
+                        "solve_system_ex",
+                        format!(
+                            "the system may have {most} distinct solutions, but only {found} \
+                             were found and it is too large to count them"
+                        ),
+                    ));
+                }
+                verified
+            }
         }
     };
 
@@ -679,6 +704,40 @@ fn solve_system_over_all_values(eqs: &[Ex], vars: &[Ex]) -> Result<Vec<Vec<Ex>>,
 /// Largest number of solutions, counted with multiplicity (the dimension
 /// of the quotient algebra), that [`solve_system_ex`] writes out.
 const MAX_SYSTEM_SOLUTIONS: usize = 2048;
+
+/// How many of `solutions` are certainly different from those before: in some
+/// coordinate the certified 16-digit values are far apart, or the difference
+/// is proved nonzero ([`constant_is_zero`]).
+fn count_different(arena: &mut Arena, solutions: &[Vec<ExprId>]) -> usize {
+    use crate::transforms::evalf::evalf_complex64;
+    let mut values: FxHashMap<ExprId, Option<num_complex::Complex64>> = FxHashMap::default();
+    for &id in solutions.iter().flatten() {
+        values
+            .entry(id)
+            .or_insert_with(|| evalf_complex64(arena, id).ok().filter(|z| z.is_finite()));
+    }
+    let mut kept: Vec<&Vec<ExprId>> = Vec::with_capacity(solutions.len());
+    for sol in solutions {
+        let differs = |arena: &mut Arena, other: &[ExprId]| {
+            sol.iter().zip(other).any(|(&a, &b)| {
+                if a == b {
+                    return false;
+                }
+                if let (Some(v), Some(w)) = (values[&a], values[&b])
+                    && !crate::transforms::solve::near_values(v, w)
+                {
+                    return true;
+                }
+                let d = arena.sub(a, b);
+                crate::base::truth::Truth::from(constant_is_zero(arena, d)).is_false()
+            })
+        };
+        if kept.iter().all(|other| differs(arena, other)) {
+            kept.push(sol);
+        }
+    }
+    kept.len()
+}
 
 /// Every solution of the zero-dimensional system whose radical is `rad`,
 /// from its rational univariate representation `xᵢ = gᵢ(t)`, `μ(t) = 0`:

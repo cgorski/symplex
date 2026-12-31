@@ -619,6 +619,14 @@ pub(crate) fn standard_monomial_count<O: MonomialOrd>(
 /// is computed by Buchberger from the grevlex basis.
 const MAX_FGLM_DIMENSION: usize = 1024;
 
+/// Most entries of the multiplication matrices of [`fglm`], all variables
+/// together.  Measured: a conversion just below it (`x⁴⁵ = 1, y⁴⁵ = 1`,
+/// dimension 2,025) has a peak of 0.94 GB, and no conversion that ends within
+/// the work budget is larger (dimension 1,600 in two variables, 1,584 in
+/// three).  Up to 0.62.0 there was no limit, and `x¹⁰⁰ = 1, y¹⁰⁰ = 1` took
+/// 12 GB.
+const MAX_FGLM_ENTRIES: usize = 1 << 23;
+
 /// Convert a reduced Gröbner basis from ordering `From` to ordering `To` using FGLM.
 ///
 /// Only works for zero-dimensional ideals (finitely many solutions).
@@ -633,11 +641,20 @@ const MAX_FGLM_DIMENSION: usize = 1024;
 /// # Refusal
 ///
 /// `None` also when the conversion needs more than the work budget of a
-/// basis computation (see [`try_groebner_basis`]);
+/// basis computation (see [`try_groebner_basis`]), or multiplication
+/// matrices of more than 2²³ entries together (`n` variables and the
+/// dimension `D` of the quotient: `n·D²`; in two variables `D ≤ 2048`);
 /// [`is_zero_dimensional`] tells the two apart.
 pub fn fglm<From: MonomialOrd, To: MonomialOrd>(
     basis: &[MultiPoly<From>],
 ) -> Option<Vec<MultiPoly<To>>> {
+    if let Some(first) = basis.first() {
+        let n = first.num_vars();
+        let largest = (MAX_FGLM_ENTRIES / n.max(1)).isqrt();
+        if !is_zero_dimensional(basis) || standard_monomial_count(basis, n, largest).is_none() {
+            return None;
+        }
+    }
     let mut work = new_work();
     fglm_charged(basis, &mut work).ok().flatten()
 }

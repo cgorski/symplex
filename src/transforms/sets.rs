@@ -1548,7 +1548,7 @@ fn is_known_real(arena: &Arena, id: ExprId) -> bool {
 /// Structural emptiness for sets that could not be evaluated exactly.
 ///
 /// Bottom-up over the set structure (explicit post-order, no recursion).
-fn structural_is_empty(arena: &Arena, vals: &FxHashMap<ExprId, SetVal>, root: ExprId) -> Truth {
+fn structural_is_empty(arena: &mut Arena, vals: &FxHashMap<ExprId, SetVal>, root: ExprId) -> Truth {
     let (order, _) = collect(arena, &[root]);
     let mut memo: FxHashMap<ExprId, Truth> = FxHashMap::default();
     for &id in &order {
@@ -1561,12 +1561,12 @@ fn structural_is_empty(arena: &Arena, vals: &FxHashMap<ExprId, SetVal>, root: Ex
         };
         let r = if let Some(k) = known {
             k
+        } else if let ExprNode::ImageSet(var, body) = *arena.node(id) {
+            image_set_is_empty(arena, var, body)
         } else {
             match arena.node(id) {
                 ExprNode::EmptySet => Truth::True,
                 ExprNode::UniversalSet => Truth::False,
-                // The image of the (non-empty) integers.
-                ExprNode::ImageSet(..) => Truth::False,
                 ExprNode::FiniteSet(elems) => Truth::from_bool(elems.is_empty()),
                 ExprNode::SetUnion(children) => {
                     Truth::all(children.iter().map(|&c| verdict_of(&memo, c)))
@@ -1595,6 +1595,53 @@ fn structural_is_empty(arena: &Arena, vals: &FxHashMap<ExprId, SetVal>, root: Ex
         memo.insert(id, r);
     }
     verdict_of(&memo, root)
+}
+
+/// Is the image set `{body : var ∈ ℤ}` empty?  One of elements is not (the
+/// integers are not empty), and one of sets is when every set is: an
+/// interval whose length is free of `var` decides for all, and one member
+/// with a point is enough for "not empty".  Up to 0.62.0 every image set
+/// was "not empty", `{(n, n) : n ∈ ℤ}` too.
+fn image_set_is_empty(arena: &mut Arena, var: ExprId, body: ExprId) -> Truth {
+    let (a, b, kind) = match *arena.node(body) {
+        ExprNode::EmptySet => return Truth::True,
+        ExprNode::Interval(a, b, kind) => (a, b, kind),
+        ref node if node.is_set_node() => return Truth::Unknown,
+        _ => return Truth::False,
+    };
+    let has_no_point = |order: Option<Ordering>| match order {
+        Some(Ordering::Less) => Truth::False,
+        Some(Ordering::Equal) => Truth::from_bool(kind.lower_open() || kind.upper_open()),
+        Some(Ordering::Greater) => Truth::True,
+        None => Truth::Unknown,
+    };
+    let length = arena.sub(b, a);
+    let length = crate::transforms::expand::expand(arena, length);
+    let length = crate::transforms::eval::eval(arena, length);
+    if !crate::base::walk::has_free_var(arena, length, var) {
+        let zero = arena.zero;
+        let verdict = has_no_point(cmp_exprs(arena, zero, length));
+        if verdict.is_known() {
+            return verdict;
+        }
+    } else if let Some(lengths) = image_linear_parts(arena, var, length) {
+        // `c·n + d` with a real `c ≠ 0` is positive for some integer `n`.
+        let zero = arena.zero;
+        if let Some(Ordering::Less | Ordering::Greater) = cmp_exprs(arena, zero, lengths.step) {
+            return Truth::False;
+        }
+    }
+    for k in [0i64, 1, -1, 2, -2] {
+        let at = arena.int(k);
+        let ends = [a, b].map(|end| {
+            let end = crate::transforms::subs::subs(arena, end, var, at);
+            crate::transforms::eval::eval(arena, end)
+        });
+        if has_no_point(cmp_exprs(arena, ends[0], ends[1])).is_false() {
+            return Truth::False;
+        }
+    }
+    Truth::Unknown
 }
 
 /// Is the set empty?
@@ -2439,6 +2486,11 @@ pub(crate) fn image_set(arena: &mut Arena, var: ExprId, body: ExprId) -> ExprId 
     }
     let body = eval(arena, body);
     if !crate::base::walk::has_free_var(arena, body, var) {
+        // (One set for every `n` is that set: up to 0.62.0 the family of the
+        // empty `(0, 0)` was `{∅}`, a set with a member.)
+        if arena.node(body).is_set_node() {
+            return body;
+        }
         return arena.finite_set(&[body]);
     }
     let n = image_param(arena, var, body);

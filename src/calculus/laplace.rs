@@ -285,7 +285,7 @@ fn forward_rational(arena: &mut Arena, expr: ExprId, t: ExprId, s: ExprId) -> Op
             denom: r.denom,
         };
         let bound = residue::pole_symbol(arena, s);
-        let z = arena.symbol("__laplace_pole");
+        let z = crate::transforms::subs::fresh_symbol(arena, "__laplace_pole", &[expr, t, s]);
         let one = arena.one;
         let sum = residue::rational_residue_sum_with(arena, &proper, z, bound, |arena, pole| {
             // `Re ρ ≤ 0` or `> 0` decides the form, so it must be certified
@@ -1010,7 +1010,7 @@ fn try_divide_by_t(
         }
     }
     let big_g = do_forward(arena, g, t, t_sym, s)?;
-    let u = arena.symbol("__lap_u");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__lap_u", &[expr, t, s]);
     let big_g_u = crate::transforms::subs::subs(arena, big_g, s, u);
     let inf = arena.infinity();
     let ok = |arena: &Arena, r: ExprId| {

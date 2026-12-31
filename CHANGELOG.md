@@ -81,6 +81,45 @@ about its symbols.
   there is something to say.  Without it the text is what it was, and earlier
   versions skip the field.  `to_tree` and the JSON of the certificates do not
   carry it yet.
+- **`solve_system_ex` said "no solutions" for large systems it could not
+  finish.**  `y^2 = 2, x^257 + y*x + 1 = 0` has 514 solutions and gave an empty
+  list; `(y - 1)*(y^2 - 2) = 0, x^180 + y*x + 1 = 0` has 540 and gave 180.
+  Beyond 512 solutions a list is now returned only when it is proved complete,
+  and the call is an error otherwise.
+- **`solve` returned a root that is none beside the right one** when the unknown
+  stands with a declared parameter under two fractional powers:
+  `i*sqrt(x + y) = (x + y)^(-1/3)` for a positive `y` had the root `x = -y - 1`,
+  where the left side is -1 and the right side `1/2 - 0.866i`.  The call is
+  refused, as it was without the parameter.
+- **Eigenvectors were divided by quantities that are 0 on the declared domain.**
+  For an integer `n` the eigenvector of `[[1, 1], [sin(pi*(n^2 + n)/2), 2]]` for
+  the eigenvalue 1 had an entry divided by the sine, which is 0 for every
+  integer; it is `(1, 0)` there.  The same for `log(exp(t)) - t` with a real
+  `t`, `abs(t) + t` with a negative one, and functions such as `sin(pi*t/2)`
+  that are 0 for every second integer.
+- **`matrix_log` answered for singular matrices** whose determinant it could not
+  prove to be 0: `[[digamma(x + 1) - digamma(x) - 1/x, 1], [0, 2]]` had a
+  logarithm with the entry `ln 0`.  A matrix with an eigenvalue that is not
+  proved nonzero is refused; so are the square root and the symbolic power of
+  such a Jordan block.
+- **`fglm` could use any amount of memory**: `x^100 = 1, y^100 = 1` (dimension
+  10,000) took 12 GB.  It returns `None` when its matrices would have more than
+  2^23 entries (dimension 2,048 in two variables); no conversion that ended
+  within the work budget is larger.
+- **`Ex::to_tree` and the debug output of an `ExprTree` overflowed the stack**
+  for expressions with some 30,000 levels; neither calls itself now, and the
+  debug text is the same as before.
+- **An image set of empty intervals was "not empty"**: `is_empty()` of
+  `{(n, n) : n in Z}`, read from JSON, was `Some(false)` and is `Some(true)`.
+  Where the emptiness is not proved it is `None`.
+- **The Z-transform of a shift beyond 2^63 wrapped around**:
+  `DiracDelta(n - 10^19)` gave `z^8446744073709551616` and gives `z^(-10^19)`;
+  the same for steps, and shifts of 2^64 and more are no longer refused.
+- **A parameter with the name of an internal helper was taken for the helper.**
+  `a(n+1) = 2*a(n) + p`, `a(0) = 1` with `p` named `__k_rsolve` gave
+  `2*2^n - n - 1`; right is `2^n + p*(2^n - 1)`.  `solve` (`__t_subst`,
+  `__t_exp`, `__t_half`), `series` (`__series_u`) and some integrals had the
+  same fault with other names.
 
 ### Known issues
 
@@ -96,6 +135,13 @@ Those of 0.62.0 below hold.  What `symplex::quantities` does not do:
   matrices of quantities, code generation from quantities, logarithmic units
   (dB, pH), uncertainties and an `f32` storage are not there.
 - `x * METER` takes any expression `x` for a number.
+
+In the rest of the library, beside those of 0.62.0:
+
+- `to_json` of an expression with a million levels still overflows the stack.
+- Whether an entry can be divided by is asked at sample points of the declared
+  domain: an eigenvector can still be divided by a function that is 0 on a piece
+  which none of the points meets.
 
 ## [0.62.0] - 2026-12-31
 

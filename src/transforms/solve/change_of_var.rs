@@ -41,7 +41,7 @@ pub(super) fn try_change_of_variable(
     for (index, generator) in candidates.into_iter().enumerate() {
         let proofs_only = index >= bare;
         // Create a temporary variable for substitution
-        let t = arena.symbol("__t_subst");
+        let t = crate::transforms::subs::fresh_symbol(arena, "__t_subst", &[expr, var]);
 
         // --- Simple case: direct structural substitution of generator → t ---
         // This handles e.g. sin(x)^2 - sin(x) where walk_and_rebuild
@@ -700,8 +700,8 @@ pub(super) fn try_square_root_elimination(
         return None;
     }
     // s, r stand for √A, √B; A^(k/2) = A^((k−1)/2)·s for odd k.
-    let s = arena.symbol("__s_unrad");
-    let r = arena.symbol("__r_unrad");
+    let s = crate::transforms::subs::fresh_symbol(arena, "__s_unrad", &[expr, var]);
+    let r = crate::transforms::subs::fresh_symbol(arena, "__r_unrad", &[expr, var]);
     let syms = [s, r];
     let mut replaced = expr;
     for id in crate::base::walk::post_order_ids(arena, expr) {
@@ -825,7 +825,9 @@ fn eliminate_many_square_roots(
     radicands: &[ExprId],
 ) -> Option<Unradicated> {
     let syms: Vec<ExprId> = (0..radicands.len())
-        .map(|i| arena.symbol(&format!("__s_unrad_{i}")))
+        .map(|i| {
+            crate::transforms::subs::fresh_symbol(arena, &format!("__s_unrad_{i}"), &[expr, var])
+        })
         .collect();
     let mut replaced = expr;
     for id in crate::base::walk::post_order_ids(arena, expr) {

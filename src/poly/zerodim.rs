@@ -32,7 +32,7 @@ use num_traits::{One, Zero};
 
 use super::dense::Poly;
 use super::groebner::{standard_monomial_count, try_groebner_basis};
-use super::multipoly::{GrevLex, MultiPoly};
+use super::multipoly::{GrevLex, MonomialOrd, MultiPoly};
 use crate::base::errors::SymplexError;
 
 type Q = Ratio<BigInt>;
@@ -182,6 +182,47 @@ fn squarefree_in(coeffs: &[Q], v: usize, nv: usize) -> (MultiPoly<GrevLex>, bool
         MultiPoly::from_terms(nv, terms).unwrap_or_else(|| MultiPoly::zero(nv)),
         squarefree,
     )
+}
+
+/// The ideal of `gb` with the square-free part of every polynomial of `gb`
+/// and `lex` in one variable alone, as a Gröbner basis: it has the same
+/// solutions, and the dimension of its quotient is at least their number.
+/// For an ideal beyond [`Quotient::new`], where [`Radical::try_new`] gives
+/// `None`.
+pub(crate) fn with_squarefree_parts<O: MonomialOrd>(
+    gb: &[MultiPoly<GrevLex>],
+    lex: &[MultiPoly<O>],
+) -> Result<Vec<MultiPoly<GrevLex>>, SymplexError> {
+    let mut parts = Vec::new();
+    let own = gb.iter().filter_map(coefficients_in_one_variable);
+    for (v, coeffs) in own.chain(lex.iter().filter_map(coefficients_in_one_variable)) {
+        let (part, was_squarefree) = squarefree_in(&coeffs, v, gb[0].num_vars());
+        if !was_squarefree {
+            parts.push(part);
+        }
+    }
+    if parts.is_empty() {
+        return Ok(gb.to_vec());
+    }
+    let mut gens = gb.to_vec();
+    gens.extend(parts);
+    try_groebner_basis(&gens)
+}
+
+/// The variable and the ascending coefficients of a polynomial in one
+/// variable alone.
+fn coefficients_in_one_variable<O: MonomialOrd>(p: &MultiPoly<O>) -> Option<(usize, Vec<Q>)> {
+    let lead = p.leading_monomial()?;
+    let v = lead.iter().position(|&e| e > 0)?;
+    let degree = crate::base::cast::bounded_len(p.total_degree()?, crate::base::cast::MAX_TERMS)?;
+    let mut coeffs = vec![Q::zero(); degree + 1];
+    for (key, c) in p.terms() {
+        if key.iter().enumerate().any(|(i, &e)| i != v && e > 0) {
+            return None;
+        }
+        coeffs[key[v] as usize] = c.clone();
+    }
+    Some((v, coeffs))
 }
 
 fn p_degree(coeffs: &[Q]) -> Option<usize> {

@@ -1073,7 +1073,10 @@ fn particular_solution(
         .map(|(_, m)| *m)
         .unwrap_or(0);
     let d = q.len() - 1;
-    let unknowns: Vec<Ex> = (0..=d).map(|j| ctx.symbol(&format!("__A{j}"))).collect();
+    let taken: Vec<&Ex> = coeffs.iter().chain(q).chain([base]).collect();
+    let unknowns: Vec<Ex> = (0..=d)
+        .map(|j| helper_symbol(&format!("__A{j}"), n, &taken))
+        .collect();
     // trial(n) / bⁿ  =  n^s · Σ A_j n^j
     let trial_poly = |shift: i64| -> Ex {
         let m = n + shift;
@@ -1205,8 +1208,18 @@ fn particular_solution_wave(
     let sin_k: Vec<Ex> = (0..=order)
         .map(|k| (theta * k as i64).sin().eval())
         .collect();
-    let a_unknowns: Vec<Ex> = (0..=d).map(|j| ctx.symbol(&format!("__A{j}"))).collect();
-    let b_unknowns: Vec<Ex> = (0..=d).map(|j| ctx.symbol(&format!("__B{j}"))).collect();
+    let parts = group.cos_part.iter().chain(&group.sin_part);
+    let taken: Vec<&Ex> = coeffs
+        .iter()
+        .chain(parts)
+        .chain([&group.base, theta])
+        .collect();
+    let unknowns = |name: &str| -> Vec<Ex> {
+        (0..=d)
+            .map(|j| helper_symbol(&format!("{name}{j}"), n, &taken))
+            .collect()
+    };
+    let (a_unknowns, b_unknowns) = (unknowns("__A"), unknowns("__B"));
     let poly_at = |unknowns: &[Ex], shift: i64, s: usize| -> Ex {
         let m = n + shift;
         let mut acc = ctx.zero();
@@ -1571,7 +1584,7 @@ pub(crate) fn solve_constant_coefficient_ivp(
     let groups = characteristic_roots(&coeff_ex, var)?;
     let basis = homogeneous_basis(&groups, var, continuous);
     let constants: Vec<Ex> = (1..=basis.len())
-        .map(|k| ctx.symbol(&format!("__ivp_C{k}")))
+        .map(|k| helper_symbol(&format!("__ivp_C{k}"), var, &[]))
         .collect();
     let pairs =
         fit_by_components(coeffs, &groups, &basis, &constants, initial, &ctx).ok_or_else(|| {
@@ -1817,6 +1830,20 @@ fn product_closed_form(p: &Ex, k: &Ex, n: &Ex) -> Ex {
     Ex::symbolic_product(p, k, &ctx.int(0), &upper)
 }
 
+/// A symbol without assumptions named `base`, `base_1`, …: the first that
+/// is not `var` and occurs in none of `taken`.  Up to 0.62.0 the name was
+/// fixed: `a(n+1) = 2·a(n) + p` with a parameter `p` of the name
+/// `__k_rsolve` was summed over `p`.
+fn helper_symbol(base: &str, var: &Ex, taken: &[&Ex]) -> Ex {
+    let mut avoid = vec![var.raw_id()];
+    avoid.extend(taken.iter().map(|e| e.raw_id()));
+    let id = {
+        let mut inner = var.inner.write();
+        crate::transforms::subs::fresh_symbol(&mut inner.arena, base, &avoid)
+    };
+    var.wrap(id)
+}
+
 /// Solve the first-order recurrence with variable coefficients
 ///
 /// `a(n+1) = p(n)·a(n) + q(n)`,   `a(0) = a0`
@@ -1886,7 +1913,7 @@ pub fn rsolve_first_order(p: &Ex, q: &Ex, n: &Ex, a0: Option<&Ex>) -> Result<Ex,
         }
         return Ok(total.eval());
     }
-    let k = ctx.symbol("__k_rsolve");
+    let k = helper_symbol("__k_rsolve", n, &[p, q, &start]);
     let p_k = p.subs(n, &k);
     let big_p = product_closed_form(&p_k, &k, n);
     if q_eval.is_zero_structural() {

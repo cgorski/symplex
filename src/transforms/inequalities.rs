@@ -200,7 +200,8 @@ fn trig_period_ratio(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<Q> 
     // `var` only inside the atoms, whose arguments are linear in it.
     let mut probe = expr;
     for (k, &a) in atoms.iter().enumerate() {
-        let s = arena.symbol(&format!("__trig_atom_{k}"));
+        let s =
+            crate::transforms::subs::fresh_symbol(arena, &format!("__trig_atom_{k}"), &[expr, var]);
         probe = arena.subs_structural(probe, a, s);
     }
     if walk::contains(arena, probe, var) {

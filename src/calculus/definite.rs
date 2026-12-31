@@ -1513,7 +1513,7 @@ fn exp_rational_scan(
     {
         return None;
     }
-    let u = arena.symbol("__exp_pole_u");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__exp_pole_u", &[f, x]);
     let mut in_u = f;
     for ((node, l), r) in exps.iter().zip(&ratios) {
         let k = arena.num_ratio(r / &g);

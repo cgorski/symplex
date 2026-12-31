@@ -66,7 +66,6 @@ fn in_the_child() -> bool {
 /// Oracle: exact arithmetic, `a(3) = 8 + 7p`; mpmath 1.3 `log((-0.7 + sqrt(4.49))/2)` =
 /// -0.34322155508594396213; the binomial theorem, `1 + 5/10 + 10/100 + 10/1000` = 161/100.
 #[test]
-#[ignore = "B-C01-30: a parameter named like a helper symbol of the library is taken for the helper"]
 fn a_parameter_named_like_a_helper_stays_a_parameter() {
     let ctx = Context::new();
     let (n, x) = (ctx.symbol("n"), ctx.symbol("x"));
@@ -87,6 +86,21 @@ fn a_parameter_named_like_a_helper_stays_a_parameter() {
     let s = (&x + 1).pow(&p).series(&x, &ctx.int(0), 4);
     let v = s.subs_i64(&p, 5).subs(&x, &ctx.rational(1, 10)).eval();
     assert_eq!(v, ctx.rational(161, 100), "{s}");
+
+    // Every other helper of `solve` that had a wrong value or none: the roots are those of the
+    // same equation with a parameter `a`.
+    for (name, equation) in [
+        ("__t_exp", "exp(2*x) + @*exp(x) - 1"),
+        ("__t_half", "sin(x) + @*cos(x) - 1"),
+    ] {
+        let roots = |name: &str| {
+            let e = ctx.parse(&equation.replace('@', name)).unwrap();
+            let roots = e.solve(&x).unwrap();
+            let at = |r: &Ex| r.subs(&ctx.symbol(name), &ctx.rational(7, 10)).eval();
+            roots.iter().map(at).collect::<Vec<_>>()
+        };
+        assert_eq!(roots(name), roots("a"), "{name}");
+    }
 }
 
 /// B-C05-02.  Every root that `solve` returns solves the equation.
@@ -95,7 +109,6 @@ fn a_parameter_named_like_a_helper_stays_a_parameter() {
 /// Oracle: mpmath 1.3, `1j*sqrt(mpf(-1)) - mpf(-1)**(-mpf(1)/3)` = -1.5 + 0.866025403784438647j
 /// at 30 and 60 digits; the only root is `x + y = e^(−3πi/5)`.
 #[test]
-#[ignore = "B-C05-02: solve returns a root that does not solve an equation with two fractional powers"]
 fn a_root_of_two_fractional_powers_solves_the_equation() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
@@ -108,21 +121,67 @@ fn a_root_of_two_fractional_powers_solves_the_equation() {
     }
 }
 
+/// B-C05-02, its neighbours: the wrong ones are refused, the right ones keep their roots.
+/// Oracle: mpmath 1.3, principal powers; `u^(3/2)·i = u^(−1/3)` and so on by substitution.
+#[test]
+fn the_roots_of_two_fractional_powers_of_a_sum() {
+    let ctx = Context::new();
+    let x = ctx.symbol("x");
+    let y = ctx.symbol_with("y", &[Assumption::Positive]).unwrap();
+    for (a, b, c, answered) in [
+        ("3/2", "-1/3", "I", false),
+        ("3/2", "-1/5", "I", false),
+        ("1/2", "-1/3", "1", true),
+        ("5/3", "0", "-I", true),
+        ("7/3", "0", "-1", true),
+    ] {
+        let e = ctx.parse(&format!("({c})*(x + y)^({a}) - (x + y)^({b})"));
+        let roots = e.unwrap().solve(&x);
+        assert!(roots.is_ok() || !answered, "{a}, {b}, {c}: {roots:?}");
+        let power = |w: Complex64, e: &str| {
+            let e = ctx.parse(e).unwrap().eval().eval_complex64().unwrap();
+            w.powc(e)
+        };
+        let factor = ctx.parse(c).unwrap().eval_complex64().unwrap();
+        for r in roots.unwrap_or_default() {
+            let w = (&r + &y).subs_i64(&y, 2).eval().eval_complex64().unwrap();
+            let gap = factor * power(w, a) - power(w, b);
+            assert!(
+                gap.norm() < 1e-9,
+                "{a}, {b}, {c}: x + y = {w}: residual {gap}"
+            );
+        }
+    }
+}
+
 /// B-C05-14.  A family of empty sets is empty.
 /// Before: `{(n, n) : n ∈ ℤ}`, read from JSON (no constructor builds it), was "not empty".
 /// Oracle: the open interval `(n, n)` has no point.
 #[test]
-#[ignore = "B-C05-14: the image set of an empty interval is said not to be empty"]
 fn a_family_of_empty_intervals_is_not_said_to_have_a_member() {
     let ctx = Context::new();
     let n = ctx.symbol("n");
-    let unit = ctx.interval(&n, &(&n + 1), IntervalKind::Open);
-    let mut body: serde_json::Value = serde_json::from_str(&unit.to_json().unwrap()).unwrap();
-    body["end"] = body["start"].clone();
-    let family = serde_json::json!({"type": "ImageSet", "var": body["start"], "body": body});
-    if let Ok(AnyExpr::Set(s)) = ctx.from_json_any(&family.to_string()) {
-        assert_ne!(s.is_empty(), Some(false), "{s}");
-    }
+    let json =
+        |e: &Ex| -> serde_json::Value { serde_json::from_str(&e.to_json().unwrap()).unwrap() };
+    let is_empty = |start: &str, end: &str, kind: IntervalKind| {
+        let unit = ctx.interval(&n, &(&n + 1), kind).to_json().unwrap();
+        let mut body: serde_json::Value = serde_json::from_str(&unit).unwrap();
+        body["start"] = json(&ctx.parse(start).unwrap());
+        body["end"] = json(&ctx.parse(end).unwrap());
+        let family = serde_json::json!({"type": "ImageSet", "var": json(&n), "body": body});
+        let Ok(AnyExpr::Set(s)) = ctx.from_json_any(&family.to_string()) else {
+            panic!("not a set: {family}");
+        };
+        s.is_empty()
+    };
+    use IntervalKind::{Closed, Open};
+    assert_eq!(is_empty("n", "n", Open), Some(true));
+    assert_eq!(is_empty("n + 1", "n", Closed), Some(true));
+    assert_eq!(is_empty("0", "0", Open), Some(true));
+    // One point each, a point for `n = 5`, and an interval for every `n`.
+    assert_eq!(is_empty("n", "n", Closed), Some(false));
+    assert_eq!(is_empty("3", "n - 1", Open), Some(false));
+    assert_eq!(is_empty("2*n*pi", "2*n*pi + 1", Open), Some(false));
 }
 
 /// B-C05-25.  A list of solutions is complete, or the call is refused.
@@ -130,13 +189,17 @@ fn a_family_of_empty_intervals_is_not_said_to_have_a_member() {
 /// Oracle: SymPy 1.14, the eliminant `(x²⁵⁷ + 1)² − 2x²` has degree 514 and `gcd(e, e′) = 1`, so
 /// there are 514 solutions.
 #[test]
-#[ignore = "B-C05-25: a polynomial system with more than 512 solutions is said to have none"]
 fn a_system_with_514_solutions_is_not_said_to_have_fewer() {
     let ctx = Context::new();
     let eqs = ["y^2 - 2", "x^257 + y*x + 1"].map(|s| ctx.parse(s).unwrap());
-    if let Ok(v) = solve_system_ex(&eqs, &[ctx.symbol("x"), ctx.symbol("y")]) {
+    let xy = [ctx.symbol("x"), ctx.symbol("y")];
+    if let Ok(v) = solve_system_ex(&eqs, &xy) {
         assert_eq!(v.len(), 514);
     }
+    // One solution of multiplicity 1,040 is still found, and known to be all.
+    let eqs = ["(x - 1)^26", "(y - 2)^40"].map(|s| ctx.parse(s).unwrap());
+    let one = solve_system_ex(&eqs, &xy).unwrap();
+    assert_eq!(one, vec![vec![ctx.int(1), ctx.int(2)]]);
 }
 
 /// B-C06-32.  A limit that was not found for one value of a parameter is not "undefined" there.
@@ -363,15 +426,16 @@ fn the_slope_at_the_initial_point_is_that_of_the_equation() {
 /// Before: the Z-transform of `δ[n − 10¹⁹]` was `z^8446744073709551616` (`2⁶⁴ − 10¹⁹`).
 /// Oracle: the definition, `Σ δ[n − k]·z^(−n) = z^(−k)`.
 #[test]
-#[ignore = "B-C10-04: the shift of a Z-transform wraps around beyond 2^63"]
 fn a_shift_beyond_an_i64_is_not_wrapped() {
     let ctx = Context::new();
     let n = ctx.symbol_with("n", &[Assumption::Integer]).unwrap();
     let z = ctx.symbol("z");
     let delta = ctx.parse("DiracDelta(n - 10000000000000000000)").unwrap();
-    if let Ok(t) = delta.z_transform(&n, &z) {
-        assert_eq!(t, ctx.parse("z^(-10000000000000000000)").unwrap());
-    }
+    let t = delta.z_transform(&n, &z).unwrap();
+    assert_eq!(t, ctx.parse("z^(-10000000000000000000)").unwrap());
+    let step = ctx.parse("Heaviside(n - 10000000000000000000)").unwrap();
+    let right = ctx.parse("z^(-9999999999999999999)/(z - 1)").unwrap();
+    assert_eq!(step.z_transform(&n, &z).unwrap(), right);
 }
 
 /// B-C11-15.  Two blocks with one eigenvalue written in two forms.
@@ -440,7 +504,6 @@ fn the_exponential_of_a_block_with_one_eigenvalue_in_two_forms() {
 /// Oracle: `n(n + 1)/2` is an integer, so the matrix is `[[1, 1], [0, 2]]` with the vector
 /// `(1, 0)`; every entry has a value at `n = 3`.
 #[test]
-#[ignore = "B-C11-16: an eigenvector is divided by a quantity that is 0 for every integer n"]
 fn an_eigenvector_has_a_value_on_the_declared_domain() {
     let ctx = Context::new();
     let n = ctx.symbol_with("n", &[Assumption::Integer]).unwrap();
@@ -455,12 +518,55 @@ fn an_eigenvector_has_a_value_on_the_declared_domain() {
     }
 }
 
+/// B-C11-16, its neighbours.  An eigenvector is not divided by a quantity that is 0 on a part of
+/// the declared domain.
+/// Before: the vectors of `[[1, 1], [z, 2]]` (and of `[[3, 1], [z, 5]]`) had no value at the points
+/// given here, where `z` is 0.
+/// Oracle: `A·v = λ·v` with a vector `v ≠ 0`, in `f64` at each point.
+#[test]
+fn an_eigenvector_has_a_value_on_every_part_of_the_domain() {
+    let (integer, real) = (Assumption::Integer, Assumption::Real);
+    let half = |ctx: &Context, k: i64| ctx.rational(k, 2);
+    for (z, fact, twice) in [
+        ("floor(t/2) + floor((t + 1)/2) - t", integer, [6, 8, -10]),
+        ("sin(pi*(t^3 - t)/6)", integer, [6, 8, -10]),
+        (
+            "sqrt(t^2 - 2*t + 1) + t - 1",
+            Assumption::Negative,
+            [-6, -1, -14],
+        ),
+        ("abs(t) + t", real, [6, -1, -14]),
+        ("log(exp(t)) - t", real, [6, 1, -14]),
+    ] {
+        for (a, d) in [("1", "2"), ("3", "5")] {
+            let ctx = Context::new();
+            let t = ctx.symbol_with("t", &[fact]).unwrap();
+            let m = matrix(&ctx, [[a, "1"], [z, d]]);
+            let spaces = m.eigenvects().unwrap();
+            for k in twice {
+                let at = |e: &Ex| {
+                    let v = e.subs(&t, &half(&ctx, k)).eval().eval_complex64();
+                    v.unwrap_or_else(|_| panic!("{z}: {e} at t = {k}/2"))
+                };
+                for (l, _, vectors) in &spaces {
+                    for v in vectors {
+                        let (l, x, y) = (at(l), at(&v[(0, 0)]), at(&v[(1, 0)]));
+                        let first = at(&m[(0, 0)]) * x + y - l * x;
+                        let second = at(&m[(1, 0)]) * x + at(&m[(1, 1)]) * y - l * y;
+                        assert!(x.norm() + y.norm() > 1e-9, "{z}: zero vector at t = {k}/2");
+                        assert!(first.norm() + second.norm() < 1e-9, "{z} at t = {k}/2");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// B-C11-17.  A singular matrix has no logarithm.
 /// Before: `ln [[ψ(x+1) − ψ(x) − 1/x, 1], [0, 2]]` was a matrix with the logarithm of its first
 /// entry, which is 0; `[[xΓ(x), xΓ(x)], [Γ(x+1), Γ(x+1)]]` (two equal columns) had one as well.
 /// Oracle: `ψ(x + 1) = ψ(x) + 1/x` (DLMF 5.5.2); the determinants are 0.
 #[test]
-#[ignore = "B-C11-17: matrix_log answers for a singular matrix"]
 fn a_singular_matrix_has_no_logarithm() {
     let ctx = Context::new();
     for rows in [
@@ -473,6 +579,20 @@ fn a_singular_matrix_has_no_logarithm() {
         let l = matrix(&ctx, rows).matrix_log();
         assert!(l.is_err(), "{rows:?}: {}", l.unwrap());
     }
+    // The square root and the power of a block with such an eigenvalue divide by it.
+    let zero = "digamma(x + 1) - digamma(x) - 1/x";
+    let block = matrix(&ctx, [[zero, "1"], ["0", zero]]);
+    assert!(block.matrix_sqrt().is_err());
+    assert!(block.matrix_pow_symbolic(&ctx.symbol("n")).is_err());
+    // A symbol, and functions that are not 0, are answered as before.
+    for entry in ["x", "gamma(x)", "erf(x)", "exp(x) + 1"] {
+        assert!(
+            matrix(&ctx, [[entry, "1"], ["0", "2"]])
+                .matrix_log()
+                .is_ok(),
+            "{entry}"
+        );
+    }
 }
 
 // ── Confirmed: the program stops ───────────────────────────────────────────────────────────────
@@ -483,7 +603,6 @@ fn a_singular_matrix_has_no_logarithm() {
 /// Oracle: its documentation, `None` for a conversion beyond the work budget.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "B-C04-12: fglm called directly reserves tables of any size and the process is killed"]
 fn a_term_order_conversion_that_is_too_large_is_refused() {
     use symplex::groebner::{fglm, groebner_basis};
     use symplex::multipoly::{GrevLex, Lex, MultiPoly};
@@ -538,12 +657,48 @@ fn a_denominator_bound_below_one_gives_the_nearest_integer() {
     }
 }
 
-/// B-C18-09.  A deep expression is turned into a tree, printed for debugging and written as JSON.
-/// Before: a stack overflow ends the process on the main thread (8 MB): `to_tree` and `{:?}` at
-/// 100,000 levels, `serde_json::to_string` at 1,000,000; all three pass at 10,000.
+/// B-C18-09.  A deep expression is turned into a tree and printed for debugging.
+/// Before: a stack overflow ended the process on the main thread (8 MB): `to_tree` and `{:?}` at
+/// 100,000 levels; both passed at 10,000.
 /// Oracle: none needed; `clone`, `==`, `drop` and `from_tree` of such trees work.
 #[test]
-#[ignore = "B-C18-09: to_tree, Debug and Serialize of a deep expression tree overflow the stack"]
+fn a_deep_tree_is_made_and_printed() {
+    if in_the_child() {
+        let ctx = Context::new();
+        let mut e = ctx.symbol("x");
+        for _ in 0..100_000 {
+            e = (e + 1).sin();
+        }
+        let tree = e.to_tree();
+        assert!(format!("{tree:?}").len() > 100_000);
+        assert_eq!(ctx.from_tree(&tree), e);
+        return;
+    }
+    assert!(survives_in_a_child("a_deep_tree_is_made_and_printed", ""));
+}
+
+/// B-C18-09.  The debug text of a tree is the one that `#[derive(Debug)]` wrote.
+/// Oracle: the output of 0.62.0.
+#[test]
+fn the_debug_text_of_a_tree_is_that_of_a_derived_implementation() {
+    let ctx = Context::new();
+    let tree = |s: &str| ctx.parse(s).unwrap().to_tree();
+    assert_eq!(
+        format!("{:?}", tree("sin(x)^2")),
+        "Pow { base: Sin { arg: Symbol { name: \"x\" } }, exp: Num { numer: \"2\", denom: \"1\" } }"
+    );
+    assert_eq!(
+        format!("{:#?}", tree("besselj(0, pi)")),
+        "Apply {\n    name: \"besselj\",\n    args: [\n        Num {\n            numer: \"0\",\n            \
+         denom: \"1\",\n        },\n        Pi,\n    ],\n}"
+    );
+}
+
+/// B-C18-09, the part that is left.  A deep tree is written as JSON.
+/// Before and now: `serde_json::to_string` overflows a stack of 8 MB between 100,000 and 1,000,000
+/// levels (a serializer calls itself for every level).
+#[test]
+#[ignore = "B-C18-09: Serialize of a tree with 1,000,000 levels overflows the stack"]
 fn a_deep_tree_is_made_printed_and_written() {
     use symplex::tree::ExprTree;
     if in_the_child() {
@@ -552,9 +707,7 @@ fn a_deep_tree_is_made_printed_and_written() {
         for _ in 0..100_000 {
             e = e.sin();
         }
-        let tree = e.to_tree();
-        assert!(format!("{tree:?}").len() > 100_000);
-        let mut deeper = tree;
+        let mut deeper = e.to_tree();
         for _ in 0..900_000 {
             deeper = ExprTree::Sin {
                 arg: Box::new(deeper),

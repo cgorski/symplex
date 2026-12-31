@@ -272,7 +272,7 @@ pub(super) fn try_log_substitution(
     if !inside_function && !anywhere {
         return None;
     }
-    let w = arena.symbol("__lw");
+    let w = crate::transforms::subs::fresh_symbol(arena, "__lw", &[expr, var]);
     let ExprNode::Symbol(w_sym) = *arena.node(w) else {
         return None;
     };
@@ -654,7 +654,11 @@ pub(super) fn try_exp_linear_substitution(
             let kappa = match constants.iter().find(|&&(e, _)| e == e_gamma) {
                 Some(&(_, s)) => s,
                 None => {
-                    let s = arena.symbol(&format!("__elk{}", constants.len()));
+                    let s = crate::transforms::subs::fresh_symbol(
+                        arena,
+                        &format!("__elk{}", constants.len()),
+                        &[expr, var],
+                    );
                     constants.push((e_gamma, s));
                     s
                 }
@@ -993,7 +997,11 @@ fn spiral_continuous(
     // Nothing else of `u` but rational functions.
     let mut probe = res;
     for (k, &(id, _)) in logs.iter().enumerate() {
-        let stand_in = arena.symbol(&format!("__spiral{k}"));
+        let stand_in = crate::transforms::subs::fresh_symbol(
+            arena,
+            &format!("__spiral{k}"),
+            &[expr, res, var],
+        );
         probe = arena.subs_structural(probe, id, stand_in);
     }
     if !is_rational_in(arena, probe, u_sym) {
@@ -1435,7 +1443,7 @@ fn try_exp_general_substitution(
     } else {
         Q::new(num_gcd, den_lcm)
     };
-    let u = arena.symbol("__egu");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__egu", &[expr, var]);
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
         return None;
     };
@@ -1598,7 +1606,7 @@ pub(super) fn try_radical_substitution(
     if !(2..=6).contains(&q) {
         return None;
     }
-    let s = arena.symbol("__rs");
+    let s = crate::transforms::subs::fresh_symbol(arena, "__rs", &[expr, var]);
     let mut sub = expr;
     for (node, r) in &radicals {
         let k = r * num_rational::Ratio::from_integer(num_bigint::BigInt::from(q));

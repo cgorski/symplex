@@ -29,7 +29,7 @@ use crate::base::truth::Truth;
 use crate::domains::decompositions::{Diagonalization, JordanForm, Ldl, Qr};
 use crate::domains::matrix::{
     Matrix, PivotWork, budget_check, ex_is_nonnegative, ex_is_positive, ex_is_zero, is_swell,
-    pivot_truth, reop, simplify_function_entry, swell_or, undecided_pivot,
+    pivot_truth, provably_nonzero, reop, simplify_function_entry, swell_or, undecided_pivot,
 };
 
 /// Orthogonal basis vectors and the upper-triangular coefficient matrix
@@ -83,6 +83,29 @@ fn principal_ln(lam: &Ex, axis: &RealAxis<'_>) -> Ex {
         None => lam.ln(),
     }
 }
+
+/// Is the eigenvalue `lam` proved not to be zero: for every value of its
+/// symbols by the assumptions, or as a function
+/// ([`provably_nonzero`])?  An error of `op` otherwise, `zero` when it is
+/// proved zero.  Up to 0.62.0 an eigenvalue not proved zero was taken as
+/// nonzero, and `matrix_log` of `[[ψ(x + 1) − ψ(x) − 1/x, 1], [0, 2]]`, whose
+/// determinant is 0, had an entry `ln 0`.
+fn require_nonzero(op: &'static str, lam: &Ex, zero: &str) -> Result<(), SymplexError> {
+    let decided = ex_is_zero(lam);
+    if decided.is_true() {
+        return Err(failed(op, zero));
+    }
+    if decided.is_false() || provably_nonzero(lam) {
+        return Ok(());
+    }
+    Err(failed(
+        op,
+        "cannot decide whether an eigenvalue of the matrix is 0",
+    ))
+}
+
+/// Why a singular matrix has no logarithm.
+const SINGULAR: &str = "matrix is singular (eigenvalue 0); the logarithm does not exist";
 
 /// Did `diagonalize` fail because the matrix is defective (as opposed to
 /// eigenvalues not found or expression swell)?
@@ -1056,12 +1079,11 @@ impl Matrix {
                     if k == 0 {
                         return Ok(lam.pow(n));
                     }
-                    if ex_is_zero(lam).is_true() {
-                        return Err(failed(
-                            op,
-                            "a nilpotent Jordan block (eigenvalue 0, size > 1) has no closed-form power for a symbolic exponent",
-                        ));
-                    }
+                    require_nonzero(
+                        op,
+                        lam,
+                        "a nilpotent Jordan block (eigenvalue 0, size > 1) has no closed-form power for a symbolic exponent",
+                    )?;
                     // binomial(n, k)·λ^(n−k), as SymPy's `jordan_cell_power`
                     let mut binom = ctx.one();
                     for i in 0..k {
@@ -1134,12 +1156,11 @@ impl Matrix {
                     if k == 0 {
                         return Ok(principal_sqrt(lam, &axis));
                     }
-                    if ex_is_zero(lam).is_true() {
-                        return Err(failed(
-                            op,
-                            "a nilpotent Jordan block (eigenvalue 0, size > 1) has no square root of this form",
-                        ));
-                    }
+                    require_nonzero(
+                        op,
+                        lam,
+                        "a nilpotent Jordan block (eigenvalue 0, size > 1) has no square root of this form",
+                    )?;
                     // binomial(1/2, k)·√λ/λᵏ
                     let mut binom = Q::from_integer(1.into());
                     for i in 0..k {
@@ -1186,8 +1207,8 @@ impl Matrix {
     /// # Errors
     ///
     /// - [`SymplexError::InvalidArgument`] if the matrix is not square.
-    /// - [`SymplexError::ComputationFailed`] if the matrix is singular
-    ///   (an eigenvalue is provably zero: the logarithm does not exist),
+    /// - [`SymplexError::ComputationFailed`] if the matrix is singular (the
+    ///   logarithm does not exist) or an eigenvalue is not proved nonzero,
     ///   or the Jordan form cannot be computed (see
     ///   [`jordan_form`](Matrix::jordan_form)).
     ///
@@ -1224,12 +1245,7 @@ impl Matrix {
         }
         match self.matrix_log_jordan(&axis) {
             Err(e) if is_swell(&e) => {
-                if ex_is_zero(&self.det()?).is_true() {
-                    return Err(failed(
-                        "matrix_log",
-                        "matrix is singular (eigenvalue 0); the logarithm does not exist",
-                    ));
-                }
+                require_nonzero("matrix_log", &self.det()?, SINGULAR)?;
                 self.sylvester_or("matrix_log", e, &|l| principal_ln(l, &axis))
             }
             r => r,
@@ -1258,12 +1274,7 @@ impl Matrix {
             {
                 block_size += 1;
             }
-            if ex_is_zero(&lambda).is_true() {
-                return Err(failed(
-                    "matrix_log",
-                    "matrix is singular (eigenvalue 0); the logarithm does not exist",
-                ));
-            }
+            require_nonzero("matrix_log", &lambda, SINGULAR)?;
             let ln_lambda = principal_ln(&lambda, axis);
             for i in 0..block_size {
                 log_j[col + i][col + i] = ln_lambda.clone();

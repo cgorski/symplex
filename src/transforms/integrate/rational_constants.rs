@@ -27,7 +27,7 @@ pub(super) fn try_gaussian_rational(
     {
         return None;
     }
-    let iota = arena.symbol("__gi");
+    let iota = crate::transforms::subs::fresh_symbol(arena, "__gi", &[expr, var]);
     let e = arena.subs_structural(expr, i, iota);
     if crate::base::walk::contains(arena, e, i) {
         return None;
@@ -267,7 +267,13 @@ pub(super) fn try_rational_over_constants(
         return None;
     }
     let params: Vec<ExprId> = (0..constants.len())
-        .map(|i| arena.symbol(&format!("__rational_constant{i}")))
+        .map(|i| {
+            crate::transforms::subs::fresh_symbol(
+                arena,
+                &format!("__rational_constant{i}"),
+                &[expr, var],
+            )
+        })
         .collect();
     let mut in_params = expr;
     for (&c, &p) in constants.iter().zip(&params) {

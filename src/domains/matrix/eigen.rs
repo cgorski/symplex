@@ -566,7 +566,12 @@ fn parametric_quartic_roots(a: &Ex, b: &Ex, c: &Ex, d: &Ex) -> Option<Vec<Ex>> {
 /// quartic goes to Ferrari there.
 fn resolvent_rational_root(e: &Ex, f: &Ex, g: &Ex) -> Option<Ex> {
     let ctx = e.context();
-    let r = ctx.symbol("__descartes_euler_r");
+    let r = {
+        let taken = [e.raw_id(), f.raw_id(), g.raw_id()];
+        let mut inner = e.inner.write();
+        crate::transforms::subs::fresh_symbol(&mut inner.arena, "__descartes_euler_r", &taken)
+    };
+    let r = e.wrap(r);
     let poly = &(&(&(&r.powi(3) * &ctx.int(64)) + &(&(e * &r.powi(2)) * &ctx.int(32)))
         + &(&(&(&e.powi(2) * &ctx.int(4)) - &(g * &ctx.int(16))) * &r))
         - &f.powi(2);
@@ -2208,10 +2213,13 @@ pub(super) fn tidy_symbolic_entry(e: &Ex) -> Ex {
 
 /// Is `e` provably not the zero function?  Exactly for rational functions
 /// over `ℚ(radicals, i)` and certified for constants; otherwise `e` is
-/// evaluated (certified) at a few rational points of its free symbols: a
-/// nonzero value there proves `e ≢ 0`.  `false` means "not proven", never
-/// "zero".
-fn provably_nonzero(e: &Ex) -> bool {
+/// evaluated (certified) at a few points of the declared domain of its
+/// symbols: a nonzero value there proves `e ≢ 0`, and `e` must not be 0 on
+/// one of its pieces ([`nonzero_on_every_piece`]).  `false` means "not
+/// proven", never "zero".  Up to 0.62.0 the points were rational whatever
+/// was declared, and one was enough: for an integer `n` the eigenvector of
+/// `[[1, 1], [sin(π(n² + n)/2), 2]]` was divided by the sine, which is 0.
+pub(crate) fn provably_nonzero(e: &Ex) -> bool {
     if e.is_zero_structural() {
         return false;
     }
@@ -2230,14 +2238,43 @@ fn provably_nonzero(e: &Ex) -> bool {
     if has_root_of(e) {
         return false;
     }
-    let ctx = e.context();
     (0..3i64).any(|k| {
-        let vals: Vec<Ex> = (0..syms.len() as i64)
-            .map(|i| ctx.rational(31 + 17 * i + 7 * k, 11 + 4 * k + 3 * i))
-            .collect();
+        let size = |i: i64| (31 + 17 * i + 7 * k, 11 + 4 * k + 3 * i);
+        let vals = point_of_the_domain(&syms, size, |_| false);
         let subs: Vec<(&Ex, &Ex)> = syms.iter().zip(vals.iter()).collect();
         constant_is_zero(&e.subs_map(&subs)).is_false()
-    })
+    }) && nonzero_on_every_piece(e)
+}
+
+/// A real point of the declared domain of `symbols`: the `i`-th has the
+/// absolute value `num/den` with `(num, den) = size(i)`, an integer one
+/// `num` (`2·num` when it is even, `2·num + 1` when it is odd), and is
+/// negative when it is declared so, or not declared and `negative(i)`.
+fn point_of_the_domain(
+    symbols: &[Ex],
+    size: impl Fn(i64) -> (i64, i64),
+    negative: impl Fn(usize) -> bool,
+) -> Vec<Ex> {
+    let holds = |fact: Option<bool>| Truth::from(fact).is_true();
+    symbols
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let ctx = s.context();
+            let (num, den) = size(i as i64);
+            let size = if holds(s.is_even()) {
+                ctx.int(2 * num)
+            } else if holds(s.is_odd()) {
+                ctx.int(2 * num + 1)
+            } else if holds(s.is_integer()) {
+                ctx.int(num)
+            } else {
+                ctx.rational(num, den)
+            };
+            let negative = !holds(s.is_nonnegative()) && (holds(s.is_nonpositive()) || negative(i));
+            if negative { -size } else { size }
+        })
+        .collect()
 }
 
 /// [`provably_nonzero`] for an expression in Cardano/Ferrari radicals of
@@ -2577,43 +2614,107 @@ fn analytic_by_form(e: &Ex, entire: bool) -> bool {
 /// them, or not decided there.  Up to 0.61 one nonzero value was enough, and
 /// `exp [[x, 1], [0, ln eˣ]]` had the corner 0 (`(eˣ − eˣ)/(x − ln eˣ)`) for
 /// `eˣ`.
+///
+/// An integer symbol has no pieces: `sin(πn/2)` is 0 for every even `n`.
+/// An `e` with one that is not a rational function is asked at
+/// [`INTEGER_RUN`] consecutive integers of every sign.
 pub(super) fn nonzero_on_every_piece(e: &Ex) -> bool {
-    if analytic_by_form(e, false) {
+    let symbols = e.free_symbols();
+    let discrete = symbols
+        .iter()
+        .any(|s| Truth::from(s.is_integer()).is_true());
+    if discrete {
+        if rational_function_is_zero(e).is_false() {
+            return true;
+        }
+    } else if analytic_by_form(e, false) {
         return true;
     }
-    let ctx = e.context();
-    let symbols = e.free_symbols();
-    let signs = 1usize << symbols.len().min(PIECE_SIGNS);
-    [(5, 17), (31, 7)].into_iter().all(|(num, den)| {
-        (0..signs).all(|pattern| {
-            let point: Vec<Ex> = symbols
-                .iter()
-                .enumerate()
-                .map(|(i, s)| {
-                    let k = i as i64;
-                    let size = if Truth::from(s.is_integer()).is_true() {
-                        ctx.int(num + 2 * k)
-                    } else {
-                        ctx.rational(num + 2 * k, den + 3 * k)
-                    };
-                    let negative = if Truth::from(s.is_nonnegative()).is_true() {
-                        false
-                    } else {
-                        Truth::from(s.is_negative()).is_true()
-                            || pattern >> (i % PIECE_SIGNS) & 1 == 1
-                    };
-                    if negative { -size } else { size }
-                })
-                .collect();
-            let at: Vec<(&Ex, &Ex)> = symbols.iter().zip(&point).collect();
+    points_of_every_piece(&symbols, discrete)
+        .iter()
+        .all(|point| {
+            let at: Vec<(&Ex, &Ex)> = symbols.iter().zip(point).collect();
             constant_is_zero(&e.subs_map(&at).eval()).is_false()
         })
+}
+
+/// The sample points of [`nonzero_on_every_piece`]; `discrete` when one of
+/// `symbols` is an integer.
+fn points_of_every_piece(symbols: &[Ex], discrete: bool) -> Vec<Vec<Ex>> {
+    let signs = 1usize << symbols.len().min(PIECE_SIGNS);
+    let rounds: Vec<(i64, i64, i64)> = if discrete {
+        // The `i`-th symbol takes a step in every `i + 1`-th round, so that
+        // two of them have every pair of parities.
+        (0..INTEGER_RUN)
+            .map(|k| (5, if k % 2 == 0 { 17 } else { 7 }, k))
+            .collect()
+    } else {
+        vec![(5, 17, 0), (31, 7, 0)]
+    };
+    let mut points = Vec::with_capacity(rounds.len() * signs);
+    for (num, den, step) in rounds {
+        let size = |i: i64| {
+            let num = if discrete {
+                num + step / (i + 1)
+            } else {
+                num + 2 * i
+            };
+            (num, den + 3 * i)
+        };
+        for pattern in 0..signs {
+            let negative = |i: usize| pattern >> (i % PIECE_SIGNS) & 1 == 1;
+            points.push(point_of_the_domain(symbols, size, negative));
+        }
+    }
+    points
+}
+
+/// Has every entry of the eigenvector `v` a value on every piece of the
+/// declared domain, asked at the points of [`nonzero_on_every_piece`]?  The
+/// elimination divides by what is nonzero at one point: the vector `(1/(√(1 +
+/// 4z) − 1), 1)` has none for `z = ln eˣ − x`, 0 for every real `x`.  A
+/// rational function (its poles are isolated), an entry without a pole and
+/// one of more than [`EVERYWHERE_PROOF_NODES`] nodes are not asked.
+pub(super) fn has_values_on_every_piece(v: &Matrix) -> bool {
+    use crate::base::node::ExprNode;
+    v.iter().all(|e| {
+        let symbols = e.free_symbols();
+        if symbols.is_empty()
+            || has_root_of(e)
+            || tree_size_capped(e, EVERYWHERE_PROOF_NODES) > EVERYWHERE_PROOF_NODES
+            || analytic_by_form(e, true)
+            || rational_function_is_zero(e).is_known()
+        {
+            return true;
+        }
+        let discrete = symbols
+            .iter()
+            .any(|s| Truth::from(s.is_integer()).is_true());
+        if !discrete && analytic_by_form(e, false) {
+            return true;
+        }
+        points_of_every_piece(&symbols, discrete)
+            .iter()
+            .all(|point| {
+                let at: Vec<(&Ex, &Ex)> = symbols.iter().zip(point).collect();
+                let value = e.subs_map(&at).eval();
+                let inner = value.inner.read();
+                let arena = &inner.arena;
+                !crate::base::walk::post_order_ids(arena, value.raw_id())
+                    .into_iter()
+                    .any(|id| matches!(arena.node(id), ExprNode::ComplexInfinity | ExprNode::NaN))
+            })
     })
 }
 
 /// Most symbols whose signs [`nonzero_on_every_piece`] combines: 2·2³ sample
 /// points; the signs of further symbols repeat those of the first.
 const PIECE_SIGNS: usize = 3;
+
+/// Consecutive integers at which [`nonzero_on_every_piece`] asks a function
+/// of an integer: 12, every residue modulo 2, 3, 4, 6 and 12 (the periods of
+/// `sin(πn/6)` and its multiples, and of the steps of `⌊n/2⌋`, `⌊n/3⌋`).
+const INTEGER_RUN: i64 = 12;
 
 /// Polynomials (their coefficients, ascending) with their multiplicities.
 type Factors = Vec<(Vec<Ex>, usize)>;

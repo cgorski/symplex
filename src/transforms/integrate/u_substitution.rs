@@ -53,7 +53,11 @@ pub(super) fn try_u_substitution(
             // factor: `∫ g(u)·h(u)·u′ dx` (up to 0.31 only a constant
             // quotient counted, and `∫ cos³x·(a + b·cos²x)³·sin x dx` came
             // out of the Weierstrass substitution with `tan(x/2)⁴²`).
-            let placeholder = arena.symbol("__usub_u");
+            let placeholder = crate::transforms::subs::fresh_symbol(
+                arena,
+                "__usub_u",
+                &[dependent, &[var]].concat(),
+            );
             // `u = c·xᵏ + d`: every `xʲ` with `j/k` an integer is
             // `((u − d)/c)^{j/k}` (exact), so `x = 1/u` for `u = 1/x`.  `∫ e^{1/x}/x dx`
             // is `−∫ eᵘ/u du`, `∫ e^{x²}/x dx` is `∫ eᵘ/(2u) du` (unevaluated up to
@@ -236,7 +240,7 @@ fn continuous_through_tan_of_u(
         return Some(antideriv);
     };
     let tan_w = arena.tan(w);
-    let s = arena.symbol("__tan_s");
+    let s = crate::transforms::subs::fresh_symbol(arena, "__tan_s", &[g, antideriv, u_expr, var]);
     let ExprNode::Symbol(s_sym) = *arena.node(s) else {
         return None;
     };
@@ -567,7 +571,7 @@ pub(super) fn try_power_substitution(
     if !needs {
         return None;
     }
-    let u = arena.symbol("__pwu");
+    let u = crate::transforms::subs::fresh_symbol(arena, "__pwu", &[dependent, &[var]].concat());
     let ExprNode::Symbol(u_sym) = *arena.node(u) else {
         return None;
     };

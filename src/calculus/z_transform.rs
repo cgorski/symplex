@@ -336,7 +336,7 @@ fn try_piecewise_sequence(
                     }
                 }
                 None => {
-                    let h = substitute_shift(arena, gv, n_var, a);
+                    let h = substitute_shift(arena, gv, n_var, &a.into());
                     let hz = do_forward(arena, h, n_var, n_sym, z_var)?;
                     let za = arena.int(-a);
                     let zp = arena.pow(z_var, za);
@@ -352,8 +352,8 @@ fn try_piecewise_sequence(
 /// `g(n + a)` for the delayed transforms: `b^(n + c)` with an integer `c`
 /// written `b^c·b^n` (valid on the principal branch for every `n`, since
 /// `e^{c·Log b} = b^c`), so that the table sees `b^n`.
-fn substitute_shift(arena: &mut Arena, g: ExprId, n_var: ExprId, a: i64) -> ExprId {
-    let an = arena.int(a);
+fn substitute_shift(arena: &mut Arena, g: ExprId, n_var: ExprId, a: &BigInt) -> ExprId {
+    let an = arena.big_int(a.clone());
     let shifted_n = arena.add(&[n_var, an]);
     let h = crate::transforms::subs::subs(arena, g, n_var, shifted_n);
     let h = crate::transforms::eval::eval(arena, h);
@@ -438,7 +438,7 @@ fn try_step_shift(
     } else {
         arena.mul(&rest)
     };
-    let h = substitute_shift(arena, g, n_var, m);
+    let h = substitute_shift(arena, g, n_var, &m.into());
     if h == expr {
         return Ok(None);
     }
@@ -456,7 +456,7 @@ fn negative_integer_exponent(arena: &Arena, e: ExprId) -> Option<num_bigint::Big
 
 /// Non-negative integer shift `k` from a step argument `n − k` or
 /// `n − k + 1/2` (the form produced by [`discrete_step`]).
-fn shift_of(arena: &mut Arena, arg: ExprId, n_var: ExprId) -> Option<u64> {
+fn shift_of(arena: &mut Arena, arg: ExprId, n_var: ExprId) -> Option<BigInt> {
     let Linear { a, b } = linear_in(arena, arg, n_var)?;
     if a != arena.one {
         return None;
@@ -465,10 +465,13 @@ fn shift_of(arena: &mut Arena, arg: ExprId, n_var: ExprId) -> Option<u64> {
     // b = −k  or  b = −k + 1/2
     let half = Ratio::new(BigInt::from(1), BigInt::from(2));
     let k = if b.is_integer() { -b } else { half - b };
-    if !k.is_integer() || k.is_negative() {
-        return None;
-    }
-    k.to_integer().try_into().ok()
+    (k.is_integer() && !k.is_negative()).then(|| k.to_integer())
+}
+
+/// `Num` node of the integer `−k`.  (Up to 0.62.0 the shifts were cast from
+/// `u64` to `i64`: `δ[n − 10¹⁹]` had the transform `z^8446744073709551616`.)
+fn negated(arena: &mut Arena, k: &BigInt) -> ExprId {
+    arena.big_int(-k)
 }
 
 /// The unit sample `δ[n − k]` as `KroneckerDelta(n, k)`.
@@ -524,7 +527,7 @@ fn try_extended_forward(
             let Some(k) = shift_of(arena, arg, n_var) else {
                 return Ok(None);
             };
-            let neg_k = arena.int(-(k as i64));
+            let neg_k = negated(arena, &k);
             Ok(Some(arena.pow(z_var, neg_k)))
         }
         ExprNode::KroneckerDelta(i, j) => {
@@ -549,7 +552,7 @@ fn try_extended_forward(
             let Some(k) = shift_of(arena, arg, n_var) else {
                 return Ok(None);
             };
-            let one_minus_k = arena.int(1 - k as i64);
+            let one_minus_k = arena.big_int(BigInt::from(1) - k);
             let zp = arena.pow(z_var, one_minus_k);
             let z_minus_1 = arena.sub(z_var, one);
             Ok(Some(arena.div(zp, z_minus_1)))
@@ -609,9 +612,9 @@ fn try_extended_forward(
                     };
                     // `aⁿ·H(n − k)` shifts to `aᵏ·aⁿ` (before 0.31 to
                     // `a^(n + k)`, which the table refused).
-                    let g_shifted = substitute_shift(arena, g, n_var, k as i64);
+                    let g_shifted = substitute_shift(arena, g, n_var, &k);
                     let gz = do_forward(arena, g_shifted, n_var, n_sym, z_var)?;
-                    let neg_k = arena.int(-(k as i64));
+                    let neg_k = negated(arena, &k);
                     let zk = arena.pow(z_var, neg_k);
                     return Ok(Some(arena.mul(&[zk, gz])));
                 }
@@ -757,7 +760,11 @@ fn try_normalized_forward(
             }
             // Named after the value: a nested call rewriting another
             // factor never reuses the symbol for a different base.
-            let g = arena.symbol(&format!("__zt_geometric{}", value.index()));
+            let g = crate::transforms::subs::fresh_symbol(
+                arena,
+                &format!("__zt_geometric{}", value.index()),
+                &[expr, z_var],
+            );
             bases.push((g, value));
             let gn = arena.pow(g, n_var);
             out.push(arena.mul(&[constant, gn]));

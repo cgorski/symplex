@@ -362,7 +362,11 @@ fn mobius_core_split(
         let k = arena.mul(&k_parts);
         let k = crate::transforms::eval::eval(arena, k);
         if k != arena.one {
-            let kappa = arena.symbol(&format!("__mk{}", constants.len()));
+            let kappa = crate::transforms::subs::fresh_symbol(
+                arena,
+                &format!("__mk{}", constants.len()),
+                &[expr, var],
+            );
             constants.push((kappa, k));
             if let Some(r) = double {
                 double_roots.push((kappa, r));
@@ -461,7 +465,7 @@ fn power_substituted(
     if !found || !(2..=12).contains(&n) {
         return None;
     }
-    let w = arena.symbol("__mw");
+    let w = crate::transforms::subs::fresh_symbol(arena, "__mw", &[expr, var]);
     let n_q = Q::from_integer(n.into());
     let mut pairs: Vec<(ExprId, ExprId)> = Vec::new();
     for &r in &rest {
