@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui_quantities/vector_exact_and_fast.rs:9:23
+  |
+9 |     let _ = force.dot(&([1.0, 0.0, 0.0] * METER));
+  |                   --- ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&Vector3<Quantity<_>>`, found `&Vector3<Quantity<Length, f64>>`
+  |                   |
+  |                   arguments to this method are incorrect
+  |
+  = note: expected reference `&Vector3<Quantity<_, Expr<Numeric>>>`
+             found reference `&Vector3<Quantity<symplex::quantities::kind::Length, f64>>`
+note: method defined here
+ --> src/quantities/vector.rs
+  |
+  |     pub fn dot<B: QuantityKind + Factor>(&self, other: &Vector3<Quantity<B, V>>) -> Product<K, B, V>
+  |            ^^^

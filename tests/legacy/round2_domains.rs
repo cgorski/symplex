@@ -2646,24 +2646,25 @@ fn robotics_translation_matrix() {
 
 #[test]
 fn robotics_fk_position_typed() {
+    use symplex::quantities::{Angle, Length, unit::METER};
     use symplex::robotics::{DhParams, fk_position_typed};
-    use symplex::units::si::*;
 
     let ctx = Context::new();
-    let theta1 = Angle::from_ex(ctx.int(0)); // θ=0
-    let l1 = Length::constant(&ctx, 1);
+    let theta1 = Angle::zero(&ctx); // θ=0
+    let l1 = ctx.int(1) * METER;
     let zero_l = Length::zero(&ctx);
     let zero_a = Angle::zero(&ctx);
 
-    let (px, py, pz) = fk_position_typed(&[DhParams {
+    let tip = fk_position_typed(&[DhParams {
         theta: &theta1,
         d: &zero_l,
         a: &l1,
         alpha: &zero_a,
     }]);
-    assert_close(px.eval_f64().unwrap(), 1.0, 1e-10, "typed fk px");
-    assert_close(py.eval_f64().unwrap(), 0.0, 1e-10, "typed fk py");
-    assert_close(pz.eval_f64().unwrap(), 0.0, 1e-10, "typed fk pz");
+    let [px, py, pz] = tip.eval_f64().unwrap().in_unit(METER);
+    assert_close(px, 1.0, 1e-10, "typed fk px");
+    assert_close(py, 0.0, 1e-10, "typed fk py");
+    assert_close(pz, 0.0, 1e-10, "typed fk pz");
 }
 
 // ---------------------------------------------------------------------------

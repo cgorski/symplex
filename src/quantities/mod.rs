@@ -765,6 +765,7 @@ pub use self::equations::{Initial, Solution, solve_system};
 pub use self::fast::as_text;
 pub use self::fit::{LineFit, fit_line};
 pub use self::kinds::{Point, QuantityKind, class};
+pub use self::matrix::QuantityMatrix;
 pub use self::parse::UnitNames;
 pub use self::plot::{plot_svg, plot_text, plot_tikz};
 pub use self::quantity::{Per, Pow, Quantity, Sqrt, Times};
@@ -773,6 +774,7 @@ pub use self::tables::names::*;
 pub use self::tables::{kind, unit};
 pub use self::tuple::Quantities;
 pub use self::units::Unit;
+pub use self::vector::Vector3;
 pub use crate::base::dimension::DimValue;
 #[doc(inline)]
 pub use crate::{quantities, quantity};

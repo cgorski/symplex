@@ -6,6 +6,7 @@ use super::kinds::QuantityKind;
 use super::quantity::Quantity;
 use super::storage::Arithmetic as _;
 use crate::api::expr::Ex;
+use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
 use crate::output::codegen::UnitLabel;
 
@@ -15,7 +16,8 @@ use crate::output::codegen::UnitLabel;
 /// This is how [`compile`](super::compile) takes its formulas and its
 /// arguments, and [`solve_system`](super::solve_system) its unknowns.  What
 /// comes back has the same shape: [`Fast`](Self::Fast) with numbers,
-/// [`Exact`](Self::Exact) with formulas.
+/// [`Exact`](Self::Exact) with formulas.  A reference to a
+/// [`Vector3`](super::Vector3) stands wherever one to a quantity does.
 ///
 /// ```
 /// use symplex::prelude::*;
@@ -48,6 +50,9 @@ pub trait Quantities: Entries {
     /// The formulas as quantities again; `None` if there are too few.
     #[doc(hidden)]
     fn exact(values: &mut dyn Iterator<Item = Ex>) -> Option<Self::Exact>;
+    /// The dimension of each formula, in the order of [`Entries::push_to`].
+    #[doc(hidden)]
+    fn dimensions(all: &mut Vec<DimValue>);
 }
 
 /// The formulas of [`Quantities`], in order.  A trait of its own, outside of
@@ -70,6 +75,7 @@ pub trait Entry: Entries {
     type Fast: Slot;
     type Exact;
     fn exact(values: &mut dyn Iterator<Item = Ex>) -> Option<Self::Exact>;
+    fn dimensions(all: &mut Vec<DimValue>);
 }
 
 /// The numbers of one fast quantity, or of a tuple of them.
@@ -144,6 +150,9 @@ impl<K: QuantityKind> Entry for &Quantity<K> {
     fn exact(values: &mut dyn Iterator<Item = Ex>) -> Option<Quantity<K>> {
         values.next().map(Quantity::raw)
     }
+    fn dimensions(all: &mut Vec<DimValue>) {
+        all.push(K::DIM);
+    }
 }
 
 impl<K: QuantityKind> Quantities for &Quantity<K> {
@@ -151,6 +160,9 @@ impl<K: QuantityKind> Quantities for &Quantity<K> {
     type Exact = Quantity<K>;
     fn exact(values: &mut dyn Iterator<Item = Ex>) -> Option<Quantity<K>> {
         <Self as Entry>::exact(values)
+    }
+    fn dimensions(all: &mut Vec<DimValue>) {
+        <Self as Entry>::dimensions(all);
     }
 }
 
@@ -194,6 +206,9 @@ macro_rules! tuples {
             type Exact = ($($E::Exact,)+);
             fn exact(values: &mut dyn Iterator<Item = Ex>) -> Option<Self::Exact> {
                 Some(($($E::exact(values)?,)+))
+            }
+            fn dimensions(all: &mut Vec<DimValue>) {
+                $($E::dimensions(all);)+
             }
         }
         impl<$($E: Slot),+> Numbers for ($($E,)+) {

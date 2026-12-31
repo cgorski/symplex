@@ -1,0 +1,9 @@
+error[E0277]: two vectors have two products: write `a.dot(&b)` or `a.cross(&b)`
+ --> tests/ui_quantities/vector_times_vector.rs:7:19
+  |
+7 |     let _ = force * way;
+  |                   ^ a vector times a vector
+  |
+  = help: the trait `quantities::vector::DotOrCross` is not implemented for `Vector3<Quantity<symplex::quantities::kind::Length, f64>>`
+  = note: `dot` gives a quantity, such as the work of a force; `cross` gives a vector, such as its torque
+  = note: required for `Vector3<Quantity<symplex::quantities::kind::Force, f64>>` to implement `std::ops::Mul<Vector3<Quantity<symplex::quantities::kind::Length, f64>>>`

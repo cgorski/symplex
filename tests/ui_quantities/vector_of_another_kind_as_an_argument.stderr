@@ -1,0 +1,18 @@
+error[E0308]: arguments to this function are incorrect
+  --> tests/ui_quantities/vector_of_another_kind_as_an_argument.rs:10:13
+   |
+10 |     let _ = torque([0.0, 5.0, 0.0] * NEWTON, [1.0, 0.0, 0.0] * METER);
+   |             ^^^^^^ ------------------------  ----------------------- expected `Vector3<Quantity<symplex::quantities::kind::Force, f64>>`, found `Vector3<Quantity<symplex::quantities::kind::Length, f64>>`
+   |                    |
+   |                    expected `Vector3<Quantity<symplex::quantities::kind::Length, f64>>`, found `Vector3<Quantity<symplex::quantities::kind::Force, f64>>`
+   |
+note: function defined here
+  --> tests/ui_quantities/vector_of_another_kind_as_an_argument.rs:5:4
+   |
+ 5 | fn torque(arm: Vector3<Length<f64>>, load: Vector3<Force<f64>>) -> Vector3<Torque<f64>> {
+   |    ^^^^^^
+help: swap these arguments
+   |
+10 -     let _ = torque([0.0, 5.0, 0.0] * NEWTON, [1.0, 0.0, 0.0] * METER);
+10 +     let _ = torque([1.0, 0.0, 0.0] * METER, [0.0, 5.0, 0.0] * NEWTON);
+   |

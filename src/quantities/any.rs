@@ -1031,7 +1031,7 @@ impl<V: Storage> AnyQuantity<V> {
     }
 
     /// No place enters a product.
-    fn factor_of(&self, operation: &'static str) -> Result<(), SymplexError> {
+    pub(super) fn factor_of(&self, operation: &'static str) -> Result<(), SymplexError> {
         if self.label.is_class(Class::Absolute) {
             return Err(SymplexError::invalid_argument(
                 operation,

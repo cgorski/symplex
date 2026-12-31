@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui_quantities/vector_with_components_of_two_kinds.rs:6:52
+  |
+6 |     let _ = Vector3::new(1.0 * METER, 2.0 * METER, 3.0 * SECOND);
+  |             ------------                           ^^^^^^^^^^^^ expected `Quantity<Length, f64>`, found `Quantity<Time, f64>`
+  |             |
+  |             arguments to this function are incorrect
+  |
+  = note: expected struct `Quantity<symplex::quantities::kind::Length, f64>`
+             found struct `Quantity<symplex::quantities::kind::Time, f64>`
+note: associated function defined here
+ --> src/quantities/vector.rs
+  |
+  |     pub const fn new(x: Q, y: Q, z: Q) -> Self {
+  |                  ^^^

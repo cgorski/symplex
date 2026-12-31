@@ -55,6 +55,17 @@ pub trait Arithmetic: Clone + Sized + 'static {
     fn goes_with(&self, o: &Self) -> bool;
     /// Is the number written as a sum, which needs parentheses before a unit?
     fn is_sum(&self) -> bool;
+    /// The components of a vector, and `None`; or, if their products could
+    /// leave the range of the storage, the components times a power of two,
+    /// and the factor that leads back.
+    fn balanced(v: [&Self; 3]) -> ([Self; 3], Option<Self>);
+    /// [`atan2`](Self::atan2), and no number for the point `(0, 0)`.
+    fn angle_of(y: &Self, x: &Self) -> Self;
+}
+
+/// `2^n`, for `n` from −1022 to 1023.
+const fn power_of_two(n: i32) -> f64 {
+    f64::from_bits(((1023 + n) as u64) << 52)
 }
 
 impl Arithmetic for f64 {
@@ -189,6 +200,36 @@ impl Arithmetic for f64 {
     fn is_sum(&self) -> bool {
         false
     }
+    /// Between 2^−250 and 2^250 (10^±75) a product of four components is in
+    /// the range of `f64`, 2^−1022 to 2^1023, with room for what is small beside
+    /// the largest of them.  2^±600 brings every other finite number other than 0
+    /// (2^−1074 to 2^1024) between 2^−474 and 2^424, where a product of two is.
+    #[inline]
+    fn balanced(v: [&Self; 3]) -> ([Self; 3], Option<Self>) {
+        const LEAST: f64 = power_of_two(-250);
+        const MOST: f64 = power_of_two(250);
+        const UP: f64 = power_of_two(600);
+        const DOWN: f64 = power_of_two(-600);
+        let v = v.map(|c| *c);
+        let largest = v[0].abs().max(v[1].abs()).max(v[2].abs());
+        if (LEAST..=MOST).contains(&largest) {
+            return (v, None);
+        }
+        let (there, back) = if largest > MOST {
+            (DOWN, UP)
+        } else {
+            (UP, DOWN)
+        };
+        (v.map(|c| c * there), Some(back))
+    }
+    #[inline]
+    fn angle_of(y: &Self, x: &Self) -> Self {
+        if f64::abs(*y).max(f64::abs(*x)) > 0.0 {
+            f64::atan2(*y, *x)
+        } else {
+            f64::NAN
+        }
+    }
 }
 
 impl Arithmetic for Ex {
@@ -283,6 +324,12 @@ impl Arithmetic for Ex {
     }
     fn goes_with(&self, o: &Self) -> bool {
         self.ctx_id == o.ctx_id
+    }
+    fn balanced(v: [&Self; 3]) -> ([Self; 3], Option<Self>) {
+        (v.map(Self::clone), None)
+    }
+    fn angle_of(y: &Self, x: &Self) -> Self {
+        y.atan2(x)
     }
     fn is_sum(&self) -> bool {
         matches!(

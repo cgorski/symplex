@@ -8,10 +8,10 @@ error[E0277]: cannot multiply `Quantity<symplex::quantities::kind::Length>` by `
   = help: the following other types implement trait `std::ops::Mul<Rhs>`:
             `&Quantity<A, V>` implements `std::ops::Mul<&Quantity<B, V>>`
             `&Quantity<A, V>` implements `std::ops::Mul<&Unit<B>>`
+            `&Quantity<A, V>` implements `std::ops::Mul<&Vector3<Quantity<B, V>>>`
             `&Quantity<A, V>` implements `std::ops::Mul<Quantity<B, V>>`
             `&Quantity<A, V>` implements `std::ops::Mul<Unit<B>>`
+            `&Quantity<A, V>` implements `std::ops::Mul<Vector3<Quantity<B, V>>>`
             `&Quantity<K, f64>` implements `std::ops::Mul<f64>`
             `&Quantity<K>` implements `std::ops::Mul<&Expr<Numeric>>`
-            `&Quantity<K>` implements `std::ops::Mul<Expr<Numeric>>`
-            `&Quantity<K>` implements `std::ops::Mul<i64>`
           and $N others

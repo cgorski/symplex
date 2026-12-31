@@ -1,0 +1,9 @@
+error[E0277]: write the units in parentheses: 40.0 * (NEWTON * METER)
+ --> tests/ui_quantities/vector_with_the_units_not_in_parentheses.rs:6:38
+  |
+6 |     let _ = [0.0, 0.0, 5.0] * NEWTON * METER;
+  |                                      ^ a quantity times a unit
+  |
+  = help: the trait `quantities::refused::UnitAfterQuantity` is not implemented for `Unit<symplex::quantities::kind::Length>`
+  = note: a unit used as a constant is a quantity: `1.0 * STANDARD_GRAVITY`
+  = note: required for `Vector3<Quantity<symplex::quantities::kind::Force, f64>>` to implement `std::ops::Mul<Unit<symplex::quantities::kind::Length>>`

@@ -4,6 +4,7 @@ use super::dim::{DimDiv, DimMul};
 use super::kinds::{AddKind, Compatible, Factor, MeasuredIn, QuantityKind};
 use super::quantity::{Integral, Quantity};
 use super::units::Unit;
+use super::vector::StandsFor;
 use crate::api::context::Context;
 use crate::api::expr::{BoolEx, Ex};
 use crate::base::assumptions::Assumption;
@@ -246,7 +247,12 @@ impl<K: QuantityKind> Quantity<K> {
     }
 
     /// Puts a value, or another formula, in the place of a symbol.  Both are
-    /// of one kind, or one of them is an unnamed product of the dimension.
+    /// of one kind, or one of them is an unnamed product of the dimension.  Or
+    /// a vector in the place of a vector, as [`Vector3::subs`](super::Vector3::subs):
+    /// `energy.subs(&r, &position)`.
+    ///
+    /// A number in the place of the symbol, such as `2 m`, is not looked for: the
+    /// formula stays as it is.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -261,11 +267,8 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     #[must_use = "returns a new quantity; does not modify in place"]
-    pub fn subs<X, B>(&self, var: &Quantity<X>, by: &Quantity<B>) -> Self
-    where
-        B: Compatible<X>,
-    {
-        Self::raw(self.value.subs(&var.value, &by.value))
+    pub fn subs<T, B: StandsFor<T>>(&self, var: &T, by: &B) -> Self {
+        Self::raw(by.put_into(&self.value, var))
     }
 
     /// The derivative with respect to a symbol, with its dimension.
@@ -568,7 +571,7 @@ impl<K: QuantityKind> Quantity<K> {
 /// ```
 #[macro_export]
 macro_rules! quantities {
-    ($ctx:expr; $($name:ident : $Q:ident $([$($fact:ident),* $(,)?])?),+ $(,)?) => {
+    ($ctx:expr; $($name:ident : $Q:ty $([$($fact:ident),* $(,)?])?),+ $(,)?) => {
         $(
             let $name = <$Q>::symbol_with(
                 &$ctx,

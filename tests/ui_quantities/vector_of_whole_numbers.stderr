@@ -1,0 +1,8 @@
+error[E0277]: write `[3.0, 4.0, 0.0] * METER`, or `[ctx.int(3), ctx.int(4), ctx.int(0)] * METER` for an exact vector
+ --> tests/ui_quantities/vector_of_whole_numbers.rs:6:23
+  |
+6 |     let _ = [3, 4, 0] * METER;
+  |                       ^ whole numbers times a unit
+  |
+  = help: the trait `quantities::vector::UnitAfterIntegers` is not implemented for `Unit<symplex::quantities::kind::Length>`
+  = note: required for `[i32; 3]` to implement `std::ops::Mul<Unit<symplex::quantities::kind::Length>>`

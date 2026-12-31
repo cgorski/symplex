@@ -17,7 +17,7 @@ use num_bigint::BigInt;
 use num_rational::Ratio;
 use symplex::expr_view::ExprView;
 use symplex::prelude::*;
-use symplex::quantities::{Quantity, Unit, kind};
+use symplex::quantities::{Quantity, Unit, Vector3, kind};
 use symplex::solvers::ZeroForm;
 use symplex::symbol::{FunctionSymbol, UnknownFunction};
 
@@ -421,6 +421,7 @@ symbol_has! {
     // A number times a unit: `x * METER`.
     "Mul<Unit<K>> for Ex" => Symbol: [ops::Mul<Unit<kind::Length>, Output = Quantity<kind::Length>>];
     "Mul<Unit<K>> for &Ex" => S: [ops::Mul<Unit<kind::Length>, Output = Quantity<kind::Length>>];
+    "Mul<Unit<K>> for [Ex; 3]" => [Symbol; 3]: [ops::Mul<Unit<kind::Length>, Output = Vector3<Quantity<kind::Length>>>];
     // Scaling of a matrix and of a quaternion.
     "Mul<&Matrix> for &Ex" => S: [ops::Mul<&'static Matrix, Output = Matrix>];
     "Mul<Matrix> for &Ex" => S: [ops::Mul<Matrix>];

@@ -121,7 +121,7 @@ impl ContextInner {
     /// [`declare_measured`](Self::declare_measured) for symbols of
     /// different names, all or none: each is checked before the first is
     /// stored.
-    fn declare_all(&mut self, declarations: &[Declaration]) -> Result<(), SymplexError> {
+    pub(crate) fn declare_all(&mut self, declarations: &[Declaration]) -> Result<(), SymplexError> {
         let joined = declarations
             .iter()
             .map(|d| self.check_declaration(&d.name, &d.facts, d.measure.as_ref()))

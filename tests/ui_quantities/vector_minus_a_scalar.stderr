@@ -1,0 +1,22 @@
+error[E0277]: cannot subtract `Quantity<symplex::quantities::kind::Length, f64>` from `Vector3<Quantity<symplex::quantities::kind::Length, f64>>`
+ --> tests/ui_quantities/vector_minus_a_scalar.rs:6:37
+  |
+6 |     let _ = [3.0, 4.0, 0.0] * METER - 1.0 * METER;
+  |                                     ^ no implementation for `Vector3<Quantity<symplex::quantities::kind::Length, f64>> - Quantity<symplex::quantities::kind::Length, f64>`
+  |
+  = help: the trait `Sub<Quantity<symplex::quantities::kind::Length, f64>>` is not implemented for `Vector3<Quantity<symplex::quantities::kind::Length, f64>>`
+help: the following other types implement trait `Sub<Rhs>`
+ --> src/quantities/vector.rs
+  |
+  |           impl<A: $Rule<B>, B, V: Storage> ops::$Tr<$R> for $L {
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |           |
+  |           `&Vector3<Quantity<A, V>>` implements `Sub<&Vector3<Quantity<B, V>>>`
+  |           `&Vector3<Quantity<A, V>>` implements `Sub<Vector3<Quantity<B, V>>>`
+  |           `Vector3<Quantity<A, V>>` implements `Sub<&Vector3<Quantity<B, V>>>`
+  |           `Vector3<Quantity<A, V>>` implements `Sub<Vector3<Quantity<B, V>>>`
+...
+  | / by_value_and_by_reference!(vector_sum! { Sub sub SubKind }
+  | |     [Vector3<Quantity<A, V>>] [Vector3<Quantity<B, V>>]);
+  | |________________________________________________________- in this macro invocation
+  = note: this error originates in the macro `vector_sum` which comes from the expansion of the macro `by_value_and_by_reference` (in Nightly builds, run with -Z macro-backtrace for more info)

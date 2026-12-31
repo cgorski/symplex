@@ -83,9 +83,8 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("domains/optimize.rs", 2),
     // `to_euler -> (φ, θ, ψ)` in the order the `EulerConvention` names.
     ("domains/quaternion.rs", 1),
-    // `fk_position -> (x, y, z)`, `fk_position_typed -> (x, y, z)`, `inverse_kinematics_2dof -> (θ₁, θ₂)`
-    // by joint order.
-    ("domains/robotics.rs", 3),
+    // `fk_position -> (x, y, z)`, `inverse_kinematics_2dof -> (θ₁, θ₂)` by joint order.
+    ("domains/robotics.rs", 2),
     // `RatingTable::paired_ratings(j1, j2) -> (ratings of j1, ratings of j2)` — argument order.
     ("domains/stats/agreement.rs", 1),
     // `Finite.table: Vec<(value, probability)>` — a value → probability map (`HashMap::from([(k, v)])`).

@@ -19,7 +19,7 @@
 
 use crate::domains::matrix::Matrix;
 use crate::prelude::*;
-use crate::units::si::{Angle, Length};
+use crate::quantities::{Angle, Length, Vector3};
 
 /// Build the standard Denavit-Hartenberg transformation matrix for one joint.
 ///
@@ -543,18 +543,18 @@ pub fn inverse_kinematics_2dof(l1: f64, l2: f64, target_x: f64, target_y: f64) -
 ///
 /// ```
 /// use symplex::prelude::*;
-/// use symplex::units::si::*;
+/// use symplex::quantities::{unit::*, *};
 /// use symplex::robotics::{DhLink, DhParams};
 ///
 /// let ctx = Context::new();
-/// let theta = Angle::symbol(&ctx, "theta");
-/// let l = Length::rational(&ctx, 3, 10);
-/// let zero_l = Length::zero(&ctx);
-/// let zero_a = Angle::zero(&ctx);
+/// quantities!(ctx; theta: Angle);
+/// let l = ctx.int(30) * CENTIMETER;
+/// let (zero_l, zero_a) = (Length::zero(&ctx), Angle::zero(&ctx));
 ///
 /// let params = DhParams { theta: &theta, d: &zero_l, a: &l, alpha: &zero_a };
 /// let link = DhLink::from(params);
-/// assert_eq!(format!("{}", link.a), "3/10");
+/// assert_eq!(link.a.to_string(), "3/10"); // in metres
+/// # Ok::<(), SymplexError>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct DhParams<'a> {
@@ -571,13 +571,13 @@ pub struct DhParams<'a> {
 }
 
 impl<'a> From<DhParams<'a>> for DhLink<'a> {
-    /// Erase the units: each field becomes its underlying `Ex`.
+    /// Erase the units: each field becomes its number of radians or metres.
     fn from(params: DhParams<'a>) -> Self {
         DhLink {
-            theta: params.theta.inner(),
-            d: params.d.inner(),
-            a: params.a.inner(),
-            alpha: params.alpha.inner(),
+            theta: params.theta.si(),
+            d: params.d.si(),
+            a: params.a.si(),
+            alpha: params.alpha.si(),
         }
     }
 }
@@ -588,37 +588,31 @@ fn untyped_links<'a>(dh_params: &[DhParams<'a>]) -> Vec<DhLink<'a>> {
 
 /// Compute end-effector position from typed DH parameters.
 ///
-/// Returns `(x, y, z)` as `Length` values — compile-time guaranteed to be
-/// lengths, not angles or velocities.
+/// Returns a [`Vector3`] of lengths: `tip.x`, `tip.norm()`, and the torque of a
+/// force at the tip, `tip.cross(&force)`.
 ///
 /// # Examples
 ///
 /// ```
 /// use symplex::prelude::*;
-/// use symplex::units::si::*;
+/// use symplex::quantities::{unit::*, *};
 /// use symplex::robotics::{fk_position_typed, DhParams};
 ///
 /// let ctx = Context::new();
-/// let theta1 = Angle::symbol(&ctx, "theta1");
-/// let l1 = Length::rational(&ctx, 3, 10);
-/// let zero_l = Length::zero(&ctx);
-/// let zero_a = Angle::zero(&ctx);
+/// quantities!(ctx; theta1: Angle);
+/// let l1 = ctx.int(30) * CENTIMETER;
+/// let (zero_l, zero_a) = (Length::zero(&ctx), Angle::zero(&ctx));
 ///
-/// let (px, py, pz) = fk_position_typed(&[
+/// let tip = fk_position_typed(&[
 ///     DhParams { theta: &theta1, d: &zero_l, a: &l1, alpha: &zero_a },
 /// ]);
-/// // px, py, pz are Length — guaranteed at compile time
-/// assert_eq!(format!("{}", px.inner()), "3/10*cos(theta1)");
-/// assert_eq!(format!("{}", py.inner()), "3/10*sin(theta1)");
-/// assert_eq!(format!("{}", pz.inner()), "0");
+/// assert_eq!(tip.to_string(), "(3/10*cos(theta1), 3/10*sin(theta1), 0) [m]");
+/// # Ok::<(), SymplexError>(())
 /// ```
-pub fn fk_position_typed(dh_params: &[DhParams<'_>]) -> (Length, Length, Length) {
-    let (px, py, pz) = fk_position(&untyped_links(dh_params));
-    (
-        Length::from_ex(px),
-        Length::from_ex(py),
-        Length::from_ex(pz),
-    )
+pub fn fk_position_typed(dh_params: &[DhParams<'_>]) -> Vector3<Length> {
+    let (x, y, z) = fk_position(&untyped_links(dh_params));
+    // `a·cos θ` and `d` are lengths because `a` and `d` are.
+    Vector3::new(x, y, z).map(|c| Length::from_si(c.clone()))
 }
 
 /// Compute the full 4×4 FK transformation matrix from typed DH parameters.
