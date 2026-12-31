@@ -46,6 +46,13 @@ impl<K: QuantityKind> Quantity<K> {
     /// several at once, and [`solve_ode`](Self::solve_ode) if it is a
     /// function.
     ///
+    /// Zero has a kind too: `… = 0` is `sum.equation(&Force::zero(&ctx))`.
+    ///
+    /// If this side has a name and the other is a product without one, the
+    /// compiler takes the name for both, and where a name has to be chosen it
+    /// says only ``expected `&Quantity<Frequency>`, found `&Quantity<_>` ``.
+    /// A 1/s is such a product: `f.equation(&Frequency::cycles(1 / &t))`.
+    ///
     /// An [`Equation`] knows no kinds any more.  One that is made from bare
     /// expressions is checked by [`check_equation`](super::check_equation).
     ///
@@ -75,11 +82,16 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
+    /// The list is empty if there are solutions and none of them agrees with
+    /// what is declared for the symbol: a length declared `[Positive]` that
+    /// would have to be −4 m.  `[0]` panics then; `.first()` does not.
+    ///
     /// # Errors
     ///
-    /// Those of [`Ex::solve`]: no solution, infinitely many, or none that
-    /// the solver can express; [`SymplexError::InvalidArgument`] if the
-    /// equation belongs to another context.
+    /// Those of [`Ex::solve`]: no solution whatever the symbol is (`1 m = 2
+    /// m`), infinitely many, or none that the solver can express;
+    /// [`SymplexError::InvalidArgument`] if the equation belongs to another
+    /// context.
     pub fn solve(&self, equation: &Equation) -> Result<Vec<Self>, SymplexError> {
         in_one_context([&self.value, equation.lhs()], "Quantity::solve")?;
         let roots = equation.solve(&self.value)?;
@@ -412,6 +424,11 @@ impl<T> Solution<T> {
 /// # Ok::<(), SymplexError>(())
 /// ```
 ///
+/// A solution with letters is right and often not in the form of a textbook.
+/// `i1.rewrite(|e| e.simplify_rational())` makes one fraction of it, such as
+/// `(r2*u1 - r3*u2 + r3*u1)/(r1*r2 + r1*r3 + r2*r3)` for two meshes with a
+/// common resistor.
+///
 /// Equations that are not linear: [`Quantity::solve`] one after the other, or
 /// [`Quantity::root_near`]; systems of polynomials are solved for bare
 /// expressions by [`solve_system_ex`](crate::polysys::solve_system_ex).
@@ -483,6 +500,10 @@ orders!(0 1 2 3 4 5 6 7 8);
 /// use symplex::prelude::*;
 /// use symplex::quantities::*;
 ///
+/// quantity!(pub BendingStiffness(Ei) = Force * Area);
+/// quantity!(pub LineLoad(Q) = Force / Length);
+/// quantity!(pub Curvature(C) = Ratio / Length);
+///
 /// // A cantilever under its own weight q: E·I·y⁗ = q, clamped at 0, free at l.
 /// let ctx = Context::new();
 /// quantities!(ctx; s: Length, l: Length [Positive], ei: BendingStiffness, q: LineLoad);
@@ -501,9 +522,6 @@ orders!(0 1 2 3 4 5 6 7 8);
 /// )?;
 /// let end = line.subs(&s, &l).simplify();
 /// assert_eq!(end.to_string(), "q*l^4/(8*ei) [m]");
-/// # quantity!(pub BendingStiffness(Ei) = Force * Area);
-/// # quantity!(pub LineLoad(Q) = Force / Length);
-/// # quantity!(pub Curvature(C) = Ratio / Length);
 /// # Ok::<(), SymplexError>(())
 /// ```
 pub struct Initial<K, X> {
@@ -529,6 +547,28 @@ impl<K: QuantityKind, X: QuantityKind> Initial<K, X> {
     }
 
     /// `x′(at) = value`, a velocity if `x` is a length and `t` a time.
+    ///
+    /// The slope of an angle is a 1/s without a name, so an angular velocity
+    /// goes in with `unnamed()`:
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::*;
+    ///
+    /// // A pendulum with small swings, let go at the angle phi0.
+    /// let ctx = Context::new();
+    /// quantities!(ctx; t: Time, g: Acceleration [Positive], l: Length [Positive], phi0: Angle);
+    /// let phi = Angle::function(&ctx, "phi", &t)?;
+    /// let swing = phi.diff(&t).diff(&t).equation(&-(&g / &l * &phi));
+    /// let (start, rest) = (Time::zero(&ctx), AngularVelocity::zero(&ctx));
+    /// let conditions = [
+    ///     Initial::value(&start, &phi0),
+    ///     Initial::slope(&start, &rest.unnamed()),
+    /// ];
+    /// let motion = phi.solve_ode(&swing, &t, &conditions)?;
+    /// assert_eq!(motion.to_string(), "phi0*cos(t*sqrt(g)/sqrt(l)) [rad]");
+    /// # Ok::<(), SymplexError>(())
+    /// ```
     pub fn slope(
         at: &Quantity<impl Compatible<X>>,
         value: &Quantity<impl Compatible<<K::Dim as DimDiv<X::Dim>>::Out>>,
@@ -635,6 +675,12 @@ impl<K: QuantityKind> Quantity<K> {
     /// motion is real: put the numbers in before solving, and the answer has a
     /// cosine.
     ///
+    /// **A real motion may come out with `I` in it**, as that of an oscillator
+    /// driven at its resonance does, and [`compile`](Self::compile) refuses
+    /// the `I`.  With every symbol declared, `t: Time [Real]` and so on,
+    /// `motion.rewrite(|e| e.expand_complex().simplify())` is the real form,
+    /// `a*t*sin(t*w)/(2*w)`.
+    ///
     /// **The constants `C1`, `C2`, … have no declared dimension**, so
     /// [`dimension_of`](super::dimension_of) refuses a general solution; the
     /// answer has the kind of the unknown all the same.  Constants that the
@@ -677,6 +723,12 @@ impl<K: QuantityKind> Quantity<K> {
             ));
         }
         let ode = ode.to_expr();
+        if !ode.contains(&self.value) {
+            return Err(SymplexError::invalid_argument(
+                OPERATION,
+                format!("the equation does not contain the unknown `{}`", self.value),
+            ));
+        }
         let solution = if conditions.is_empty() {
             ode.try_solve_ode(&self.value, &var.value)?
         } else {

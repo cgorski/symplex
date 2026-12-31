@@ -522,7 +522,8 @@ fn generate_expr(ctx: &Ident, expr: &MathExpr) -> syn::Result<TokenStream2> {
 ///
 /// - a name is the variable of that name, borrowed and not moved.  No name is
 ///   reserved: `pi` and `E` are what you bind to them.  It is a quantity; for
-///   `f64` a plain `f64` will do as well.
+///   `f64` a plain `f64` will do as well.  An exact π is
+///   `let pi = Ratio::from_si(ctx.pi());`.
 /// - an integer, a decimal and a quotient of the two is one exact number:
 ///   `1/2` is a half (in Rust it is 0), `9.81` is 981/100.
 /// - `x^3`, `x^(-1/2)`, `x^2.5` are powers, whole and half, from −12 to 12.  A

@@ -667,6 +667,10 @@
 //! * `write the units in parentheses`: not `40.0 * NEWTON * METER` but `40.0 *
 //!   (NEWTON * METER)`, not `90.0 * KILOMETER / HOUR` but `90.0 * (KILOMETER /
 //!   HOUR)`; a constant as a factor is `1.0 * STANDARD_GRAVITY`.
+//! * ``expected `&Quantity<Frequency>`, found `&Quantity<_>` `` at
+//!   `f.equation(&(1 / &t))`: a 1/s has no name yet, and the compiler must
+//!   not choose one.  Write `Frequency::cycles(1 / &t)`, or
+//!   `AngularVelocity::radians(phi.diff(&t))`.
 //! * `5 * METER`: a fast quantity is made from a float, `5.0 * METER`, an exact
 //!   one from the context, `ctx.int(5) * METER`.
 //! * `length > 0.0` and `a / b > 0.5`, `expected Quantity<_, f64>, found

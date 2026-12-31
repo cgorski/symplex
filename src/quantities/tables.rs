@@ -374,6 +374,7 @@ units! {
     JULIAN_YEAR Time "a" 31557600/1;
     // Angles and ratios
     RADIAN Angle "rad" 1/1;
+    MILLIRADIAN Angle "mrad" 1/1 e -3;
     DEGREE Angle "°" 1/180 pi 1;
     ARCMINUTE Angle "′" 1/10800 pi 1;
     ARCSECOND Angle "″" 1/648000 pi 1;
@@ -399,6 +400,7 @@ units! {
     KILOGRAM_FORCE Force "kgf" 980665/1 e -5;
     // Energy
     JOULE Energy "J" 1/1;
+    MILLIJOULE Energy "mJ" 1/1 e -3;
     KILOJOULE Energy "kJ" 1/1 e 3;
     WATT_HOUR Energy "Wh" 3600/1;
     KILOWATT_HOUR Energy "kWh" 36/1 e 5;
@@ -411,20 +413,25 @@ units! {
     ERG Energy "erg" 1/1 e -7;
     FOOT_POUND Energy "ft_lbf" 3389544870828501/25 e -14;
     ELECTRONVOLT Energy "eV" 1602176634/1 e -28;
+    MILLIELECTRONVOLT Energy "meV" 1602176634/1 e -31;
     KILOELECTRONVOLT Energy "keV" 1602176634/1 e -25;
     MEGAELECTRONVOLT Energy "MeV" 1602176634/1 e -22;
     GIGAELECTRONVOLT Energy "GeV" 1602176634/1 e -19;
     // Power
     WATT Power "W" 1/1;
+    MILLIWATT Power "mW" 1/1 e -3;
     KILOWATT Power "kW" 1/1 e 3;
     MEGAWATT Power "MW" 1/1 e 6;
     HORSEPOWER Power "hp" 37284993579113511/5 e -13;
     METRIC_HORSEPOWER Power "PS" 588399/800;
     // Pressure
     PASCAL Pressure "Pa" 1/1;
+    MILLIPASCAL Pressure "mPa" 1/1 e -3;
     KILOPASCAL Pressure "kPa" 1/1 e 3;
     MEGAPASCAL Pressure "MPa" 1/1 e 6;
+    GIGAPASCAL Pressure "GPa" 1/1 e 9;
     BAR Pressure "bar" 1/1 e 5;
+    MILLIBAR Pressure "mbar" 1/1 e 2;
     ATMOSPHERE Pressure "atm" 101325/1;
     PSI Pressure "psi" 8896443230521/129032 e -4;
     TORR Pressure "Torr" 20265/152;

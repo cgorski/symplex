@@ -865,3 +865,54 @@ fn an_unknown_that_is_none() -> R {
     );
     Ok(())
 }
+
+/// The pages say how to get past four places where a user from outside was
+/// stopped; here the advice is run.  The driven oscillator at its resonance
+/// had an answer with `I` that `compile` refused; by hand it is
+/// `a·t·sin(w·t)/(2w)`, 0.0470400026866224 m at 1 s, 3/s, 2 m/s² (Python).
+#[test]
+fn what_the_pages_advise() -> R {
+    let ctx = Context::new();
+    quantities!(ctx; t: Time [Real], w: AngularVelocity [Positive], a: Acceleration [Real]);
+    let (x, y) = (
+        Length::function(&ctx, "x", &t)?,
+        Length::function(&ctx, "y", &t)?,
+    );
+    let ode = (x.diff(&t).diff(&t) + &w * &w * &x).equation(&(&a * (&w * &t).cos()));
+    let (start, rest) = (Time::zero(&ctx), Velocity::zero(&ctx));
+    let conditions = [
+        Initial::value(&start, &Length::zero(&ctx)),
+        Initial::slope(&start, &rest),
+    ];
+    let motion = x.solve_ode(&ode, &t, &conditions)?;
+    let motion = motion.rewrite(|e| e.expand_complex().simplify());
+    assert_eq!(motion.to_string(), "a*t*sin(t*w)/(2*w) [m]");
+    let f = motion.compile((&t, &w, &a))?;
+    let at = f.call((
+        1.0 * SECOND,
+        AngularVelocity::radians(3.0 / (1.0 * SECOND)),
+        Acceleration::of(2.0 * (METER / SECOND.pow::<2>())),
+    ));
+    assert!(at.is_close(0.047_040_002_686_622_4 * METER, 1e-14), "{at}");
+
+    // An equation for another unknown: "could not solve ODE" up to now.
+    let error = y.solve_ode(&ode, &t, &[]).unwrap_err();
+    assert!(matches!(error, SymplexError::InvalidArgument { .. }));
+    assert!(
+        error
+            .to_string()
+            .contains("does not contain the unknown `y(t)`")
+    );
+
+    // No length declared positive is -4 m, and 1 m is never 2 m.
+    quantities!(ctx; l: Length [Positive]);
+    let metres = |n: i64| ctx.int(n) * METER;
+    assert!(l.solve(&l.equation(&metres(-4)))?.is_empty());
+    assert!(l.solve(&metres(1).equation(&metres(2))).is_err());
+
+    let pi = Ratio::from_si(ctx.pi());
+    quantities!(ctx; mu: DynamicViscosity, q: VolumeFlow, r: Length);
+    let drop = symplex::dim!(ctx, Pressure: 8 * mu * l * q / (pi * r^4));
+    assert_eq!(drop.to_string(), "8*l*mu*q*r^(-4)/pi [Pa]");
+    Ok(())
+}

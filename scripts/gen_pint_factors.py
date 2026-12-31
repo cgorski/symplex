@@ -67,6 +67,7 @@ DAY | day
 WEEK | week
 JULIAN_YEAR | julian_year
 RADIAN | radian
+MILLIRADIAN | milliradian
 DEGREE | degree | 1
 ARCMINUTE | arcminute | 1
 ARCSECOND | arcsecond | 1
@@ -84,6 +85,7 @@ DYNE | dyne
 POUND_FORCE | force_pound
 KILOGRAM_FORCE | force_kilogram
 JOULE | joule
+MILLIJOULE | millijoule
 KILOJOULE | kilojoule
 WATT_HOUR | watt_hour
 KILOWATT_HOUR | kilowatt_hour
@@ -93,18 +95,23 @@ BTU | Btu_it | 0 | the international-table Btu; pint's british_thermal_unit is t
 ERG | erg
 FOOT_POUND | foot_pound
 ELECTRONVOLT | electron_volt
+MILLIELECTRONVOLT | millielectron_volt
 KILOELECTRONVOLT | kiloelectron_volt
 MEGAELECTRONVOLT | megaelectron_volt
 GIGAELECTRONVOLT | gigaelectron_volt
 WATT | watt
+MILLIWATT | milliwatt
 KILOWATT | kilowatt
 MEGAWATT | megawatt
 HORSEPOWER | horsepower
 METRIC_HORSEPOWER | metric_horsepower
 PASCAL | pascal
+MILLIPASCAL | millipascal
 KILOPASCAL | kilopascal
 MEGAPASCAL | megapascal
+GIGAPASCAL | gigapascal
 BAR | bar
+MILLIBAR | millibar
 ATMOSPHERE | standard_atmosphere
 PSI | pound_force_per_square_inch
 TORR | torr
