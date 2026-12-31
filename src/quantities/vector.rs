@@ -28,6 +28,7 @@ use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
 use crate::base::node::ExprNode;
 use crate::base::symbol::{Declaration, Measure};
+use crate::output::codegen::UnitLabel;
 use crate::base::walk;
 
 /// A vector in space: three quantities of one kind, `Vector3<Force<f64>>`.
@@ -952,6 +953,9 @@ where
 impl<K: QuantityKind> Entries for &Vector3<Quantity<K>> {
     fn push_to<'a>(&'a self, all: &mut Vec<&'a Ex>) {
         all.extend([&self.x.value, &self.y.value, &self.z.value]);
+    }
+    fn push_units(all: &mut Vec<UnitLabel>) {
+        all.extend((0..3).map(|_| UnitLabel::of::<K>()));
     }
 }
 

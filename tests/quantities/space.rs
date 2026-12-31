@@ -1,6 +1,7 @@
 //! Block 23 (0.65.0): vectors and matrices of quantities.
 //! Every test names its oracle.
 
+use symplex::codegen::CodegenOptions;
 use symplex::prelude::*;
 use symplex::quantities::{unit::*, *};
 use symplex::robotics::{DhParams, fk_position_typed};
@@ -476,6 +477,25 @@ fn a_vector_in_the_place_of_a_vector() -> R {
         e.to_string()
             .ends_with("a vector has three components, not 1"),
         "{e}"
+    );
+    Ok(())
+}
+
+/// A vector in a generated function: three numbers with the unit of the vector.
+/// By hand.
+#[test]
+fn vectors_in_generated_functions() -> R {
+    let ctx = Context::new();
+    quantities!(ctx; f: Vector3<Force>, r: Vector3<Length>);
+    let work = Energy::of(f.dot(&r)).to_rust_fn("work", (&f, &r))?;
+    for line in ["f_x: f64 /* N */,", "r_z: f64 /* m */,", ") -> f64 /* J */ {"] {
+        assert!(work.contains(line), "{work}");
+    }
+    let torque = Vector3::<Torque>::of(r.cross(&f));
+    let code = QuantityFn::new("torque", &torque, (&r, &f))?.to_c(&CodegenOptions::default())?;
+    assert!(
+        code.contains("double out[3] /* N*m, N*m, N*m */"),
+        "{code}"
     );
     Ok(())
 }
