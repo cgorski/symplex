@@ -26,7 +26,7 @@ use crate::base::errors::SymplexError;
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
-use crate::output::common::display_sort_key;
+use crate::output::common::{check_printable, display_sort_key};
 
 pub use crate::output::lean_proof::{Block, Decl, DeclKind, Proof, Tactic};
 
@@ -336,6 +336,7 @@ fn app(name: &str, args: &[&Rendered]) -> Rendered {
 
 /// Render `expr` (iterative post-order walk; children before parents).
 pub(crate) fn render(arena: &Arena, expr: ExprId, opts: &LeanOpts) -> Result<String, SymplexError> {
+    check_printable(arena, &[expr], "to_lean")?;
     let order = walk::post_order_ids(arena, expr);
     let mut cache: FxHashMap<ExprId, Rendered> = FxHashMap::default();
 
@@ -897,7 +898,10 @@ impl<S: Sort> Expr<S> {
     ///
     /// [`SymplexError::NotImplemented`] for nodes without a standard Mathlib
     /// spelling (special functions beyond the elementary ones, unevaluated
-    /// integrals/limits, sets, …).
+    /// integrals/limits, sets, …).  A size error
+    /// ([`limit`](SymplexError::limit)) for a formula of more than
+    /// 10,000,000 nodes written out, a shared part counted at every
+    /// occurrence.
     ///
     /// # Examples
     ///

@@ -2599,6 +2599,9 @@ impl Expr<Numeric> {
     /// let s = expr.pretty();
     /// assert!(s.lines().count() == 3, "fraction should be 3 lines");
     /// ```
+    ///
+    /// A formula of more than 10,000,000 nodes written out (a shared part
+    /// counted at every occurrence) gives a line that says so instead.
     #[must_use = "returns the rendered string; does not modify in place"]
     pub fn pretty(&self) -> String {
         let inner = self.inner.read();

@@ -99,6 +99,28 @@ impl<S: Sort> hash::Hash for Expr<S> {
 // Display / Debug
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// The formula as text that [`Context::parse`](crate::api::context::Context::parse)
+/// reads.  A part that is used more than once is stored once and written at
+/// every place it occurs, so a formula built up in steps can be small in
+/// memory and astronomically long in print.  One of more than 10,000,000
+/// nodes written out (some 35 million characters) is not printed: the text
+/// is then `<formula too large to print: …>`, with the size, a digest and
+/// the beginning of the formula, and does not parse.  The code generators
+/// ([`to_rust_fn`](crate::api::expr::Expr::to_rust_fn), …) give a shared
+/// part a variable of its own and write such a formula in full.
+///
+/// ```
+/// use symplex::prelude::*;
+///
+/// let ctx = Context::new();
+/// let mut e = ctx.symbol("x");
+/// for _ in 0..60 {
+///     e = e.sin() + e.cos();
+/// }
+/// assert!(e.to_string().starts_with("<formula too large to print: 4.6e18 nodes"));
+/// assert!(ctx.parse(&e.to_string()).is_err());
+/// assert!(e.to_rust_fn("f", &["x"]).unwrap().len() < 3_000);
+/// ```
 impl<S: Sort> fmt::Display for Expr<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let inner = self.inner.read();

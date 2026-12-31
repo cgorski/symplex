@@ -395,6 +395,7 @@ pub fn perplexity(ctx: &Context, p: &[Q]) -> Result<Ex, SymplexError> {
 /// has infinitely many values, or a probability is not a rational number.
 pub fn probability_vector(dist: &Distribution) -> Result<Vec<Q>, SymplexError> {
     const OP: &str = "probability_vector";
+    dist.require_law()?;
     let support = dist.support();
     if dist.is_continuous() {
         return Err(invalid(

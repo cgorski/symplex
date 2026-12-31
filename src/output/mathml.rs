@@ -577,13 +577,14 @@ fn big_op(op: &str, var: &str, lo: &str, hi: &str, body: &str) -> String {
 }
 
 /// Describe a node kind for error messages.
-use crate::output::common::describe;
+use crate::output::common::{check_printable, describe};
 
 /// Render `expr` as MathML markup (no `<math>` wrapper).  Iterative
 /// post-order: every child is rendered before its parent, and a child's
 /// markup is dropped from the cache once its last reader has consumed it
 /// (the arena is a hash-consed DAG, so a node may have several readers).
 pub(crate) fn render(arena: &Arena, expr: ExprId) -> Result<String, SymplexError> {
+    check_printable(arena, &[expr], "to_mathml")?;
     let order = walk::post_order_ids(arena, expr);
     let mut cache: Cache = FxHashMap::default();
 
@@ -970,7 +971,10 @@ impl<S: Sort> Expr<S> {
     /// [`SymplexError::NotImplemented`] for nodes without a standard
     /// presentation (`Series`, `DSolve`).  `RootOf` and `RootSum` are
     /// written as a call under their name, as in `to_latex` (up to 0.60.0
-    /// they were refused).
+    /// they were refused).  A size error
+    /// ([`limit`](SymplexError::limit)) for a formula of more than
+    /// 10,000,000 nodes written out, a shared part counted at every
+    /// occurrence.
     ///
     /// # Examples
     ///

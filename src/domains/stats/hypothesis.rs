@@ -3685,8 +3685,9 @@ fn smirnov_sf(n: usize, d: f64) -> f64 {
 ///
 /// # Errors
 ///
-/// [`SymplexError::InvalidArgument`] for an empty sample or a discrete
-/// distribution; the CDF's evaluation error if a parameter is symbolic.
+/// [`SymplexError::InvalidArgument`] for an empty sample, a discrete
+/// distribution or one whose parameters are those of no law; the CDF's
+/// evaluation error if a parameter is symbolic.
 pub fn ks_one_sample(
     x: &[Q],
     dist: &Distribution,
@@ -3694,6 +3695,7 @@ pub fn ks_one_sample(
 ) -> Result<KsResult, SymplexError> {
     const OP: &str = "ks_one_sample";
     check_sample(OP, "the sample", x, 1)?;
+    dist.require_law()?;
     if !dist.is_continuous() {
         return Err(invalid(OP, "the reference distribution must be continuous"));
     }

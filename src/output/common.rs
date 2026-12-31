@@ -7,6 +7,7 @@ use num_traits::Signed;
 use smallvec::SmallVec;
 
 use crate::base::arena::Arena;
+use crate::base::errors::{LimitKind, SymplexError};
 use crate::base::node::{ExprId, ExprNode};
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -225,4 +226,100 @@ pub(crate) fn extract_negative_power(arena: &Arena, id: ExprId) -> Option<(ExprI
 pub(crate) fn describe(node: &crate::base::node::ExprNode) -> String {
     let dbg = format!("{node:?}");
     dbg.split(['(', ' ']).next().unwrap_or("node").to_string()
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The size of a printed text
+// ═══════════════════════════════════════════════════════════════════════════
+
+// A shared part of a formula is stored once and written at every place it
+// occurs: `e -> sin(e) + cos(e)`, 60 times, has 181 nodes in memory and some
+// 10^19 characters in print.  So the size is asked before a text is formed.
+
+/// The largest formula a printer writes, in nodes, a shared part counted at
+/// every occurrence and a name or number of more than ten characters as one
+/// node per ten.  Measured on `e -> sin(e) + cos(e)`, 21 times, 8.4 million
+/// nodes: 29 million characters and 0.5 s of CPU as plain text, 80 million
+/// and 1.8 s as LaTeX, 384 million and 3.9 s as MathML, 3.0 s for `pretty`.
+/// The longest text of the golden corpus (200,000 formulas) has 72,959
+/// characters.
+pub(crate) const MAX_PRINTED_NODES: u64 = 10_000_000;
+
+/// A formula of so few nodes is printed without a count: its names and
+/// numbers are written no more often than this.
+const FEW_NODES: u64 = 1_000;
+
+/// The size of the text of the formulas `roots` together, when it is beyond
+/// [`MAX_PRINTED_NODES`] (which says how it is counted; saturating).  The
+/// count is linear in the distinct nodes.
+pub(crate) fn beyond_print(arena: &Arena, roots: &[ExprId]) -> Option<u64> {
+    let written = roots.iter().fold(0u64, |n, &r| {
+        n.saturating_add(u64::from(arena.facts(r).tree_size))
+    });
+    if written <= FEW_NODES {
+        return None;
+    }
+    let mut sizes: rustc_hash::FxHashMap<ExprId, u64> = rustc_hash::FxHashMap::default();
+    let mut total = 0u64;
+    for &root in roots {
+        for id in crate::base::walk::post_order_ids(arena, root) {
+            let node = arena.node(id);
+            let mut size = match node {
+                // 33 bits are ten digits.
+                ExprNode::Num(n) => {
+                    let q = arena.num(*n);
+                    1 + (q.numer().bits() + q.denom().bits()) / 33
+                }
+                ExprNode::Symbol(s) | ExprNode::PhysicalConstant(s, _) => {
+                    1 + u64::try_from(arena.symbol_name(*s).len() / 11).unwrap_or(u64::MAX)
+                }
+                _ => 1,
+            };
+            node.for_each_child(|c| {
+                size = size.saturating_add(sizes.get(&c).copied().unwrap_or(1));
+            });
+            sizes.insert(id, size);
+        }
+        total = total.saturating_add(sizes.get(&root).copied().unwrap_or(1));
+    }
+    (total > MAX_PRINTED_NODES).then_some(total)
+}
+
+/// The size error of a printer that returns `Result`, for formulas beyond
+/// [`MAX_PRINTED_NODES`].
+pub(crate) fn check_printable(
+    arena: &Arena,
+    roots: &[ExprId],
+    operation: &'static str,
+) -> Result<(), SymplexError> {
+    match beyond_print(arena, roots) {
+        Some(size) => Err(SymplexError::size_limit(
+            operation,
+            LimitKind::ExpressionNodes,
+            MAX_PRINTED_NODES,
+            (size < u64::MAX).then_some(size),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// What a printer that cannot fail says of a formula of `size` nodes, beyond
+/// [`MAX_PRINTED_NODES`].  The digest (the end of the sort key of a long
+/// formula) tells two such formulas apart.
+pub(crate) fn oversize_note(arena: &Arena, id: ExprId, size: u64) -> String {
+    let digits = size.to_string();
+    let (first, rest) = digits.split_at(1);
+    let more = if size == u64::MAX { "more than " } else { "" };
+    let key = arena.sort_key(id);
+    let digest: String = key
+        .iter()
+        .skip(key.len().saturating_sub(8))
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!(
+        "formula too large to print: {more}{first}.{}e{} nodes written out, the maximum is \
+         {MAX_PRINTED_NODES}; digest {digest}",
+        rest.get(..1).unwrap_or("0"),
+        rest.len(),
+    )
 }

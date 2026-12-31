@@ -14,6 +14,44 @@ use std::sync::Arc;
 
 use crate::base::budget::BudgetKind;
 
+/// The most characters of one expression that a message quotes.
+const MAX_QUOTED_CHARS: usize = 300;
+
+/// The most characters of a message.
+const MAX_MESSAGE_CHARS: usize = 2_000;
+
+/// A message as an error keeps it: each expression quoted between backticks
+/// cut after [`MAX_QUOTED_CHARS`] characters, the whole after
+/// [`MAX_MESSAGE_CHARS`], with the length of what was cut.  Every
+/// constructor of [`SymplexError`] passes its message through here, so a
+/// call site quotes an expression as it is.
+fn said(message: impl Into<String>) -> String {
+    let message = message.into();
+    if message.len() <= MAX_QUOTED_CHARS {
+        return message;
+    }
+    let cut = |text: &str, room: usize| match text.char_indices().nth(room) {
+        Some((end, _)) => format!(
+            "{}… ({} characters)",
+            text.get(..end).unwrap_or(text),
+            text.chars().count()
+        ),
+        None => text.to_owned(),
+    };
+    let mut out = String::with_capacity(message.len().min(4 * MAX_MESSAGE_CHARS));
+    for (i, part) in message.split('`').enumerate() {
+        if i > 0 {
+            out.push('`');
+        }
+        if i % 2 == 1 {
+            out.push_str(&cut(part, MAX_QUOTED_CHARS));
+        } else {
+            out.push_str(part);
+        }
+    }
+    cut(&out, MAX_MESSAGE_CHARS)
+}
+
 /// `std`'s `Result` with symplex's error as the default error type; also
 /// `symplex::Result`.  It is not in the prelude, where it would shadow
 /// `std`'s under a glob import.
@@ -32,6 +70,9 @@ use crate::base::budget::BudgetKind;
 pub type Result<T, E = SymplexError> = std::result::Result<T, E>;
 
 /// Errors that can occur during symbolic computation.
+///
+/// A message quotes at most 300 characters of an expression (the text
+/// between two backticks) and has at most 2,000.
 ///
 /// Code that acts on a failure reads its [`kind`](Self::kind) (or matches
 /// its variant), never its message:
@@ -885,7 +926,7 @@ impl SymplexError {
     /// assert_eq!(err.to_string(), "my_inverse could not be computed: the determinant is 0");
     /// ```
     pub fn new(kind: ErrorKind, operation: &'static str, reason: impl Into<String>) -> Self {
-        let reason = reason.into();
+        let reason = said(reason);
         match kind {
             ErrorKind::Undetermined => Self::undetermined(operation, reason),
             ErrorKind::InvalidArgument => Self::invalid_argument(operation, reason),
@@ -910,7 +951,7 @@ impl SymplexError {
     pub fn invalid_argument(operation: &'static str, reason: impl Into<String>) -> Self {
         SymplexError::InvalidArgument {
             operation,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
@@ -929,14 +970,14 @@ impl SymplexError {
     pub fn computation_failed(operation: &'static str, reason: impl Into<String>) -> Self {
         SymplexError::ComputationFailed {
             operation,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
     /// An error of kind [`ErrorKind::Unsupported`]: the library has no
     /// method for `what`.
     pub fn unsupported(what: impl Into<String>) -> Self {
-        SymplexError::NotImplemented(what.into())
+        SymplexError::NotImplemented(said(what))
     }
 
     /// [`DegenerateData`](Self::DegenerateData) for `operation`: the data
@@ -949,7 +990,7 @@ impl SymplexError {
         SymplexError::DegenerateData {
             operation,
             kind,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
@@ -1051,14 +1092,14 @@ impl SymplexError {
     /// [`ErrorKind::Undetermined`].
     pub(crate) fn unevaluable(reason: impl Into<String>) -> Self {
         SymplexError::Unevaluable {
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
     /// [`Infinite`](Self::Infinite).
     pub(crate) fn infinite(reason: impl Into<String>) -> Self {
         SymplexError::Infinite {
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
@@ -1066,7 +1107,7 @@ impl SymplexError {
     pub(crate) fn divergent(operation: &'static str, reason: impl Into<String>) -> Self {
         SymplexError::Divergent {
             operation,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
@@ -1074,7 +1115,7 @@ impl SymplexError {
     pub(crate) fn no_solution(operation: &'static str, reason: impl Into<String>) -> Self {
         SymplexError::NoSolution {
             operation,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
@@ -1082,7 +1123,7 @@ impl SymplexError {
     pub(crate) fn infinite_solutions(operation: &'static str, reason: impl Into<String>) -> Self {
         SymplexError::InfiniteSolutions {
             operation,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 
@@ -1090,7 +1131,7 @@ impl SymplexError {
     pub(crate) fn not_diagonalizable(operation: &'static str, reason: impl Into<String>) -> Self {
         SymplexError::NotDiagonalizable {
             operation,
-            reason: reason.into(),
+            reason: said(reason),
         }
     }
 

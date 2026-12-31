@@ -829,6 +829,8 @@ pub(crate) fn to_rust_fn_with_options(
         (Vec::new(), expr)
     };
 
+    check_body(arena, &bindings_list, &[final_expr], "to_rust_fn")?;
+
     // Post-CSE constant propagation: evaluate pure-constant bindings
     let mut cse_constants: FxHashMap<usize, f64> = folds.by_index;
     let mut kept_bindings: Vec<(usize, ExprId)> = Vec::new();
@@ -939,6 +941,21 @@ pub(crate) fn to_rust_fn_with_options(
     Ok(assemble_with_preambles(lines, options))
 }
 
+/// The size error for a function body whose bindings and result are beyond
+/// what is printed: with common parts in bindings of their own only a
+/// formula that is large in memory is, without them (`cse: false`) also a
+/// small one whose parts are shared.
+fn check_body(
+    arena: &Arena,
+    bindings: &[(ExprId, ExprId)],
+    results: &[ExprId],
+    operation: &'static str,
+) -> Result<(), SymplexError> {
+    let mut written: Vec<ExprId> = bindings.iter().map(|&(_, value)| value).collect();
+    written.extend_from_slice(results);
+    super::common::check_printable(arena, &written, operation)
+}
+
 /// Prepend the cfg-gated `mod math` block (for [`MathBackend::CfgGated`]) and
 /// the `mod symplex_rt` special-function runtime (when the body uses it and
 /// [`CodegenOptions::emit_runtime`] is set) to an emitted function.
@@ -1007,6 +1024,7 @@ pub(crate) fn matrix_to_rust_fn(
     } else {
         (Vec::new(), entries.to_vec())
     };
+    check_body(arena, &bindings_list, &final_entries, "to_rust_fn")?;
 
     // Post-CSE constant propagation: evaluate pure-constant bindings
     let mut cse_constants: FxHashMap<usize, f64> = folded_values;

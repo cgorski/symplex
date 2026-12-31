@@ -365,25 +365,31 @@ fn kurtosis_is_one_quantity_under_one_name() {
     assert_eq!(law.to_string(), population.to_string());
 }
 
-/// W07 (review F §4.1; stable).  The plain constructors do not check ("a non-positive
-/// numeric `std` is a programming error and yields the distribution anyway").  Today
-/// `Distribution::normal(0, -1)` has the density `-exp(-x²/2)/sqrt(2π)`, total mass −1 and
-/// `std()` 1; `exponential(-2)` has density `-2e²` at 1.  Right: no such object (the 1.0
-/// design has one validated constructor; then this test asks for its error).
+/// W07 (review F §4.1; stable).  The plain constructors do not check, and up to 0.63
+/// `Distribution::normal(0, -1)` had the density `-exp(-x²/2)/sqrt(2π)`, total mass −1 and
+/// `std()` 1; `exponential(-2)` had density `-2e²` at 1.  There is no such object: since
+/// 0.64 nothing computed from it is a number (every law, every function:
+/// `v36_s22g_laws.rs`).
 ///
-/// Oracle: the definition of a density (non-negative, total mass 1).
+/// Oracle: the definition of a density (non-negative, total mass 1); scipy
+/// `norm.pdf(0, 0, -1)` = nan.
 #[test]
-#[ignore = "known bug: Distribution::normal(0, -1) is accepted and has a negative density (total mass -1)"]
 fn a_distribution_has_a_density_of_total_mass_one() {
     let ctx = Context::new();
     let x = ctx.symbol_with("x", &[Assumption::Real]).unwrap();
-    let d = Distribution::normal(ctx.int(0), ctx.int(-1));
-    let total = d
-        .density(&x)
-        .integrate_definite(&x, &ctx.neg_infinity(), &ctx.infinity());
-    assert_eq!(total, ctx.int(1));
+    let total = |d: &Distribution| {
+        d.density(&x)
+            .integrate_definite(&x, &ctx.neg_infinity(), &ctx.infinity())
+    };
+    assert_eq!(
+        total(&Distribution::normal(ctx.int(0), ctx.int(1))),
+        ctx.int(1)
+    );
+    let nowhere = Distribution::normal(ctx.int(0), ctx.int(-1));
+    assert_eq!(nowhere.density(&x), ctx.nan());
+    assert!(total(&nowhere).eval_f64().is_err());
     let e = Distribution::exponential(ctx.int(-2));
-    assert_ne!(e.density(&ctx.int(1)).query(Props::NEGATIVE), Some(true));
+    assert_eq!(e.density(&ctx.int(1)), ctx.nan());
 }
 
 /// W07, what is right today: the checked constructors refuse the same parameters.

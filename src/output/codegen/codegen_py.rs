@@ -1165,6 +1165,7 @@ pub(crate) fn to_expr_code(
     target: Target,
 ) -> Result<String, SymplexError> {
     let folds = super::fold_constants_for_emission(arena, expr, target.name())?;
+    super::check_body(arena, &[], &[folds.expr], target.name())?;
     let slots = FxHashMap::default();
     let em = Emitter {
         arena,
@@ -1199,6 +1200,7 @@ pub(crate) fn to_fn_code(
         Target::NumPy => crate::output::cse::cse(arena, folds.expr),
         Target::Python | Target::Julia => crate::output::cse::cse_unconditional(arena, folds.expr),
     };
+    super::check_body(arena, &cse.bindings, &[cse.expr], fn_name)?;
     let mut cse_slots: FxHashMap<ExprId, usize> = FxHashMap::default();
     for (i, (name_id, _)) in cse.bindings.iter().enumerate() {
         cse_slots.insert(*name_id, i);

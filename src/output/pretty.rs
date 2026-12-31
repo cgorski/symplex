@@ -369,8 +369,14 @@ fn center_box(b: &MathBox, target_width: usize) -> MathBox {
 // Pretty printer — ExprNode → MathBox
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Render an expression as a 2D `MathBox`.
+/// Render an expression as a 2D `MathBox`; one beyond
+/// [`MAX_PRINTED_NODES`](super::common::MAX_PRINTED_NODES) as a line that
+/// says so.
 pub(crate) fn pretty_print(arena: &Arena, id: ExprId, mode: RenderMode) -> MathBox {
+    if let Some(size) = super::common::beyond_print(arena, &[id]) {
+        let note = super::common::oversize_note(arena, id, size);
+        return MathBox::text(&format!("<{note}>"));
+    }
     pretty_node(arena, id, mode, 0)
 }
 

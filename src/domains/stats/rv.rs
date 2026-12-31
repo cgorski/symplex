@@ -49,8 +49,9 @@ impl RandomVariable {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`] on an empty name or a context
-    /// mismatch.
+    /// [`SymplexError::InvalidArgument`] on an empty name, a context
+    /// mismatch, or a distribution whose parameters are proved to be those
+    /// of no law.
     pub fn try_new(ctx: &Context, name: &str, dist: Distribution) -> Result<Self, SymplexError> {
         if dist.context().id != ctx.id {
             return Err(SymplexError::invalid_argument(
@@ -58,6 +59,7 @@ impl RandomVariable {
                 "the distribution's parameters live in another context",
             ));
         }
+        dist.require_law()?;
         Ok(RandomVariable {
             symbol: ctx.try_symbol(name)?,
             dist,

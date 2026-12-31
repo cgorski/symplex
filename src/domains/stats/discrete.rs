@@ -1840,6 +1840,194 @@ impl Family for DiscreteUniform {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Parameters
+// ═══════════════════════════════════════════════════════════════════════════
+
+// `check` is the one predicate on a family's parameters: the error says why
+// they are those of no law, and is given only when that is proved.  The
+// `try_` constructor returns it; a law of the plain constructor remembers it
+// ([`Distribution`]).  A new family is entered in `family::check_parameters`.
+
+impl Bernoulli {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_probability(&self.p, "the success probability")
+    }
+}
+
+impl Binomial {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_count(&self.n, "the number of trials")?;
+        require_probability(&self.p, "the success probability")
+    }
+}
+
+impl Geometric {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_probability_positive(&self.p, "the success probability", true)
+    }
+}
+
+impl Hypergeometric {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_count(&self.population, "the population size")?;
+        require_count(&self.successes, "the number of successes")?;
+        require_count(&self.draws, "the number of draws")?;
+        require_le(
+            &self.successes,
+            &self.population,
+            "the number of successes must not exceed the population",
+        )?;
+        require_le(
+            &self.draws,
+            &self.population,
+            "the number of draws must not exceed the population",
+        )
+    }
+}
+
+impl DiscreteUniform {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_integer(&self.a, "the lowest value")?;
+        require_integer(&self.b, "the highest value")?;
+        require_le(
+            &self.a,
+            &self.b,
+            "the lowest value must not exceed the highest",
+        )
+    }
+}
+
+impl Poisson {
+    /// Rate 0 is the point mass at 0 (scipy: `poisson.pmf(0, 0) = 1`),
+    /// which `try_poisson` refuses as documented.
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        super::continuous::require_nonnegative(&self.rate, "the rate")
+    }
+}
+
+impl NegativeBinomial {
+    /// `p = 1` is the point mass at 0 (scipy: `nbinom.pmf(0, r, 1) = 1`),
+    /// which `try_negative_binomial` refuses as documented.
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        super::continuous::require_positive(&self.r, "the number of successes")?;
+        require_probability_positive(&self.p, "the success probability", true)
+    }
+}
+
+impl Finite {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        let table = &self.table;
+        if table.is_empty() {
+            return Err(invalid("a finite distribution needs at least one value"));
+        }
+        let mut total = Q::zero();
+        let mut all_numeric = true;
+        for (v, p) in table {
+            super::continuous::require_finite(v, "a value")?;
+            super::continuous::require_finite(p, "a probability")?;
+            match p.as_rational().or_else(|| p.eval().as_rational()) {
+                Some(q) => {
+                    if q < Q::zero() {
+                        return Err(invalid(format!("probability of `{v}` is negative: `{p}`")));
+                    }
+                    total += q;
+                }
+                None => {
+                    if constant(p) && proved_negative(p) {
+                        return Err(invalid(format!("probability of `{v}` is negative: `{p}`")));
+                    }
+                    all_numeric = false;
+                }
+            }
+        }
+        if all_numeric && total != Q::one() {
+            return Err(invalid(format!("the probabilities sum to {total}, not 1")));
+        }
+        // Symbol-free masses that are not all rational (`√2/2`, `1 − √2/2`):
+        // their sum is decided by the zero test.
+        if !all_numeric && table.iter().all(|(_, p)| constant(p)) {
+            let mut sum = self.ctx.zero();
+            for (_, p) in table {
+                sum += p;
+            }
+            if Truth::from((sum - 1).is_zero()).is_false() {
+                return Err(invalid("the probabilities do not sum to 1"));
+            }
+        }
+        match self.listed_twice() {
+            Some(v) => Err(invalid(format!("the value `{v}` is listed twice"))),
+            None => Ok(()),
+        }
+    }
+
+    /// The first value that another entry of the table repeats, if that is
+    /// proved.  Rational values are told apart by their index; of the others
+    /// only those whose certified `f64` do not tell them apart are compared.
+    fn listed_twice(&self) -> Option<&Ex> {
+        let table = &self.table;
+        if let Some(ix) = self.lookups()
+            && let Some(by_rational) = &ix.by_rational
+        {
+            if by_rational.len() == table.len() {
+                return None;
+            }
+            let mut count: std::collections::HashMap<Q, usize> =
+                std::collections::HashMap::with_capacity(by_rational.len());
+            for q in table.iter().filter_map(|(v, _)| v.as_rational()) {
+                *count.entry(q).or_default() += 1;
+            }
+            return table
+                .iter()
+                .find(|(v, _)| v.as_rational().is_some_and(|q| count.get(&q) > Some(&1)))
+                .map(|(v, _)| v);
+        }
+        let at = self.values_f64()?;
+        // The certified `f64` of a value, when it can tell values apart: a
+        // normal double, or the number 0 itself.
+        let key = |i: usize| {
+            let v = &table.get(i)?.0;
+            let exact_zero = || v.as_rational().is_some_and(|q| q.is_zero());
+            at.get(i)?.filter(|f| f.is_normal() || exact_zero())
+        };
+        let apart = |i: usize, j: usize| {
+            super::wrappers::certified_apart(key(i), key(j))
+                || matches!((key(i), key(j)), (Some(a), Some(b)) if (a == 0.0) != (b == 0.0))
+        };
+        // Two different symbols are two values; the comparison of formulas
+        // would try them at numbers first.
+        let same = |i: usize, j: usize| match (table.get(i), table.get(j)) {
+            (Some((v, _)), Some((w, _))) => {
+                v == w
+                    || !(v.as_symbol().is_some() && w.as_symbol().is_some())
+                        && Truth::from(v.equals(w)).is_true()
+            }
+            _ => false,
+        };
+        let (mut placed, unplaced): (Vec<usize>, Vec<usize>) =
+            (0..table.len()).partition(|&i| key(i).is_some());
+        placed.sort_by(|&i, &j| {
+            key(i)
+                .partial_cmp(&key(j))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut repeated: Vec<usize> = Vec::new();
+        for (n, &j) in placed.iter().enumerate() {
+            let near = placed.iter().take(n).rev().take_while(|&&i| !apart(i, j));
+            repeated.extend(near.filter(|&&i| same(i, j)).map(|&i| i.min(j)));
+        }
+        for (n, &j) in unplaced.iter().enumerate() {
+            let others = unplaced.iter().take(n).chain(&placed);
+            repeated.extend(others.filter(|&&i| same(i, j)).map(|&i| i.min(j)));
+        }
+        repeated
+            .into_iter()
+            .min()
+            .and_then(|i| table.get(i))
+            .map(|(v, _)| v)
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Constructors
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1870,51 +2058,7 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn try_finite(ctx: &Context, table: Vec<(Ex, Ex)>) -> Result<Distribution, SymplexError> {
-        if table.is_empty() {
-            return Err(invalid("a finite distribution needs at least one value"));
-        }
-        let mut total = Q::zero();
-        let mut all_numeric = true;
-        for (v, p) in &table {
-            super::continuous::require_finite(v, "a value")?;
-            super::continuous::require_finite(p, "a probability")?;
-            match p.eval().as_rational() {
-                Some(q) => {
-                    if q < Q::zero() {
-                        return Err(invalid(format!("probability of `{v}` is negative: `{p}`")));
-                    }
-                    total += q;
-                }
-                None => {
-                    if constant(p) && proved_negative(p) {
-                        return Err(invalid(format!("probability of `{v}` is negative: `{p}`")));
-                    }
-                    all_numeric = false;
-                }
-            }
-        }
-        if all_numeric && total != Q::one() {
-            return Err(invalid(format!("the probabilities sum to {total}, not 1")));
-        }
-        // Symbol-free masses that are not all rational (`√2/2`, `1 − √2/2`):
-        // their sum is decided by the zero test.
-        if !all_numeric && table.iter().all(|(_, p)| constant(p)) {
-            let mut sum = ctx.zero();
-            for (_, p) in &table {
-                sum += p;
-            }
-            if Truth::from((sum - 1).is_zero()).is_false() {
-                return Err(invalid("the probabilities do not sum to 1"));
-            }
-        }
-        for (i, (v, _)) in table.iter().enumerate() {
-            for (w, _) in &table[i + 1..] {
-                if Truth::from(v.equals(w)).is_true() {
-                    return Err(invalid(format!("the value `{v}` is listed twice")));
-                }
-            }
-        }
-        Ok(Distribution::finite(ctx, table))
+        Distribution::checked(Finite::new(ctx, table))
     }
 
     /// A finite distribution from a table without validation (see
@@ -1929,11 +2073,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `p` is a number outside `[0, 1]`.
     pub fn try_bernoulli(p: Ex) -> Result<Distribution, SymplexError> {
-        require_probability(&p, "the success probability")?;
-        Ok(Distribution::bernoulli(p))
+        Distribution::checked(Bernoulli { p })
     }
 
-    /// `Bernoulli(p)` without parameter validation (see
+    /// `Bernoulli(p)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_bernoulli`](Self::try_bernoulli)).
     pub fn bernoulli(p: Ex) -> Distribution {
         Distribution::from_family(Bernoulli { p })
@@ -1946,12 +2090,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if `n` is a number that is not a
     /// non-negative integer or `p` a number outside `[0, 1]`.
     pub fn try_binomial(n: Ex, p: Ex) -> Result<Distribution, SymplexError> {
-        require_count(&n, "the number of trials")?;
-        require_probability(&p, "the success probability")?;
-        Ok(Distribution::binomial(n, p))
+        Distribution::checked(Binomial { n, p })
     }
 
-    /// `Binomial(n, p)` without parameter validation (see
+    /// `Binomial(n, p)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_binomial`](Self::try_binomial)).
     pub fn binomial(n: Ex, p: Ex) -> Distribution {
         Distribution::from_family(Binomial { n, p })
@@ -1967,7 +2110,8 @@ impl Distribution {
         Ok(Distribution::poisson(rate))
     }
 
-    /// `Poisson(λ)` without parameter validation (see
+    /// `Poisson(λ)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_poisson`](Self::try_poisson)).
     pub fn poisson(rate: Ex) -> Distribution {
         Distribution::from_family(Poisson { rate })
@@ -1980,11 +2124,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `p` is a number outside `(0, 1]`.
     pub fn try_geometric(p: Ex) -> Result<Distribution, SymplexError> {
-        require_probability_positive(&p, "the success probability", true)?;
-        Ok(Distribution::geometric(p))
+        Distribution::checked(Geometric { p })
     }
 
-    /// `Geometric(p)` without parameter validation (see
+    /// `Geometric(p)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_geometric`](Self::try_geometric)).
     pub fn geometric(p: Ex) -> Distribution {
         Distribution::from_family(Geometric { p })
@@ -2003,7 +2147,8 @@ impl Distribution {
         Ok(Distribution::negative_binomial(r, p))
     }
 
-    /// `NegativeBinomial(r, p)` without parameter validation (see
+    /// `NegativeBinomial(r, p)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_negative_binomial`](Self::try_negative_binomial)).
     pub fn negative_binomial(r: Ex, p: Ex) -> Distribution {
         Distribution::from_family(NegativeBinomial { r, p })
@@ -2023,23 +2168,15 @@ impl Distribution {
         successes: Ex,
         draws: Ex,
     ) -> Result<Distribution, SymplexError> {
-        require_count(&population, "the population size")?;
-        require_count(&successes, "the number of successes")?;
-        require_count(&draws, "the number of draws")?;
-        require_le(
-            &successes,
-            &population,
-            "the number of successes must not exceed the population",
-        )?;
-        require_le(
-            &draws,
-            &population,
-            "the number of draws must not exceed the population",
-        )?;
-        Ok(Distribution::hypergeometric(population, successes, draws))
+        Distribution::checked(Hypergeometric {
+            population,
+            successes,
+            draws,
+        })
     }
 
-    /// `Hypergeometric(N, m, n)` without parameter validation (see
+    /// `Hypergeometric(N, m, n)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_hypergeometric`](Self::try_hypergeometric)).
     pub fn hypergeometric(population: Ex, successes: Ex, draws: Ex) -> Distribution {
         Distribution::from_family(Hypergeometric {
@@ -2057,13 +2194,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if `a` or `b` is a non-integer
     /// number, or both are numbers with `a > b`.
     pub fn try_discrete_uniform(a: Ex, b: Ex) -> Result<Distribution, SymplexError> {
-        require_integer(&a, "the lowest value")?;
-        require_integer(&b, "the highest value")?;
-        require_le(&a, &b, "the lowest value must not exceed the highest")?;
-        Ok(Distribution::discrete_uniform(a, b))
+        Distribution::checked(DiscreteUniform { a, b })
     }
 
-    /// `DiscreteUniform(a, b)` without parameter validation (see
+    /// `DiscreteUniform(a, b)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_discrete_uniform`](Self::try_discrete_uniform)).
     pub fn discrete_uniform(a: Ex, b: Ex) -> Distribution {
         Distribution::from_family(DiscreteUniform { a, b })
@@ -2082,7 +2217,8 @@ impl Distribution {
         Ok(Distribution::die(sides))
     }
 
-    /// A fair die with `sides` faces without parameter validation (see
+    /// A fair die with `sides` faces; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_die`](Self::try_die)).
     pub fn die(sides: Ex) -> Distribution {
         let one = sides.context().one();

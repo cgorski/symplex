@@ -364,6 +364,7 @@ impl MultivariateNormal {
     /// index, or names a coordinate out of range.
     pub fn marginal(&self, indices: &[usize]) -> Result<MultivariateNormal, SymplexError> {
         const OP: &str = "MultivariateNormal::marginal";
+        self.check_parameters(OP, Singular::Defer)?;
         self.check_indices(OP, indices)?;
         let mean = indices.iter().map(|&i| self.mean[i].clone()).collect();
         let cov = self
@@ -392,6 +393,7 @@ impl MultivariateNormal {
     ///
     /// [`SymplexError::InvalidArgument`] if `i` is out of range.
     pub fn marginal_1d(&self, i: usize) -> Result<Distribution, SymplexError> {
+        self.check_parameters("MultivariateNormal::marginal_1d", Singular::Defer)?;
         self.check_indices("MultivariateNormal::marginal_1d", &[i])?;
         let std = self.cov.get(i, i).sqrt().simplify();
         Ok(Distribution::normal(self.mean[i].clone(), std))
@@ -416,6 +418,7 @@ impl MultivariateNormal {
     /// singular.
     pub fn conditional(&self, given: &[(usize, Ex)]) -> Result<MultivariateNormal, SymplexError> {
         const OP: &str = "MultivariateNormal::conditional";
+        self.check_parameters(OP, Singular::Defer)?;
         let b: Vec<usize> = given.iter().map(|(i, _)| *i).collect();
         self.check_indices(OP, &b)?;
         let a: Vec<usize> = (0..self.dim()).filter(|i| !b.contains(i)).collect();
@@ -464,6 +467,7 @@ impl MultivariateNormal {
     /// has `≠ m` entries.
     pub fn affine(&self, a: &Matrix, b: &[Ex]) -> Result<MultivariateNormal, SymplexError> {
         const OP: &str = "MultivariateNormal::affine";
+        self.check_parameters(OP, Singular::Defer)?;
         if a.ncols() != self.dim() {
             return Err(invalid(
                 OP,

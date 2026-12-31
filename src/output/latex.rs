@@ -28,7 +28,10 @@ use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::prelude::*;
 
-use super::common::{display_sort_key, extract_negative_power, is_neg_coeff_mul, is_neg_one_mul};
+use super::common::{
+    beyond_print, display_sort_key, extract_negative_power, is_neg_coeff_mul, is_neg_one_mul,
+    oversize_note,
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Greek letter table
@@ -1101,8 +1104,15 @@ impl<S: Sort> Expr<S> {
     /// assert_eq!(x.powi(2).to_latex(), r"x^{2}");
     /// assert_eq!(x.sin().to_latex(), r"\sin\left(x\right)");
     /// ```
+    ///
+    /// A shared part is written at every occurrence.  A formula of more than
+    /// 10,000,000 nodes written out gives a `\text{…}` that says so instead.
     pub fn to_latex(&self) -> String {
         let inner = self.inner.read();
+        if let Some(size) = beyond_print(&inner.arena, &[self.raw_id()]) {
+            let note = oversize_note(&inner.arena, self.raw_id(), size);
+            return format!("\\text{{{note}}}");
+        }
         let w = LatexWriter {
             arena: &inner.arena,
             id: self.raw_id(),

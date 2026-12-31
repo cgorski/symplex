@@ -7,7 +7,9 @@
 //! To add a family: a struct, `impl Family` (`family_boilerplate!` for
 //! `name`/`context`/`parameters`/`eq_family`, then support, density and
 //! the closed forms), and a constructor pair `Distribution::try_name(…)`
-//! (validates numeric parameters) / `Distribution::name(…)` (unchecked).
+//! (refuses parameters that are proved to be those of no law) /
+//! `Distribution::name(…)` (whose functions answer `nan` or an error
+//! then).  Both ask the family's `check`, the one predicate.
 //!
 //! Sampling: a family with a closed-form quantile leaves [`Family::sampler`]
 //! unset and is drawn by inverse transform ([`Distribution::sampler`]);
@@ -37,7 +39,7 @@ fn invalid(reason: impl Into<String>) -> SymplexError {
 /// `zoo`, NaN, `1 + i`); accept symbolic ones.  Up to 0.56 every `try_`
 /// constructor accepted `Normal(∞, 1)`, `Normal(0, NaN)` and `Normal(i, 1)`.
 pub(crate) fn require_finite(e: &Ex, what: &str) -> Result<(), SymplexError> {
-    if !e.free_symbols().is_empty() {
+    if e.as_rational().is_some() || !e.free_symbols().is_empty() {
         return Ok(());
     }
     let ctx = e.context();
@@ -71,7 +73,7 @@ pub(crate) fn require_positive(e: &Ex, what: &str) -> Result<(), SymplexError> {
 ///
 /// The evaluation error ([`SymplexError::Unevaluable`], …) for a symbolic
 /// parameter; [`SymplexError::InvalidArgument`] for a numeric one that is
-/// not positive (the unchecked constructors do not validate).
+/// not positive.
 pub(crate) fn sampler_positive(e: &Ex, what: &str) -> Result<f64, SymplexError> {
     let v = e.eval_f64()?;
     if !(v > 0.0 && v.is_finite()) {
@@ -92,7 +94,7 @@ fn gamma_sampler(shape: &Ex, scale: &Ex) -> Result<Sampler, SymplexError> {
 }
 
 /// Reject a numeric parameter that is negative; accept symbolic ones.
-fn require_nonnegative(e: &Ex, what: &str) -> Result<(), SymplexError> {
+pub(super) fn require_nonnegative(e: &Ex, what: &str) -> Result<(), SymplexError> {
     require_finite(e, what)?;
     match e.is_negative() {
         Some(true) => Err(invalid(format!("{what} must be non-negative, got `{e}`"))),
@@ -1873,6 +1875,128 @@ impl Family for Triangular {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Parameters
+// ═══════════════════════════════════════════════════════════════════════════
+
+// `check` is the one predicate on a family's parameters: the error says why
+// they are those of no law, and is given only when that is proved.  The
+// `try_` constructor returns it; a law of the plain constructor remembers it
+// ([`Distribution`]).  A new family is entered in `family::check_parameters`.
+
+impl Normal {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.mean, "the mean")?;
+        require_positive(&self.std, "the standard deviation")
+    }
+}
+
+impl Uniform {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.lo, "the lower end")?;
+        require_finite(&self.hi, "the upper end")?;
+        require_positive(&(&self.hi - &self.lo), "the width `b − a`")
+    }
+}
+
+impl Exponential {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.rate, "the rate")
+    }
+}
+
+impl Gamma {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.shape, "the shape")?;
+        require_positive(&self.scale, "the scale")
+    }
+}
+
+impl ChiSquared {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.dof, "the degrees of freedom")
+    }
+}
+
+impl Beta {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.alpha, "the shape α")?;
+        require_positive(&self.beta, "the shape β")
+    }
+}
+
+impl Cauchy {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.location, "the location")?;
+        require_positive(&self.scale, "the scale")
+    }
+}
+
+impl Laplace {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.mean, "the location")?;
+        require_positive(&self.scale, "the scale")
+    }
+}
+
+impl Logistic {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.mean, "the location")?;
+        require_positive(&self.scale, "the scale")
+    }
+}
+
+impl LogNormal {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.mu, "the mean of ln X")?;
+        require_positive(&self.sigma, "the standard deviation of ln X")
+    }
+}
+
+impl StudentT {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.dof, "the degrees of freedom")
+    }
+}
+
+impl FDistribution {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.d1, "the numerator degrees of freedom")?;
+        require_positive(&self.d2, "the denominator degrees of freedom")
+    }
+}
+
+impl Weibull {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.scale, "the scale")?;
+        require_positive(&self.shape, "the shape")
+    }
+}
+
+impl Pareto {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_positive(&self.scale, "the scale x_m")?;
+        require_positive(&self.shape, "the shape α")
+    }
+}
+
+impl Triangular {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        require_finite(&self.lo, "the lower end")?;
+        require_finite(&self.hi, "the upper end")?;
+        require_finite(&self.mode, "the mode")?;
+        require_positive(&(&self.hi - &self.lo), "the width `b − a`")?;
+        require_nonnegative(
+            &(&self.mode - &self.lo),
+            "`c − a` (the mode must lie in [a, b])",
+        )?;
+        require_nonnegative(
+            &(&self.hi - &self.mode),
+            "`b − c` (the mode must lie in [a, b])",
+        )
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Constructors
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1884,14 +2008,12 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `std` is a number `≤ 0`.
     pub fn try_normal(mean: Ex, std: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&mean, "the mean")?;
-        require_positive(&std, "the standard deviation")?;
-        Ok(Distribution::normal(mean, std))
+        Distribution::checked(Normal { mean, std })
     }
 
-    /// `Normal(μ, σ)`; a non-positive numeric `std` is a programming error
-    /// and yields the distribution anyway (use [`try_normal`](Self::try_normal)
-    /// to check).
+    /// `Normal(μ, σ)`; parameters proved to be those of no law (a `std` that
+    /// is not positive) give no number (see [`Distribution`] and
+    /// [`try_normal`](Self::try_normal)).
     pub fn normal(mean: Ex, std: Ex) -> Distribution {
         Distribution::from_family(Normal { mean, std })
     }
@@ -1911,13 +2033,11 @@ impl Distribution {
     /// assert!(Distribution::try_uniform(ctx.int(1), ctx.int(1)).is_err());
     /// ```
     pub fn try_uniform(lo: Ex, hi: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&lo, "the lower end")?;
-        require_finite(&hi, "the upper end")?;
-        require_positive(&(&hi - &lo), "the width `b − a`")?;
-        Ok(Distribution::uniform(lo, hi))
+        Distribution::checked(Uniform { lo, hi })
     }
 
-    /// `Uniform(a, b)` without parameter validation (see
+    /// `Uniform(a, b)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_uniform`](Self::try_uniform)).
     pub fn uniform(lo: Ex, hi: Ex) -> Distribution {
         Distribution::from_family(Uniform { lo, hi })
@@ -1929,11 +2049,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `rate` is a number `≤ 0`.
     pub fn try_exponential(rate: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&rate, "the rate")?;
-        Ok(Distribution::exponential(rate))
+        Distribution::checked(Exponential { rate })
     }
 
-    /// `Exponential(λ)` without parameter validation (see
+    /// `Exponential(λ)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_exponential`](Self::try_exponential)).
     pub fn exponential(rate: Ex) -> Distribution {
         Distribution::from_family(Exponential { rate })
@@ -1947,12 +2067,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if either parameter is a number
     /// `≤ 0`.
     pub fn try_gamma(shape: Ex, scale: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&shape, "the shape")?;
-        require_positive(&scale, "the scale")?;
-        Ok(Distribution::gamma(shape, scale))
+        Distribution::checked(Gamma { shape, scale })
     }
 
-    /// `Gamma(k, θ)` without parameter validation (see
+    /// `Gamma(k, θ)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_gamma`](Self::try_gamma)).
     pub fn gamma(shape: Ex, scale: Ex) -> Distribution {
         Distribution::from_family(Gamma { shape, scale })
@@ -1965,11 +2084,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `dof` is a number `≤ 0`.
     pub fn try_chi_squared(dof: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&dof, "the degrees of freedom")?;
-        Ok(Distribution::chi_squared(dof))
+        Distribution::checked(ChiSquared { dof })
     }
 
-    /// `ChiSquared(k)` without parameter validation (see
+    /// `ChiSquared(k)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_chi_squared`](Self::try_chi_squared)).
     pub fn chi_squared(dof: Ex) -> Distribution {
         Distribution::from_family(ChiSquared { dof })
@@ -1982,12 +2101,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if either parameter is a number
     /// `≤ 0`.
     pub fn try_beta(alpha: Ex, beta: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&alpha, "the shape α")?;
-        require_positive(&beta, "the shape β")?;
-        Ok(Distribution::beta(alpha, beta))
+        Distribution::checked(Beta { alpha, beta })
     }
 
-    /// `Beta(α, β)` without parameter validation (see
+    /// `Beta(α, β)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_beta`](Self::try_beta)).
     pub fn beta(alpha: Ex, beta: Ex) -> Distribution {
         Distribution::from_family(Beta { alpha, beta })
@@ -2000,12 +2118,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `scale` is a number `≤ 0`.
     pub fn try_cauchy(location: Ex, scale: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&location, "the location")?;
-        require_positive(&scale, "the scale")?;
-        Ok(Distribution::cauchy(location, scale))
+        Distribution::checked(Cauchy { location, scale })
     }
 
-    /// `Cauchy(x₀, γ)` without parameter validation (see
+    /// `Cauchy(x₀, γ)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_cauchy`](Self::try_cauchy)).
     pub fn cauchy(location: Ex, scale: Ex) -> Distribution {
         Distribution::from_family(Cauchy { location, scale })
@@ -2018,12 +2135,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `scale` is a number `≤ 0`.
     pub fn try_laplace(mean: Ex, scale: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&mean, "the location")?;
-        require_positive(&scale, "the scale")?;
-        Ok(Distribution::laplace(mean, scale))
+        Distribution::checked(Laplace { mean, scale })
     }
 
-    /// `Laplace(μ, b)` without parameter validation (see
+    /// `Laplace(μ, b)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_laplace`](Self::try_laplace)).
     pub fn laplace(mean: Ex, scale: Ex) -> Distribution {
         Distribution::from_family(Laplace { mean, scale })
@@ -2036,12 +2152,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `scale` is a number `≤ 0`.
     pub fn try_logistic(mean: Ex, scale: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&mean, "the location")?;
-        require_positive(&scale, "the scale")?;
-        Ok(Distribution::logistic(mean, scale))
+        Distribution::checked(Logistic { mean, scale })
     }
 
-    /// `Logistic(μ, s)` without parameter validation (see
+    /// `Logistic(μ, s)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_logistic`](Self::try_logistic)).
     pub fn logistic(mean: Ex, scale: Ex) -> Distribution {
         Distribution::from_family(Logistic { mean, scale })
@@ -2054,12 +2169,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `sigma` is a number `≤ 0`.
     pub fn try_log_normal(mu: Ex, sigma: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&mu, "the mean of ln X")?;
-        require_positive(&sigma, "the standard deviation of ln X")?;
-        Ok(Distribution::log_normal(mu, sigma))
+        Distribution::checked(LogNormal { mu, sigma })
     }
 
-    /// `LogNormal(μ, σ)` without parameter validation (see
+    /// `LogNormal(μ, σ)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_log_normal`](Self::try_log_normal)).
     pub fn log_normal(mu: Ex, sigma: Ex) -> Distribution {
         Distribution::from_family(LogNormal { mu, sigma })
@@ -2072,11 +2186,11 @@ impl Distribution {
     ///
     /// [`SymplexError::InvalidArgument`] if `dof` is a number `≤ 0`.
     pub fn try_student_t(dof: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&dof, "the degrees of freedom")?;
-        Ok(Distribution::student_t(dof))
+        Distribution::checked(StudentT { dof })
     }
 
-    /// `StudentT(ν)` without parameter validation (see
+    /// `StudentT(ν)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_student_t`](Self::try_student_t)).
     pub fn student_t(dof: Ex) -> Distribution {
         Distribution::from_family(StudentT { dof })
@@ -2089,12 +2203,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if either parameter is a number
     /// `≤ 0`.
     pub fn try_f_distribution(d1: Ex, d2: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&d1, "the numerator degrees of freedom")?;
-        require_positive(&d2, "the denominator degrees of freedom")?;
-        Ok(Distribution::f_distribution(d1, d2))
+        Distribution::checked(FDistribution { d1, d2 })
     }
 
-    /// `FDistribution(d₁, d₂)` without parameter validation (see
+    /// `FDistribution(d₁, d₂)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_f_distribution`](Self::try_f_distribution)).
     pub fn f_distribution(d1: Ex, d2: Ex) -> Distribution {
         Distribution::from_family(FDistribution { d1, d2 })
@@ -2108,12 +2221,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if either parameter is a number
     /// `≤ 0`.
     pub fn try_weibull(scale: Ex, shape: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&scale, "the scale")?;
-        require_positive(&shape, "the shape")?;
-        Ok(Distribution::weibull(scale, shape))
+        Distribution::checked(Weibull { scale, shape })
     }
 
-    /// `Weibull(λ, k)` without parameter validation (see
+    /// `Weibull(λ, k)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_weibull`](Self::try_weibull)).
     pub fn weibull(scale: Ex, shape: Ex) -> Distribution {
         Distribution::from_family(Weibull { scale, shape })
@@ -2127,12 +2239,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if either parameter is a number
     /// `≤ 0`.
     pub fn try_pareto(scale: Ex, shape: Ex) -> Result<Distribution, SymplexError> {
-        require_positive(&scale, "the scale x_m")?;
-        require_positive(&shape, "the shape α")?;
-        Ok(Distribution::pareto(scale, shape))
+        Distribution::checked(Pareto { scale, shape })
     }
 
-    /// `Pareto(x_m, α)` without parameter validation (see
+    /// `Pareto(x_m, α)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_pareto`](Self::try_pareto)).
     pub fn pareto(scale: Ex, shape: Ex) -> Distribution {
         Distribution::from_family(Pareto { scale, shape })
@@ -2146,16 +2257,11 @@ impl Distribution {
     /// [`SymplexError::InvalidArgument`] if the parameters are numbers
     /// with `hi ≤ lo` or `mode` outside `[lo, hi]`.
     pub fn try_triangular(lo: Ex, hi: Ex, mode: Ex) -> Result<Distribution, SymplexError> {
-        require_finite(&lo, "the lower end")?;
-        require_finite(&hi, "the upper end")?;
-        require_finite(&mode, "the mode")?;
-        require_positive(&(&hi - &lo), "the width `b − a`")?;
-        require_nonnegative(&(&mode - &lo), "`c − a` (the mode must lie in [a, b])")?;
-        require_nonnegative(&(&hi - &mode), "`b − c` (the mode must lie in [a, b])")?;
-        Ok(Distribution::triangular(lo, hi, mode))
+        Distribution::checked(Triangular { lo, hi, mode })
     }
 
-    /// `Triangular(a, b, c)` without parameter validation (see
+    /// `Triangular(a, b, c)`; parameters proved to be those of no
+    /// law give no number (see [`Distribution`] and
     /// [`try_triangular`](Self::try_triangular)).
     pub fn triangular(lo: Ex, hi: Ex, mode: Ex) -> Distribution {
         Distribution::from_family(Triangular { lo, hi, mode })

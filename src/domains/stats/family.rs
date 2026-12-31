@@ -12,7 +12,8 @@
 use std::any::Any;
 use std::cmp::Ordering;
 use std::fmt;
-use std::sync::Arc;
+use std::ops::Deref;
+use std::sync::{Arc, OnceLock};
 
 use crate::api::context::Context;
 use crate::api::expr::{BoolEx, Ex};
@@ -1220,18 +1221,106 @@ pub(crate) use family_boilerplate;
 /// constructors ([`truncated`](Self::truncated), [`affine`](Self::affine),
 /// [`transformed`](Self::transformed), [`mixture`](Self::mixture)), or from
 /// your own family with [`from_family`](Self::from_family).
+///
+/// # Parameters that are those of no law
+///
+/// There is no normal law with a negative standard deviation.  The `try_`
+/// constructors return an error where that is proved of the parameters (a
+/// number, or a symbol whose assumptions exclude every admissible value).
+/// The plain constructors return a distribution all the same, and nothing
+/// computed from it is a number: a function that returns an expression
+/// gives `nan` ([`quantile`](Self::quantile) `Some(nan)`), one that returns
+/// a `Result` the error of the `try_` constructor.  Up to 0.63 the closed
+/// forms were evaluated at such parameters (a negative density of total
+/// mass −1).  Parameters that are not proved impossible (a plain symbol)
+/// are taken as admissible; those of your own family are not checked.
+///
+/// ```
+/// use symplex::prelude::*;
+/// use symplex::stats::Distribution;
+///
+/// let ctx = Context::new();
+/// let d = Distribution::normal(ctx.int(0), ctx.int(-1));
+/// assert_eq!(d.density(&ctx.int(1)), ctx.nan());
+/// assert_eq!(d.mean(), ctx.nan());
+/// assert!(d.quantile_f64(0.5).is_err());
+/// assert!(d.affine(ctx.int(2), ctx.int(0)).is_err());
+/// ```
 #[derive(Clone)]
-pub struct Distribution(Arc<dyn Family>);
+pub struct Distribution(Arc<Law<dyn Family>>);
+
+/// A family with the verdict on its parameters.
+struct Law<F: ?Sized> {
+    /// Why the parameters are those of no law, if that is proved
+    /// ([`check_parameters`]): asked once, at the first question put to the
+    /// law.
+    refusal: OnceLock<Option<SymplexError>>,
+    family: F,
+}
+
+impl Deref for Law<dyn Family> {
+    type Target = dyn Family;
+
+    fn deref(&self) -> &Self::Target {
+        &self.family
+    }
+}
+
+/// The verdict on the parameters of a family: the predicate of the family
+/// itself (`check`), which its `try_` constructor returns too.  A family of
+/// the user's is taken at its word.
+fn check_parameters(family: &dyn Family) -> Result<(), SymplexError> {
+    use super::{continuous as c, discrete as d, order::OrderStatistic, wrappers as w};
+    let any = family as &dyn Any;
+    macro_rules! ask {
+        ($($ty:ty),* $(,)?) => {
+            $(if let Some(f) = any.downcast_ref::<$ty>() {
+                return f.check();
+            })*
+        };
+    }
+    ask!(
+        c::Normal,
+        c::Uniform,
+        c::Exponential,
+        c::Gamma,
+        c::ChiSquared,
+        c::Beta,
+        c::Cauchy,
+        c::Laplace,
+        c::Logistic,
+        c::LogNormal,
+        c::StudentT,
+        c::FDistribution,
+        c::Weibull,
+        c::Pareto,
+        c::Triangular,
+        d::Finite,
+        d::Bernoulli,
+        d::Binomial,
+        d::Poisson,
+        d::Geometric,
+        d::NegativeBinomial,
+        d::Hypergeometric,
+        d::DiscreteUniform,
+        w::Truncated,
+        w::Affine,
+        w::Transformed,
+        w::Mixture,
+        OrderStatistic,
+    );
+    Ok(())
+}
 
 impl PartialEq for Distribution {
     fn eq(&self, other: &Self) -> bool {
-        self.0.eq_family(other.0.as_ref())
+        self.0.eq_family(other.family())
     }
 }
 
 impl fmt::Debug for Distribution {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.0, f)
+        fmt::Debug::fmt(self.family(), f)
     }
 }
 
@@ -1286,12 +1375,57 @@ fn not_implemented(msg: impl Into<String>) -> SymplexError {
 impl Distribution {
     /// A distribution from any [`Family`].
     pub fn from_family(family: impl Family) -> Self {
-        Distribution(Arc::new(family))
+        Distribution(Arc::new(Law {
+            refusal: OnceLock::new(),
+            family,
+        }))
+    }
+
+    /// A distribution whose parameters need no question: the library
+    /// formed them from those of a law.
+    pub(super) fn from_law(family: impl Family) -> Self {
+        Distribution(Arc::new(Law {
+            refusal: OnceLock::from(None),
+            family,
+        }))
+    }
+
+    /// The distribution of a family, or the reason why its parameters are
+    /// those of no law.
+    pub(super) fn checked(family: impl Family) -> Result<Self, SymplexError> {
+        let law = Distribution::from_family(family);
+        law.require_law()?;
+        Ok(law)
+    }
+
+    /// Why the parameters are those of no law, if that is proved.  The
+    /// verdict is kept, so the numbers it is decided by are evaluated to
+    /// their end whatever call asks.
+    fn refusal(&self) -> Option<&SymplexError> {
+        self.0
+            .refusal
+            .get_or_init(|| budget::aside(|| check_parameters(self.family()).err()))
+            .as_ref()
+    }
+
+    /// The error of a function that returns `Result`, when the parameters
+    /// are proved to be those of no law.
+    pub(crate) fn require_law(&self) -> Result<(), SymplexError> {
+        match self.refusal() {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+
+    /// The answer `nan` of a function that returns an expression, when the
+    /// parameters are proved to be those of no law.
+    pub(crate) fn no_law(&self) -> Option<Ex> {
+        self.refusal().map(|_| self.context().nan())
     }
 
     /// The family behind the distribution.
     pub fn family(&self) -> &dyn Family {
-        self.0.as_ref()
+        &self.0.family
     }
 
     /// The concrete family, when it is a `T`.
@@ -1306,7 +1440,7 @@ impl Distribution {
     /// assert_eq!(n.std, ctx.int(2));
     /// ```
     pub fn downcast_ref<T: Family>(&self) -> Option<&T> {
-        (self.0.as_ref() as &dyn Any).downcast_ref::<T>()
+        (self.family() as &dyn Any).downcast_ref::<T>()
     }
 
     /// The context the parameters live in.
@@ -1373,6 +1507,9 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn density(&self, x: &Ex) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         if self.proved_outside(x) {
             return self.context().zero();
         }
@@ -1567,6 +1704,9 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn mean(&self) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         self.by_tails(1, 1, Box::new(|| self.mean_plain()))
     }
 
@@ -1585,6 +1725,9 @@ impl Distribution {
     /// diverges, undefined (NaN) where the mean is (both tails of order at
     /// most 1).  SymPy: `variance(X)`.
     pub fn variance(&self) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let closed: Lazy<'_> = Box::new(|| self.variance_plain());
         let Some(orders) = self.orders() else {
             return closed();
@@ -1613,6 +1756,9 @@ impl Distribution {
 
     /// Standard deviation `√Var[X]`.  SymPy: `std(X)`.
     pub fn std(&self) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         self.variance().sqrt()
     }
 
@@ -1620,6 +1766,9 @@ impl Distribution {
     /// expectation of `xⁿ`; `±∞` or undefined (NaN) beyond the family's
     /// [`tail_orders`](Family::tail_orders).  SymPy: `moment(X, n)`.
     pub fn moment(&self, n: u32) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         if n == 0 {
             return self.context().one();
         }
@@ -1646,6 +1795,9 @@ impl Distribution {
     /// [`tail_orders`](Family::tail_orders) the divergence of `E[Xⁿ]`, or
     /// undefined (NaN) when the mean is.  SymPy: `cmoment(X, n)`.
     pub fn central_moment(&self, n: u32) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let ctx = self.context();
         if n == 0 {
             return ctx.one();
@@ -1695,6 +1847,9 @@ impl Distribution {
     /// in one tail and the variance is finite, undefined (NaN) otherwise
     /// beyond the tail orders.  SymPy: `skewness(X)`.
     pub fn skewness(&self) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let closed: Lazy<'_> = Box::new(|| {
             (self.central_moment_plain(3) / self.variance_plain().sqrt().powi(3)).simplify()
         });
@@ -1721,6 +1876,9 @@ impl Distribution {
     /// moment diverges and the variance is finite, undefined (NaN) where
     /// the variance diverges too.  SymPy: `kurtosis(X)`.
     pub fn kurtosis(&self) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let closed: Lazy<'_> =
             Box::new(|| (self.central_moment_plain(4) / self.variance_plain().powi(2)).simplify());
         let Some(orders) = self.orders() else {
@@ -2057,6 +2215,9 @@ impl Distribution {
     /// assert_eq!(u.cdf(&ctx.int(-2)), ctx.int(0));
     /// ```
     pub fn cdf(&self, x: &Ex) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let ctx = self.context();
         let support = self.support();
         let Some(iv) = support.as_interval() else {
@@ -2139,6 +2300,9 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn sf(&self, x: &Ex) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let ctx = self.context();
         let support = self.support();
         let Some(iv) = support.as_interval() else {
@@ -2218,6 +2382,9 @@ impl Distribution {
     /// assert_eq!(ln.mgf(&ctx.rational(1, 10)), ctx.infinity());
     /// ```
     pub fn mgf(&self, t: &Ex) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let ctx = self.context();
         if Truth::from(t.is_zero()).is_true() {
             return ctx.one();
@@ -2283,6 +2450,9 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn characteristic_function(&self, t: &Ex) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         let ctx = self.context();
         if Truth::from(t.is_zero()).is_true() {
             return ctx.one();
@@ -2308,6 +2478,9 @@ impl Distribution {
     /// Quantile function (inverse CDF) at `p`, when the family has a
     /// closed form.  SymPy: `quantile(X)(p)`.
     pub fn quantile(&self, p: &Ex) -> Option<Ex> {
+        if let Some(nan) = self.no_law() {
+            return Some(nan);
+        }
         self.0.quantile(p)
     }
 
@@ -2373,6 +2546,7 @@ impl Distribution {
     /// symbolic parameters; [`SymplexError::ComputationFailed`] if no
     /// bracket is found.
     pub fn quantile_f64(&self, p: f64) -> Result<f64, SymplexError> {
+        self.require_law()?;
         let ctx = self.context();
         let _call = ctx.inner.enter();
         budget::numeric("quantile_f64", || self.quantile_at(Level::Lower(p)))
@@ -2424,6 +2598,7 @@ impl Distribution {
     ///
     /// As [`quantile_f64`](Self::quantile_f64), for `q` outside `(0, 1)`.
     pub fn isf_f64(&self, q: f64) -> Result<f64, SymplexError> {
+        self.require_law()?;
         let ctx = self.context();
         let _call = ctx.inner.enter();
         budget::numeric("isf_f64", || {
@@ -3653,6 +3828,9 @@ impl Distribution {
     /// the logarithm expanded (`ln(ab) → ln a + ln b`, `ln eᵘ → u`; the
     /// density is positive on the support).  SymPy: `entropy(X)`.
     pub fn entropy(&self) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         if let Some(h) = self.0.entropy() {
             return h;
         }
@@ -3695,6 +3873,9 @@ impl Distribution {
     /// the divergence of its leading term (`E[X² − X] = +∞` for a Cauchy).
     /// SymPy: `E(expr)`.
     pub fn expectation(&self, g: &Ex, x: &Ex) -> Ex {
+        if let Some(nan) = self.no_law() {
+            return nan;
+        }
         if let Some(orders) = self.orders()
             && let Some((degree, lead)) = polynomial_lead(g, x)
             && degree > 0
@@ -3856,6 +4037,7 @@ impl Distribution {
     /// [`SymplexError::NotImplemented`] when a point's membership in the
     /// support cannot be decided (symbolic table values).
     pub fn probability_of(&self, region: &Support) -> Result<Ex, SymplexError> {
+        self.require_law()?;
         if let Some(direct) = self.0.probability_of(region) {
             return direct;
         }
@@ -3982,6 +4164,7 @@ impl Distribution {
     ///
     /// As [`probability_of`](Self::probability_of).
     pub fn expectation_over(&self, g: &Ex, x: &Ex, region: &Support) -> Result<Ex, SymplexError> {
+        self.require_law()?;
         if let Some(direct) = self.0.expectation_over(g, x, region) {
             return direct;
         }
@@ -4100,6 +4283,7 @@ impl Distribution {
 
     /// A sampler for repeated draws (the quantile is compiled once).
     pub fn sampler(&self) -> Result<Sampler, SymplexError> {
+        self.require_law()?;
         let ctx = self.context();
         let _call = ctx.inner.enter();
         budget::numeric("sampler", || self.new_sampler())

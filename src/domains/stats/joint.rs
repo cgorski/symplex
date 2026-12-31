@@ -59,6 +59,7 @@ fn check_vars(operation: &'static str, vars: &[&RandomVariable]) -> Result<Conte
     };
     let ctx = first.context();
     for (i, v) in vars.iter().enumerate() {
+        v.distribution().require_law()?;
         if v.context().id != ctx.id {
             return Err(invalid(
                 operation,
@@ -396,6 +397,9 @@ pub fn sum_distribution(a: &RandomVariable, b: &RandomVariable) -> Option<Distri
     }
     let ctx = a.context();
     let (da, db) = (a.distribution(), b.distribution());
+    if da.no_law().is_some() || db.no_law().is_some() {
+        return None;
+    }
     // `Bernoulli(p)` is `Binomial(1, p)`: n + m trials with the same
     // success probability.
     if let (Some((n, p)), Some((m, q))) = (as_binomial(da), as_binomial(db))

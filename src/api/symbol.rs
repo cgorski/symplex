@@ -77,7 +77,7 @@
 //! `Quaternion` and the 8 `Sum`/`Product` impls are counted separately.
 
 use std::borrow::Borrow;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::hash;
 use std::iter;
 use std::ops;
@@ -335,40 +335,16 @@ impl From<&Symbol> for Ex {
     }
 }
 
-/// A text that takes 120 characters (a line and a half of a terminal) and
-/// then stops the printer: a shared subexpression is printed each time it
-/// occurs, so the full text can be exponentially longer than the expression
-/// has nodes.
-struct Clipped {
-    text: String,
-    room: usize,
-}
-
-impl fmt::Write for Clipped {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        for c in s.chars() {
-            if self.room == 0 {
-                self.text.push('…');
-                return Err(fmt::Error);
-            }
-            self.room -= 1;
-            self.text.push(c);
-        }
-        Ok(())
-    }
-}
-
 /// The error of `Symbol::try_from` for an expression that is not a symbol.
 fn not_a_symbol(ex: &Ex) -> SymplexError {
-    let mut shown = Clipped {
-        text: String::new(),
-        room: 120,
+    // A line and a half of a terminal.
+    let shown = {
+        let inner = ex.inner.read();
+        crate::output::display::text_head(&inner.arena, ex.raw_id(), 120)
     };
-    // An error here is the clip itself; what was printed so far is kept.
-    let _ = write!(shown, "{ex}");
     SymplexError::invalid_argument(
         "Symbol::try_from",
-        format!("the expression `{}` is not a symbol", shown.text),
+        format!("the expression `{shown}` is not a symbol"),
     )
 }
 

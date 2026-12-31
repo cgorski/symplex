@@ -60,6 +60,7 @@ use super::common::{
     check_confidence, check_sample, ex_usize, invalid, q_to_f64, qu, standard_normal, z_two_sided,
 };
 use super::data::{self, Ddof, Q};
+use super::discrete::Finite;
 use super::family::{Distribution, fresh_symbol};
 use super::numdist;
 
@@ -640,6 +641,9 @@ pub fn fit_log_normal_moments(ctx: &Context, data: &[Q]) -> Result<Distribution,
 /// # Ok::<(), SymplexError>(())
 /// ```
 pub fn log_likelihood(dist: &Distribution, data: &[Q]) -> Ex {
+    if let Some(nan) = dist.no_law() {
+        return nan;
+    }
     let ctx = dist.context();
     data.iter()
         .fold(ctx.zero(), |acc, x| {
@@ -969,7 +973,7 @@ pub fn posterior_predictive_beta_binomial(
         ));
     }
     table.push((ex_usize(ctx, n), ctx.from_ratio(mass)));
-    Ok(Distribution::finite(ctx, table))
+    Ok(Distribution::from_law(Finite::new(ctx, table)))
 }
 
 /// `a⁽ᵐ⁾ = a (a + 1) ⋯ (a + m − 1)`, the rising factorial (`1` for `m = 0`):

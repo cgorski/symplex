@@ -39,7 +39,9 @@ use crate::base::func::{Func, func_nodes};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 
-use super::common::{display_sort_key, is_neg_coeff_mul, is_neg_one_mul};
+use super::common::{
+    beyond_print, display_sort_key, is_neg_coeff_mul, is_neg_one_mul, oversize_note,
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Precedence constants
@@ -147,6 +149,11 @@ enum WorkItem {
 /// expression is wrapped in parentheses when its own precedence is
 /// lower.
 ///
+/// A formula beyond [`MAX_PRINTED_NODES`](super::common::MAX_PRINTED_NODES)
+/// is not written out: the text then says so between angle brackets, which
+/// no formula begins with and the parser refuses, with the beginning of the
+/// formula for the reader.
+///
 /// **This function uses an explicit stack — it never recurses.**
 pub(crate) fn fmt_expr(
     arena: &Arena,
@@ -154,6 +161,10 @@ pub(crate) fn fmt_expr(
     id: ExprId,
     parent_prec: u8,
 ) -> fmt::Result {
+    if let Some(size) = beyond_print(arena, &[id]) {
+        let note = oversize_note(arena, id, size);
+        return write!(f, "<{note}; it begins {}>", text_head(arena, id, 60));
+    }
     // We push work items in *reverse* order so they come out
     // left-to-right when popped from the end.
     let mut stack: Vec<WorkItem> = Vec::with_capacity(32);
@@ -170,6 +181,41 @@ pub(crate) fn fmt_expr(
     }
 
     Ok(())
+}
+
+/// The first `room` characters of the text of `id`, with `…` where it goes
+/// on.  Only what is shown is formed, whatever the size of the formula.
+pub(crate) fn text_head(arena: &Arena, id: ExprId, room: usize) -> String {
+    /// A number of more bits (300,000 digits) is not converted for its head.
+    const MAX_HEAD_BITS: u64 = 1_000_000;
+    let mut out = String::new();
+    let mut left = room;
+    let mut stack = vec![WorkItem::Expr(id, 0)];
+    while let Some(item) = stack.pop() {
+        let piece = match item {
+            WorkItem::Lit(s) => std::borrow::Cow::Borrowed(s),
+            WorkItem::Owned(s) => std::borrow::Cow::Owned(s),
+            WorkItem::Expr(eid, par_prec) => {
+                let long = arena
+                    .as_num(eid)
+                    .is_some_and(|q| q.numer().bits().max(q.denom().bits()) > MAX_HEAD_BITS);
+                if long || expand_expr(arena, eid, par_prec, &mut stack).is_err() {
+                    out.push('…');
+                    return out;
+                }
+                continue;
+            }
+        };
+        for c in piece.chars() {
+            if left == 0 {
+                out.push('…');
+                return out;
+            }
+            left -= 1;
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Convenience wrapper: format an expression to a `String`.
@@ -295,12 +341,8 @@ fn expand_expr(
                         stack.push(WorkItem::Lit(" - "));
                     }
                 } else if is_neg_coeff_mul(arena, arg) {
-                    let display_str = neg_coeff_mul_display(arena, arg);
-                    if i == 0 {
-                        stack.push(WorkItem::Owned(format!("-{display_str}")));
-                    } else {
-                        stack.push(WorkItem::Owned(format!(" - {display_str}")));
-                    }
+                    push_negated_coeff_mul(arena, arg, stack);
+                    stack.push(WorkItem::Lit(if i == 0 { "-" } else { " - " }));
                 } else if let ExprNode::Num(nid) = child_node
                     && arena.num(*nid).is_negative()
                     && i > 0
@@ -973,26 +1015,6 @@ fn rational_literal(r: &Q) -> String {
     }
 }
 
-/// Render `coeff * factors` to a string with the same fraction folding as
-/// [`push_mul_with_coeff`].  Used where the caller needs an owned string
-/// (negative-coefficient terms inside a sum).
-fn render_mul_with_coeff(arena: &Arena, coeff: Option<Q>, factors: &[ExprId]) -> String {
-    let mut stack: Vec<WorkItem> = Vec::with_capacity(16);
-    push_mul_with_coeff(arena, coeff, factors, &mut stack);
-    let mut out = String::new();
-    while let Some(item) = stack.pop() {
-        match item {
-            WorkItem::Lit(s) => out.push_str(s),
-            WorkItem::Owned(s) => out.push_str(&s),
-            WorkItem::Expr(eid, par_prec) => {
-                // `expand_expr` only pushes onto the stack; it cannot fail.
-                let _ = expand_expr(arena, eid, par_prec, &mut stack);
-            }
-        }
-    }
-    out
-}
-
 /// Does the power `base^exp` print as a quotient (`1/b`, `1/sqrt(b)`)?
 fn exponent_prints_as_quotient(arena: &Arena, base: ExprId, exp: ExprId) -> bool {
     arena.as_num(exp).is_some_and(|e| {
@@ -1082,18 +1104,17 @@ fn push_plain_mul_factors(arena: &Arena, factors: &[ExprId], stack: &mut Vec<Wor
     }
 }
 
-/// Given a Mul whose first factor is a negative number (not -1),
-/// return the display string with the coefficient negated.
-/// Since we have &Arena (read-only), we build an Owned string representation.
-fn neg_coeff_mul_display(arena: &Arena, id: ExprId) -> String {
+/// Push a Mul whose first factor is a negative number (not -1) with that
+/// coefficient negated.  (Up to 0.63 it was rendered to a string of its own,
+/// one inside the other for nested sums.)
+fn push_negated_coeff_mul(arena: &Arena, id: ExprId, stack: &mut Vec<WorkItem>) {
     if let ExprNode::Mul(children) = arena.node(id)
-        && let Some(&first) = children.first()
+        && let Some((&first, rest)) = children.split_first()
         && let ExprNode::Num(nid) = arena.node(first)
     {
-        let pos_r = -arena.num(*nid).clone();
-        render_mul_with_coeff(arena, Some(pos_r), &children[1..])
+        push_mul_with_coeff(arena, Some(-arena.num(*nid).clone()), rest, stack);
     } else {
-        arena.display(id).to_string()
+        stack.push(WorkItem::Expr(id, 0));
     }
 }
 

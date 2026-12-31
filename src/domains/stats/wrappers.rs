@@ -16,6 +16,7 @@ use crate::base::interval::{Interval, IntervalKind};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::truth::{SignSet, Truth};
 
+use super::discrete::Finite;
 use super::family::{Distribution, Family, Sampler, TailOrders, family_boilerplate};
 use super::sample::Rng;
 use super::support::{Kind, Piece, Support, is_lattice_point, is_neg_inf, is_pos_inf};
@@ -1878,6 +1879,61 @@ pub(super) fn merge_pieces(kind: Kind, pieces: &[Piece]) -> Option<Vec<Piece>> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Parameters
+// ═══════════════════════════════════════════════════════════════════════════
+
+// The predicate on the parameters, as for every family (`continuous.rs`): a
+// law derived from another is one only if the other is.
+
+impl Truncated {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        self.inner.require_law()
+    }
+}
+
+impl Affine {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        self.inner.require_law()
+    }
+}
+
+impl Transformed {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        self.inner.require_law()
+    }
+}
+
+impl Mixture {
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        self.components
+            .iter()
+            .try_for_each(|(_, d)| d.require_law())?;
+        Mixture::check_weights(&self.components)
+    }
+
+    /// No weight is negative, and numeric weights sum to 1.
+    fn check_weights(components: &[(Ex, Distribution)]) -> Result<(), SymplexError> {
+        let mut total = num_rational::Ratio::<num_bigint::BigInt>::from_integer(0.into());
+        let mut all_numeric = true;
+        for (w, _) in components {
+            match w.eval().as_rational() {
+                Some(q) => {
+                    if q < num_rational::Ratio::from_integer(0.into()) {
+                        return Err(invalid(format!("the weight `{w}` is negative")));
+                    }
+                    total += q;
+                }
+                None => all_numeric = false,
+            }
+        }
+        if all_numeric && total != num_rational::Ratio::from_integer(1.into()) {
+            return Err(invalid(format!("the weights sum to {total}, not 1")));
+        }
+        Ok(())
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Constructors
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1904,6 +1960,7 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn truncated(&self, region: &Support) -> Result<Distribution, SymplexError> {
+        self.require_law()?;
         let mass = self.probability_of(region)?;
         if Truth::from(mass.is_zero()).is_true() {
             return Err(invalid(format!(
@@ -1950,6 +2007,7 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn affine(&self, a: Ex, b: Ex) -> Result<Distribution, SymplexError> {
+        self.require_law()?;
         let increasing = match a.is_positive() {
             Some(true) => true,
             Some(false) => {
@@ -2036,6 +2094,7 @@ impl Distribution {
     /// # Ok::<(), SymplexError>(())
     /// ```
     pub fn transformed(&self, x: &Ex, g: &Ex) -> Result<Distribution, SymplexError> {
+        self.require_law()?;
         let ctx = self.context();
         // Affine: a·x + b.
         if let Some(poly) = crate::api::poly_ex::Poly::new(&g.expand(), &[x])
@@ -2184,7 +2243,7 @@ impl Distribution {
                         .map(|k| (image.clone(), k.f))
                 })
                 .collect();
-            return Ok(Distribution::from_family(
+            return Ok(Distribution::from_law(
                 super::discrete::Finite::new(&ctx, table).with_known_values(&known),
             ));
         }
@@ -2291,7 +2350,7 @@ impl Distribution {
     /// 1.4 s, most of it the certified `f64` of each image.  `None` where
     /// this does not apply; the general route then merges by value.
     fn monotone_table(&self, x: &Ex, g: &Ex, values: &[Ex]) -> Option<Distribution> {
-        use super::discrete::{Finite, TableOrder};
+        use super::discrete::TableOrder;
         use std::cmp::Ordering;
         if values.len() <= MONOTONE_TABLE_MIN {
             return None;
@@ -2323,7 +2382,7 @@ impl Distribution {
             TableOrder::Increasing => rise == Ordering::Greater,
             TableOrder::Decreasing => rise == Ordering::Less,
         };
-        agrees.then(|| Distribution::from_family(Finite::new(&ctx, table).with_order(order)))
+        agrees.then(|| Distribution::from_law(Finite::new(&ctx, table).with_order(order)))
     }
 
     /// Is `g` proved to take distinct values at the distinct `values` of a
@@ -2398,9 +2457,8 @@ impl Distribution {
             return Err(invalid("a mixture needs at least one component"));
         };
         let kind = first.kind();
-        let mut total = num_rational::Ratio::<num_bigint::BigInt>::from_integer(0.into());
-        let mut all_numeric = true;
-        for (w, d) in components {
+        for (_, d) in components {
+            d.require_law()?;
             if d.kind() != kind {
                 return Err(invalid(
                     "the components of a mixture must all be continuous or all be discrete",
@@ -2411,19 +2469,8 @@ impl Distribution {
                     "the components of a mixture must live in one context",
                 ));
             }
-            match w.eval().as_rational() {
-                Some(q) => {
-                    if q < num_rational::Ratio::from_integer(0.into()) {
-                        return Err(invalid(format!("the weight `{w}` is negative")));
-                    }
-                    total += q;
-                }
-                None => all_numeric = false,
-            }
         }
-        if all_numeric && total != num_rational::Ratio::from_integer(1.into()) {
-            return Err(invalid(format!("the weights sum to {total}, not 1")));
-        }
+        Mixture::check_weights(components)?;
         let components = if kind == Kind::Discrete {
             alike_values(components)?
         } else {
@@ -2552,7 +2599,7 @@ fn alike_values(
                     (form_of.get(&key(&v)).cloned().unwrap_or(v), mass)
                 })
                 .collect();
-            out.push((w, Distribution::finite(&d.context(), table)));
+            out.push((w, Distribution::from_law(Finite::new(&d.context(), table))));
         } else if let Some(m) = d.downcast_ref::<Mixture>() {
             todo.extend(m.components.iter().rev().map(|(u, c)| (&w * u, c.clone())));
         } else {

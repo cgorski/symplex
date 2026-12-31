@@ -69,6 +69,7 @@ pub(crate) fn to_c_fn_with_options(
     } else {
         (Vec::new(), expr)
     };
+    super::check_body(arena, &bindings, &[final_expr], "to_c_fn")?;
     let mut cse_slots: FxHashMap<ExprId, usize> = FxHashMap::default();
     for (i, (name_id, _)) in bindings.iter().enumerate() {
         cse_slots.insert(*name_id, i);

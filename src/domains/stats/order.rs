@@ -55,6 +55,7 @@ use crate::base::numeric::{Q, gcd_big};
 use crate::base::truth::Truth;
 
 use super::data::binomial_q;
+use super::discrete::Finite;
 use super::family::{Distribution, Family, Level, Sampler, TailOrders, family_boilerplate};
 use super::numdist::beta;
 use super::sample::Rng;
@@ -87,8 +88,18 @@ impl OrderStatistic {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::InvalidArgument`] if `n = 0` or `k ∉ [1, n]`.
+    /// [`SymplexError::InvalidArgument`] if `n = 0` or `k ∉ [1, n]`, or if
+    /// the parameters of `inner` are proved to be those of no law.
     pub fn try_new(inner: Distribution, n: usize, k: usize) -> Result<Self, SymplexError> {
+        let family = OrderStatistic { inner, n, k };
+        family.check()?;
+        Ok(family)
+    }
+
+    /// The predicate on the parameters, as for every family: a rank within
+    /// the sample, and a parent that is a law.
+    pub(super) fn check(&self) -> Result<(), SymplexError> {
+        let (n, k) = (self.n, self.k);
         if n == 0 {
             return Err(invalid("an order statistic needs a sample of size n ≥ 1"));
         }
@@ -97,7 +108,7 @@ impl OrderStatistic {
                 "the rank k must satisfy 1 ≤ k ≤ n, got k = {k}, n = {n}"
             )));
         }
-        Ok(OrderStatistic { inner, n, k })
+        self.inner.require_law()
     }
 
     fn ctx(&self) -> Context {
@@ -696,7 +707,7 @@ fn enumerate(dist: &Distribution, table: &[(Ex, Ex)], n: usize, k: usize) -> Opt
                 .zip(masses)
                 .map(|((v, _), mass)| (v.clone(), ctx.from_ratio(mass)))
                 .collect();
-            Some(Distribution::finite(&ctx, out))
+            Some(Distribution::from_law(Finite::new(&ctx, out)))
         }
         Tails::OverBudget => None,
         Tails::NotRational => Some(symbolic_table(dist, table, n, k)),
@@ -735,5 +746,5 @@ fn symbolic_table(dist: &Distribution, table: &[(Ex, Ex)], n: usize, k: usize) -
         previous = current;
         out.push((v.clone(), mass));
     }
-    Distribution::finite(&ctx, out)
+    Distribution::from_law(Finite::new(&ctx, out))
 }

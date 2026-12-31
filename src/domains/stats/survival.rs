@@ -669,6 +669,9 @@ pub fn mean_event_time(obs: &[Observation]) -> Result<Q, SymplexError> {
 ///   survival function when it has one (`e^{−λt}` for `Exponential(λ)`),
 ///   else `1 − F(t)` with the family's (or the whole-line) CDF.
 pub fn survival_function(dist: &Distribution, t: &Ex) -> Ex {
+    if let Some(nan) = dist.no_law() {
+        return nan;
+    }
     if t.free_symbols().is_empty() {
         return dist.sf(t);
     }
@@ -687,6 +690,9 @@ pub fn survival_function(dist: &Distribution, t: &Ex) -> Ex {
 /// `N(0, 1)`, where `f/(1 − Φ)` is `0/0`); at or above the upper end of
 /// a bounded support `S = 0` and the hazard is undefined.
 pub fn hazard_function(dist: &Distribution, t: &Ex) -> Ex {
+    if let Some(nan) = dist.no_law() {
+        return nan;
+    }
     if t.free_symbols().is_empty() {
         let support = dist.support();
         let below = Truth::from(support.contains(t)).is_false()
