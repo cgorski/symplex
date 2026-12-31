@@ -1063,7 +1063,9 @@ impl Expr<Numeric> {
     /// [`simplify`](BoolEx::simplify) decide it.  An order relation (`gt`,
     /// [`ge`](Self::ge), [`lt`](Self::lt), [`le`](Self::le)) holds only
     /// between real numbers and `±∞`: with a side that is proved not real it
-    /// is false, so `I > 1` and `I <= 1` are both false.
+    /// is false, so `I > 1` and `I <= 1` are both false.  Where a side may be
+    /// not real (a symbol declared `Complex`, `√x` for a real `x`), only what
+    /// holds for every value is decided: `√x + 1 > √x` stays.
     ///
     /// ```
     /// use symplex::prelude::*;
@@ -3087,6 +3089,8 @@ impl Expr<Numeric> {
     /// denominators), products multiply numerators and denominators, and
     /// integer powers distribute, so fractions nested inside numerators or
     /// denominators are flattened too.  Function arguments are left alone.
+    /// A denominator that is infinite for a range of values keeps its own
+    /// fraction (`1/(0^y + 1) + x`, which is `x` for `y < 0`).
     /// **No common factors are cancelled** — that is
     /// [`ratsimp`](Self::ratsimp), which also normalises the result.
     ///

@@ -63,10 +63,60 @@ const MAX_DEGREE: u32 = 1 << 20;
 /// exp(x))/(exp(2) − exp(1)²) + (y + 1)/(exp(2) − exp(1)²)))` multiplied
 /// the zero `exp(2) − exp(1)²` into the numerator (a value 0 at every
 /// point); both are `nan`.
+///
+/// With a power that is infinite on a region of its symbols (`0^y`, `H(y)^x`)
+/// only the parts beside it are brought to normal form
+/// ([`ratsimp_beside_infinities`]).
 pub(crate) fn ratsimp(arena: &mut Arena, expr: ExprId) -> ExprId {
     if !is_admissible(arena, expr) {
         return expr;
     }
+    if crate::base::canon::infinite_on_a_region(arena, expr) {
+        return ratsimp_beside_infinities(arena, expr);
+    }
+    ratsimp_of_finite(arena, expr)
+}
+
+/// [`ratsimp`] of an `expr` with a power that is infinite on a region, which
+/// polynomial arithmetic takes for a finite number: `1/(0^y + 1) + x` was one
+/// fraction over `0^y + 1` up to 0.63, and `(x + 1)·0^y` a sum of two infinite
+/// terms, without a value for `re y < 0`.  The fractions that may be combined
+/// are ([`together_deep`](crate::poly::polybridge::together_deep)); then the
+/// terms without such a power together, and the factors without one of each
+/// other term, are brought to normal form.
+fn ratsimp_beside_infinities(arena: &mut Arena, expr: ExprId) -> ExprId {
+    let whole = crate::poly::polybridge::together_deep(arena, expr);
+    let terms: Vec<ExprId> = match arena.node(whole) {
+        ExprNode::Add(ch) => ch.to_vec(),
+        _ => vec![whole],
+    };
+    let mut finite = Vec::new();
+    let mut out = Vec::with_capacity(terms.len());
+    for t in terms {
+        if !crate::base::canon::infinite_on_a_region(arena, t) {
+            finite.push(t);
+            continue;
+        }
+        let factors: Vec<ExprId> = match arena.node(t) {
+            ExprNode::Mul(ch) => ch.to_vec(),
+            _ => vec![t],
+        };
+        let (infinite, beside): (Vec<ExprId>, Vec<ExprId>) = factors
+            .into_iter()
+            .partition(|&f| crate::base::canon::infinite_on_a_region(arena, f));
+        let beside = arena.mul(&beside);
+        let mut product = vec![ratsimp_of_finite(arena, beside)];
+        product.extend(infinite);
+        out.push(arena.mul(&product));
+    }
+    if !finite.is_empty() {
+        let sum = arena.add(&finite);
+        out.push(ratsimp_of_finite(arena, sum));
+    }
+    arena.add(&out)
+}
+
+fn ratsimp_of_finite(arena: &mut Arena, expr: ExprId) -> ExprId {
     let vanishing = vanishing_bases(arena, expr, &FxHashMap::default());
     let gens = collect_generators(arena, expr);
     let Some((p, q)) = to_rational_function_tracked(arena, expr, &gens, &mut false, &vanishing)

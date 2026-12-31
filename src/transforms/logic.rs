@@ -8,17 +8,17 @@
 //! # Relational atoms
 //!
 //! Every relational atom is normalised to a *pair* `(a, b)` (numeric
-//! literals on the right, otherwise sort-key order) plus a 3-bit *mask*
-//! over the trichotomy
-//! `{a < b, a = b, a > b}`.  Negation is mask complement, conjunction of
+//! literals on the right, otherwise sort-key order) plus a *mask* over the
+//! states of the pair: `a < b`, `a = b`, `a > b` for real sides, and "a side is
+//! not real" with the sides different or equal, where every order relation is
+//! false.  Negation is mask complement, conjunction of
 //! two atoms on the same pair is mask intersection, disjunction is mask
-//! union.  This gives `¬(a < b) = a ≥ b`, `(x > 0) ∧ (x ≥ 0) = x > 0`,
+//! union.  A pair has only the states its sides can take (`pair_states`):
+//! the first three where both are real, or taken for real as a symbol without
+//! a declaration is.  This gives `¬(a < b) = a ≥ b`, `(x > 0) ∧ (x ≥ 0) = x > 0`,
 //! `(x > 0) ∨ (x = 0) = x ≥ 0`, `(x > 0) ∧ (x < 0) = false` and
-//! `(x > 0) ∨ (x ≤ 0) = true` for free.  The trichotomy assumes the
-//! operands are real-valued, which is the domain of symplex's relational
-//! nodes and inequality solver.
-//! An order atom with a side proved not real is false, and its negation true,
-//! before any of this applies (`order_side_not_real`, `negated_rel`).
+//! `(x > 0) ∨ (x ≤ 0) = true` for free; for `√x` in place of `x`, only the
+//! statements that hold at `x = −1` too.
 //!
 //! Atoms whose two sides can be ordered (both numeric, exact difference,
 //! or well-separated constants) are folded to `true`/`false`.
@@ -51,8 +51,14 @@ const LT: u8 = 0b001;
 const EQ: u8 = 0b010;
 /// Trichotomy bit: `a > b`.
 const GT: u8 = 0b100;
-/// All three outcomes.
-const ALL: u8 = 0b111;
+/// The outcomes for real sides.
+const ORDERED: u8 = LT | EQ | GT;
+/// A side is not real, and the sides differ.
+const APART: u8 = 0b0_1000;
+/// A side is not real, and the sides are equal.
+const SAME: u8 = 0b1_0000;
+/// Every state.
+const ALL: u8 = ORDERED | APART | SAME;
 
 /// Maximum number of propositional variables for the SAT search.
 const MAX_SAT_VARS: usize = 24;
@@ -86,7 +92,7 @@ struct Rel {
 }
 
 fn mirror(mask: u8) -> u8 {
-    let mut m = mask & EQ;
+    let mut m = mask & (EQ | APART | SAME);
     if mask & LT != 0 {
         m |= GT;
     }
@@ -115,8 +121,8 @@ fn rel_of(arena: &Arena, id: ExprId) -> Option<Rel> {
     let (p, q, mask) = match arena.node(id) {
         ExprNode::Gt(p, q) => (*p, *q, GT),
         ExprNode::Ge(p, q) => (*p, *q, GT | EQ),
-        ExprNode::Eq_(p, q) => (*p, *q, EQ),
-        ExprNode::Ne(p, q) => (*p, *q, LT | GT),
+        ExprNode::Eq_(p, q) => (*p, *q, EQ | SAME),
+        ExprNode::Ne(p, q) => (*p, *q, LT | GT | APART),
         _ => return None,
     };
     Some(if should_swap(arena, p, q) {
@@ -130,6 +136,22 @@ fn rel_of(arena: &Arena, id: ExprId) -> Option<Rel> {
     })
 }
 
+/// [`rel_of`] of a relational atom or of the negation of one.
+fn literal_rel(arena: &Arena, id: ExprId) -> Option<Rel> {
+    match *arena.node(id) {
+        ExprNode::Not(x) => rel_of(arena, x).map(negated),
+        _ => rel_of(arena, id),
+    }
+}
+
+/// The complementary atom.
+fn negated(rel: Rel) -> Rel {
+    Rel {
+        mask: ALL & !rel.mask,
+        ..rel
+    }
+}
+
 /// The trichotomy bit of the outcome `o`.
 fn outcome_bit(o: std::cmp::Ordering) -> u8 {
     match o {
@@ -139,58 +161,116 @@ fn outcome_bit(o: std::cmp::Ordering) -> u8 {
     }
 }
 
+/// The states the pair `(a, b)` can take: `<`, `=`, `>` where both sides are
+/// real or taken for real, the two others where one is proved not to be
+/// ([`order_side_not_real`]), and all where one [`may_be_nonreal`] (equal
+/// sides that are not real only where both may be so).
+fn pair_states(arena: &mut Arena, a: ExprId, b: ExprId) -> u8 {
+    let mut cache = AssumptionCache::new();
+    let (na, nb) = (
+        may_be_nonreal(arena, &mut cache, a),
+        may_be_nonreal(arena, &mut cache, b),
+    );
+    // (A side with symbols that is not among those is no number off the line.)
+    let real = |arena: &Arena, side: ExprId, may: bool| {
+        !may && (arena.as_num(side).is_some() || !arena.is_symbol_free(side))
+    };
+    if !(real(arena, a, na) && real(arena, b, nb)) && order_side_not_real(arena, a, b) {
+        return APART | SAME;
+    }
+    match (na, nb) {
+        (false, false) => ORDERED,
+        (true, true) => ALL,
+        _ => ORDERED | APART,
+    }
+}
+
+/// The relation (or the negation of one) that is `mask` on the pair `(a, b)`
+/// with the states `states`; `None` when none is.
+fn relation_with(arena: &mut Arena, a: ExprId, b: ExprId, mask: u8, states: u8) -> Option<ExprId> {
+    let same = |m: u8| m & states == mask & states;
+    let id = if same(GT) {
+        arena.gt(a, b)
+    } else if same(LT) {
+        arena.gt(b, a)
+    } else if same(EQ | SAME) {
+        arena.eq_(a, b)
+    } else if same(GT | EQ) {
+        arena.ge(a, b)
+    } else if same(LT | EQ) {
+        arena.ge(b, a)
+    } else if same(LT | GT | APART) {
+        arena.ne_(a, b)
+    } else {
+        let opposite = if same(ALL & !GT) {
+            arena.gt(a, b)
+        } else if same(ALL & !LT) {
+            arena.gt(b, a)
+        } else if same(ALL & !(GT | EQ)) {
+            arena.ge(a, b)
+        } else if same(ALL & !(LT | EQ)) {
+            arena.ge(b, a)
+        } else {
+            return None;
+        };
+        arena.not(opposite)
+    };
+    Some(id)
+}
+
 /// Emit a relational atom, folding it to a constant when the order of
-/// the operands is known.
+/// the operands is known; `None` for a mask that is no single relation
+/// ([`relation_with`]: `a > b ∨ a < b` where a side may be not real).
 ///
-/// `rel` may be the complement of a negated atom, which is its negation for
-/// real sides only.  So with a side that may be not real nothing is read off
-/// the order the sides would have as real numbers, not even "false" (which
-/// is right for an atom that is not negated: [`order_fails_for_any_sides`]).
-fn fold_rel(arena: &mut Arena, rel: Rel) -> ExprId {
+/// The order the sides would have as real numbers leaves the states "that
+/// order" and "not real": `z + 1 > z` stays for a `z` declared complex, `z + 1
+/// < z` is false and `¬(z + 1 < z)` true.
+fn fold_pair(arena: &mut Arena, rel: Rel) -> Option<ExprId> {
     let Rel { a, b, mask } = rel;
     if mask == 0 {
-        return arena.bool_false;
+        return Some(arena.bool_false);
     }
     if mask == ALL {
-        return arena.bool_true;
+        return Some(arena.bool_true);
     }
     // `nan` equals nothing, itself included, and has no order (SymPy 1.14:
     // `Eq(nan, nan)` is `False`, `nan < 1` raises).  Up to 0.41 `nan ==
     // nan` was folded `True` as a relation of a node with itself.
     if matches!(arena.node(a), ExprNode::NaN) || matches!(arena.node(b), ExprNode::NaN) {
-        return match mask {
-            EQ => arena.bool_false,
+        return Some(match mask & ORDERED {
+            0 | EQ => arena.bool_false,
+            ORDERED => arena.bool_true,
             m if m == LT | GT => arena.bool_true,
-            GT => arena.gt(a, b),
-            LT => arena.gt(b, a),
-            m if m == GT | EQ => arena.ge(a, b),
-            _ => arena.ge(b, a),
+            _ => relation_with(arena, a, b, mask, ORDERED)?,
+        });
+    }
+    // An equation asks nothing of the order.
+    let equation = mask == EQ | SAME || mask == LT | GT | APART;
+    let mut states = if equation {
+        ALL
+    } else {
+        pair_states(arena, a, b)
+    };
+    let written = states;
+    if let Some(o) = crate::transforms::sets::cmp_exprs(arena, a, b) {
+        states &= match o {
+            std::cmp::Ordering::Equal => EQ | SAME,
+            o => outcome_bit(o) | APART,
         };
     }
-    let order = mask != EQ && mask != LT | GT;
-    if order && order_side_not_real(arena, a, b) {
-        return arena.bool_false;
+    if mask & states == 0 {
+        return Some(arena.bool_false);
     }
-    if let Some(o) = crate::transforms::sets::cmp_exprs(arena, a, b) {
-        let mut cache = AssumptionCache::new();
-        if !(order
-            && (may_be_nonreal(arena, &mut cache, a) || may_be_nonreal(arena, &mut cache, b)))
-        {
-            return if mask & outcome_bit(o) != 0 {
-                arena.bool_true
-            } else {
-                arena.bool_false
-            };
-        }
+    if states & !mask == 0 {
+        return Some(arena.bool_true);
     }
-    match mask {
-        GT => arena.gt(a, b),
-        LT => arena.gt(b, a),
-        EQ => arena.eq_(a, b),
-        m if m == GT | EQ => arena.ge(a, b),
-        m if m == LT | EQ => arena.ge(b, a),
-        _ => arena.ne_(a, b),
-    }
+    relation_with(arena, a, b, mask, written)
+}
+
+/// [`fold_pair`] of the atom or negated atom `lit`, whose mask is one
+/// relation.
+fn fold_rel(arena: &mut Arena, lit: ExprId, rel: Rel) -> ExprId {
+    fold_pair(arena, rel).unwrap_or(lit)
 }
 
 /// Is `e` known not to be an extended real number: by the assumptions
@@ -296,21 +376,15 @@ fn imaginary_part_not_zero(arena: &mut Arena, cache: &mut AssumptionCache, e: Ex
     Truth::from(cache.query(arena, im, Props::NONZERO)).is_true()
 }
 
-/// The negation of the relational atom `rel`: the complementary relation of
-/// the same pair (`¬(a > b)` is `a ≤ b`), but `true` for an order with a side
-/// proved not real, which is false both ways ([`order_side_not_real`]).
-fn negated_rel(arena: &mut Arena, rel: Rel) -> ExprId {
-    let order = !matches!(rel.mask, 0 | ALL | EQ) && rel.mask != LT | GT;
-    if order && order_side_not_real(arena, rel.a, rel.b) {
-        return arena.bool_true;
-    }
-    fold_rel(
-        arena,
-        Rel {
-            mask: ALL & !rel.mask,
-            ..rel
-        },
-    )
+/// The negation of the relational atom `atom`: the complementary relation of
+/// the same pair (`¬(a > b)` is `a ≤ b`) for real sides, `true` for an order
+/// with a side proved not real, which is false both ways
+/// ([`order_side_not_real`]), and `Not(atom)` for an order with a side that may
+/// be not real.  Up to 0.63 `¬(exp(w) > 1)` became `1 ≥ exp(w)`: at `w = i` the
+/// first is true and the second false.
+fn negated_rel(arena: &mut Arena, atom: ExprId, rel: Rel) -> ExprId {
+    let not = arena.not(atom);
+    fold_rel(arena, not, negated(rel))
 }
 
 /// Is `atom`, as it stands (not the complement of a negated atom), an order
@@ -332,24 +406,154 @@ fn order_fails_for_any_sides(arena: &mut Arena, atom: ExprId) -> bool {
         .is_some_and(|o| rel.mask & outcome_bit(o) == 0)
 }
 
-/// Has `e` a constant that is not real next to its symbols, or a symbol
-/// declared not real, without being proved real itself (`t + acos(2)`,
-/// `exp(w)` for an imaginary `w`; not `|t + i|`)?  Its order against another
-/// value is no matter of their difference: up to 0.60 `t + acos(2) < ∞` was
-/// `True` for `satisfiable` (it holds for no real `t`), and up to 0.61
-/// `exp(w) > −∞` simplified to `True` (it fails at `w = i`).  Real is also
-/// what equals its own conjugate or has the imaginary part 0: `w²`, `n + n̄`,
-/// `(t + i)(t − i)`, `cos w`.
-fn may_be_nonreal(arena: &mut Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
-    let declared = |cache: &mut AssumptionCache| {
-        crate::base::walk::free_symbols(arena, e)
-            .into_iter()
-            .any(|s| Truth::from(cache.query(arena, s, Props::REAL)).is_false())
+/// Does an order relation take the symbol `s` for real: declared (extended)
+/// real, or with no word about it?  `x + 1 > x` holds for a symbol without a
+/// declaration, as the inequality solvers read it; not for one declared
+/// `Complex` (`Imaginary`, `NotReal`).
+fn taken_for_real(arena: &Arena, s: ExprId) -> bool {
+    let ExprNode::Symbol(sid) = *arena.node(s) else {
+        return false;
     };
-    (declared(cache) || crate::transforms::inequalities::has_nonreal_constant(arena, e))
-        && !Truth::from(cache.query(arena, e, Props::REAL)).is_true()
-        && arena.conjugate(e) != e
-        && arena.im(e) != arena.zero
+    let a = arena.symbol_assumptions(sid);
+    let is = |p: Props| Truth::from(a.query(p));
+    is(Props::REAL).is_true()
+        || is(Props::EXTENDED_REAL).is_true()
+        || !(is(Props::REAL).is_false()
+            || is(Props::EXTENDED_REAL).is_false()
+            || is(Props::COMPLEX).is_true())
+}
+
+/// May the value of `e`, which has symbols, be a number that is not real: for
+/// a symbol declared complex or not real, a constant that is not real (`t +
+/// acos(2)`), or a function that leaves the real line (`√x`, `ln x`, `asin x` for
+/// a real `x`)?  Its order against another value is no matter of their
+/// difference: up to 0.60 `t + acos(2) < ∞` was `True` for `satisfiable` (it
+/// holds for no real `t`), up to 0.61 `exp(w) > −∞` simplified to `True` (it
+/// fails at `w = i`), and up to 0.63 `√x + 1 > √x` was `True` (it fails at `x =
+/// −1`), and `z + 1 > z` for a complex `z`.  Points where `e` has no value do not
+/// count (`1/x + 1 > 1/x`).  Real is also what equals its own conjugate or has
+/// the imaginary part 0: `w²`, `n + n̄`, `(t + i)(t − i)`, `cos w`.
+fn may_be_nonreal(arena: &mut Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
+    let known_real = |arena: &Arena, cache: &mut AssumptionCache, e: ExprId| {
+        Truth::from(cache.query(arena, e, Props::REAL)).is_true()
+            || Truth::from(cache.query(arena, e, Props::EXTENDED_REAL)).is_true()
+    };
+    if matches!(arena.node(e), ExprNode::Symbol(_)) {
+        return !taken_for_real(arena, e);
+    }
+    if arena.is_symbol_free(e) || known_real(arena, cache, e) {
+        return false;
+    }
+    // Real stand-ins for the symbols taken for real: `√(x²)` is real.
+    let mut stand_ins: Vec<(ExprId, ExprId)> = Vec::new();
+    let mut taken = vec![e];
+    for s in crate::base::walk::free_symbols(arena, e) {
+        if known_real(arena, cache, s) || !taken_for_real(arena, s) {
+            continue;
+        }
+        let ExprNode::Symbol(sid) = *arena.node(s) else {
+            continue;
+        };
+        let mut real = arena.symbol_assumptions(sid);
+        real.assert_true(Props::REAL);
+        real.forward_chain();
+        if !real.is_contradictory() {
+            let t = arena.fresh_internal_symbol("__order_real", real, &taken);
+            taken.push(t);
+            stand_ins.push((s, t));
+        }
+    }
+    let e = if stand_ins.is_empty() {
+        e
+    } else {
+        arena.subs_map_structural(e, &stand_ins)
+    };
+    !real_where_defined(arena, cache, e) && arena.conjugate(e) != e && arena.im(e) != arena.zero
+}
+
+/// Is every value of `e` real, by its shape: sums, products and integer powers
+/// of real values, powers of nonnegative ones, the functions that are real for
+/// real arguments ([`RealOn`]), and pieces, sums, integrals and derivatives
+/// of real expressions?  A constant counts as real unless it is known not to
+/// be ([`known_nonreal`]).
+///
+/// [`RealOn`]: crate::base::func::RealOn
+fn real_where_defined(arena: &Arena, cache: &mut AssumptionCache, e: ExprId) -> bool {
+    use crate::base::func::{Func, RealOn};
+    let mut real: FxHashSet<ExprId> = FxHashSet::default();
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let mut is = |p: Props, x: ExprId| Truth::from(cache.query(arena, x, p)).is_true();
+        let holds = if arena.is_symbol_free(id) {
+            // (Asked below, of the largest constants only.)
+            continue;
+        } else if is(Props::REAL, id) || is(Props::EXTENDED_REAL, id) {
+            true
+        } else {
+            let mut all_real = |cs: &[ExprId]| {
+                cs.iter().all(|&c| {
+                    real.contains(&c)
+                        || arena.is_symbol_free(c)
+                            && (arena.as_num(c).is_some()
+                                || !crate::base::walk::contains(arena, c, arena.i_unit)
+                                    && !known_nonreal(arena, cache, c))
+                })
+            };
+            match arena.node(id) {
+                ExprNode::Symbol(_) => taken_for_real(arena, id),
+                ExprNode::Add(ch) | ExprNode::Mul(ch) => all_real(ch),
+                ExprNode::Neg(x) | ExprNode::Exp(x) => all_real(&[*x]),
+                ExprNode::Pow(b, x) => {
+                    all_real(&[*b, *x])
+                        && (Truth::from(cache.query(arena, *x, Props::INTEGER)).is_true()
+                            || Truth::from(cache.query(arena, *b, Props::NONNEGATIVE)).is_true())
+                }
+                ExprNode::Piecewise(pieces) => pieces.iter().all(|&(v, _)| all_real(&[v])),
+                ExprNode::Sum(..)
+                | ExprNode::Product_(..)
+                | ExprNode::DefiniteIntegral(..)
+                | ExprNode::Integral(..)
+                | ExprNode::Derivative(..)
+                | ExprNode::Apply(..) => {
+                    let children: SmallVec<[ExprId; 4]> =
+                        arena.node(id).children().into_iter().collect();
+                    all_real(&children)
+                }
+                node => match node.func(arena) {
+                    Some((f, args)) => {
+                        let all = all_real(&args);
+                        let last = args.last().copied();
+                        let mut is = |p: Props, x: Option<ExprId>| {
+                            x.is_some_and(|x| Truth::from(cache.query(arena, x, p)).is_true())
+                        };
+                        let claimed = match f.spec().real_on {
+                            RealOn::Everywhere => true,
+                            RealOn::Reals | RealOn::RealLine | RealOn::IntegerValued => all,
+                            RealOn::PositiveReals => all && is(Props::POSITIVE, last),
+                            // (`H_x = ψ(x + 1) + γ` is real on the whole line.)
+                            RealOn::NonNegativeReals => {
+                                all && (f == Func::Harmonic || is(Props::NONNEGATIVE, last))
+                            }
+                            _ => false,
+                        };
+                        // Schwarz reflection: `f(x̄)` is the conjugate of `f(x)`.
+                        claimed
+                            || all
+                                && crate::base::complex::reflects(
+                                    arena,
+                                    f.spec().conj,
+                                    &args,
+                                    cache,
+                                )
+                    }
+                    None => false,
+                },
+            }
+        };
+        if holds {
+            real.insert(id);
+        }
+    }
+    real.contains(&e)
 }
 
 /// Does the sign of `a − b` say how `a` and `b` are ordered?  Not when a side
@@ -363,6 +567,15 @@ pub(crate) fn ordered_by_difference(arena: &mut Arena, a: ExprId, b: ExprId) -> 
             .any(|side| may_be_nonreal(arena, &mut cache, side))
 }
 
+/// May an order relation of `a` and `b` be false both ways, because a side is
+/// not real for some values of its symbols?
+pub(crate) fn order_may_fail_both_ways(arena: &mut Arena, a: ExprId, b: ExprId) -> bool {
+    let mut cache = AssumptionCache::new();
+    [a, b]
+        .into_iter()
+        .any(|side| may_be_nonreal(arena, &mut cache, side))
+}
+
 /// Negate a literal (an atom or the negation of an atom).
 fn neg_lit(arena: &mut Arena, lit: ExprId) -> ExprId {
     if lit == arena.bool_true {
@@ -371,8 +584,17 @@ fn neg_lit(arena: &mut Arena, lit: ExprId) -> ExprId {
     if lit == arena.bool_false {
         return arena.bool_true;
     }
-    if let Some(r) = rel_of(arena, lit) {
-        return negated_rel(arena, r);
+    match *arena.node(lit) {
+        ExprNode::Not(atom) => {
+            if let Some(r) = rel_of(arena, atom) {
+                return fold_rel(arena, atom, r);
+            }
+        }
+        _ => {
+            if let Some(r) = rel_of(arena, lit) {
+                return negated_rel(arena, lit, r);
+            }
+        }
     }
     arena.not(lit)
 }
@@ -462,9 +684,9 @@ pub(crate) fn to_nnf(arena: &mut Arena, root: ExprId) -> ExprId {
                     mask: ALL,
                 });
                 if pol {
-                    fold_rel(arena, r)
+                    fold_rel(arena, id, r)
                 } else {
-                    negated_rel(arena, r)
+                    negated_rel(arena, id, r)
                 }
             }
             ExprNode::And(ch) => {
@@ -561,10 +783,12 @@ fn simplify_connective(arena: &mut Arena, is_and: bool, children: &[ExprId]) -> 
     // 2. Merge relationals on the same pair; build the context.
     let mut ctx = Context::default();
     let mut pair_order: Vec<(ExprId, ExprId)> = Vec::new();
+    let mut of_pair: FxHashMap<(ExprId, ExprId), SmallVec<[ExprId; 2]>> = FxHashMap::default();
     let mut others: Vec<ExprId> = Vec::new();
     for &l in &lits {
-        if let Some(r) = rel_of(arena, l) {
+        if let Some(r) = literal_rel(arena, l) {
             let key = (r.a, r.b);
+            of_pair.entry(key).or_default().push(l);
             let entry = ctx.pairs.entry(key).or_insert_with(|| {
                 pair_order.push(key);
                 if is_and { ALL } else { 0 }
@@ -581,14 +805,22 @@ fn simplify_connective(arena: &mut Arena, is_and: bool, children: &[ExprId]) -> 
     let mut merged: Vec<ExprId> = Vec::new();
     for key in &pair_order {
         let mask = ctx.pairs[key];
-        let e = fold_rel(
+        let states = pair_states(arena, key.0, key.1);
+        // What the context says of the pair, among the states it can take.
+        let known = if is_and { mask } else { ALL & !mask };
+        ctx.pairs.insert(*key, known & states);
+        let Some(e) = fold_pair(
             arena,
             Rel {
                 a: key.0,
                 b: key.1,
                 mask,
             },
-        );
+        ) else {
+            // No single relation: the literals stay as they are.
+            merged.extend(of_pair.remove(key).unwrap_or_default());
+            continue;
+        };
         if e == absorbing {
             return absorbing;
         }
@@ -596,13 +828,8 @@ fn simplify_connective(arena: &mut Arena, is_and: bool, children: &[ExprId]) -> 
             merged.push(e);
         }
     }
-    // In an `Or`, a pair with mask m means "the state is NOT in ¬m" for
-    // the purpose of reducing sibling `And`s; store the complement.
-    if !is_and {
-        for m in ctx.pairs.values_mut() {
-            *m = ALL & !*m;
-        }
-    }
+    // (In an `Or`, a pair with mask m means "the state is NOT in m" for the
+    // purpose of reducing sibling `And`s: the complement is stored.)
 
     // 3. Opaque literals: complement detection + context.
     let mut opaque: Vec<ExprId> = Vec::new();
@@ -645,7 +872,7 @@ fn simplify_connective(arena: &mut Arena, is_and: bool, children: &[ExprId]) -> 
         let mut kept: SmallVec<[ExprId; 6]> = SmallVec::new();
         let mut drop_dual = false;
         for &k in &kids {
-            let status: Option<bool> = if let Some(r) = rel_of(arena, k) {
+            let status: Option<bool> = if let Some(r) = literal_rel(arena, k) {
                 match ctx.pairs.get(&(r.a, r.b)) {
                     Some(&known) => {
                         if known & !r.mask == 0 {
@@ -765,7 +992,7 @@ fn resolve(arena: &mut Arena, is_and: bool, t1: &[ExprId], t2: &[ExprId]) -> Opt
     // the combination is the dual's identity (the position disappears);
     // `Some(Some(l))` = the combined literal.
     let combine = |arena: &mut Arena, l1: ExprId, l2: ExprId| -> Option<Option<ExprId>> {
-        if let (Some(r1), Some(r2)) = (rel_of(arena, l1), rel_of(arena, l2))
+        if let (Some(r1), Some(r2)) = (literal_rel(arena, l1), literal_rel(arena, l2))
             && (r1.a, r1.b) == (r2.a, r2.b)
         {
             // Inside an Or-term (`is_and == false`) the literals are
@@ -776,7 +1003,7 @@ fn resolve(arena: &mut Arena, is_and: bool, t1: &[ExprId], t2: &[ExprId]) -> Opt
             } else {
                 r1.mask | r2.mask
             };
-            let folded = fold_rel(arena, Rel { mask, ..r1 });
+            let folded = fold_pair(arena, Rel { mask, ..r1 })?;
             let identity_inside = if is_and {
                 arena.bool_false
             } else {
@@ -843,10 +1070,14 @@ fn consensus(arena: &mut Arena, is_and: bool, duals: Vec<ExprId>) -> Vec<ExprId>
     if duals.len() < 2 || duals.len() > MAX_CONSENSUS_TERMS {
         return duals;
     }
+    // A clause reduced to one literal may be a connective of the outer kind
+    // (`(p = u ∧ c) ∨ u > p` beside `p ≥ u` is `p = u ∧ c`): one literal, not the
+    // clause of its parts, as it was read up to 0.63.
     let mut terms: Vec<Vec<ExprId>> = duals
         .iter()
         .map(|&d| match arena.node(d) {
-            ExprNode::Or(ch) | ExprNode::And(ch) => ch.to_vec(),
+            ExprNode::Or(ch) if is_and => ch.to_vec(),
+            ExprNode::And(ch) if !is_and => ch.to_vec(),
             _ => vec![d],
         })
         .collect();
@@ -940,7 +1171,7 @@ fn simplify_pass(arena: &mut Arena, root: ExprId) -> ExprId {
             }
             ExprNode::Gt(..) | ExprNode::Ge(..) | ExprNode::Eq_(..) | ExprNode::Ne(..) => {
                 match rel_of(arena, id) {
-                    Some(r) => fold_rel(arena, r),
+                    Some(r) => fold_rel(arena, id, r),
                     None => id,
                 }
             }
@@ -1242,11 +1473,13 @@ struct Formula {
     nodes: Vec<FNode>,
     root: usize,
     pair_keys: Vec<(ExprId, ExprId)>,
+    /// The states each pair can take ([`pair_states`]).
+    pair_states: Vec<u8>,
     atom_keys: Vec<ExprId>,
 }
 
 impl Formula {
-    fn build(arena: &Arena, root: ExprId) -> Formula {
+    fn build(arena: &mut Arena, root: ExprId) -> Formula {
         let order = bool_post_order(arena, root);
         let mut index: FxHashMap<ExprId, usize> = FxHashMap::default();
         let mut pair_index: FxHashMap<(ExprId, ExprId), usize> = FxHashMap::default();
@@ -1305,10 +1538,15 @@ impl Formula {
             nodes.push(node);
         }
         let root = index.get(&root).copied().unwrap_or(0);
+        let pair_states = pair_keys
+            .iter()
+            .map(|&(a, b)| pair_states(arena, a, b))
+            .collect();
         Formula {
             nodes,
             root,
             pair_keys,
+            pair_states,
             atom_keys,
         }
     }
@@ -1433,7 +1671,7 @@ fn search_for(f: &Formula, target: bool) -> Truth {
     if f.var_count() > MAX_SAT_VARS {
         return Truth::Unknown;
     }
-    let pairs = vec![ALL; f.pair_keys.len()];
+    let pairs = f.pair_states.clone();
     let atoms = vec![None; f.atom_keys.len()];
     let mut budget = SAT_BUDGET;
     search_rec(f, target, pairs, atoms, &mut budget)
@@ -1469,7 +1707,7 @@ fn search_rec(
         .map(|(i, _)| i);
     if let Some(i) = pick {
         let allowed = pairs[i];
-        for state in [LT, EQ, GT] {
+        for state in [LT, EQ, GT, APART, SAME] {
             if allowed & state == 0 {
                 continue;
             }
@@ -1770,7 +2008,11 @@ fn holds_admissible_integer(
 fn pairs_independent(arena: &mut Arena, f: &Formula) -> bool {
     let mut used: FxHashSet<ExprId> = FxHashSet::default();
     let mut cache = AssumptionCache::new();
-    for &(a, b) in &f.pair_keys {
+    for (&(a, b), &states) in f.pair_keys.iter().zip(&f.pair_states) {
+        // Equal sides that are not real: possible by their shape only.
+        if states & SAME != 0 {
+            return false;
+        }
         // Only real sides realise `<` and `>`: a pair with a side that is
         // certainly not real is no free choice, whatever the difference is
         // (up to 0.59 `t + i > i` was satisfiable).
@@ -1871,7 +2113,7 @@ fn without_identity_equations(arena: &mut Arena, root: ExprId) -> Option<ExprId>
 }
 
 /// Exact decision via the inequality solver for univariate formulas.
-/// Returns `(is_empty, is_full)` of the solution set when it is exact.
+/// Returns `(is_empty, is_full)` of the solution set, known when it is exact.
 ///
 /// A symbol with restricting assumptions ranges over its [`Domain`]: the
 /// solution set over ℝ is intersected with it (`is_empty`: no value of
@@ -1879,7 +2121,66 @@ fn without_identity_equations(arena: &mut Arena, root: ExprId) -> Option<ExprId>
 /// 0.41 such a symbol was refused: `x > 1 → x > 0` for a positive or an
 /// integer `x`, `x > 1/2 ∧ x < 3/2 ∧ x ≠ 1` (no integer) for an integer
 /// one were undecided.
-fn univariate_status(arena: &mut Arena, root: ExprId) -> Option<(bool, bool)> {
+fn univariate_status(arena: &mut Arena, root: ExprId) -> (Truth, Truth) {
+    let Some((empty, full)) = status_on_line(arena, root) else {
+        return (Truth::Unknown, Truth::Unknown);
+    };
+    let syms = crate::base::walk::free_symbols(arena, root);
+    if syms
+        .iter()
+        .all(|&s| taken_for_real(arena, s) || only_in_modulus(arena, root, s))
+    {
+        return (Truth::from_bool(empty), Truth::from_bool(full));
+    }
+    // A symbol declared complex has values off the line too: a real value
+    // where the formula holds or fails is one of them, and "for every value"
+    // needs its truth off the line.
+    let off = truth_off_line(arena, root);
+    (
+        Truth::from_bool(empty).and(off.not()),
+        Truth::from_bool(full).and(off),
+    )
+}
+
+/// Does `s` occur in `root` as `|s|` only?  Then the real values of `s` give all
+/// that `root` can be: `|s|` is `|r|` for the real `r = |s|`.
+fn only_in_modulus(arena: &mut Arena, root: ExprId, s: ExprId) -> bool {
+    let modulus = arena.abs(s);
+    let stand_in = arena.fresh_internal_symbol(
+        "__order_modulus",
+        crate::base::assumptions::Assumptions::default(),
+        &[root],
+    );
+    let without = arena.subs_map_structural(root, &[(modulus, stand_in)]);
+    !crate::base::walk::contains(arena, without, s)
+}
+
+/// The truth of `root` where its one symbol, declared complex, is not real:
+/// every order relation between the symbol, in a side of degree 1, and a real
+/// constant is false there, and so is every such equation.  `Unknown` with
+/// other atoms (`z² > 0` is true at `z = 2` and false at `z = i`).
+fn truth_off_line(arena: &mut Arena, root: ExprId) -> Truth {
+    let f = Formula::build(arena, root);
+    if !f.atom_keys.is_empty() {
+        return Truth::Unknown;
+    }
+    let mut pairs = Vec::with_capacity(f.pair_keys.len());
+    for (&(a, b), &states) in f.pair_keys.iter().zip(&f.pair_states) {
+        let side = if arena.is_symbol_free(a) { b } else { a };
+        let linear = crate::base::walk::free_symbols(arena, side)
+            .first()
+            .and_then(|&var| crate::poly::polybridge::expr_to_poly(arena, side, var))
+            .is_some_and(|p| p.degree() == Some(1));
+        if states != ORDERED | APART || !linear {
+            return Truth::Unknown;
+        }
+        pairs.push(APART);
+    }
+    f.eval(&pairs, &[])
+}
+
+/// [`univariate_status`] for the real values of the symbol.
+fn status_on_line(arena: &mut Arena, root: ExprId) -> Option<(bool, bool)> {
     use crate::transforms::sets;
     let root = without_identity_equations(arena, root)?;
     let syms = crate::base::walk::free_symbols(arena, root);
@@ -1890,7 +2191,7 @@ fn univariate_status(arena: &mut Arena, root: ExprId) -> Option<(bool, bool)> {
             .then(|| (s == arena.bool_false, s == arena.bool_true));
     }
     if let Some(var) = single_variable(arena, root) {
-        let set = sets::reduce_inequalities(arena, &[root], var).ok()?;
+        let set = sets::where_true(arena, &[root], var).ok()?;
         let empty = sets::is_empty(arena, set).known()?;
         let full = sets::is_full(arena, set).known()?;
         // Only trust the answer when the set is exactly known (intervals,
@@ -1904,7 +2205,7 @@ fn univariate_status(arena: &mut Arena, root: ExprId) -> Option<(bool, bool)> {
         return None;
     };
     let domain = restricted_domain(arena, var)?;
-    let set = sets::reduce_inequalities(arena, &[root], var).ok()?;
+    let set = sets::where_true(arena, &[root], var).ok()?;
     if !sets::is_exact(arena, set) {
         return None;
     }
@@ -1943,7 +2244,7 @@ pub(crate) fn is_tautology(arena: &mut Arena, root: ExprId) -> Truth {
         Truth::True if pairs_independent(arena, &f) => return Truth::False,
         _ => {}
     }
-    Truth::from(univariate_status(arena, s).map(|(_, full)| full))
+    univariate_status(arena, s).1
 }
 
 /// Is the formula false under every assignment?
@@ -1961,7 +2262,7 @@ pub(crate) fn is_contradiction(arena: &mut Arena, root: ExprId) -> Truth {
         Truth::True if pairs_independent(arena, &f) => return Truth::False,
         _ => {}
     }
-    Truth::from(univariate_status(arena, s).map(|(empty, _)| empty))
+    univariate_status(arena, s).0
 }
 
 /// Does some assignment make the formula true?
@@ -2030,7 +2331,7 @@ pub(crate) fn truth_table(
     let n = vars.len();
     let mut rows = Vec::with_capacity(1 << n);
     for bits in 0..(1usize << n) {
-        let mut pairs = vec![ALL; f.pair_keys.len()];
+        let mut pairs = f.pair_states.clone();
         let mut atoms = vec![None; f.atom_keys.len()];
         let mut values = Vec::with_capacity(n);
         let mut consistent = true;

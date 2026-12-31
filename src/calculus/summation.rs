@@ -982,10 +982,20 @@ struct Lower {
     outside: Option<(i64, i64)>,
     /// Right for `lo ≤ at_most` (terms that vanish below, [`zero_range`]).
     at_most: Option<i64>,
-    /// `(x, y)`: right where `x ≥ 1`, and nothing is lost where `y ≥ 0`
-    /// ([`symbolic_pole_sum`]: `x` the first, `y` the last value of the
-    /// linear term over the range).
-    shifted: Vec<(ExprId, ExprId)>,
+    /// Right but where the first value of the linear term is an integer `≤
+    /// 0`, and nothing is lost where the last one is `≥ 0`
+    /// ([`symbolic_pole_sum`]).
+    shifted: Vec<ShiftedEnds>,
+}
+
+/// The first and the last value of the linear term `k + s` over the range.
+#[derive(Clone, Copy, Debug)]
+struct ShiftedEnds {
+    first: ExprId,
+    last: ExprId,
+    /// Integers for every value of the limits (`s` is made of their own
+    /// symbols); otherwise a free parameter may make them any number.
+    integers: bool,
 }
 
 /// `T(k)` is right at every integer `k ≥ from − 1`.
@@ -1128,17 +1138,19 @@ impl Lower {
                 Truth::Unknown => open.push(arena.ge(top, lo)),
             }
         }
-        for &(x, y) in &self.shifted {
-            if hi.is_none() || at_least(arena, Some(y), 0).is_true() {
+        for ends in &self.shifted {
+            if hi.is_none() || at_least(arena, Some(ends.last), 0).is_true() {
                 continue;
             }
+            let x = ends.first;
             match at_least(arena, Some(x), 1) {
                 Truth::True => {}
-                Truth::False => return None,
-                Truth::Unknown => {
+                Truth::False if ends.integers => return None,
+                Truth::Unknown if ends.integers => {
                     let one = arena.one;
                     open.push(arena.ge(x, one));
                 }
+                _ => open.extend(no_integer_below_one(arena, x)),
             }
         }
         Some(open)
@@ -1158,6 +1170,51 @@ fn integer_outside(arena: &mut Arena, e: ExprId, a: i64, b: i64) -> bool {
     }
     let at = arena.int(a);
     a == b && equality_unreachable(arena, e, at)
+}
+
+/// The condition that `x` is no integer `≤ 0`; `None` when the assumptions
+/// show it.  `x > 0` is what a reader expects of a parameter without a
+/// declared sign: it leaves out numbers such as `x = −1/2`, where the formal
+/// sum of the last branch gives the same value.  For an `x` declared negative
+/// it would leave out everything, and `⌊x⌋ ≠ x` is the condition.
+fn no_integer_below_one(arena: &mut Arena, x: ExprId) -> Option<ExprId> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let mut cache = AssumptionCache::new();
+    let mut truth = |p: Props| Truth::from(cache.query(arena, x, p));
+    if truth(Props::POSITIVE).is_true()
+        || truth(Props::INTEGER).is_false()
+        || truth(Props::REAL).is_false()
+    {
+        return None;
+    }
+    let constant = walk::free_symbols(arena, x).is_empty();
+    if !constant && !truth(Props::NONPOSITIVE).is_true() {
+        // `a > 0` for `a/2 > 0`.
+        let zero = arena.zero;
+        let (c, rest) = arena.as_coeff_term(x);
+        return Some(if rest == arena.one {
+            arena.gt(x, zero)
+        } else if c.is_negative() {
+            arena.gt(zero, rest)
+        } else {
+            arena.gt(rest, zero)
+        });
+    }
+    // `−a − 3` is an integer where `a` is.
+    let terms: Vec<ExprId> = add_terms(arena, x)
+        .into_iter()
+        .filter(|&t| !as_rat(arena, t).is_some_and(|q| q.is_integer()))
+        .collect();
+    let mut u = add_all(arena, &terms);
+    let (c, rest) = arena.as_coeff_term(u);
+    if c == -Q::one() {
+        u = rest;
+    }
+    let floor = arena.floor(u);
+    let open = arena.ne_(floor, u);
+    // (Decided for a constant: `−√2` is no integer.)
+    let open = eval::eval(arena, open);
+    (open != arena.bool_true).then_some(open)
 }
 
 /// A closed form of a finite sum (or product) and the limits where it
@@ -1346,6 +1403,11 @@ fn finite_closed(
     if !depends_on(arena, body, var) {
         let n = range_count(arena, lo, hi);
         return Some(FiniteClosed::everywhere(arena.mul(&[body, n])));
+    }
+
+    // 0b. A term that is 0 but at finitely many integers.
+    if let Some(found) = few_terms_sum(arena, body, var, lo, Some(hi)) {
+        return found;
     }
 
     let node = arena.node(body).clone();
@@ -2422,6 +2484,230 @@ fn faulhaber_sym(arena: &mut Arena, poly: &[(usize, ExprId)], lo: ExprId, hi: Ex
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Terms that are 0 at all but finitely many integers
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The exponent polynomial `g` (over ℚ, in `var`) of a factor that is
+/// `0^g(k)`: 1 where `g(k) = 0`, 0 where `g(k) > 0` and undefined where `g(k)
+/// < 0`.  `0^|u|` is `0^(u²)`, and so is `KroneckerDelta(i, j)` with `u = i −
+/// j`.  `None` for another factor.
+fn zero_power_exponent(arena: &mut Arena, f: ExprId, var: ExprId) -> Option<Poly> {
+    let (u, squared) = match *arena.node(f) {
+        ExprNode::Pow(base, exp) if arena.is_zero_structural(base) => match *arena.node(exp) {
+            ExprNode::Abs(u) => (u, true),
+            _ => (exp, false),
+        },
+        ExprNode::KroneckerDelta(i, j) => (arena.sub(i, j), true),
+        _ => return None,
+    };
+    if !depends_on(arena, u, var) {
+        return None;
+    }
+    let p = polybridge::expr_to_poly(arena, u, var)?;
+    (!p.is_constant()).then(|| if squared { &p * &p } else { p })
+}
+
+/// The integers `lo ≤ k ≤ hi` (`None`: no upper end) with `g(k) = 0`, and
+/// whether `g(k) < 0` for some integer of the range.  A linear `g` is solved;
+/// for another every integer up to Cauchy's bound on the roots is tried, at
+/// most [`MAX_ENUMERATION_TERMS`] of them (`None` beyond), and past the bound
+/// the sign is that of `g` just above it.
+fn exponent_zeros(g: &Poly, lo: &BigInt, hi: Option<&BigInt>) -> Option<(Vec<BigInt>, bool)> {
+    let deg = g.degree()?;
+    let lead = g.leading_coeff()?;
+    if hi.is_some_and(|h| h < lo) {
+        return Some((Vec::new(), false));
+    }
+    if deg == 1 {
+        let root = -(g.coeff(0) / lead);
+        let negative = if lead.is_positive() {
+            Q::from_integer(lo.clone()) < root
+        } else {
+            hi.is_none_or(|h| Q::from_integer(h.clone()) > root)
+        };
+        let at = root.is_integer().then(|| root.to_integer());
+        let zeros = at
+            .into_iter()
+            .filter(|k| k >= lo && hi.is_none_or(|h| k <= h))
+            .collect();
+        return Some((zeros, negative));
+    }
+    let bound = g.coeffs()[..deg]
+        .iter()
+        .map(|c| (c / lead).abs())
+        .fold(Q::zero(), |m, r| if r > m { r } else { m });
+    let bound = bound.ceil().to_integer() + BigInt::from(2);
+    let mut zeros = Vec::new();
+    let mut negative = hi.is_none_or(|h| *h > bound)
+        && g.eval(&Q::from_integer(lo.max(&bound).clone()))
+            .is_negative();
+    let end = hi.map_or(&bound, |h| h.min(&bound));
+    if end - lo >= BigInt::from(MAX_ENUMERATION_TERMS) {
+        return None;
+    }
+    let mut k = lo.clone();
+    while k <= *end {
+        let v = g.eval(&Q::from_integer(k.clone()));
+        if v.is_zero() {
+            zeros.push(k.clone());
+        }
+        negative |= v.is_negative();
+        k += 1;
+    }
+    Some((zeros, negative))
+}
+
+/// [`finite_from`] with a `var`-free symbolic base allowed under a linear
+/// exponent: `a^k` is undefined at the one point `a = 0`, `k < 0`.
+fn rest_finite_from(arena: &mut Arena, e: ExprId, v: ExprId) -> Option<i64> {
+    let mut bound = i64::MIN;
+    for t in add_terms(arena, e) {
+        for f in mul_factors(arena, t) {
+            let flat = flatten_exponential(arena, f, v);
+            let (base, exp) = arena.as_base_exp(flat);
+            if !depends_on(arena, base, v)
+                && is_finite_value(arena, base)
+                && !arena.is_zero_structural(base)
+                && linear_in_any(arena, exp, v).is_some()
+            {
+                continue;
+            }
+            bound = bound.max(factor_finite_from(arena, f, v)?);
+        }
+    }
+    Some(bound)
+}
+
+/// `Σ_{k=lo}^{hi} body` (`hi = None`: `∞`) for a product `body` with a factor
+/// that is 0 at all but finitely many integers `k` ([`zero_power_exponent`]):
+/// the terms at those integers, added.  `None` when `body` has no such factor;
+/// `Some(None)` when it has one and the sum is not known, or is undefined for
+/// some upper limits only (`Σ_{k=0}^{n} 0^(3 − k)`, for `n > 3`).
+///
+/// The geometric rule read `0^(k − 1)` as `0^k·0^(−1)`, up to 0.63: `nan`
+/// for `Σ_{k=1}^{∞} 0^(k − 1)` and for `k = 1..2049`, where the sum is 1 as
+/// for `k = 1..5`, which is added term by term.
+fn few_terms_sum(
+    arena: &mut Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: Option<ExprId>,
+) -> Option<Option<FiniteClosed>> {
+    let mut exponents = Vec::new();
+    let mut rest = Vec::new();
+    for f in mul_factors(arena, body) {
+        match zero_power_exponent(arena, f, var) {
+            Some(g) => exponents.push(g),
+            None => rest.push(f),
+        }
+    }
+    if exponents.is_empty() {
+        return None;
+    }
+    let rest = mul_all(arena, &rest);
+    Some(few_terms_value(arena, &exponents, rest, var, lo, hi))
+}
+
+fn few_terms_value(
+    arena: &mut Arena,
+    exponents: &[Poly],
+    rest: ExprId,
+    var: ExprId,
+    lo: ExprId,
+    hi: Option<ExprId>,
+) -> Option<FiniteClosed> {
+    let integer = |arena: &Arena, e: ExprId| {
+        as_rat(arena, e)
+            .filter(|q| q.is_integer())
+            .map(|q| q.to_integer())
+    };
+    let finite_from = rest_finite_from(arena, rest, var)?;
+    let at = |arena: &mut Arena, k: &BigInt| -> Option<ExprId> {
+        let ke = rat_expr(arena, Q::from_integer(k.clone()));
+        let v = subs::subs(arena, rest, var, ke);
+        let v = eval::eval(arena, v);
+        is_finite_value(arena, v).then_some(v)
+    };
+    let lo_i = integer(arena, lo);
+    let hi_i = hi.and_then(|h| integer(arena, h));
+
+    // One factor `0^(αk + β)` with `α > 0`: undefined below `c = ⌈−β/α⌉`, 0
+    // above, so `T(k) = −f(c)·0^(k + 1 − c)` is an antidifference for `k ≥ c −
+    // 1`, whatever the limits.
+    if let [g] = exponents
+        && g.degree() == Some(1)
+        && g.coeff(1).is_positive()
+    {
+        let root = -(g.coeff(0) / g.coeff(1));
+        let c = root.ceil().to_integer();
+        let c_i = c.to_i64().filter(|&v| is_limit_point(v));
+        let symbolic = lo_i.is_none() || (hi.is_some() && hi_i.is_none());
+        if let Some(c_i) = c_i
+            && symbolic
+            && finite_from <= c_i
+            && lo_i.as_ref().is_none_or(|l| *l >= c)
+        {
+            let value = if root.is_integer() {
+                let first = at(arena, &c)?;
+                let zero = arena.zero;
+                let from = arena.int(c_i);
+                let below = arena.sub(lo, from);
+                let mut parts = vec![arena.pow(zero, below)];
+                if let Some(hi) = hi {
+                    let next = arena.int(1 - c_i);
+                    let above = arena.add(&[hi, next]);
+                    let above = arena.pow(zero, above);
+                    parts.push(arena.neg(above));
+                }
+                let jump = add_all(arena, &parts);
+                arena.mul(&[first, jump])
+            } else {
+                arena.zero
+            };
+            return Some(FiniteClosed {
+                value,
+                holds: Holds::Everywhere,
+                lower: Lower::from(c_i, true),
+            });
+        }
+    }
+
+    // Otherwise from a number on: the integers where every factor is 1.
+    let lo_i = lo_i?;
+    if BigInt::from(finite_from) > lo_i {
+        return None;
+    }
+    let mut points: Option<Vec<BigInt>> = None;
+    for g in exponents {
+        let (zeros, negative) = exponent_zeros(g, &lo_i, hi_i.as_ref())?;
+        if negative {
+            // An undefined term: no sum (`pole_in_range`).
+            return hi_i
+                .is_some()
+                .then(|| FiniteClosed::everywhere(arena.complex_infinity()));
+        }
+        points = Some(match points {
+            None => zeros,
+            Some(old) => old.into_iter().filter(|k| zeros.contains(k)).collect(),
+        });
+    }
+    let points = points?;
+    let mut terms = Vec::with_capacity(points.len());
+    for k in &points {
+        terms.push(at(arena, k)?);
+    }
+    let value = add_all(arena, &terms);
+    let last = points.into_iter().max().unwrap_or(lo_i - BigInt::one());
+    let holds = if hi.is_some() && hi_i.is_none() {
+        Holds::at_least(rat_expr(arena, Q::from_integer(last)))
+    } else {
+        Holds::Everywhere
+    };
+    Some(FiniteClosed::upper(value, holds))
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Rational functions of k: partial fractions + harmonic / digamma
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -2630,11 +2916,9 @@ fn symbolic_pole_sum(
         }
     };
     let scale = rat_expr(arena, rat_pow_i(&alpha, -m));
-    // `G_m(lo − 1 + β/α)` is at a pole for an integer `lo + β/α ≤ 0`.  The
-    // condition is written where `β` is made of the limits' own symbols
-    // (integers: `Σ_{k=1}^{n} 1/(n + k) = H(2n) − H(n)` for `n ≥ 0`); a free
-    // parameter `β` of the term is taken as generic (not an integer below
-    // the range), as in `Σ 1/(k + a) = H(n + a) − H(a)`.
+    // `G_m(lo − 1 + β/α)` is at a pole for an integer `lo + β/α ≤ 0`: `Σ_{k=1}^{n}
+    // 1/(n + k) = H(2n) − H(n)` holds for `n ≥ 0`, and `Σ_{k=0}^{n} 1/(k + a) =
+    // H(n + a) − H(a − 1)` for `a > 0` and for an `a` that is no integer.
     let lower = shifted_lower(arena, lo, hi, shift);
     // Every `k + β/α` of the range negative (`hi + β/α` a negative integer:
     // the range ends before the pole): with `j = −(k + β/α)` the sum is
@@ -2665,27 +2949,31 @@ fn symbolic_pole_sum(
     })
 }
 
-/// The condition `lo + shift ≥ 1` (nothing where `hi + shift ≥ 0`) of a form
-/// in `H`, `ψ` or `Γ` of `lo + shift` and `hi + shift`, where `shift` is made
-/// of the limits' own symbols, which are integers; a free parameter in it is
-/// taken as generic.
+/// The condition that `lo + shift` is no integer `≤ 0` (nothing where `hi +
+/// shift ≥ 0`: a term is at a pole then) of a form in `H`, `ψ` or `Γ` of `lo +
+/// shift` and `hi + shift`.  A `shift` made of the limits' own symbols is an
+/// integer as they are.  A free parameter in it was taken as generic up to
+/// 0.63: `Σ_{k=0}^{n} 1/(k + a)` was `nan` at `a = −5`, `n = 3`, where it is
+/// −77/60.
 fn shifted_lower(arena: &mut Arena, lo: ExprId, hi: ExprId, shift: ExprId) -> Lower {
     let limit_symbols: Vec<ExprId> = [lo, hi]
         .iter()
         .flat_map(|&e| walk::free_symbols(arena, e))
         .collect();
-    let mut lower = Lower::default();
-    if walk::free_symbols(arena, shift)
-        .iter()
-        .all(|s| limit_symbols.contains(s))
-    {
-        let first = arena.add(&[lo, shift]);
-        let first = eval::eval(arena, first);
-        let last = arena.add(&[hi, shift]);
-        let last = eval::eval(arena, last);
-        lower.shifted.push((first, last));
+    let own = walk::free_symbols(arena, shift);
+    let integers = !own.is_empty() && own.iter().all(|s| limit_symbols.contains(s));
+    let first = arena.add(&[lo, shift]);
+    let first = eval::eval(arena, first);
+    let last = arena.add(&[hi, shift]);
+    let last = eval::eval(arena, last);
+    Lower {
+        shifted: vec![ShiftedEnds {
+            first,
+            last,
+            integers,
+        }],
+        ..Lower::default()
     }
-    lower
 }
 
 /// Where the antidifference `T` of a group of poles `c_i/(k + β_i)^m`
@@ -4284,6 +4572,10 @@ fn geometric_factors(arena: &mut Arena, body: ExprId, var: ExprId) -> Option<Geo
     }
     let y = mul_all(arena, &y_parts);
     let ratio = eval::eval(arena, y);
+    // `0^(k − 1)` is no `0^k·0^(−1)` ([`few_terms_sum`]).
+    if arena.is_zero_structural(ratio) {
+        return None;
+    }
     let rest = mul_all(arena, &p_parts);
     Some(GeometricFactors {
         rest,
@@ -4808,6 +5100,18 @@ fn infinite_sum(arena: &mut Arena, body: ExprId, var: ExprId, lo: ExprId) -> Sum
         }
         let sign = const_sign(arena, v);
         return SumOutcome::Divergent(infinity_of_sign(arena, sign));
+    }
+    // 0b. A term that is 0 but at finitely many integers.
+    if let Some(found) = few_terms_sum(arena, body, var, lo, None) {
+        let Some(found) = found else {
+            return SumOutcome::Unevaluated;
+        };
+        let Some(open) = found.lower.open_conditions(arena, lo, None) else {
+            return SumOutcome::Unevaluated;
+        };
+        let region = (!open.is_empty()).then(|| arena.and(&open));
+        let value = eval::eval(arena, found.value);
+        return closed_or_conditional(value, region);
     }
     let node = arena.node(body).clone();
 
@@ -6800,11 +7104,23 @@ fn linear_symbolic_product(
     Some(FiniteClosed {
         value: arena.mul(&factors),
         holds: Holds::Everywhere,
-        lower: if as_rat(arena, lo).is_some() && as_rat(arena, shift).is_some() {
+        lower: if as_rat(arena, lo).is_some() && as_rat(arena, shift).is_some()
+            || cancels_to_a_polynomial(arena, lo, hi)
+        {
             Lower::default()
         } else {
             shifted_lower(arena, lo, hi, shift)
         },
+    })
+}
+
+/// Is `hi − lo` a number `d ≥ 0` for which `Γ(hi + 1 + s)/Γ(lo + s)` is written
+/// as the product of its `d + 1` factors ([`gamma_ratio_normalize`]), which is
+/// right for every value of the symbols?
+fn cancels_to_a_polynomial(arena: &mut Arena, lo: ExprId, hi: ExprId) -> bool {
+    let d = arena.sub(hi, lo);
+    eval_rat(arena, d).is_some_and(|d| {
+        d.is_integer() && !d.is_negative() && d < Q::from_integer(MAX_GAMMA_SHIFT.into())
     })
 }
 

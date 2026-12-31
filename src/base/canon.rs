@@ -1103,6 +1103,13 @@ pub(crate) fn holds_zero_power(arena: &Arena, e: ExprId) -> bool {
     arena.facts(e).has_zero_power()
 }
 
+/// Is `e` infinite on a region of its symbols, as far as its shape says: a
+/// power `0^x` in it ([`holds_zero_power`]), or `H(y)^x`
+/// ([`infinite_at_a_step`])?
+pub(crate) fn infinite_on_a_region(arena: &mut Arena, e: ExprId) -> bool {
+    holds_zero_power(arena, e) || infinite_at_a_step(arena, e)
+}
+
 /// Has a part of `e` no finite value on a region of its symbols: a power
 /// `0^x` ([`holds_zero_power`]) or a `Piecewise` with a piece `nan`, `zoo` or
 /// `±∞` (`0/0^y`, `0/H(y)` when built)?  O(1): flags of the node's facts.

@@ -664,7 +664,8 @@ impl Expr<Boolean> {
 
     /// Negation normal form: negations pushed onto the atoms
     /// (`¬(A ∧ B)` → `¬A ∨ ¬B`, `¬(a > b)` → `b ≥ a`), decidable
-    /// relationals folded.
+    /// relationals folded.  An order is not turned round where a side may be
+    /// not real: `¬(√x > 1)` holds at `x = −4` and `√x ≤ 1` does not.
     ///
     /// # Examples
     ///

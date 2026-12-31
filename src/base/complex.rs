@@ -975,7 +975,12 @@ fn conjugate_node(
 
 /// Does `conj f(args) = f(conj args)` hold by the reflection rule `conj` of
 /// a function, as far as the assumptions decide?
-fn reflects(arena: &Arena, conj: Conj, args: &[ExprId], assumptions: &mut AssumptionCache) -> bool {
+pub(crate) fn reflects(
+    arena: &Arena,
+    conj: Conj,
+    args: &[ExprId],
+    assumptions: &mut AssumptionCache,
+) -> bool {
     let arg = |i: u8| args.get(usize::from(i)).copied();
     match conj {
         Conj::Entire => true,

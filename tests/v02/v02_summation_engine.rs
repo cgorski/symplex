@@ -1147,9 +1147,19 @@ fn products_symbolic_shift_gamma_ratio() {
     let n = ctx.symbol("n");
     let a = ctx.symbol("a");
     let one = ctx.int(1);
-    // Π_{k=1}^{n} (k + a) = Γ(n + a + 1)/Γ(a + 1) = (a + n)!/a!
+    // Π_{k=1}^{n} (k + a) = Γ(n + a + 1)/Γ(a + 1) = (a + n)!/a! for a > −1 (plain
+    // up to 0.63: `nan` at a = −5, n = 3, where the product is −24)
     let p = (&k + &a).product_over(&k, &one, &n);
-    assert_eq!(p.to_string(), "(a + n)!/a!");
+    assert!(
+        p.to_string()
+            .starts_with("Piecewise((a + n)!/a! if a + 1 > 0, "),
+        "{p}"
+    );
+    let v = p.subs_i64(&n, 3).subs_i64(&a, -5).eval();
+    assert_eq!(v.to_string(), "-24");
+    let q = ctx.symbol_with("q", &[Assumption::Positive]).unwrap();
+    let plain = (&k + &q).product_over(&k, &one, &n);
+    assert_eq!(plain.to_string(), "(n + q)!/q!");
     for (nv, av) in [(3i64, 2i64), (5, 1), (4, 7)] {
         let expected = brute_prod(&(&k + &a).subs_i64(&a, av), &k, 1, nv);
         let got = p.subs_i64(&n, nv).subs_i64(&a, av).eval();
@@ -1157,7 +1167,11 @@ fn products_symbolic_shift_gamma_ratio() {
     }
     // Π_{k=0}^{n} (k + a) = Γ(a + n + 1)/Γ(a)  (rising factorial a^(n+1))
     let p = (&k + &a).product_over(&k, &ctx.int(0), &n);
-    assert_eq!(p.to_string(), "(a + n)!/Gamma(a)");
+    assert!(
+        p.to_string()
+            .starts_with("Piecewise((a + n)!/Gamma(a) if a > 0, "),
+        "{p}"
+    );
     for (nv, av) in [(2i64, 3i64), (4, 1)] {
         let expected = brute_prod(&(&k + &a).subs_i64(&a, av), &k, 0, nv);
         let got = p.subs_i64(&n, nv).subs_i64(&a, av).eval();

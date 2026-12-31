@@ -1043,20 +1043,7 @@ pub(crate) fn together(arena: &mut Arena, expr: ExprId) -> ExprId {
         return expr;
     }
 
-    // Collect distinct denominators (deduplicated by ExprId).
-    let mut unique_denoms: Vec<ExprId> = Vec::new();
-    for &(_, d) in &parts {
-        if d != arena.one && !unique_denoms.contains(&d) {
-            unique_denoms.push(d);
-        }
-    }
-
-    // Try polynomial LCM for a simpler common denominator; fall back to
-    // the product of distinct denominators when poly conversion fails.
-    let (n, d) = match try_together_poly_lcm(arena, &parts, &unique_denoms) {
-        Some(nd) => nd,
-        None => together_product_fallback(arena, &parts, &unique_denoms),
-    };
+    let (n, d) = combine_fraction_sum(arena, &parts);
     arena.div(n, d)
 }
 
@@ -1934,7 +1921,15 @@ fn product_or_one(arena: &mut Arena, factors: &[ExprId]) -> ExprId {
     }
 }
 
-/// Combine `Σ nᵢ/dᵢ` into one `(numerator, denominator)` pair.
+/// Combine `Σ nᵢ/dᵢ` into one `(numerator, denominator)` pair: over the
+/// polynomial LCM of the denominators, or their product where one is no
+/// polynomial in the one common variable.
+///
+/// A denominator that is infinite on a region of its symbols
+/// ([`infinite_on_a_region`](crate::base::canon::infinite_on_a_region)) keeps
+/// a fraction of its own, and the sum is `(sum, 1)`: `1/(0^y + 1) + x` is `x`
+/// for `re y < 0`, where the one fraction `(x·(0^y + 1) + 1)/(0^y + 1)` that
+/// this gave up to 0.63 has no value.
 fn combine_fraction_sum(arena: &mut Arena, parts: &[(ExprId, ExprId)]) -> (ExprId, ExprId) {
     let one = arena.one;
     if parts.iter().all(|&(_, d)| d == one) {
@@ -1946,6 +1941,35 @@ fn combine_fraction_sum(arena: &mut Arena, parts: &[(ExprId, ExprId)]) -> (ExprI
         if d != one && !unique_denoms.contains(&d) {
             unique_denoms.push(d);
         }
+    }
+    let several = unique_denoms.len() > 1 || parts.iter().any(|&(_, d)| d == one);
+    let infinite: Vec<ExprId> = unique_denoms
+        .iter()
+        .copied()
+        .filter(|&d| several && crate::base::canon::infinite_on_a_region(arena, d))
+        .collect();
+    if !infinite.is_empty() {
+        let mut terms: Vec<ExprId> = Vec::with_capacity(infinite.len() + 1);
+        for &over in &infinite {
+            let numers: Vec<ExprId> = parts
+                .iter()
+                .filter(|&&(_, d)| d == over)
+                .map(|&(n, _)| n)
+                .collect();
+            let n = arena.add(&numers);
+            terms.push(arena.div(n, over));
+        }
+        let rest: Vec<(ExprId, ExprId)> = parts
+            .iter()
+            .copied()
+            .filter(|(_, d)| !infinite.contains(d))
+            .collect();
+        if !rest.is_empty() {
+            // (No denominator of these is infinite on a region.)
+            let (n, d) = combine_fraction_sum(arena, &rest);
+            terms.push(arena.div(n, d));
+        }
+        return (arena.add(&terms), one);
     }
     match try_together_poly_lcm(arena, parts, &unique_denoms) {
         Some(nd) => nd,

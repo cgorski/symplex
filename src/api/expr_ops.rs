@@ -1618,9 +1618,12 @@ impl Ex {
     ///
     /// Steps 2 and 3 order the sides by their difference, which says
     /// nothing about two values that are not real: with a side proved not
-    /// real, or one with a part that is not real (`y*I`), the answer is
+    /// real, or one that may be not real (`y*I`, a symbol declared `Complex`,
+    /// `√x` for a real `x`), the answer is
     /// `Equal` or `None`, never an order (up to 0.61 `1 + i` was greater than
-    /// `i`).  `None` is then both "unordered" and
+    /// `i`, up to 0.63 `√x + 1` greater than `√x`, which fails at `x = −1`).  A
+    /// symbol without a declaration is taken for real here, as in an
+    /// inequality.  `None` is then both "unordered" and
     /// "undecided"; [`is_less_than`](Self::is_less_than) and
     /// [`is_greater_than`](Self::is_greater_than) tell the two apart.
     ///

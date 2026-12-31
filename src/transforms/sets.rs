@@ -4549,10 +4549,34 @@ fn atom_to_set_of_difference(
 /// atoms (`¬(a > b)` is `a ≤ b`, De Morgan through `And`/`Or`), as SymPy
 /// negates relationals.  Before 0.30 both were set complements, so
 /// `(x + 2)/(x − 4) ≠ 0` and `¬(1/x > 0)` contained the pole.
+///
+/// The domain is kept for sides that are not real as well: the solutions of
+/// `√x ≠ 1` are `[0, 1) ∪ (1, ∞)` (SymPy 1.14's `solveset` over the reals).
 pub(crate) fn reduce_inequalities(
     arena: &mut Arena,
     conds: &[ExprId],
     var: ExprId,
+) -> Result<ExprId, SymplexError> {
+    reduce_conditions(arena, conds, var, false)
+}
+
+/// The real values of `var` where `conds` are true, for the questions whether
+/// a formula is a tautology or a contradiction: [`reduce_inequalities`], but
+/// the negation of an order, and `≠`, also hold where a side is not real
+/// (`¬(√x > 1)` and `√x ≠ 1` at `x = −4`).
+pub(crate) fn where_true(
+    arena: &mut Arena,
+    conds: &[ExprId],
+    var: ExprId,
+) -> Result<ExprId, SymplexError> {
+    reduce_conditions(arena, conds, var, true)
+}
+
+fn reduce_conditions(
+    arena: &mut Arena,
+    conds: &[ExprId],
+    var: ExprId,
+    off_domain: bool,
 ) -> Result<ExprId, SymplexError> {
     use crate::transforms::inequalities::Relation;
 
@@ -4611,6 +4635,30 @@ pub(crate) fn reduce_inequalities(
                 (ExprNode::BoolFalse, false) | (ExprNode::BoolTrue, true) => arena.empty_set,
                 (ExprNode::Gt(a, b), false) => {
                     atom_to_set(arena, a, b, Relation::Gt, false, var, &mut periodic)?
+                }
+                // `¬(√x > 1)` is true on `(−∞, 1]`, not on `[0, 1]` only, and `√x ≠ 1` at
+                // `x = −4`, where neither order holds.
+                (ExprNode::Gt(a, b) | ExprNode::Ge(a, b) | ExprNode::Eq_(a, b), true)
+                | (ExprNode::Ne(a, b), false)
+                    if off_domain
+                        && crate::transforms::logic::order_may_fail_both_ways(arena, a, b) =>
+                {
+                    let (relation, equation) = match arena.node(id) {
+                        ExprNode::Gt(..) => (Relation::Gt, false),
+                        ExprNode::Ge(..) => (Relation::Ge, false),
+                        _ => (Relation::Ge, true),
+                    };
+                    let mut pending = Vec::new();
+                    let s = atom_to_set(arena, a, b, relation, equation, var, &mut pending)?;
+                    if !pending.is_empty() {
+                        return Err(SymplexError::computation_failed(
+                            "reduce_inequalities",
+                            "a periodic relation with a side that may be not real",
+                        ));
+                    }
+                    let (ninf, inf) = (arena.neg_infinity, arena.infinity);
+                    let line = arena.interval(ninf, inf, IntervalKind::Open);
+                    set_difference(arena, line, s)
                 }
                 (ExprNode::Gt(a, b), true) => {
                     atom_to_set(arena, b, a, Relation::Ge, false, var, &mut periodic)?

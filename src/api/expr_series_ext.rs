@@ -74,7 +74,11 @@ impl Expr<Numeric> {
     /// condition where the terms have a pole: `Σ_{k=m}^{n} k·k! = (n + 1)! −
     /// m!` is returned with `m ≥ 0` (at `m = −3, n = −4` the sum is empty and
     /// the form undefined), `Σ_{k=m}^{n} 1/(k(k + 1)) = 1/m − 1/(n + 1)` with
-    /// `m ≠ 0`, and both plain for an `m` declared positive.
+    /// `m ≠ 0`, and both plain for an `m` declared positive.  So does a
+    /// parameter in the poles of the terms: `Σ_{k=0}^{n} 1/(k + a) = H(n + a) −
+    /// H(a − 1)` is returned with `a > 0`, and plain for an `a` declared
+    /// positive (where the condition fails, the last branch sums the terms:
+    /// −77/60 at `a = −5, n = 3`).
     ///
     /// When no closed form is known the formal `Sum` node is returned.
     /// Sums that provably diverge to `±∞` evaluate to `oo` / `-oo`; for
@@ -121,6 +125,11 @@ impl Expr<Numeric> {
     /// assert!(row.to_string().starts_with("Piecewise(2^n if n >= 0, "));
     /// assert_eq!(row.subs_i64(&n, -1).eval().to_string(), "0");
     /// assert_eq!(row.subs_i64(&n, 5).eval().to_string(), "32");
+    ///
+    /// // A parameter in the poles: plain where its sign is declared
+    /// let p = ctx.symbol_with("p", &[Assumption::Positive]).unwrap();
+    /// let s = (1 / (&k + &p)).summation(&k, &ctx.int(0), &n);
+    /// assert_eq!(s.to_string(), "-harmonic(p - 1) + harmonic(n + p)");
     /// ```
     #[must_use = "returns the evaluated sum; does not modify in place"]
     pub fn summation(&self, var: &Ex, lower: &Ex, upper: &Ex) -> Ex {
