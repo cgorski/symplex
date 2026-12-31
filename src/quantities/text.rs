@@ -4,6 +4,7 @@
 use std::fmt::{self, Write as _};
 
 pub(crate) use crate::base::dimension::{Style, write};
+use crate::base::errors::SymplexError;
 
 /// The value of a fast quantity as text: `{}` of the number, in powers of
 /// ten where that would write a row of zeros (below 10⁻⁵ and from 10¹⁶ on,
@@ -16,6 +17,34 @@ pub(crate) fn number(value: f64, precision: Option<usize>) -> String {
             format!("{value}")
         }
         None => format!("{value:e}"),
+    }
+}
+
+/// The number rounded to `digits` significant digits; zeros at the end are not
+/// written.
+pub(crate) fn significant(
+    value: f64,
+    digits: u32,
+    operation: &'static str,
+) -> Result<String, SymplexError> {
+    if digits == 0 {
+        return Err(SymplexError::invalid_argument(
+            operation,
+            "ask for at least one digit",
+        ));
+    }
+    // An `f64` has 17 digits that count.
+    let after = digits.min(17) as usize - 1;
+    let rounded = format!("{value:.after$e}").parse().unwrap_or(value);
+    Ok(number(rounded, None))
+}
+
+/// `5 km`, and `5` for a unit without a symbol.
+pub(crate) fn with_unit(number: String, unit: &str) -> String {
+    if unit.is_empty() {
+        number
+    } else {
+        format!("{number} {unit}")
     }
 }
 

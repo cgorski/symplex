@@ -1169,10 +1169,6 @@ impl SymplexError {
 
     /// An error of kind [`ErrorKind::Syntax`]: `message` about the byte
     /// `position` of the input.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the parser still returns its own `ParseError`")
-    )]
     pub(crate) fn syntax(position: usize, message: impl Into<String>) -> Self {
         Self::opaque(Repr::Syntax {
             position,

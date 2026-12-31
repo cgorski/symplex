@@ -499,7 +499,7 @@ impl<V: Storage> super::Ratio<V> {
 
 /// The kind of the library with this dimension, if there is exactly one and
 /// the dimension leaves no choice (1/s² is not rad/s² by itself).
-fn unique_kind(dim: DimValue) -> Option<&'static KindInfo> {
+pub(super) fn unique_kind(dim: DimValue) -> Option<&'static KindInfo> {
     let mut found = KINDS.iter().filter(|k| k.dim == dim);
     match (found.next(), found.next()) {
         (Some(k), None) if !k.is_choice => Some(k),

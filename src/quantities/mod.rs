@@ -24,6 +24,9 @@
 //! ([`METER`](unit::METER), [`HOUR`](unit::HOUR), …).  Neither is in the
 //! prelude.
 //!
+//! A quantity that stands in a text or a file, `"90 km/h"`, is read with
+//! `parse`: [Units that arrive as text](#units-that-arrive-as-text).
+//!
 //! Five ideas carry the module, and this page takes them in order:
 //!
 //! 1. A quantity is a number with a **label** that says what it is: a length,
@@ -350,7 +353,139 @@
 //! | `{:.2}` | `22.86 kg/m²` |
 //! | `{:#}` | `kg/m^2`, ASCII only |
 //! | [`to_latex`](Quantity::to_latex) | `5\,\mathrm{kg}/\mathrm{m}^{2}` |
-//! | [`show(unit, digits)`](Quantity::show) | an exact quantity in decimals, in the unit wanted |
+//! | [`show(unit, digits)`](Quantity::show) | in the unit wanted, with so many digits: `3.11 mi` |
+//!
+//! # Units that arrive as text
+//!
+//! `parse` reads a quantity from a text.  The kind that is asked for is
+//! checked, and an error says what was found and what was expected:
+//!
+//! ```
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let speed: Velocity<f64> = "90 km/h".parse()?;
+//! assert_eq!(speed.in_unit(METER / SECOND), 25.0);
+//! let height: Length<f64> = "5 ft 6 in".parse()?;
+//! assert_eq!(height.to_string(), "1.6764 m");
+//!
+//! let e = "9.81 m/s^2".parse::<Velocity<f64>>().unwrap_err();
+//! assert!(e.to_string().ends_with("is an Acceleration (m/s²), expected a Velocity (m/s)"));
+//! # Ok::<(), symplex::prelude::SymplexError>(())
+//! ```
+//!
+//! The `<f64>` is needed.  Without it a type is the exact one, `let q:
+//! AnyQuantity = "3 kg".parse()?` does not compile ("an exact quantity is read
+//! in a context"), and the exact way is `parse_in`: `"9.81 m/s^2"` is then
+//! 981/100, and nothing is rounded.
+//!
+//! If the kind is not known either, the text becomes an [`AnyQuantity`], and a
+//! unit alone an [`AnyUnit`]: values of different kinds in one list, a unit
+//! that a user chooses.  They follow the same rules as the types, and break
+//! them with an error at run time.  That is why they have no operators:
+//! `a.try_mul(&b)?` is the product, and `a.try_scaled(&1.5)?` the multiple.
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let (mass, g): (AnyQuantity<f64>, AnyQuantity<f64>) = ("80 kg".parse()?, "9.81 m/s^2".parse()?);
+//! let weight = mass.try_mul(&g)?;
+//! assert_eq!(weight.kind_name(), Some("Force"));
+//! assert_eq!(format!("{:.1}", weight.in_unit(&"lbf".parse()?)?), "176.4");
+//! assert!(mass.try_add(&g).is_err());
+//!
+//! // From there into the types, checked once.
+//! let weight: Force<f64> = weight.try_into()?;
+//! assert_eq!(format!("{weight:.1}"), "784.8 N");
+//!
+//! // Exact, in a context.
+//! let ctx = Context::new();
+//! let g = Acceleration::parse_in(&ctx, "9.81 m/s^2")?;
+//! assert_eq!(*g.si(), ctx.rational(981, 100));
+//!
+//! // A menu of units for what is shown.
+//! let menu: Vec<String> = UnitNames::standard()
+//!     .of_dimension(speed_of(&ctx)?.dimension())
+//!     .map(|unit| unit.symbol())
+//!     .collect();
+//! assert_eq!(menu, ["m/s", "kn", "c"]);
+//! # fn speed_of(ctx: &Context) -> Result<AnyQuantity, SymplexError> { AnyQuantity::parse_in(ctx, "90 km/h") }
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! This layer is **experimental**, also after version 1.0: names are added,
+//! and a text that is read today may be refused later because it turned out to
+//! have two meanings.
+//!
+//! ## What is read
+//!
+//! Whatever this module writes, as `{}` and as `{:#}`, is read back as the
+//! same unit.  The symbol of a kind of one's own is known where that kind is
+//! asked for; for an [`AnyQuantity`] it is a name to add with [`UnitNames`].
+//! Beyond that:
+//!
+//! | | |
+//! |---|---|
+//! | a number | `9.81`, `.5`, `1e-3`, `6.02·10^23`, `6.02 x 10²³`, `10^-9`, `1/2`; a minus is `-` or `−` |
+//! | a product | `N·m`, `N*m`, `N m`, `N.m` |
+//! | a power | `s^2`, `s²`, `s**2`, `s^-1`, `s⁻¹`; `m^(1/2)`, `m^0.5`, `√m`; also `m2`, `m3`, `s-1` |
+//! | a quotient | `m/s`, `1/s`, `m per s`, `kg/(m·s)`; **`a/b/c` is `a/(b·c)`** |
+//! | refused | **`a/b c` and `a/b·c`**: write `a/(b·c)` or `a·c/b` |
+//! | SI prefixes | on the units that take them: `hPa`, `mAh`, `kpc`, `µs` or `us`; no `kmin`, no `mft` |
+//! | long names | `metre`, `meters`, `kilowatt hours`, `nautical miles`, `light-years` |
+//! | several numbers | `5 ft 6 in`, `1 h 30 min`, `2 lb 3 oz`, `12° 30' 15"`: named units of one kind in falling size; a minus in front belongs to the whole |
+//! | without a unit | a pure number, and never a quantity that has a unit |
+//!
+//! **A comma is refused**, with both readings in the message: `1,234` is 1.234 in
+//! Berlin and 1234 in Boston.  So are a number in groups (`1 234 m`), infinity,
+//! NaN, and a value beyond the range of `f64`.
+//!
+//! ## Names with two meanings
+//!
+//! Capital and small letters count: `mHz` is not `MHz`.  A name that people use
+//! for different units is refused, and the message lists the choices with their
+//! sizes: `ton`, `mil`, `cal`, `kcal`, `gal`, `gr`, `fl oz`, `pint`, `cup`,
+//! `degrees`, `'` and `"`, `G`, `M` (mol/L), `kt`, `mb`, and bits and bytes.  The
+//! program can say once what they are, with [`UnitNames`]:
+//!
+//! ```
+//! use symplex::quantities::{unit::*, *};
+//!
+//! assert!("3 ton".parse::<Mass<f64>>().is_err());
+//! let names = UnitNames::standard().with("ton", SHORT_TON).with("'", FOOT).with("\"", INCH);
+//! assert_eq!(names.quantity("3 ton")?.to_string(), "2721.55422 kg");
+//! assert_eq!(names.quantity("5'6\"")?.to_string(), "1.6764 m");
+//! # Ok::<(), symplex::prelude::SymplexError>(())
+//! ```
+//!
+//! A symbol with one meaning in the SI, or that this module writes itself, has
+//! that meaning:
+//!
+//! | | is | and not |
+//! |---|---|---|
+//! | `C`, `F` | coulomb, farad | °C, °F |
+//! | `mK` | millikelvin, also in `W/mK` | m·K |
+//! | `nm` | nanometre | the nautical mile, `nmi` |
+//! | `lb`, `pound`, `oz` | masses | the force, `lbf`; the volume, `floz_US` |
+//! | `hp` | 745.7 W | the metric horsepower, `PS` |
+//! | `a`, `year` | 365.25 days | an are; a calendar year |
+//! | `b` | barn | bit |
+//! | `e`, `c`, `R`, `u` | the constants | |
+//! | `Gs`, `hbar`, `PS` | gauss, ħ, a horsepower | gigasecond, hectobar, petasiemens |
+//!
+//! ## Degrees, and turns per minute
+//!
+//! **The kind that is asked for decides what a degree is**: `"20 °C"` is
+//! 293.15 K as a [`Temperature`] and 20 K as a [`TemperatureDifference`].  As an
+//! [`AnyQuantity`] it is a place on the scale, which has no sum with another
+//! one and enters no product; `"300 K"` can still become either.  In a compound
+//! unit, `W/(m²·°C)`, a degree is a distance.  `CELSIUS_DEGREES` alone is
+//! written `°C` too: read back without a kind, it is the scale.
+//!
+//! **1450 min⁻¹ on the name plate of a motor counts turns.**  Read as a
+//! [`Frequency`] it is 24.2 Hz; as an [`AngularVelocity`] it is refused, because
+//! radians would be meant and the result too small by 2π.  `1450 rpm`, `1450
+//! rev/min` and `152 rad/s` say what they count.
 //!
 //! # What the compiler says first
 //!
@@ -405,8 +540,7 @@
 //!   (money, bits) are not here.  Money or bits can be declared as kinds with
 //!   the dimension of a number: their sums are checked, their products are
 //!   not.
-//! * **Units that are only known at run time**, such as `"9.81 m/s^2"` in a
-//!   file, and vectors and matrices of quantities, are not here yet.
+//! * **Vectors and matrices** of quantities are not here yet.
 //! * There is no `f32` storage: with two float types `5.0 * METER` would no
 //!   longer say which one it is.
 
@@ -432,9 +566,11 @@ mod tables;
 mod text;
 mod units;
 
+pub use self::any::{AnyQuantity, AnyUnit};
 pub use self::compiled::CompiledQuantity;
 pub use self::dim::Dim;
 pub use self::kinds::{Point, QuantityKind, class};
+pub use self::parse::UnitNames;
 pub use self::quantity::{Per, Pow, Quantity, Sqrt, Times};
 pub use self::storage::Storage;
 pub use self::tables::names::*;

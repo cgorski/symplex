@@ -9,12 +9,14 @@
 
 use std::ops;
 
+use super::any::AnyQuantity;
 use super::dim::{Dim, DimDiv, DimMul};
 use super::kinds::{QuantityKind, class};
 use super::quantity::Quantity;
 use super::storage::{Arithmetic, Storage};
 use super::units::Unit;
 use crate::api::expr::Ex;
+use crate::base::errors::SymplexError;
 
 /// The kind of no quantity.  It alone meets the bounds on units: that keeps
 /// `t * …` open for a temperature `t`, which has no product at all, until the
@@ -138,4 +140,46 @@ where
     fn from(q: Quantity<Dim<L, M, T, I, H, N, J>, V>) -> Self {
         Quantity::raw(q.value)
     }
+}
+
+/// `a * b` for quantities whose kinds are known at run time.
+#[diagnostic::on_unimplemented(
+    message = "an `AnyQuantity` has no operators, because each can fail: write `a.try_mul(&b)?`",
+    label = "`try_add`, `try_sub`, `try_mul`, `try_div`",
+    note = "a plain number goes in with `a.try_scaled(&1.5)?`; into the types leads `a.try_into_kind()?`"
+)]
+pub trait OperatorAtRunTime {}
+#[diagnostic::do_not_recommend]
+impl OperatorAtRunTime for AnyQuantity<Nothing> {}
+
+// The storage of the right side is a parameter of its own: only then does the
+// compiler choose an impl before it asks for the bound, and reports the bound.
+macro_rules! operator_at_run_time {
+    ($($Tr:ident $f:ident;)*) => { $(
+        operator_at_run_time!(@one $Tr $f [AnyQuantity<V>] [AnyQuantity<W>]);
+        operator_at_run_time!(@one $Tr $f [AnyQuantity<V>] [&AnyQuantity<W>]);
+        operator_at_run_time!(@one $Tr $f [&AnyQuantity<V>] [AnyQuantity<W>]);
+        operator_at_run_time!(@one $Tr $f [&AnyQuantity<V>] [&AnyQuantity<W>]);
+    )* };
+    (@one $Tr:ident $f:ident [$L:ty] [$R:ty]) => {
+        #[doc(hidden)]
+        impl<V, W> ops::$Tr<$R> for $L
+        where
+            AnyQuantity<W>: OperatorAtRunTime,
+        {
+            type Output = Result<AnyQuantity<V>, SymplexError>;
+            fn $f(self, _: $R) -> Self::Output {
+                Err(SymplexError::invalid_argument(
+                    "AnyQuantity",
+                    "no operators: use `try_add`, `try_sub`, `try_mul`, `try_div`",
+                ))
+            }
+        }
+    };
+}
+operator_at_run_time! {
+    Add add;
+    Sub sub;
+    Mul mul;
+    Div div;
 }

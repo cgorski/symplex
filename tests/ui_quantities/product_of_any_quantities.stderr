@@ -1,0 +1,9 @@
+error[E0277]: an `AnyQuantity` has no operators, because each can fail: write `a.try_mul(&b)?`
+ --> tests/ui_quantities/product_of_any_quantities.rs:6:19
+  |
+6 |     let _ = force * way;
+  |                   ^ `try_add`, `try_sub`, `try_mul`, `try_div`
+  |
+  = help: the trait `quantities::refused::OperatorAtRunTime` is not implemented for `AnyQuantity<f64>`
+  = note: a plain number goes in with `a.try_scaled(&1.5)?`; into the types leads `a.try_into_kind()?`
+  = note: required for `&AnyQuantity<f64>` to implement `std::ops::Mul<&AnyQuantity<f64>>`

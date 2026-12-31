@@ -42,6 +42,9 @@ pub trait Arithmetic: Clone + Sized + 'static {
     /// `self`, in SI units, counted in `unit`.
     fn count_in<K>(&self, unit: &Unit<K>) -> Self;
     fn latex(&self) -> String;
+    /// Can the two be combined?  Formulas from different contexts cannot, and
+    /// the operators panic; a function that returns a `Result` asks first.
+    fn goes_with(&self, o: &Self) -> bool;
     /// Is the number written as a sum, which needs parentheses before a unit?
     fn is_sum(&self) -> bool;
 }
@@ -144,6 +147,9 @@ impl Arithmetic for f64 {
     fn latex(&self) -> String {
         text::latex_number(*self)
     }
+    fn goes_with(&self, _: &Self) -> bool {
+        true
+    }
     fn is_sum(&self) -> bool {
         false
     }
@@ -217,6 +223,9 @@ impl Arithmetic for Ex {
     }
     fn latex(&self) -> String {
         self.to_latex()
+    }
+    fn goes_with(&self, o: &Self) -> bool {
+        self.ctx_id == o.ctx_id
     }
     fn is_sum(&self) -> bool {
         matches!(

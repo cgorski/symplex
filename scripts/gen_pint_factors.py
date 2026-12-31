@@ -53,6 +53,7 @@ LONG_TON | long_ton
 GRAIN | grain
 SLUG | slug
 UNIFIED_MASS_UNIT | unified_atomic_mass_unit
+DALTON | dalton
 ELECTRON_MASS | electron_mass
 PROTON_MASS | proton_mass
 NEUTRON_MASS | neutron_mass
@@ -63,6 +64,7 @@ NANOSECOND | nanosecond
 MINUTE | minute
 HOUR | hour
 DAY | day
+WEEK | week
 JULIAN_YEAR | julian_year
 RADIAN | radian
 DEGREE | degree | 1
@@ -83,6 +85,7 @@ POUND_FORCE | force_pound
 KILOGRAM_FORCE | force_kilogram
 JOULE | joule
 KILOJOULE | kilojoule
+WATT_HOUR | watt_hour
 KILOWATT_HOUR | kilowatt_hour
 CALORIE | calorie
 KILOCALORIE | kilocalorie
@@ -105,6 +108,7 @@ BAR | bar
 ATMOSPHERE | standard_atmosphere
 PSI | pound_force_per_square_inch
 TORR | torr
+MILLIMETER_OF_MERCURY | millimeter_Hg
 CELSIUS | delta_degree_Celsius
 FAHRENHEIT | delta_degree_Fahrenheit
 KELVIN | kelvin

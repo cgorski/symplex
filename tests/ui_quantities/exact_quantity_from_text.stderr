@@ -1,0 +1,16 @@
+error[E0277]: an exact quantity is read in a context: `parse_in(&ctx, text)`, and `parse()` reads a fast one, `AnyQuantity<f64>`, `Velocity<f64>`
+ --> tests/ui_quantities/exact_quantity_from_text.rs:6:33
+  |
+6 |     let q: AnyQuantity = "3 kg".parse().unwrap();
+  |                                 ^^^^^ exact, because `<f64>` is missing
+  |
+  = help: the trait `quantities::parse::ReadFromText` is not implemented for `AnyQuantity`
+  = note: `AnyQuantity` is short for `AnyQuantity<Ex>`, and `Velocity` for `Velocity<Ex>`
+help: the trait `FromStr` is implemented for `AnyQuantity<V>`
+ --> src/quantities/parse.rs
+  |
+  | / impl<V: Storage> FromStr for AnyQuantity<V>
+  | | where
+  | |     AnyQuantity<V>: ReadFromText,
+  | |_________________________________^
+  = note: required for `AnyQuantity` to implement `FromStr`

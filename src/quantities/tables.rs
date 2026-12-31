@@ -1,6 +1,7 @@
 //! The two tables of the library: the kinds and the units.  Everything that
 //! knows a kind or a factor reads it from here.
 
+use super::any::AnyUnit;
 use super::dim::Dim;
 use super::exponent::*;
 use super::kinds::{Point, QuantityKind, class};
@@ -33,6 +34,8 @@ pub struct UnitInfo {
     pub dim: DimValue,
     /// Symbol and factor.
     pub part: Part,
+    /// The unit itself, with its zero and its kind.
+    pub any: fn() -> AnyUnit,
 }
 
 /// One row per kind: the class, the name, the powers of length, mass, time,
@@ -298,7 +301,9 @@ macro_rules! units {
                     pi: 0 $(+ $pi)?,
                     halves: 2,
                     measured: units!(@measured $($value)?),
+                    prefix: 0,
                 },
+                any: || AnyUnit::from(unit::$Name),
             }
         ),*];
     };
@@ -347,9 +352,13 @@ units! {
     OUNCE Mass "oz" 45359237/16 e -8;
     SHORT_TON Mass "short_ton" 45359237/50000;
     LONG_TON Mass "long_ton" 317514659/312500;
-    GRAIN Mass "gr" 6479891/1 e -11;
+    // Not "gr": on many packages that is a gram.
+    GRAIN Mass "grain" 6479891/1 e -11;
     SLUG Mass "slug" 8896443230521/6096 e -8;
     UNIFIED_MASS_UNIT Mass "u" 166053906892/1 e -38 measured "1.660 539 068 92(52)·10⁻²⁷ kg";
+    ///
+    /// The unified mass unit under the name that chemists use, for `kDa`.
+    DALTON Mass "Da" 166053906892/1 e -38 measured "1.660 539 068 92(52)·10⁻²⁷ kg";
     ELECTRON_MASS Mass "m_e" 91093837139/1 e -41 measured "9.109 383 7139(28)·10⁻³¹ kg";
     PROTON_MASS Mass "m_p" 167262192595/1 e -38 measured "1.672 621 925 95(52)·10⁻²⁷ kg";
     NEUTRON_MASS Mass "m_n" 167492750056/1 e -38 measured "1.674 927 500 56(85)·10⁻²⁷ kg";
@@ -361,6 +370,7 @@ units! {
     MINUTE Time "min" 60/1;
     HOUR Time "h" 3600/1;
     DAY Time "d" 86400/1;
+    WEEK Time "wk" 604800/1;
     JULIAN_YEAR Time "a" 31557600/1;
     // Angles and ratios
     RADIAN Angle "rad" 1/1;
@@ -390,6 +400,7 @@ units! {
     // Energy
     JOULE Energy "J" 1/1;
     KILOJOULE Energy "kJ" 1/1 e 3;
+    WATT_HOUR Energy "Wh" 3600/1;
     KILOWATT_HOUR Energy "kWh" 36/1 e 5;
     CALORIE Energy "cal_th" 4184/1000;
     KILOCALORIE Energy "kcal_th" 4184/1;
@@ -417,6 +428,10 @@ units! {
     ATMOSPHERE Pressure "atm" 101325/1;
     PSI Pressure "psi" 8896443230521/129032 e -4;
     TORR Pressure "Torr" 20265/152;
+    ///
+    /// The conventional one, 133.322 387 415 Pa, of blood pressure: larger than
+    /// a torr by a seventh of a millionth.
+    MILLIMETER_OF_MERCURY Pressure "mmHg" 133322387415/1 e -9;
     // Temperature
     CELSIUS Temperature "°C" 1/1 + 27315/100;
     FAHRENHEIT Temperature "°F" 5/9 + 45967/180;

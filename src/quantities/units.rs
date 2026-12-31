@@ -5,6 +5,7 @@
 //! double-double arithmetic (by the compiler, for a `const`).  Multiplied
 //! out, three of four products of eight units would not fit an `i128`.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 use std::num::FpCategory;
@@ -39,6 +40,64 @@ pub struct Part {
     pub halves: i8,
     /// The factor is a measured value, not a definition.
     pub measured: bool,
+    /// The SI prefix that is written before the symbol, as its place in
+    /// `PREFIXES` plus one; 0 for none.  Its power of ten is in `ten`
+    /// already.  Only a unit that was read from a text has one: the units of
+    /// the table have the prefix in their symbol.
+    pub prefix: u8,
+}
+
+/// An SI prefix.
+pub struct Prefix {
+    /// `k`
+    pub symbol: &'static str,
+    /// `kilo`
+    pub word: &'static str,
+    /// Its power of ten.
+    pub ten: i8,
+}
+
+const fn prefix(symbol: &'static str, word: &'static str, ten: i8) -> Prefix {
+    Prefix { symbol, word, ten }
+}
+
+/// The SI prefixes.
+pub const PREFIXES: [Prefix; 24] = [
+    prefix("Q", "quetta", 30),
+    prefix("R", "ronna", 27),
+    prefix("Y", "yotta", 24),
+    prefix("Z", "zetta", 21),
+    prefix("E", "exa", 18),
+    prefix("P", "peta", 15),
+    prefix("T", "tera", 12),
+    prefix("G", "giga", 9),
+    prefix("M", "mega", 6),
+    prefix("k", "kilo", 3),
+    prefix("h", "hecto", 2),
+    prefix("da", "deca", 1),
+    prefix("d", "deci", -1),
+    prefix("c", "centi", -2),
+    prefix("m", "milli", -3),
+    prefix("µ", "micro", -6),
+    prefix("n", "nano", -9),
+    prefix("p", "pico", -12),
+    prefix("f", "femto", -15),
+    prefix("a", "atto", -18),
+    prefix("z", "zepto", -21),
+    prefix("y", "yocto", -24),
+    prefix("r", "ronto", -27),
+    prefix("q", "quecto", -30),
+];
+
+impl Part {
+    /// The symbol with its prefix.
+    pub(super) fn symbol(&self) -> Cow<'static, str> {
+        let prefix = usize::from(self.prefix).checked_sub(1);
+        match prefix.and_then(|i| PREFIXES.get(i)) {
+            Some(prefix) => Cow::Owned(format!("{}{}", prefix.symbol, self.sym)),
+            None => Cow::Borrowed(self.sym),
+        }
+    }
 }
 
 const NONE: Part = Part {
@@ -49,6 +108,7 @@ const NONE: Part = Part {
     pi: 0,
     halves: 0,
     measured: false,
+    prefix: 0,
 };
 
 /// Why a unit cannot be built.
@@ -351,7 +411,12 @@ const fn same_text(a: &str, b: &str) -> bool {
 /// The same unit: symbol AND factor.  By the symbol alone an hour times a
 /// constant `h` would become `h²`.
 const fn same_part(a: &Part, b: &Part) -> bool {
-    a.num == b.num && a.den == b.den && a.ten == b.ten && a.pi == b.pi && same_text(a.sym, b.sym)
+    a.num == b.num
+        && a.den == b.den
+        && a.ten == b.ten
+        && a.pi == b.pi
+        && a.prefix == b.prefix
+        && same_text(a.sym, b.sym)
 }
 
 impl List {
@@ -585,6 +650,7 @@ impl<K> Unit<K> {
             pi,
             halves: 2,
             measured: false,
+            prefix: 0,
         };
         Ok(Self::build(List::one(part), Ratio::of(&part), None))
     }
@@ -638,7 +704,7 @@ impl<K> Unit<K> {
     }
 
     #[inline]
-    const fn retyped<T>(self) -> Unit<T> {
+    pub(super) const fn retyped<T>(self) -> Unit<T> {
         Unit {
             list: self.list,
             offset: self.offset,
@@ -678,7 +744,7 @@ impl<K> Unit<K> {
     }
 
     /// The parts, equal ones merged.
-    fn parts(&self) -> impl Iterator<Item = Part> {
+    pub(super) fn parts(&self) -> impl Iterator<Item = Part> {
         // A list that does not merge (a power beyond 63) is shown as it is.
         let list = self.list.merged().unwrap_or(self.list);
         list.parts.into_iter().take(list.len.into())
@@ -761,7 +827,8 @@ impl<K> Unit<K> {
     }
 
     fn write(&self, style: Style) -> String {
-        text::write(style, self.parts().map(|p| (p.sym, p.halves)))
+        let parts: Vec<_> = self.parts().map(|p| (p.symbol(), p.halves)).collect();
+        text::write(style, parts.iter().map(|(symbol, h)| (symbol.as_ref(), *h)))
     }
 }
 
@@ -951,6 +1018,86 @@ where
     #[track_caller]
     fn div(self, r: Unit<B>) -> Self::Output {
         self.per(r)
+    }
+}
+
+/// What [`AnyUnit`](super::AnyUnit) computes with: the rules of `product`,
+/// `quotient`, `power` and `sqrt` for a unit whose dimension is a value that
+/// is kept beside it.
+impl Unit<()> {
+    /// The number 1 as a unit: no part at all.
+    pub(super) const ONE: Self = Self::build(List::EMPTY, Ratio::ONE, None);
+
+    pub(super) fn is_one(&self) -> bool {
+        self.parts().next().is_none()
+    }
+
+    pub(super) fn run_time_product(
+        self,
+        b: Self,
+        operation: &'static str,
+    ) -> Result<Self, SymplexError> {
+        let list = self.list.and(b.list).map_err(|p| p.error(operation))?;
+        Ok(Self::build(list, self.ratio.times(b.ratio), None))
+    }
+
+    pub(super) fn run_time_quotient(
+        self,
+        b: Self,
+        operation: &'static str,
+    ) -> Result<Self, SymplexError> {
+        let list = self.list.and(b.list.inverse());
+        let list = list.map_err(|p| p.error(operation))?;
+        Ok(Self::build(list, self.ratio.times(b.ratio.inverse()), None))
+    }
+
+    pub(super) fn run_time_power(
+        self,
+        e: i8,
+        operation: &'static str,
+    ) -> Result<Self, SymplexError> {
+        let list = self.list.pow(e).map_err(|p| p.error(operation))?;
+        Ok(Self::build(list, self.ratio.pow(e), None))
+    }
+
+    pub(super) fn run_time_sqrt(self, operation: &'static str) -> Result<Self, SymplexError> {
+        let list = self.list.sqrt().map_err(|p| p.error(operation))?;
+        Ok(Self::build(list, self.ratio.sqrt(), None))
+    }
+
+    /// Has the scale a zero of its own, as °C has?
+    pub(super) fn has_zero(&self) -> bool {
+        self.offset.is_some()
+    }
+
+    /// The degree as a distance.
+    pub(super) fn without_zero(self) -> Self {
+        Self::build(self.list, self.ratio, None)
+    }
+
+    /// The one named unit this is, if it is no product and no power.
+    pub(super) fn single(&self) -> Option<Part> {
+        let mut parts = self.parts();
+        match (parts.next(), parts.next()) {
+            (Some(part), None) if part.halves == 2 => Some(part),
+            _ => None,
+        }
+    }
+
+    /// This unit with the prefix `PREFIXES[index]`; `None` if it is no single
+    /// unit, or has one already.
+    pub(super) fn with_prefix(&self, index: usize) -> Option<Self> {
+        let mut part = self.single().filter(|p| p.prefix == 0)?;
+        part.ten = part.ten.checked_add(PREFIXES.get(index)?.ten)?;
+        part.prefix = u8::try_from(index + 1).ok()?;
+        Some(Self::build(List::one(part), Ratio::of(&part), None))
+    }
+
+    /// The same parts with the same powers, in any order, and the same zero?
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        let (a, b): (Vec<_>, Vec<_>) = (self.parts().collect(), other.parts().collect());
+        let zero = |u: &Self| u.offset.map(|o| (o.num, o.den));
+        a.len() == b.len() && a.iter().all(|p| b.contains(p)) && zero(self) == zero(other)
     }
 }
 
