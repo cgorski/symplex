@@ -24,7 +24,7 @@ use crate::base::errors::SymplexError;
 
 /// The classes of the named kinds, as values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Class {
+pub(super) enum Class {
     Plain,
     Twin,
     Absolute,
@@ -130,7 +130,7 @@ impl Label {
         self.tag().is_some_and(Tag::is::<K>)
     }
 
-    fn is_class(&self, class: Class) -> bool {
+    pub(super) fn is_class(&self, class: Class) -> bool {
         self.tag().is_some_and(|t| t.class == class)
     }
 

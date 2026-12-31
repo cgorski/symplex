@@ -215,13 +215,15 @@ fn section_5_codegen_with_uom() {
     println!("  Stall torque: τ = Kt·V/R = {}", tau_stall);
 
     // Generate code with uom annotations
-    use symplex::matrix::CodegenOptions;
+    use symplex::codegen::{CodegenOptions, UnitAnnotation};
+    use symplex::quantities::kind::Torque;
+    use symplex::quantities::unit::{METER, NEWTON, OHM, VOLT, WEBER};
     let opts = CodegenOptions::default()
-        .with_uom()
-        .param_unit("V", "ElectricPotential")
-        .param_unit("R_m", "ElectricalResistance")
-        .param_unit("Kt", "Torque")
-        .return_unit_type("Torque");
+        .with_units(UnitAnnotation::Uom)
+        .param_unit("V", VOLT)
+        .param_unit("R_m", OHM)
+        .param_unit("Kt", WEBER)
+        .return_unit((NEWTON * METER).named::<Torque>());
 
     let code = tau_stall.to_rust_fn_with_options("stall_torque", &["Kt", "V", "R_m"], &opts);
 

@@ -757,6 +757,7 @@ mod units;
 mod vector;
 
 pub use self::any::{AnyQuantity, AnyUnit};
+pub use self::code::QuantityFn;
 pub use self::columns::{Column, Table};
 pub use self::compiled::{Compiled, compile};
 pub use self::dim::Dim;

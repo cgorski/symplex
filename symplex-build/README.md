@@ -106,9 +106,61 @@ output = "robot_math.rs"
 
 - **Scalar functions**: `pub fn name(p1: f64, …) -> f64` with common subexpression elimination, `mul_add`, and `powi`.
 - **Matrix functions**: `pub fn name(p1: f64, …) -> [f64; rows*cols]` (row-major) with CSE shared across all entries.
+- **Functions of quantities**: `add_quantity_fn(name, &formula, (&m, &a))` writes the units of the arguments and the result, see [Units](#units).
 - **`no_std` math module**: with `.no_std(true)` (or `CodegenOptions::no_std()`), math calls go through a cfg-gated `mod math` emitted once at the top of the file. It covers every function the symplex backend (0.2 and 0.3) can emit — `sin`, `cos`, `tan`, `exp`, `ln`, `abs`, `sqrt`, `cbrt`, `asin`/`acos`/`atan`, `sinh`/`cosh`/`tanh`, `asinh`/`acosh`/`atanh`, `floor`, `ceil`, `signum`, `atan2`, `powf`, `powi`, `min`, `max`, `expm1`, `log1p`, `log2`, `exp2`, `fma`, `sin_cos` — with a `std` variant (inherent `f64`/`f32` methods) and a `libm` variant.
 - **Companion tests**: `.with_tests(true).add_test_point(&[…])` appends a `#[cfg(test)] mod generated_tests` that evaluates every function at each point and asserts finite results.
-- **Options**: `.options(CodegenOptions { … })` for `f32` precision (`.precision_f32()`), `#[inline]` (`.inline(true)`), `use_mul_add`, `checked_domain`, `uom` type annotations, etc.
+- **Options**: `.options(CodegenOptions { … })` for `f32` precision (`.precision_f32()`), `#[inline]` (`.inline(true)`), `use_mul_add`, `checked_domain`, how units are written (`unit_annotation`), etc.
+
+## Units
+
+A formula of quantities (`symplex::quantities`) knows its units, and so does the function made from it. For a chip: `f32`, `no_std`, and the types of the crate [`uom`](https://crates.io/crates/uom), so that a volt that is passed for an ohm does not compile in the firmware.
+
+```rust
+// build.rs
+use symplex::codegen::{CodegenOptions, UnitAnnotation};
+use symplex::prelude::*;
+use symplex::quantities::*;
+use symplex_build::CodeGen;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let ctx = Context::new();
+    quantities!(ctx; u: Voltage, r: Resistance);
+
+    CodeGen::new()
+        .options(CodegenOptions::embedded_f32().with_units(UnitAnnotation::Uom))
+        .add_quantity_fn("heater_power", &Power::of(&u * &u / &r), (&u, &r))
+        .with_tests(true)
+        .add_test_point(&[12.0, 4.7]) // in SI units: 12 V, 4.7 ohm
+        .write_to_out_dir("heater.rs")
+}
+```
+
+The generated function, and its use:
+
+```rust
+#[inline]
+#[must_use]
+pub fn heater_power(
+    u: ::uom::si::f32::ElectricPotential,
+    r: ::uom::si::f32::ElectricalResistance,
+) -> ::uom::si::f32::Power { … }
+
+use uom::si::{electric_potential::millivolt, electrical_resistance::ohm, f32::*, power::watt};
+let p = heater_power(ElectricPotential::new::<millivolt>(3300.0), ElectricalResistance::new::<ohm>(4.7));
+let watts = p.get::<watt>();
+```
+
+```toml
+# Cargo.toml of the firmware
+[features]
+std = []              # on: `f32::sin`, off: `libm`
+
+[dependencies]
+libm = "0.2"
+uom = { version = "0.36", default-features = false, features = ["autoconvert", "f32", "si"] }
+```
+
+`UnitAnnotation::Comments`, the default, writes `u: f32 /* V */` and needs no dependency; `UnitAnnotation::Symplex` writes the types of symplex, for a program that has symplex when it runs. In `f32` a constant that does not fit (`h²/8` = 5.5e-68) is an error of the build; products of the arguments are not checked. A bare expression or a matrix gets units by `CodegenOptions::param_unit("u", VOLT)` and `return_unit(WATT)`.
 
 ## Special functions and the embedded runtime
 

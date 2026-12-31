@@ -90,8 +90,6 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("domains/stats/agreement.rs", 1),
     // `Finite.table: Vec<(value, probability)>` — a value → probability map (`HashMap::from([(k, v)])`).
     ("domains/stats/discrete.rs", 4),
-    // `param_units: Vec<(parameter, unit)>` — key → value.
-    ("output/codegen.rs", 1),
     // `display_sort_key -> (category, …, name bytes, suffix bytes)`: a lexicographic sort key.
     ("output/common.rs", 1),
     // `CseResult`/`CseMultiResult.bindings: Vec<(symbol, definition)>`.

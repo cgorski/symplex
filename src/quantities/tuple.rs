@@ -7,6 +7,7 @@ use super::quantity::Quantity;
 use super::storage::Arithmetic as _;
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
+use crate::output::codegen::UnitLabel;
 
 /// One exact quantity or several: `&m`, or a tuple of one to eight
 /// references, `(&m, &a)`.
@@ -54,6 +55,9 @@ pub trait Quantities: Entries {
 /// adds no method to a tuple.
 pub trait Entries {
     fn push_to<'a>(&'a self, all: &mut Vec<&'a Ex>);
+    /// What each formula of [`push_to`](Self::push_to) is, in its order, for
+    /// generated code.
+    fn push_units(all: &mut Vec<UnitLabel>);
 }
 
 /// One place of a tuple: `&Force`.
@@ -125,9 +129,12 @@ macro_rules! width {
 width!(1, B => B);
 width!(3, B => [f64; 3]);
 
-impl<K> Entries for &Quantity<K> {
+impl<K: QuantityKind> Entries for &Quantity<K> {
     fn push_to<'a>(&'a self, all: &mut Vec<&'a Ex>) {
         all.push(&self.value);
+    }
+    fn push_units(all: &mut Vec<UnitLabel>) {
+        all.push(UnitLabel::of::<K>());
     }
 }
 
@@ -178,6 +185,9 @@ macro_rules! tuples {
             fn push_to<'a>(&'a self, all: &mut Vec<&'a Ex>) {
                 $(self.$i.push_to(all);)+
             }
+            fn push_units(all: &mut Vec<UnitLabel>) {
+                $($E::push_units(all);)+
+            }
         }
         impl<$($E: Entry),+> Quantities for ($($E,)+) {
             type Fast = ($($E::Fast,)+);
@@ -215,6 +225,13 @@ tuples! {
 pub(super) fn formulas<T: Quantities>(of: &T) -> Vec<&Ex> {
     let mut all = Vec::new();
     of.push_to(&mut all);
+    all
+}
+
+/// What the formulas of a tuple are.
+pub(super) fn units<T: Quantities>(_: &T) -> Vec<UnitLabel> {
+    let mut all = Vec::new();
+    T::push_units(&mut all);
     all
 }
 

@@ -45,6 +45,7 @@
 
 use symplex::matrix::{CodegenOptions, MathBackend, Matrix, Precision};
 use symplex::prelude::*;
+use symplex::quantities::{Quantities, QuantityFn};
 use symplex::robotics::DhLink;
 
 use std::fs;
@@ -77,6 +78,9 @@ enum GeneratedFn {
         matrix: Matrix,
         params: Vec<String>,
     },
+    /// A function that knows its units, or why there is none:
+    /// [`CodeGen::generate`] reports it.
+    Quantity(Result<QuantityFn, SymplexError>),
 }
 
 impl CodeGen {
@@ -175,6 +179,53 @@ impl CodeGen {
         self
     }
 
+    /// Add a function of quantities to the output: it knows the units of its
+    /// arguments and of its value.
+    ///
+    /// `results` is one formula or a tuple of up to eight, which gives a
+    /// function that returns a tuple; `args` are the symbols, `&m` or
+    /// `(&m, &a)`.  How the units are written is the option
+    /// [`unit_annotation`](CodegenOptions::unit_annotation): in comments if
+    /// nothing else is said, with the types of the crate `uom` for a chip,
+    /// with those of symplex for a program that has it when it runs.
+    ///
+    /// ```rust
+    /// use symplex::codegen::{CodegenOptions, UnitAnnotation};
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::*;
+    /// use symplex_build::CodeGen;
+    ///
+    /// let ctx = Context::new();
+    /// quantities!(ctx; u: Voltage, r: Resistance);
+    /// let (current, heat) = (Current::of(&u / &r), Power::of(&u * &u / &r));
+    ///
+    /// let code = CodeGen::new()
+    ///     .options(CodegenOptions::embedded_f32().with_units(UnitAnnotation::Uom))
+    ///     .add_quantity_fn("current", &current, (&u, &r))
+    ///     .add_quantity_fn("heater", (&current, &heat), (&u, &r))
+    ///     .generate()?;
+    /// assert!(code.contains(
+    ///     "pub fn current(\n    u: ::uom::si::f32::ElectricPotential,\n    \
+    ///      r: ::uom::si::f32::ElectricalResistance,\n) -> ::uom::si::f32::ElectricCurrent {"
+    /// ));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// A mistake (an argument that is no symbol) is reported by
+    /// [`generate`](Self::generate).  The points of
+    /// [`add_test_point`](Self::add_test_point) are numbers in SI units; the
+    /// generated tests give each its unit.
+    pub fn add_quantity_fn(
+        mut self,
+        name: &str,
+        results: impl Quantities,
+        args: impl Quantities,
+    ) -> Self {
+        self.functions
+            .push(GeneratedFn::Quantity(QuantityFn::new(name, results, args)));
+        self
+    }
+
     /// Enable or disable companion test generation.
     ///
     /// When enabled, a `#[cfg(test)] mod generated_tests { ... }` block is
@@ -251,6 +302,9 @@ impl CodeGen {
                     let param_refs: Vec<&str> = params.iter().map(|s| s.as_str()).collect();
                     matrix.to_rust_fn_with_options(name, &param_refs, &fn_options)?
                 }
+                GeneratedFn::Quantity(f) => {
+                    f.as_ref().map_err(Clone::clone)?.to_rust(&fn_options)?
+                }
             };
 
             // If we already emitted the cfg-gated module at the top, strip it
@@ -283,6 +337,10 @@ impl CodeGen {
                 let (fn_name, param_count) = match gfn {
                     GeneratedFn::Scalar { name, params, .. } => (name.as_str(), params.len()),
                     GeneratedFn::Matrix { name, params, .. } => (name.as_str(), params.len()),
+                    GeneratedFn::Quantity(f) => {
+                        let f = f.as_ref().map_err(Clone::clone)?;
+                        (f.name(), f.arity())
+                    }
                 };
 
                 for (pt_idx, point) in self.test_points.iter().enumerate() {
@@ -320,6 +378,14 @@ impl CodeGen {
                             output.push_str(&format!("        for i in 0..{total} {{\n"));
                             output.push_str("            assert!(result[i].is_finite(), \"entry {} is not finite: {}\", i, result[i]);\n");
                             output.push_str("        }\n");
+                        }
+                        GeneratedFn::Quantity(f) => {
+                            let f = f.as_ref().map_err(Clone::clone)?;
+                            let call = f.rust_call(point, &self.options)?;
+                            output.push_str(&format!("        let result = {call};\n"));
+                            for number in f.rust_numbers("result", &self.options)? {
+                                output.push_str(&format!("        assert!({number}.is_finite(), \"expected finite result, got {{}}\", {number});\n"));
+                            }
                         }
                     }
 
@@ -1148,6 +1214,117 @@ functions = ["fk_matrix"]
         assert!(
             out.status.success(),
             "generated file failed to compile:\n{stderr}\n{code}"
+        );
+    }
+
+    /// Two functions of quantities, one with two results, and a bare one.
+    fn heater(
+        style: symplex::codegen::UnitAnnotation,
+        options: CodegenOptions,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        use symplex::quantities::{Current, Power, Resistance, Voltage};
+        let ctx = Context::new();
+        symplex::quantities!(ctx; u: Voltage, r: Resistance);
+        let (current, heat) = (Current::of(&u / &r), Power::of(&u * &u / &r));
+        CodeGen::new()
+            .options(options.with_units(style))
+            .add_quantity_fn("current", &current, (&u, &r))
+            .add_quantity_fn("heater", (&current, &heat), (&u, &r))
+            .add_scalar_fn("bare", &u.si().sin(), &["u"])
+            .with_tests(true)
+            .add_test_point(&[12.0, 4.7])
+            .generate()
+    }
+
+    /// The file is compiled with its tests, and these run: `rustc --test`
+    /// (skipped where there is no `rustc`).
+    #[test]
+    fn quantity_functions_with_comments_compile_and_pass_their_tests() {
+        let code = heater(
+            symplex::codegen::UnitAnnotation::Comments,
+            CodegenOptions::default(),
+        )
+        .unwrap();
+        assert!(
+            code.contains("pub fn current(u: f64 /* V */, r: f64 /* ohm */) -> f64 /* A */ {"),
+            "{code}"
+        );
+        assert!(code.contains("-> (f64 /* A */, f64 /* W */) {"), "{code}");
+        assert!(
+            code.contains("let result = heater(12.0_f64, 4.7_f64);"),
+            "{code}"
+        );
+        let Ok(version) = std::process::Command::new("rustc")
+            .arg("--version")
+            .output()
+        else {
+            eprintln!("rustc not available; skipping compile check");
+            return;
+        };
+        if !version.status.success() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("symplex_build_q_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (src, bin) = (dir.join("gen.rs"), dir.join("gen_tests"));
+        fs::write(&src, &code).unwrap();
+        let out = std::process::Command::new("rustc")
+            .args(["--test", "--edition", "2024", "-o"])
+            .arg(&bin)
+            .arg(&src)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}\n{code}");
+        let run = std::process::Command::new(&bin).output().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+        assert!(stdout.contains("2 passed; 0 failed"), "{stdout}\n{code}");
+    }
+
+    /// The tests in the file give each number its unit, and take it out of
+    /// the result.
+    #[test]
+    fn generated_tests_carry_the_units() {
+        use symplex::codegen::UnitAnnotation;
+        let code = heater(UnitAnnotation::Uom, CodegenOptions::embedded_f32()).unwrap();
+        let volt = "::uom::si::Quantity { dimension: ::core::marker::PhantomData, \
+                    units: ::core::marker::PhantomData, value: 12.0_f32 }";
+        assert!(
+            code.contains(&format!("let result = current({volt}, ")),
+            "{code}"
+        );
+        assert!(
+            code.contains("assert!(result.1.value.is_finite()"),
+            "{code}"
+        );
+        assert_eq!(code.matches("mod math {").count(), 2, "{code}"); // std and no_std
+        let code = heater(UnitAnnotation::Symplex, CodegenOptions::default()).unwrap();
+        assert!(
+            code.contains("current(::symplex::quantities::Quantity::from_si(12.0_f64), "),
+            "{code}"
+        );
+        assert!(
+            code.contains("assert!((*result.si()).is_finite()"),
+            "{code}"
+        );
+    }
+
+    /// The builder takes no `Result`: what is wrong with a function is said
+    /// by `generate`.
+    #[test]
+    fn a_wrong_quantity_function_is_reported_by_generate() {
+        use symplex::quantities::Length;
+        let ctx = Context::new();
+        let a = Length::symbol(&ctx, "a").unwrap();
+        let b = Length::symbol(&ctx, "b").unwrap();
+        let error = CodeGen::new()
+            .add_quantity_fn("sum", &(&a + &b), &(&a + &b))
+            .generate()
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("`a + b` is not a symbol"),
+            "{error}"
         );
     }
 

@@ -55,6 +55,7 @@ use crate::base::func::{Backend, Func};
 use crate::base::node::{ExprId, ExprNode};
 use crate::base::numeric::Q;
 use crate::base::walk;
+use crate::output::codegen::{Precision, temporaries};
 use crate::output::common::display_sort_key;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -811,7 +812,8 @@ impl Emitter<'_> {
                 ExprNode::Num(nid) => self.number(arena.num(*nid)),
                 ExprNode::Symbol(sid) => {
                     if let Some(&slot) = self.cse_slots.get(&id) {
-                        Rendered::atom(format!("t{slot}"))
+                        let temp = temporaries(self.params.unwrap_or_default());
+                        Rendered::atom(format!("{temp}{slot}"))
                     } else if let Some(&value) = self.folds.get(&id) {
                         let text = float_literal(value);
                         if value < 0.0 {
@@ -1164,7 +1166,7 @@ pub(crate) fn to_expr_code(
     expr: ExprId,
     target: Target,
 ) -> Result<String, SymplexError> {
-    let folds = super::fold_constants_for_emission(arena, expr, target.name())?;
+    let folds = super::fold_constants_for_emission(arena, expr, target.name(), Precision::F64)?;
     super::check_body(arena, &[], &[folds.expr], target.name())?;
     let slots = FxHashMap::default();
     let em = Emitter {
@@ -1190,7 +1192,7 @@ pub(crate) fn to_fn_code(
         Target::NumPy => "to_numpy_fn",
         Target::Julia => "to_julia_fn",
     };
-    let folds = super::fold_constants_for_emission(arena, expr, fn_name)?;
+    let folds = super::fold_constants_for_emission(arena, expr, fn_name, Precision::F64)?;
     // Python and Julia raise on a domain error (`math.sqrt(-1)`): a
     // temporary is only hoisted out of a subexpression evaluated on every
     // path, not out of a piecewise branch (`t0 = math.sqrt(x)` before
@@ -1213,8 +1215,9 @@ pub(crate) fn to_fn_code(
         folds: &folds.values,
     };
     let mut lines: Vec<String> = Vec::new();
+    let temp = temporaries(args);
     for (i, (_, value)) in cse.bindings.iter().enumerate() {
-        lines.push(format!("    t{i} = {}", em.render(*value)?.text));
+        lines.push(format!("    {temp}{i} = {}", em.render(*value)?.text));
     }
     let result = em.render(cse.expr)?.text;
     let params = args.join(", ");

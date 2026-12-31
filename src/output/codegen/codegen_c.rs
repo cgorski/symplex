@@ -26,7 +26,8 @@
 //!
 //! The emitter walks the expression with an explicit stack (no recursion).
 
-use super::{CodegenOptions, Precision, lambert_rt_helper, rt_kernel};
+use super::units::{Borders, Sides};
+use super::{CodegenOptions, Precision, lambert_rt_helper, rt_kernel, temporaries};
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 use crate::base::func::{Backend, Func, Kernel};
@@ -59,8 +60,25 @@ pub(crate) fn to_c_fn_with_options(
     args: &[&str],
     options: &CodegenOptions,
 ) -> Result<String, SymplexError> {
+    let borders = Borders::of_options(args, 1, options);
+    scalar_to_c_fn(arena, expr, name, args, options, &borders)
+}
+
+/// [`to_c_fn_with_options`] with the units of the arguments and the value.
+pub(crate) fn scalar_to_c_fn(
+    arena: &mut Arena,
+    expr: ExprId,
+    name: &str,
+    args: &[&str],
+    options: &CodegenOptions,
+    borders: &Borders,
+) -> Result<String, SymplexError> {
     let ty = c_type(options.precision);
-    let folds = super::fold_constants_for_emission(arena, expr, "to_c_fn")?;
+    let Sides {
+        params,
+        results: values,
+    } = borders.in_c(options)?;
+    let folds = super::fold_constants_for_emission(arena, expr, "to_c_fn", options.precision)?;
     let expr = folds.expr;
 
     let (bindings, final_expr) = if options.cse {
@@ -70,30 +88,107 @@ pub(crate) fn to_c_fn_with_options(
         (Vec::new(), expr)
     };
     super::check_body(arena, &bindings, &[final_expr], "to_c_fn")?;
+    let (mut body, cse_slots) = c_bindings(arena, &bindings, args, &folds.values, options)?;
+    let result = emit_expr(arena, final_expr, args, &cse_slots, &folds.values, options)?;
+    body.push(format!("    return {};", strip_outer_parens(&result)));
+    let unit = values.first().map_or("", String::as_str);
+    let head = format!("{ty} {name}({}){unit}", c_params(ty, args, &params));
+    Ok(c_unit(&head, &body, options))
+}
+
+/// Several formulas in one C function that stores them in its last argument,
+/// `double out[n]`, with the units of the arguments and of each value.
+pub(crate) fn several_to_c_fn(
+    arena: &mut Arena,
+    entries: &[ExprId],
+    name: &str,
+    args: &[&str],
+    options: &CodegenOptions,
+    borders: &Borders,
+) -> Result<String, SymplexError> {
+    let ty = c_type(options.precision);
+    let Sides {
+        params,
+        results: values,
+    } = borders.in_c(options)?;
+    let (entries, constants) = super::fold_each(arena, entries, "to_c_fn", options.precision)?;
+    let folds: FxHashMap<ExprId, f64> = constants
+        .into_iter()
+        .map(|(k, value)| (arena.symbol(&format!("__cse_{k}")), value))
+        .collect();
+    let (bindings, entries) = if options.cse {
+        let r = crate::output::cse::cse_multi(arena, &entries);
+        (r.bindings, r.exprs)
+    } else {
+        (Vec::new(), entries)
+    };
+    super::check_body(arena, &bindings, &entries, "to_c_fn")?;
+    let (mut body, cse_slots) = c_bindings(arena, &bindings, args, &folds, options)?;
+    let mut out = String::from("out");
+    while args.contains(&out.as_str()) {
+        out.push('_');
+    }
+    for (i, &entry) in entries.iter().enumerate() {
+        let code = emit_expr(arena, entry, args, &cse_slots, &folds, options)?;
+        body.push(format!("    {out}[{i}] = {};", strip_outer_parens(&code)));
+    }
+    let mut given = c_params(ty, args, &params);
+    if args.is_empty() {
+        given.clear();
+    } else {
+        given.push_str(", ");
+    }
+    let units: Vec<&str> = values
+        .iter()
+        .map(|unit| unit.trim_start_matches(" /* ").trim_end_matches(" */"))
+        .collect();
+    let units = if units.iter().all(|unit| unit.is_empty()) {
+        String::new()
+    } else {
+        format!(" /* {} */", units.join(", "))
+    };
+    let head = format!("void {name}({given}{ty} {out}[{}]{units})", entries.len());
+    Ok(c_unit(&head, &body, options))
+}
+
+/// The lines `const double t0 = …;`, and the place of each temporary.
+fn c_bindings(
+    arena: &Arena,
+    bindings: &[(ExprId, ExprId)],
+    args: &[&str],
+    folds: &FxHashMap<ExprId, f64>,
+    options: &CodegenOptions,
+) -> Result<(Vec<String>, FxHashMap<ExprId, usize>), SymplexError> {
+    let ty = c_type(options.precision);
     let mut cse_slots: FxHashMap<ExprId, usize> = FxHashMap::default();
     for (i, (name_id, _)) in bindings.iter().enumerate() {
         cse_slots.insert(*name_id, i);
     }
-
+    let temp = temporaries(args);
     let mut body: Vec<String> = Vec::new();
     for (i, (_, value)) in bindings.iter().enumerate() {
-        let code = emit_expr(arena, *value, args, &cse_slots, &folds.values, options)?;
+        let code = emit_expr(arena, *value, args, &cse_slots, folds, options)?;
         body.push(format!(
-            "    const {ty} t{i} = {};",
+            "    const {ty} {temp}{i} = {};",
             strip_outer_parens(&code)
         ));
     }
-    let result = emit_expr(arena, final_expr, args, &cse_slots, &folds.values, options)?;
-    body.push(format!("    return {};", strip_outer_parens(&result)));
+    Ok((body, cse_slots))
+}
 
-    let params = if args.is_empty() {
-        "void".to_string()
-    } else {
-        args.iter()
-            .map(|a| format!("{ty} {a}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+/// `double m /* kg */, double a /* m/s^2 */`
+fn c_params(ty: &str, args: &[&str], units: &[String]) -> String {
+    if args.is_empty() {
+        return "void".to_string();
+    }
+    let all = args.iter().zip(units);
+    all.map(|(arg, unit)| format!("{ty} {arg}{unit}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The function with its includes and the helpers that it uses.
+fn c_unit(head: &str, body: &[String], options: &CodegenOptions) -> String {
     let storage = if options.inline { "static inline " } else { "" };
     let mut out = String::new();
     out.push_str("/* Generated by symplex. */\n#include <math.h>\n");
@@ -109,10 +204,10 @@ pub(crate) fn to_c_fn_with_options(
         }
     }
     out.push('\n');
-    out.push_str(&format!("{storage}{ty} {name}({params}) {{\n"));
+    out.push_str(&format!("{storage}{head} {{\n"));
     out.push_str(&body_text);
     out.push_str("\n}\n");
-    Ok(out)
+    out
 }
 
 /// The complete helper library (every `static inline` helper), for files
@@ -319,7 +414,8 @@ impl<'a> CEmitter<'a> {
             }
             ExprNode::Symbol(sid) => {
                 if let Some(&slot) = self.cse_slots.get(&id) {
-                    self.values.push(format!("t{slot}"));
+                    self.values
+                        .push(format!("{}{slot}", temporaries(self.args)));
                 } else if let Some(&value) = self.folds.get(&id) {
                     let s = self.lit(value);
                     self.values.push(s);

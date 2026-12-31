@@ -1,0 +1,113 @@
+module	type	dim	kind	coherent
+absement	Absement	P1 Z0 P1 Z0 Z0 Z0 Z0		meter_second
+acceleration	Acceleration	P1 Z0 N2 Z0 Z0 Z0 Z0		meter_per_second_squared
+action	Action	P2 P1 N1 Z0 Z0 Z0 Z0		joule_second
+amount_of_substance	AmountOfSubstance	Z0 Z0 Z0 Z0 Z0 P1 Z0		mole
+angle	Angle	Z0 Z0 Z0 Z0 Z0 Z0 Z0	AngleKind	radian
+angular_absement	AngularAbsement	Z0 Z0 P1 Z0 Z0 Z0 Z0	AngleKind	radian_second
+angular_acceleration	AngularAcceleration	Z0 Z0 N2 Z0 Z0 Z0 Z0	AngleKind	radian_per_second_squared
+angular_jerk	AngularJerk	Z0 Z0 N3 Z0 Z0 Z0 Z0	AngleKind	radian_per_second_cubed
+angular_velocity	AngularVelocity	Z0 Z0 N1 Z0 Z0 Z0 Z0	AngleKind	radian_per_second
+area	Area	P2 Z0 Z0 Z0 Z0 Z0 Z0		square_meter
+areal_density_of_states	ArealDensityOfStates	N4 N1 P2 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	state_per_square_meter_joule
+areal_heat_capacity	ArealHeatCapacity	Z0 P1 N2 Z0 N1 Z0 Z0		joule_per_square_meter_kelvin
+areal_mass_density	ArealMassDensity	N2 P1 Z0 Z0 Z0 Z0 Z0		kilogram_per_square_meter
+areal_number_density	ArealNumberDensity	N2 Z0 Z0 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	per_square_meter
+areal_number_rate	ArealNumberRate	N2 Z0 N1 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	per_square_meter_second
+available_energy	AvailableEnergy	P2 Z0 N2 Z0 Z0 Z0 Z0		joule_per_kilogram
+capacitance	Capacitance	N2 N1 P4 P2 Z0 Z0 Z0		farad
+catalytic_activity	CatalyticActivity	Z0 Z0 N1 Z0 Z0 P1 Z0		katal mole_per_second
+catalytic_activity_concentration	CatalyticActivityConcentration	N3 Z0 N1 Z0 Z0 P1 Z0	ConstituentConcentrationKind	katal_per_cubic_meter
+curvature	Curvature	N1 Z0 Z0 Z0 Z0 Z0 Z0	AngleKind	radian_per_meter
+diffusion_coefficient	DiffusionCoefficient	P2 Z0 N1 Z0 Z0 Z0 Z0		square_meter_per_second
+dynamic_viscosity	DynamicViscosity	N1 P1 N1 Z0 Z0 Z0 Z0		pascal_second
+electric_charge	ElectricCharge	Z0 Z0 P1 P1 Z0 Z0 Z0		coulomb
+electric_charge_areal_density	ElectricChargeArealDensity	N2 Z0 P1 P1 Z0 Z0 Z0	ConstituentConcentrationKind	coulomb_per_square_meter
+electric_charge_linear_density	ElectricChargeLinearDensity	N1 Z0 P1 P1 Z0 Z0 Z0	ConstituentConcentrationKind	coulomb_per_meter
+electric_charge_volumetric_density	ElectricChargeVolumetricDensity	N3 Z0 P1 P1 Z0 Z0 Z0	ConstituentConcentrationKind	coulomb_per_cubic_meter
+electric_current	ElectricCurrent	Z0 Z0 Z0 P1 Z0 Z0 Z0		ampere
+electric_current_density	ElectricCurrentDensity	N2 Z0 Z0 P1 Z0 Z0 Z0	ConstituentConcentrationKind	ampere_per_square_meter
+electric_dipole_moment	ElectricDipoleMoment	P1 Z0 P1 P1 Z0 Z0 Z0		coulomb_meter
+electric_displacement_field	ElectricDisplacementField	N2 Z0 P1 P1 Z0 Z0 Z0		coulomb_per_square_meter
+electric_field	ElectricField	P1 P1 N3 N1 Z0 Z0 Z0		volt_per_meter
+electric_flux	ElectricFlux	P3 P1 N3 N1 Z0 Z0 Z0		volt_meter
+electric_permittivity	ElectricPermittivity	N3 N1 P4 P2 Z0 Z0 Z0		farad_per_meter
+electric_potential	ElectricPotential	P2 P1 N3 N1 Z0 Z0 Z0		volt
+electric_quadrupole_moment	ElectricQuadrupoleMoment	P2 Z0 P1 P1 Z0 Z0 Z0		coulomb_square_meter
+electrical_conductance	ElectricalConductance	N2 N1 P3 P2 Z0 Z0 Z0		siemens mho
+electrical_conductivity	ElectricalConductivity	N3 N1 P3 P2 Z0 Z0 Z0		siemens_per_meter
+electrical_mobility	ElectricalMobility	Z0 N1 P2 P1 Z0 Z0 Z0		square_meter_per_volt_second
+electrical_resistance	ElectricalResistance	P2 P1 N3 N2 Z0 Z0 Z0		ohm
+electrical_resistivity	ElectricalResistivity	P3 P1 N3 N2 Z0 Z0 Z0		ohm_meter
+energy	Energy	P2 P1 N2 Z0 Z0 Z0 Z0		joule watt_second
+force	Force	P1 P1 N2 Z0 Z0 Z0 Z0		newton
+frequency	Frequency	Z0 Z0 N1 Z0 Z0 Z0 Z0		hertz
+frequency_drift	FrequencyDrift	Z0 Z0 N2 Z0 Z0 Z0 Z0		
+heat_capacity	HeatCapacity	P2 P1 N2 Z0 N1 Z0 Z0		joule_per_kelvin joule_per_degree_celsius
+heat_flux_density	HeatFluxDensity	Z0 P1 N3 Z0 Z0 Z0 Z0		watt_per_square_meter
+heat_transfer	HeatTransfer	Z0 P1 N3 Z0 N1 Z0 Z0		watt_per_square_meter_kelvin watt_per_square_meter_degree_celsius joule_per_second_square_meter_kelvin joule_per_second_square_meter_degree_celsius
+inductance	Inductance	P2 P1 N2 N2 Z0 Z0 Z0		henry
+information	Information	Z0 Z0 Z0 Z0 Z0 Z0 Z0	InformationKind	byte octet
+information_rate	InformationRate	Z0 Z0 N1 Z0 Z0 Z0 Z0	InformationKind	byte_per_second octet_per_second
+inverse_velocity	InverseVelocity	N1 Z0 P1 Z0 Z0 Z0 Z0		second_per_meter
+jerk	Jerk	P1 Z0 N3 Z0 Z0 Z0 Z0		meter_per_second_cubed
+length	Length	P1 Z0 Z0 Z0 Z0 Z0 Z0		meter
+linear_density_of_states	LinearDensityOfStates	N3 N1 P2 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	state_per_meter_joule
+linear_mass_density	LinearMassDensity	N1 P1 Z0 Z0 Z0 Z0 Z0		kilogram_per_meter
+linear_number_density	LinearNumberDensity	N1 Z0 Z0 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	per_meter
+linear_number_rate	LinearNumberRate	N1 Z0 N1 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	per_meter_second
+linear_power_density	LinearPowerDensity	P1 P1 N3 Z0 Z0 Z0 Z0		watt_per_meter
+luminance	Luminance	N2 Z0 Z0 Z0 Z0 Z0 P1		candela_per_square_meter
+luminous_intensity	LuminousIntensity	Z0 Z0 Z0 Z0 Z0 Z0 P1		candela
+magnetic_field_strength	MagneticFieldStrength	N1 Z0 Z0 P1 Z0 Z0 Z0		ampere_per_meter
+magnetic_flux	MagneticFlux	P2 P1 N2 N1 Z0 Z0 Z0		weber
+magnetic_flux_density	MagneticFluxDensity	Z0 P1 N2 N1 Z0 Z0 Z0		tesla
+magnetic_moment	MagneticMoment	P2 Z0 Z0 P1 Z0 Z0 Z0		ampere_square_meter joule_per_tesla newton_meter_per_tesla
+magnetic_permeability	MagneticPermeability	P1 P1 N2 N2 Z0 Z0 Z0		henry_per_meter
+mass	Mass	Z0 P1 Z0 Z0 Z0 Z0 Z0		
+mass_concentration	MassConcentration	N3 P1 Z0 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	
+mass_density	MassDensity	N3 P1 Z0 Z0 Z0 Z0 Z0		
+mass_flux	MassFlux	N2 P1 N1 Z0 Z0 Z0 Z0		kilogram_per_square_meter_second
+mass_per_energy	MassPerEnergy	N2 Z0 P2 Z0 Z0 Z0 Z0		
+mass_rate	MassRate	Z0 P1 N1 Z0 Z0 Z0 Z0		
+molality	Molality	Z0 N1 Z0 Z0 Z0 P1 Z0	ConstituentConcentrationKind	mole_per_kilogram
+molar_concentration	MolarConcentration	N3 Z0 Z0 Z0 Z0 P1 Z0	ConstituentConcentrationKind	mole_per_cubic_meter
+molar_energy	MolarEnergy	P2 P1 N2 Z0 Z0 N1 Z0		joule_per_mole watt_second_per_mole
+molar_flux	MolarFlux	N2 Z0 N1 Z0 Z0 P1 Z0		mole_per_square_meter_second
+molar_heat_capacity	MolarHeatCapacity	P2 P1 N2 Z0 N1 N1 Z0		joule_per_kelvin_mole
+molar_mass	MolarMass	Z0 P1 Z0 Z0 Z0 N1 Z0		
+molar_radioactivity	MolarRadioactivity	Z0 Z0 N1 Z0 Z0 N1 Z0	ConstituentConcentrationKind	becquerel_per_mole
+molar_volume	MolarVolume	P3 Z0 Z0 Z0 Z0 N1 Z0		cubic_meter_per_mole
+moment_of_inertia	MomentOfInertia	P2 P1 Z0 Z0 Z0 Z0 Z0		kilogram_square_meter
+momentum	Momentum	P1 P1 N1 Z0 Z0 Z0 Z0		
+power	Power	P2 P1 N3 Z0 Z0 Z0 Z0		watt
+power_rate	PowerRate	P2 P1 N4 Z0 Z0 Z0 Z0		watt_per_second
+pressure	Pressure	N1 P1 N2 Z0 Z0 Z0 Z0		pascal
+radiant_exposure	RadiantExposure	Z0 P1 N2 Z0 Z0 Z0 Z0		joule_per_square_meter
+radioactivity	Radioactivity	Z0 Z0 N1 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	becquerel
+ratio	Ratio	Z0 Z0 Z0 Z0 Z0 Z0 Z0		ratio
+reciprocal_length	ReciprocalLength	N1 Z0 Z0 Z0 Z0 Z0 Z0		reciprocal_meter diopter
+solid_angle	SolidAngle	Z0 Z0 Z0 Z0 Z0 Z0 Z0	SolidAngleKind	steradian
+specific_area	SpecificArea	P2 N1 Z0 Z0 Z0 Z0 Z0		square_meter_per_kilogram
+specific_heat_capacity	SpecificHeatCapacity	P2 Z0 N2 Z0 N1 Z0 Z0		square_meter_per_second_squared_kelvin joule_per_kilogram_kelvin joule_per_kilogram_degree_celsius millijoule_per_gram_degree_celsius
+specific_power	SpecificPower	P2 Z0 N3 Z0 Z0 Z0 Z0		watt_per_kilogram square_meter_per_cubic_second
+specific_radioactivity	SpecificRadioactivity	Z0 N1 N1 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	becquerel_per_kilogram
+specific_volume	SpecificVolume	P3 N1 Z0 Z0 Z0 Z0 Z0		cubic_meter_per_kilogram
+surface_electric_current_density	SurfaceElectricCurrentDensity	N1 Z0 Z0 P1 Z0 Z0 Z0	ConstituentConcentrationKind	ampere_per_meter
+temperature_coefficient	TemperatureCoefficient	Z0 Z0 Z0 Z0 N1 Z0 Z0		per_kelvin
+temperature_gradient	TemperatureGradient	N1 Z0 Z0 Z0 P1 Z0 Z0		kelvin_per_meter
+temperature_interval	TemperatureInterval	Z0 Z0 Z0 Z0 P1 Z0 Z0		kelvin degree_celsius
+thermal_conductance	ThermalConductance	P2 P1 N3 Z0 N1 Z0 Z0		watt_per_kelvin watt_per_meter_degree_celsius
+thermal_conductivity	ThermalConductivity	P1 P1 N3 Z0 N1 Z0 Z0		watt_per_meter_kelvin watt_per_meter_degree_celsius
+thermal_resistance	ThermalResistance	N2 N1 P3 Z0 P1 Z0 Z0		
+thermodynamic_temperature	ThermodynamicTemperature	Z0 Z0 Z0 Z0 P1 Z0 Z0	TemperatureKind	kelvin degree_celsius
+time	Time	Z0 Z0 P1 Z0 Z0 Z0 Z0		second
+torque	Torque	P2 P1 N2 Z0 Z0 Z0 Z0	AngleKind	newton_meter
+velocity	Velocity	P1 Z0 N1 Z0 Z0 Z0 Z0		meter_per_second
+volume	Volume	P3 Z0 Z0 Z0 Z0 Z0 Z0		cubic_meter stere
+volume_rate	VolumeRate	P3 Z0 N1 Z0 Z0 Z0 Z0		cubic_meter_per_second stere_per_second
+volumetric_density_of_states	VolumetricDensityOfStates	N5 N1 P2 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	state_per_cubic_meter_joule
+volumetric_heat_capacity	VolumetricHeatCapacity	N1 P1 N2 Z0 N1 Z0 Z0		joule_per_cubic_meter_kelvin
+volumetric_number_density	VolumetricNumberDensity	N3 Z0 Z0 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	per_cubic_meter
+volumetric_number_rate	VolumetricNumberRate	N3 Z0 N1 Z0 Z0 Z0 Z0	ConstituentConcentrationKind	per_cubic_meter_second becquerel_per_cubic_meter
+volumetric_power_density	VolumetricPowerDensity	N1 P1 N3 Z0 Z0 Z0 Z0		watt_per_cubic_meter

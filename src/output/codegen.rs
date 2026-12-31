@@ -18,6 +18,13 @@ pub(crate) mod codegen_py;
 pub(crate) mod numeric_rt;
 /// Extraction of runtime sections for embedding into generated Rust code.
 pub(crate) mod rt_embed;
+/// The constants of a formula in single precision.
+mod single;
+/// Units at the border of a generated function.
+pub(crate) mod units;
+
+pub use self::units::UnitLabel;
+use self::units::{Borders, Crossing, Sides};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Constants the emitted formula cannot compute
@@ -56,6 +63,9 @@ pub(crate) struct EmissionFolds {
 /// `(−8)^(1/3)`) is an error, anything else keeps its formula and its parts
 /// are examined.  Iterative (explicit stack).
 ///
+/// For [`Precision::F32`] the constants must survive in `f32` as well, or be
+/// written as one number; one that no `f32` holds is an error (`single.rs`).
+///
 /// The back ends follow one rule: the emitted code computes the value
 /// `evalf` gives, or NaN where that value is not real — `x^(p/q)` of a
 /// negative `x` is NaN for every non-integer exponent (before 0.30 an odd
@@ -67,20 +77,31 @@ pub(crate) struct EmissionFolds {
 pub(crate) fn fold_constants_for_emission(
     arena: &mut Arena,
     root: ExprId,
-    operation: &str,
+    operation: &'static str,
+    precision: Precision,
 ) -> Result<EmissionFolds, SymplexError> {
     refuse_bound_variable_nodes(arena, root, operation)?;
     refuse_valueless_deltas(arena, root, operation)?;
+    let single = precision == Precision::F32;
+    let root = if single {
+        single::constants_out_of_powers(arena, root)
+    } else {
+        root
+    };
+    // What each number stands for, to name it in an error.
+    let mut folded: FxHashMap<ExprId, (ExprId, f64)> = FxHashMap::default();
     let mut values: FxHashMap<ExprId, f64> = FxHashMap::default();
     let mut by_index: FxHashMap<usize, f64> = FxHashMap::default();
     let mut next_k = FOLD_INDEX_BASE;
-    let root = group_constant_parts(arena, root, &mut |arena: &mut Arena, v: f64| {
+    let mut fresh = |arena: &mut Arena, group: ExprId, v: f64| {
         let sym = arena.symbol(&format!("__cse_{next_k}"));
         values.insert(sym, v);
         by_index.insert(next_k, v);
+        folded.insert(sym, (group, v));
         next_k += 1;
         sym
-    });
+    };
+    let root = group_constant_parts(arena, root, precision, &mut fresh);
     // Symbol-freeness of every node, bottom-up (a `RootOf` of a numeric
     // polynomial is a constant: its own variable is not free).
     let has_symbol = symbol_dependence(arena, root);
@@ -128,7 +149,8 @@ pub(crate) fn fold_constants_for_emission(
             .map(|f| f.call(&[]))
             .filter(|v| v.is_finite());
         let certified = crate::transforms::evalf::evalf_f64(arena, id);
-        if let Some(n) = naive {
+        let survives = !single || single::survives(arena, id);
+        if let Some(n) = naive.filter(|_| survives) {
             // The formula is kept when it evaluates to the value; one that
             // loses it to cancellation or underflow is folded below.
             match certified {
@@ -144,7 +166,9 @@ pub(crate) fn fold_constants_for_emission(
                 replacements.push((id, sym));
                 values.insert(sym, v);
                 by_index.insert(k, v);
+                folded.insert(sym, (id, v));
             }
+            Ok(v) if !survives => return Err(single::does_not_fit(arena, id, v, operation)),
             Ok(_) => {}
             // Float evidence: a certified nonzero imaginary part only refuses.
             Err(_) => match crate::transforms::evalf::evalf_complex64(arena, id) {
@@ -163,6 +187,9 @@ pub(crate) fn fold_constants_for_emission(
         }
     }
     let expr = crate::transforms::subs::subs_map(arena, root, &replacements);
+    if single {
+        single::refuse_what_does_not_fit(arena, expr, &folded, operation)?;
+    }
     Ok(EmissionFolds {
         expr,
         values,
@@ -235,13 +262,15 @@ pub(crate) fn symbol_dependence(arena: &Arena, root: ExprId) -> FxHashMap<ExprId
 /// underflows or cancels (0·∞ = NaN, `x + 0`).  When the `f64`
 /// combination of the parts is not within a few ulps of the certified
 /// value of their sum or product, the node is rebuilt with that value as
-/// one constant, a symbol made by `fresh` (which records it).  A node whose
-/// constant part is right is left alone, so is everything else.
-/// Iterative (post-order).
+/// one constant, a symbol made by `fresh` from the parts and their value
+/// (which records it).  A node whose constant part is right is left alone, so
+/// is everything else.  For [`Precision::F32`] the parts must give it in `f32`
+/// too.  Iterative (post-order).
 pub(crate) fn group_constant_parts(
     arena: &mut Arena,
     root: ExprId,
-    fresh: &mut dyn FnMut(&mut Arena, f64) -> ExprId,
+    precision: Precision,
+    fresh: &mut dyn FnMut(&mut Arena, ExprId, f64) -> ExprId,
 ) -> ExprId {
     let has_symbol = symbol_dependence(arena, root);
     let dep = |c: &ExprId| has_symbol.get(c).copied().unwrap_or(true);
@@ -264,12 +293,16 @@ pub(crate) fn group_constant_parts(
         let consts: Vec<ExprId> = children.iter().copied().filter(|c| !dep(c)).collect();
         if dep(&id) && consts.len() >= 2 {
             let mut naive = if is_mul { 1.0 } else { 0.0 };
+            let mut parts = Vec::with_capacity(consts.len());
             for &c in &consts {
                 let v = crate::output::lambdify::compile_raw(arena, c, &[])
                     .map(|f| f.call(&[]))
                     .unwrap_or(f64::NAN);
                 naive = if is_mul { naive * v } else { naive + v };
+                parts.push(v);
             }
+            let is_one = precision == Precision::F32
+                && single::is_one_number(arena, &consts, &parts, is_mul);
             let group = if is_mul {
                 arena.make(ExprNode::Mul(consts.iter().copied().collect()))
             } else {
@@ -277,9 +310,9 @@ pub(crate) fn group_constant_parts(
             };
             if let Ok(v) = crate::transforms::evalf::evalf_f64(arena, group)
                 && v.is_finite()
-                && !(naive.is_finite() && f64_close(naive, v))
+                && (is_one || !(naive.is_finite() && f64_close(naive, v)))
             {
-                let sym = fresh(arena, v);
+                let sym = fresh(arena, group, v);
                 let mut parts = vec![sym];
                 parts.extend(
                     children
@@ -402,17 +435,39 @@ pub enum Precision {
     /// 64-bit floating point.
     F64,
     /// 32-bit floating point.
+    ///
+    /// The numbers of an `f32` end at 1.2e-38 and 3.4e38, and products of
+    /// constants of nature soon leave them.  The constants of a product are
+    /// therefore multiplied when the code is written, in `f64`, and a constant
+    /// that does not fit is an error that names it.  An intermediate result
+    /// that depends on an argument is not checked: `x^8` is ∞ from `x` = 65536
+    /// on.
     F32,
 }
 
-/// Unit annotation style for generated code.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// How generated code says the units of its arguments and of its results.
+///
+/// The units come from the types of the quantities (`Quantity::to_rust_fn`,
+/// `QuantityFn` in `symplex::quantities`), or for a bare expression from [`CodegenOptions::param_unit`] and [`CodegenOptions::return_unit`];
+/// where neither names one, the number stays a plain float.  The numbers
+/// inside of a function are plain floats in every style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum UnitAnnotation {
-    /// No unit annotations — all parameters and return values are raw f64/f32.
-    #[default]
+    /// Not at all.
     None,
-    /// Annotate with `uom` crate types at function boundaries.
-    /// The function body uses raw f64/f32 internally.
+    /// In comments, `m: f64 /* kg */` and `double m /* kg */`: for C, and for
+    /// Rust without a dependency.
+    #[default]
+    Comments,
+    /// With the types of this crate, `m: ::symplex::quantities::Mass<f64>`:
+    /// for programs that have symplex when they run.  Rust and `f64` only.
+    Symplex,
+    /// With the types of the crate `uom` (0.36), `m: ::uom::si::f32::Mass`:
+    /// for firmware, `f32` and `f64`, `no_std`.  Rust only.  The features
+    /// `si` and `f32` or `f64` of `uom` are needed; with
+    /// [`CodegenOptions::embedded_f32`] or [`CodegenOptions::no_std`] the crate
+    /// `libm` as well, and a feature `std` of your own crate.
     Uom,
 }
 
@@ -429,14 +484,15 @@ pub struct CodegenOptions {
     pub must_use: bool,
     /// Run CSE before code generation.
     pub cse: bool,
-    /// Unit annotations for generated function signatures.
+    /// How the units of arguments and results are written (default: in
+    /// comments, where they are known).
     pub unit_annotation: UnitAnnotation,
-    /// Map from parameter names to uom type names (e.g., "theta1" → "Angle").
-    /// Only used when `unit_annotation` is `UnitAnnotation::Uom`.
-    pub param_units: Vec<(String, String)>,
-    /// The uom type name for the return value (e.g., "Length").
-    /// Only used when `unit_annotation` is `UnitAnnotation::Uom`.
-    pub return_unit: Option<String>,
+    /// The units of the parameters of a bare expression or a matrix, by name;
+    /// see [`param_unit`](Self::param_unit).
+    pub param_units: Vec<(String, UnitLabel)>,
+    /// The unit of the value of a bare expression, or of every entry of a
+    /// matrix; see [`return_unit`](Self::return_unit).
+    pub return_unit: Option<UnitLabel>,
     /// Fuse `a*b + c` patterns into `mul_add` / `fma` calls (default `true`).
     ///
     /// Fused multiply-add rounds once instead of twice, so results can differ
@@ -463,7 +519,7 @@ impl Default for CodegenOptions {
             inline: false,
             must_use: true,
             cse: true,
-            unit_annotation: UnitAnnotation::None,
+            unit_annotation: UnitAnnotation::default(),
             param_units: Vec::new(),
             return_unit: None,
             use_mul_add: true,
@@ -595,29 +651,62 @@ impl CodegenOptions {
         }
     }
 
-    /// Enable uom type annotations on the generated function.
-    pub fn with_uom(mut self) -> Self {
-        self.unit_annotation = UnitAnnotation::Uom;
+    /// Writes the units in this style.
+    ///
+    /// ```
+    /// use symplex::codegen::{CodegenOptions, UnitAnnotation};
+    ///
+    /// let chip = CodegenOptions::embedded_f32().with_units(UnitAnnotation::Uom);
+    /// assert_eq!(chip.unit_annotation, UnitAnnotation::Uom);
+    /// ```
+    #[must_use]
+    pub fn with_units(mut self, style: UnitAnnotation) -> Self {
+        self.unit_annotation = style;
         self
     }
 
-    /// Set the uom type for a parameter.
-    pub fn param_unit(mut self, name: &str, uom_type: &str) -> Self {
-        self.param_units
-            .push((name.to_string(), uom_type.to_string()));
+    /// The unit of a parameter of a bare expression or a matrix.  Quantities
+    /// know theirs: `Quantity::to_rust_fn`.
+    ///
+    /// ```
+    /// use symplex::codegen::CodegenOptions;
+    /// use symplex::prelude::*;
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let ctx = Context::new();
+    /// let (l, theta) = (ctx.symbol("l"), ctx.symbol("theta"));
+    /// let units = CodegenOptions::default()
+    ///     .param_unit("l", METER)
+    ///     .param_unit("theta", RADIAN)
+    ///     .return_unit(METER);
+    /// let code = (&l * theta.cos()).to_rust_fn_with_options("reach", &["l", "theta"], &units)?;
+    /// assert!(code.contains("pub fn reach(l: f64 /* m */, theta: f64 /* rad */) -> f64 /* m */ {"));
+    /// # Ok::<(), SymplexError>(())
+    /// ```
+    ///
+    /// The number is taken as it comes: a comment may say any unit, a type of
+    /// [`Symplex`](UnitAnnotation::Symplex) or
+    /// [`Uom`](UnitAnnotation::Uom) only the coherent SI unit.  A name that
+    /// the function does not have is skipped, so that one set of options
+    /// serves several functions.
+    #[must_use]
+    pub fn param_unit(mut self, name: &str, unit: impl Into<UnitLabel>) -> Self {
+        self.param_units.push((name.to_string(), unit.into()));
         self
     }
 
-    /// Set the uom type for the return value.
-    pub fn return_unit_type(mut self, uom_type: &str) -> Self {
-        self.return_unit = Some(uom_type.to_string());
+    /// The unit of the value of a bare expression, or of every entry of a
+    /// matrix; as [`param_unit`](Self::param_unit).
+    #[must_use]
+    pub fn return_unit(mut self, unit: impl Into<UnitLabel>) -> Self {
+        self.return_unit = Some(unit.into());
         self
     }
 }
 
 impl Precision {
     /// The float type name, e.g. `"f64"` or `"f32"`.
-    fn type_name(self) -> &'static str {
+    pub(crate) fn type_name(self) -> &'static str {
         match self {
             Precision::F64 => "f64",
             Precision::F32 => "f32",
@@ -666,126 +755,6 @@ impl Precision {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Unit-annotation helpers (uom)
-// ═══════════════════════════════════════════════════════════════════════════
-
-/// Map a symplex dimension name to the corresponding uom SI type name.
-#[allow(dead_code)]
-fn dim_to_uom_type(name: &str) -> Option<&'static str> {
-    match name {
-        "Length" | "length" | "m" => Some("Length"),
-        "Mass" | "mass" | "kg" => Some("Mass"),
-        "Time" | "time" | "s" => Some("Time"),
-        "Velocity" | "velocity" => Some("Velocity"),
-        "Acceleration" | "acceleration" => Some("Acceleration"),
-        "Force" | "force" => Some("Force"),
-        "Energy" | "energy" => Some("Energy"),
-        "Power" | "power" => Some("Power"),
-        "Voltage" | "voltage" => Some("ElectricPotential"),
-        "Current" | "current" => Some("ElectricCurrent"),
-        "Resistance" | "resistance" => Some("ElectricalResistance"),
-        "Angle" | "angle" => Some("Angle"),
-        "Frequency" | "frequency" => Some("Frequency"),
-        "Pressure" | "pressure" => Some("Pressure"),
-        "Torque" | "torque" => Some("Torque"),
-        "Momentum" | "momentum" => Some("Momentum"),
-        "Inductance" | "inductance" => Some("Inductance"),
-        "Capacitance" | "capacitance" => Some("Capacitance"),
-        "Charge" | "charge" => Some("ElectricCharge"),
-        "AngularVelocity" | "angular_velocity" => Some("AngularVelocity"),
-        _ => None,
-    }
-}
-
-/// Map a uom type name to its default unit for `get::<unit>()` and `new::<unit>()`.
-fn uom_default_unit(uom_type: &str) -> &'static str {
-    match uom_type {
-        "Length" => "meter",
-        "Mass" => "kilogram",
-        "Time" => "second",
-        "Velocity" => "meter_per_second",
-        "Acceleration" => "meter_per_second_squared",
-        "Force" => "newton",
-        "Energy" => "joule",
-        "Power" => "watt",
-        "ElectricPotential" => "volt",
-        "ElectricCurrent" => "ampere",
-        "ElectricalResistance" => "ohm",
-        "Angle" => "radian",
-        "Frequency" => "hertz",
-        "Pressure" => "pascal",
-        "Torque" => "newton_meter",
-        "Momentum" => "kilogram_meter_per_second",
-        "Inductance" => "henry",
-        "Capacitance" => "farad",
-        "ElectricCharge" => "coulomb",
-        "AngularVelocity" => "radian_per_second",
-        _ => "todo",
-    }
-}
-
-/// Map a uom type name to the corresponding `uom::si` sub-module name.
-fn uom_type_to_module(uom_type: &str) -> &'static str {
-    match uom_type {
-        "Length" => "length",
-        "Mass" => "mass",
-        "Time" => "time",
-        "Velocity" => "velocity",
-        "Acceleration" => "acceleration",
-        "Force" => "force",
-        "Energy" => "energy",
-        "Power" => "power",
-        "ElectricPotential" => "electric_potential",
-        "ElectricCurrent" => "electric_current",
-        "ElectricalResistance" => "electrical_resistance",
-        "Angle" => "angle",
-        "Frequency" => "frequency",
-        "Pressure" => "pressure",
-        "Torque" => "torque",
-        "Momentum" => "momentum",
-        "Inductance" => "inductance",
-        "Capacitance" => "capacitance",
-        "ElectricCharge" => "electric_charge",
-        "AngularVelocity" => "angular_velocity",
-        _ => "unknown",
-    }
-}
-
-/// Collect deduplicated `(module, unit)` pairs from parameter and return unit options.
-fn collect_uom_imports(options: &CodegenOptions) -> Vec<(&str, &str)> {
-    let mut imports: Vec<(&str, &str)> = Vec::new();
-    for (_, uom_type) in &options.param_units {
-        let module = uom_type_to_module(uom_type);
-        let unit = uom_default_unit(uom_type);
-        if !imports.contains(&(module, unit)) {
-            imports.push((module, unit));
-        }
-    }
-    if let Some(ref ret_type) = options.return_unit {
-        let module = uom_type_to_module(ret_type);
-        let unit = uom_default_unit(ret_type);
-        if !imports.contains(&(module, unit)) {
-            imports.push((module, unit));
-        }
-    }
-    imports
-}
-
-/// Emit `use uom::si::...` preamble lines into `lines`.
-fn emit_uom_use_statements(lines: &mut Vec<String>, options: &CodegenOptions) {
-    let precision_mod = match options.precision {
-        Precision::F64 => "f64",
-        Precision::F32 => "f32",
-    };
-    lines.push(format!("use uom::si::{precision_mod}::*;"));
-    let imports = collect_uom_imports(options);
-    for (module, unit) in &imports {
-        lines.push(format!("use uom::si::{module}::{unit};"));
-    }
-    lines.push(String::new());
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
 // Public API
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -817,8 +786,21 @@ pub(crate) fn to_rust_fn_with_options(
     args: &[&str],
     options: &CodegenOptions,
 ) -> Result<String, SymplexError> {
-    let float_type = options.precision.type_name();
-    let folds = fold_constants_for_emission(arena, expr, "to_rust_fn")?;
+    let borders = Borders::of_options(args, 1, options);
+    scalar_to_rust_fn(arena, expr, name, args, options, &borders)
+}
+
+/// [`to_rust_fn_with_options`] with the units of the arguments and the value.
+pub(crate) fn scalar_to_rust_fn(
+    arena: &mut Arena,
+    expr: ExprId,
+    name: &str,
+    args: &[&str],
+    options: &CodegenOptions,
+    borders: &Borders,
+) -> Result<String, SymplexError> {
+    let (signature, value) = signature(name, args, options, borders, Shape::Tuple)?;
+    let folds = fold_constants_for_emission(arena, expr, "to_rust_fn", options.precision)?;
     let expr = folds.expr;
 
     // Run CSE if requested
@@ -846,11 +828,6 @@ pub(crate) fn to_rust_fn_with_options(
 
     let mut lines = Vec::new();
 
-    // Uom use statements (before annotations so they appear at the top)
-    if options.unit_annotation == UnitAnnotation::Uom {
-        emit_uom_use_statements(&mut lines, options);
-    }
-
     // Annotations
     if options.inline {
         lines.push("#[inline]".to_string());
@@ -859,39 +836,9 @@ pub(crate) fn to_rust_fn_with_options(
         lines.push("#[must_use]".to_string());
     }
 
-    // Function signature
-    if options.unit_annotation == UnitAnnotation::Uom {
-        let params: Vec<String> = args
-            .iter()
-            .map(|a| {
-                let uom_type = options
-                    .param_units
-                    .iter()
-                    .find(|(name, _)| name == *a)
-                    .map(|(_, t)| t.as_str())
-                    .unwrap_or(float_type);
-                format!("{a}: {uom_type}")
-            })
-            .collect();
-        let ret_type = options.return_unit.as_deref().unwrap_or(float_type);
-        lines.push(format!(
-            "pub fn {name}({}) -> {ret_type} {{",
-            params.join(", ")
-        ));
-        // Extract raw float values from uom types
-        for (param_name, uom_type) in &options.param_units {
-            let unit = uom_default_unit(uom_type);
-            lines.push(format!(
-                "    let {param_name} = {param_name}.get::<{unit}>();"
-            ));
-        }
-    } else {
-        let params: Vec<String> = args.iter().map(|a| format!("{a}: {float_type}")).collect();
-        lines.push(format!(
-            "pub fn {name}({}) -> {float_type} {{",
-            params.join(", ")
-        ));
-    }
+    // Function signature, and the numbers out of typed arguments
+    lines.extend(signature);
+    let temp = temporaries(args);
 
     // Detect sin/cos pairs for combined emission (not for Libm — no sincos intrinsic)
     let (sin_cos_emit, sin_cos_skip) = if options.math_backend != MathBackend::Libm {
@@ -912,7 +859,7 @@ pub(crate) fn to_rust_fn_with_options(
             continue;
         }
         let code = expr_to_rust_cse(arena, binding_expr, args, options, &cse_constants)?;
-        lines.push(format!("    let t{i} = {code};"));
+        lines.push(format!("    let {temp}{i} = {code};"));
     }
 
     // Final expression (strip unnecessary outer parens)
@@ -926,17 +873,14 @@ pub(crate) fn to_rust_fn_with_options(
     } else {
         stripped
     };
-    if options.unit_annotation == UnitAnnotation::Uom {
-        if let Some(ref ret_type) = options.return_unit {
-            let unit = uom_default_unit(ret_type);
-            lines.push(format!("    {ret_type}::new::<{unit}>({result_code})"));
-        } else {
-            lines.push(format!("    {result_code}"));
-        }
-    } else {
-        lines.push(format!("    {result_code}"));
+    match value.first() {
+        Some(value) => lines.push(format!("    {}", value.given(result_code))),
+        None => lines.push(format!("    {result_code}")),
     }
     lines.push("}".to_string());
+    if borders.are_known() {
+        allow_parentheses(&mut lines);
+    }
 
     Ok(assemble_with_preambles(lines, options))
 }
@@ -997,12 +941,113 @@ pub(crate) fn matrix_to_rust_fn(
     args: &[&str],
     options: &CodegenOptions,
 ) -> Result<String, SymplexError> {
-    let float_type = options.precision.type_name();
-    let total = nrows * ncols;
+    let borders = Borders::of_options(args, nrows * ncols, options);
+    several_to_rust_fn(arena, entries, name, args, options, &borders, Shape::Array)
+}
+
+/// What a function with several values returns.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// `[f64; 4]`, all of one type.
+    Array,
+    /// `(f64, f64)`, each with its own; one value stands alone.
+    Tuple,
+}
+
+/// The first line of a generated function and those that take the numbers out
+/// of its arguments; and how its values are given back.
+fn signature(
+    name: &str,
+    args: &[&str],
+    options: &CodegenOptions,
+    borders: &Borders,
+    shape: Shape,
+) -> Result<(Vec<String>, Vec<Crossing>), SymplexError> {
+    let Sides {
+        params,
+        results: values,
+    } = borders.in_rust(args, options)?;
+    let given: Vec<String> = args
+        .iter()
+        .zip(&params)
+        .map(|(arg, param)| format!("{arg}: {}", param.ty))
+        .collect();
+    let types: Vec<&str> = values.iter().map(|value| value.ty.as_str()).collect();
+    let returned = match (shape, &types[..]) {
+        (Shape::Tuple, [one]) => (*one).to_string(),
+        (Shape::Tuple, all) => format!("({})", all.join(", ")),
+        // An empty matrix has no entry to ask.
+        (Shape::Array, all) => format!(
+            "[{}; {}]",
+            all.first().unwrap_or(&options.precision.type_name()),
+            all.len()
+        ),
+    };
+    let mut lines = Vec::new();
+    // `V` and `R` are the names of physics.
+    if borders.are_known() && args.iter().any(|arg| arg.chars().any(char::is_uppercase)) {
+        lines.push("#[allow(non_snake_case)]".to_string());
+    }
+    let line = format!("pub fn {name}({}) -> {returned} {{", given.join(", "));
+    if borders.are_known() && line.len() > 100 && !given.is_empty() {
+        // An argument a line, as rustfmt breaks it.
+        lines.push(format!("pub fn {name}("));
+        lines.extend(given.iter().map(|one| format!("    {one},")));
+        lines.push(format!(") -> {returned} {{"));
+    } else {
+        lines.push(line);
+    }
+    let numbers = args.iter().zip(&params);
+    lines.extend(numbers.filter_map(|(arg, param)| param.taken(arg)));
+    Ok((lines, values))
+}
+
+/// Generated expressions stand in more parentheses than they need, and rustc
+/// warns of some: say that it is meant, where it may be.  (For a function
+/// with units; the text of a bare formula is as it was.)
+fn allow_parentheses(lines: &mut Vec<String>) {
+    let may_warn = |line: &String| {
+        let bound = line
+            .trim_start()
+            .strip_prefix("let ")
+            .and_then(|rest| rest.split_once(" = "))
+            .is_some_and(|(_, value)| value.starts_with('('));
+        bound || ["if (", "((", ", ("].iter().any(|open| line.contains(open))
+    };
+    let body = lines.iter().skip_while(|line| !line.ends_with('{')).skip(1);
+    if body.into_iter().any(may_warn) {
+        lines.insert(0, "#[allow(unused_parens)]".to_string());
+    }
+}
+
+/// The word before the number of a temporary: `t`, for `t0`, `t1`, …; `t_` if
+/// an argument has such a name.  `let t0 = t0 * x;` made every later `t0` of
+/// the formula the temporary: `3*t0 + sin(t0*x) + …` was computed with
+/// `t0*x` for `t0`.
+pub(crate) fn temporaries(args: &[&str]) -> String {
+    let mut word = String::from("t");
+    let is_numbered = |arg: &&str, word: &str| {
+        arg.strip_prefix(word)
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+    };
+    while args.iter().any(|arg| is_numbered(arg, &word)) {
+        word.push('_');
+    }
+    word
+}
+
+/// [`fold_constants_for_emission`] for the formulas of one function: the
+/// formulas, and the constants by the number in their names.
+pub(crate) fn fold_each(
+    arena: &mut Arena,
+    entries: &[ExprId],
+    operation: &'static str,
+    precision: Precision,
+) -> Result<(Vec<ExprId>, FxHashMap<usize, f64>), SymplexError> {
     let mut folded_entries: Vec<ExprId> = Vec::with_capacity(entries.len());
     let mut folded_values: FxHashMap<usize, f64> = FxHashMap::default();
     for &e in entries {
-        let folds = fold_constants_for_emission(arena, e, "matrix_to_rust_fn")?;
+        let folds = fold_constants_for_emission(arena, e, operation, precision)?;
         // Renumber so the symbols of different entries stay distinct.
         let mut renames: Vec<(ExprId, ExprId)> = Vec::new();
         for (&sym, &v) in &folds.values {
@@ -1015,6 +1060,27 @@ pub(crate) fn matrix_to_rust_fn(
             arena, folds.expr, &renames,
         ));
     }
+    Ok((folded_entries, folded_values))
+}
+
+/// Several formulas in one function, with the units of the arguments and of
+/// each value.  Common subexpressions are shared among all.
+pub(crate) fn several_to_rust_fn(
+    arena: &mut Arena,
+    entries: &[ExprId],
+    name: &str,
+    args: &[&str],
+    options: &CodegenOptions,
+    borders: &Borders,
+    shape: Shape,
+) -> Result<String, SymplexError> {
+    let (signature, values) = signature(name, args, options, borders, shape)?;
+    let total = entries.len();
+    let operation = match shape {
+        Shape::Array => "matrix_to_rust_fn",
+        Shape::Tuple => "to_rust_fn",
+    };
+    let (folded_entries, folded_values) = fold_each(arena, entries, operation, options.precision)?;
     let entries = &folded_entries[..];
 
     // Run multi-expression CSE if requested
@@ -1041,11 +1107,6 @@ pub(crate) fn matrix_to_rust_fn(
 
     let mut lines = Vec::new();
 
-    // Uom use statements
-    if options.unit_annotation == UnitAnnotation::Uom {
-        emit_uom_use_statements(&mut lines, options);
-    }
-
     // Annotations
     if options.inline {
         lines.push("#[inline]".to_string());
@@ -1054,39 +1115,9 @@ pub(crate) fn matrix_to_rust_fn(
         lines.push("#[must_use]".to_string());
     }
 
-    // Function signature: returns a flat array
-    if options.unit_annotation == UnitAnnotation::Uom {
-        let params: Vec<String> = args
-            .iter()
-            .map(|a| {
-                let uom_type = options
-                    .param_units
-                    .iter()
-                    .find(|(name, _)| name == *a)
-                    .map(|(_, t)| t.as_str())
-                    .unwrap_or(float_type);
-                format!("{a}: {uom_type}")
-            })
-            .collect();
-        let elem_type = options.return_unit.as_deref().unwrap_or(float_type);
-        lines.push(format!(
-            "pub fn {name}({}) -> [{elem_type}; {total}] {{",
-            params.join(", ")
-        ));
-        // Extract raw float values from uom types
-        for (param_name, uom_type) in &options.param_units {
-            let unit = uom_default_unit(uom_type);
-            lines.push(format!(
-                "    let {param_name} = {param_name}.get::<{unit}>();"
-            ));
-        }
-    } else {
-        let params: Vec<String> = args.iter().map(|a| format!("{a}: {float_type}")).collect();
-        lines.push(format!(
-            "pub fn {name}({}) -> [{float_type}; {total}] {{",
-            params.join(", ")
-        ));
-    }
+    // Function signature: returns a flat array, or a tuple
+    lines.extend(signature);
+    let temp = temporaries(args);
 
     // Detect sin/cos pairs for combined emission (not for Libm)
     let (sin_cos_emit, sin_cos_skip) = if options.math_backend != MathBackend::Libm {
@@ -1107,36 +1138,37 @@ pub(crate) fn matrix_to_rust_fn(
             continue;
         }
         let code = expr_to_rust_cse(arena, binding_expr, args, options, &cse_constants)?;
-        lines.push(format!("    let t{i} = {code};"));
+        lines.push(format!("    let {temp}{i} = {code};"));
     }
 
     // Matrix entries
-    let wrap_uom = options.unit_annotation == UnitAnnotation::Uom && options.return_unit.is_some();
-    let ret_type_name = options.return_unit.as_deref().unwrap_or("");
-    let ret_unit = if wrap_uom {
-        uom_default_unit(ret_type_name)
-    } else {
-        ""
+    let (open, close) = match shape {
+        Shape::Array => ('[', ']'),
+        Shape::Tuple => ('(', ')'),
     };
-    for (i, &entry_id) in final_entries.iter().enumerate() {
-        let raw_code = expr_to_rust_cse(arena, entry_id, args, options, &cse_constants)?;
-        let code = if wrap_uom {
-            format!("{ret_type_name}::new::<{ret_unit}>({raw_code})")
-        } else {
-            raw_code
-        };
+    for (i, (&entry_id, value)) in final_entries.iter().zip(&values).enumerate() {
+        let code = value.given(&expr_to_rust_cse(
+            arena,
+            entry_id,
+            args,
+            options,
+            &cse_constants,
+        )?);
         if total == 1 {
-            lines.push(format!("    [{code}]"));
+            lines.push(format!("    {open}{code}{close}"));
         } else if i == 0 {
-            lines.push(format!("    [{code},"));
+            lines.push(format!("    {open}{code},"));
         } else if i + 1 == total {
-            lines.push(format!("     {code}]"));
+            lines.push(format!("     {code}{close}"));
         } else {
             lines.push(format!("     {code},"));
         }
     }
 
     lines.push("}".to_string());
+    if borders.are_known() {
+        allow_parentheses(&mut lines);
+    }
 
     Ok(assemble_with_preambles(lines, options))
 }
@@ -1300,7 +1332,7 @@ fn expr_to_rust_cse(
                 if let Some(&val) = cse_constants.get(&idx) {
                     Ok(float_lit(val, prec))
                 } else {
-                    Ok(format!("t{idx}"))
+                    Ok(format!("{}{idx}", temporaries(var_names)))
                 }
             } else {
                 Err(SymplexError::free_symbol(sym_name.to_string()))
@@ -1454,7 +1486,10 @@ fn expr_to_rust_cse(
                     && let Some(n) = r.numer().to_i64()
                     && (-10..=10).contains(&n)
                 {
-                    let bind = has_duplicating_emission(arena, base, options);
+                    // `{ let _p2 = b * b; _p2 * _p2 * b }` with an argument
+                    // `_p2` in `b`: its last factor was the helper.
+                    let bind = has_duplicating_emission(arena, base, options)
+                        || var_names.contains(&"_p2");
                     return emit_powi(&b, n, bind, options);
                 }
                 if let Some(e) = odd_integer_beyond_f64(r) {
@@ -2507,8 +2542,9 @@ fn emit_sin_cos_binding(
             ));
         }
     };
+    let temp = temporaries(var_names);
     Ok(format!(
-        "    let (t{sin_cse_idx}, t{cos_cse_idx}) = {call};"
+        "    let ({temp}{sin_cse_idx}, {temp}{cos_cse_idx}) = {call};"
     ))
 }
 
@@ -3617,246 +3653,6 @@ mod tests {
             "should not contain -1 literal: {code}"
         );
         assert!(code.contains("(-x)"), "should emit (-x): {code}");
-    }
-
-    // ── Unit annotation (uom) tests ────────────────────────────────
-
-    #[test]
-    fn codegen_uom_scalar_fn_has_use_statements() {
-        let mut a = Arena::new();
-        let theta = sym(&mut a, "theta");
-        let body = a.sin(theta);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("theta", "Angle")
-            .return_unit_type("Length");
-        let code = to_rust_fn_with_options(&mut a, body, "my_fn", &["theta"], &opts).unwrap();
-        assert!(
-            code.contains("use uom::si::f64::*;"),
-            "missing f64 wildcard import:\n{code}"
-        );
-        assert!(
-            code.contains("use uom::si::angle::radian;"),
-            "missing angle import:\n{code}"
-        );
-        assert!(
-            code.contains("use uom::si::length::meter;"),
-            "missing length import:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_scalar_fn_signature() {
-        let mut a = Arena::new();
-        let theta = sym(&mut a, "theta");
-        let body = a.sin(theta);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("theta", "Angle")
-            .return_unit_type("Length");
-        let code = to_rust_fn_with_options(&mut a, body, "compute", &["theta"], &opts).unwrap();
-        assert!(
-            code.contains("theta: Angle"),
-            "param should be typed as Angle:\n{code}"
-        );
-        assert!(
-            code.contains("-> Length {"),
-            "return type should be Length:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_scalar_fn_extracts_raw_value() {
-        let mut a = Arena::new();
-        let theta = sym(&mut a, "theta");
-        let body = a.sin(theta);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("theta", "Angle")
-            .return_unit_type("Length");
-        let code = to_rust_fn_with_options(&mut a, body, "f", &["theta"], &opts).unwrap();
-        assert!(
-            code.contains("let theta = theta.get::<radian>();"),
-            "should extract raw value from Angle:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_scalar_fn_wraps_return() {
-        let mut a = Arena::new();
-        let theta = sym(&mut a, "theta");
-        let body = a.sin(theta);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("theta", "Angle")
-            .return_unit_type("Length");
-        let code = to_rust_fn_with_options(&mut a, body, "f", &["theta"], &opts).unwrap();
-        assert!(
-            code.contains("Length::new::<meter>("),
-            "return value should be wrapped in Length::new:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_none_is_unchanged() {
-        let mut a = Arena::new();
-        let x = sym(&mut a, "x");
-        let body = a.sin(x);
-        let opts = CodegenOptions::default();
-        let code = to_rust_fn_with_options(&mut a, body, "f", &["x"], &opts).unwrap();
-        assert!(
-            !code.contains("uom"),
-            "UnitAnnotation::None should not emit uom code:\n{code}"
-        );
-        assert!(
-            code.contains("x: f64"),
-            "should use plain f64 param:\n{code}"
-        );
-        assert!(
-            code.contains("-> f64 {"),
-            "should use plain f64 return:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_two_params() {
-        let mut a = Arena::new();
-        let t1 = sym(&mut a, "theta1");
-        let t2 = sym(&mut a, "theta2");
-        let sin_t1 = a.sin(t1);
-        let cos_t2 = a.cos(t2);
-        let body = a.add(&[sin_t1, cos_t2]);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("theta1", "Angle")
-            .param_unit("theta2", "Angle")
-            .return_unit_type("Length");
-        let code = to_rust_fn_with_options(&mut a, body, "jacobian", &["theta1", "theta2"], &opts)
-            .unwrap();
-        assert!(code.contains("theta1: Angle"), "first param typed:\n{code}");
-        assert!(
-            code.contains("theta2: Angle"),
-            "second param typed:\n{code}"
-        );
-        assert!(
-            code.contains("let theta1 = theta1.get::<radian>();"),
-            "first param extracted:\n{code}"
-        );
-        assert!(
-            code.contains("let theta2 = theta2.get::<radian>();"),
-            "second param extracted:\n{code}"
-        );
-        // Only one angle import, not duplicated
-        let count = code.matches("use uom::si::angle::radian;").count();
-        assert_eq!(count, 1, "angle import should appear exactly once:\n{code}");
-    }
-
-    #[test]
-    fn codegen_uom_matrix_fn() {
-        let mut a = Arena::new();
-        let x = sym(&mut a, "x");
-        let sin_x = a.sin(x);
-        let cos_x = a.cos(x);
-        let one = a.int(1);
-        let zero = a.int(0);
-        let entries = vec![sin_x, cos_x, zero, one];
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("x", "Angle")
-            .return_unit_type("Length");
-        let code = matrix_to_rust_fn(&mut a, &entries, 2, 2, "rot", &["x"], &opts).unwrap();
-        assert!(
-            code.contains("[Length; 4]"),
-            "expected [Length; 4] return type:\n{code}"
-        );
-        assert!(
-            code.contains("Length::new::<meter>("),
-            "entries should be wrapped:\n{code}"
-        );
-        assert!(
-            code.contains("let x = x.get::<radian>();"),
-            "should extract raw param:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_no_return_unit_uses_float() {
-        let mut a = Arena::new();
-        let theta = sym(&mut a, "theta");
-        let body = a.sin(theta);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("theta", "Angle");
-        // No return_unit set — return type should be f64
-        let code = to_rust_fn_with_options(&mut a, body, "f", &["theta"], &opts).unwrap();
-        assert!(
-            code.contains("-> f64 {"),
-            "return type should fall back to f64:\n{code}"
-        );
-        assert!(
-            !code.contains("::new::<"),
-            "should not wrap return value:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_uom_mixed_param_types() {
-        let mut a = Arena::new();
-        let t = sym(&mut a, "t");
-        let v = sym(&mut a, "v");
-        let body = a.mul(&[v, t]);
-        let opts = CodegenOptions::default()
-            .with_uom()
-            .param_unit("t", "Time")
-            .param_unit("v", "Velocity")
-            .return_unit_type("Length");
-        let code = to_rust_fn_with_options(&mut a, body, "distance", &["t", "v"], &opts).unwrap();
-        assert!(code.contains("t: Time"), "t param typed:\n{code}");
-        assert!(code.contains("v: Velocity"), "v param typed:\n{code}");
-        assert!(
-            code.contains("let t = t.get::<second>();"),
-            "time extraction:\n{code}"
-        );
-        assert!(
-            code.contains("let v = v.get::<meter_per_second>();"),
-            "velocity extraction:\n{code}"
-        );
-        assert!(
-            code.contains("use uom::si::time::second;"),
-            "time import:\n{code}"
-        );
-        assert!(
-            code.contains("use uom::si::velocity::meter_per_second;"),
-            "velocity import:\n{code}"
-        );
-    }
-
-    #[test]
-    fn codegen_dim_to_uom_type_mapping() {
-        assert_eq!(dim_to_uom_type("Length"), Some("Length"));
-        assert_eq!(dim_to_uom_type("length"), Some("Length"));
-        assert_eq!(dim_to_uom_type("m"), Some("Length"));
-        assert_eq!(dim_to_uom_type("Voltage"), Some("ElectricPotential"));
-        assert_eq!(dim_to_uom_type("angular_velocity"), Some("AngularVelocity"));
-        assert_eq!(dim_to_uom_type("unknown_thing"), None);
-    }
-
-    #[test]
-    fn codegen_uom_default_unit_mapping() {
-        assert_eq!(uom_default_unit("Length"), "meter");
-        assert_eq!(uom_default_unit("Angle"), "radian");
-        assert_eq!(uom_default_unit("ElectricPotential"), "volt");
-        assert_eq!(uom_default_unit("AngularVelocity"), "radian_per_second");
-    }
-
-    #[test]
-    fn codegen_uom_type_to_module_mapping() {
-        assert_eq!(uom_type_to_module("Length"), "length");
-        assert_eq!(
-            uom_type_to_module("ElectricPotential"),
-            "electric_potential"
-        );
-        assert_eq!(uom_type_to_module("AngularVelocity"), "angular_velocity");
     }
 
     /// `f` of symbols in a fresh arena, with a constant integer where the

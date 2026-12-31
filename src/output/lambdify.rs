@@ -430,7 +430,8 @@ fn fold_constants_before_cse(
             crate::output::codegen::group_constant_parts(
                 arena,
                 root,
-                &mut |arena: &mut Arena, v| {
+                crate::output::codegen::Precision::F64,
+                &mut |arena: &mut Arena, _, v| {
                     let name = loop {
                         let candidate = format!("__compile_const_{next_index}");
                         next_index += 1;
