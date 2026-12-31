@@ -10,7 +10,7 @@ reporting.
 - **Hypergeometric and Meijer G functions.** There is no `pFq`, no Meijer G, no Tricomi `U`, no public
   Hurwitz zeta, no inverse incomplete gamma or beta; elliptic `E` and `Π` are the complete integrals
   only. The integrals, sums and transforms whose answers need them stay unevaluated: of the 72,254
-  integrands of the Rubi suite, 40,738 are left as an `Integral` (31,283 are answered and verified).
+  integrands of the Rubi suite, 40,738 are left as an `Integral` (31,383 are answered and verified).
 - **Systems of nonlinear equations.** `polysys::solve_system_ex` solves polynomial systems with
   finitely many solutions. A system with infinitely many is `Err(InfiniteSolutions)` (no parametric
   description), and a non-polynomial system has no symbolic solver; `solve_numeric_system` is a

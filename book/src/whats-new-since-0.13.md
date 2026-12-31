@@ -29,7 +29,7 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 - **Fixed — certificates.**  Five provers "proved" `z^2 >= 0` for an imaginary `z`, and a certificate for all reals could
   be put together from two halves of one side.  Both are refused.  The JSON of a certificate keeps what is declared
   about its symbols.
-- **Breaking — `solve` with a parameter.**  Only roots that hold for every value the declarations allow are returned:
+- **Breaking — `solve` with a parameter.**  A root that fails for values the declarations allow is left out:
   `ln(a*x) + ln(x) = 1` for a positive `a` had a second root at which the left side is `1 + 2*pi*I`.  Without a
   declaration of `a` the call is an error that names the roots and their conditions.  Declare the parameters, or
   call `solve_as_set`.  Real roots through the second branch of Lambert W are no longer lost.
@@ -37,7 +37,9 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 - **Breaking — conditions.**  The closed form of the sum of `1/(k + a)` carries the condition `a > 0`, and
   `sqrt(x) + 1 > sqrt(x)` is undecided unless `x` is known to be nonnegative.  Declare such symbols positive.
 - **Behaviour — antiderivatives for negative `x`.**  `integrate` of `sqrt(x^3)` is `2/5*x*sqrt(x^3)`; `2/5*x^(5/2)` has the
-  wrong sign for `x < 0`.  For a variable declared positive the short form stays.
+  wrong sign for `x < 0`.  For a variable declared positive the short form stays.  `ln(abs(u))` is `ln(u)` where `u` is
+  not real everywhere: `ln(x + sqrt(x^2 - 9))` for `1/sqrt(x^2 - 9)`.  Such a form can be complex where `u < 0`; use
+  `integrate_definite` for a value.
 - **Behaviour — printing always ends.**  A formula of more than 10,000,000 nodes written out is described, not printed,
   and `to_json` refuses it.
 - **New — differential equations as in a textbook.**  The unknown may be written `y(x)`, and a parameter named `C1` is no

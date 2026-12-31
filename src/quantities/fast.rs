@@ -198,7 +198,7 @@ impl TryFrom<Time<f64>> for Duration {
 
 /// `{"value": 5000.0, "unit": "m"}`: the value in SI units and the name of
 /// that unit in ASCII.  To write a text, `"5000 m"`, see
-/// [`as_text`](super::as_text).
+/// [`as_text`].
 ///
 /// NaN and the infinities are an error in a text format: JSON has no word for
 /// them.

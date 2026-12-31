@@ -13,9 +13,8 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 A release of repairs, and of quantities that come from files and texts.
 Equations with a parameter, antiderivatives of roots of powers, sums and order
 relations gave answers that hold for some values only, and laws with impossible
-parameters gave numbers; most of this was in every release so far.  Results
-change where they were wrong, and some calls that gave a wrong answer are
-refused now.  The entries under "Breaking" say what a program may have to change.
+parameters gave numbers.  Results change where they were wrong, and some calls
+that gave a wrong answer are refused now.  The entries under "Breaking" say what a program may have to change.
 
 Quantities and units are read from text, settings files and tables, with the same
 rules at run time that the compiler keeps, and formulas are checked by the
@@ -25,14 +24,22 @@ dimensions of their symbols.  This layer is experimental.
 
 ### Breaking
 
-- **`solve` returns only roots that hold for every value of the parameters that
-  the declarations allow.**  Before: `ln(a*x) + ln(x) = 1` had the roots
+- **`solve` leaves out a root that is known to fail for values of the parameters
+  that the declarations allow.**  Before: `ln(a*x) + ln(x) = 1` had the roots
   `sqrt(E/a)` and `-sqrt(E/a)`; at the second the left side is `1 + 2*pi*I` for a
   positive `a`.  After: with `a` declared positive the first alone; without a
   declaration an error that names each root with its condition.  Some lists
   that were right for some values of the parameters are errors now.  What to do:
   declare the parameters (`ctx.symbol_with("a", &[Assumption::Positive])`), or call
   `solve_as_set`, which carries the condition where it is known.
+- **`integrate` writes `ln(u)` where it wrote `ln(abs(u))`, unless `u` is real for
+  every real value of the variable.**  Before: the antiderivative of `1/sqrt(x^2 - 9)` was
+  `ln(abs(x + sqrt(x^2 - 9)))`, whose derivative between -3 and 3 is 0.  After: it is
+  `ln(x + sqrt(x^2 - 9))`, and that of `1/(x*ln(x))` is `ln(ln(x))`; `1/x` keeps `ln(abs(x))`.
+  Such an antiderivative has the imaginary part π where `u` is negative (at `x = -5`), and
+  `eval_f64` is an error there.  What to do: use `integrate_definite`, whose values are
+  as before, or the real part of `eval_complex64`; declare the variable positive where
+  it is.
 - **A law with impossible parameters gives no numbers.**  Before:
   `Distribution::normal(0, -1)` had a negative density, the total mass -1 and
   `cdf(1)` = 0.1587 below `cdf(-1)` = 0.8413.  After: where the parameters are proved to
@@ -95,6 +102,9 @@ dimensions of their symbols.  This layer is experimental.
 - **Antiderivatives** of `sqrt(x^5)`, `sqrt((x-1)^3)`, `sqrt(c*x^3)`, `((a*x+b)^3)^(1/3)`,
   `sqrt(x^3)*exp(-x)`, `sqrt(x^3 + x^4)` and `1/abs(x)`.  With them the
   equations `y' = abs(y)`, `y' = y*abs(y)` and their like have their solutions.
+- **Definite integrals over a range where the integrand is not real**:
+  `sqrt(x^2 - 1)` from 0 to 2 is `sqrt(3) - ln(sqrt(3) + 2)/2 + pi*I/4`, refused in 0.63.0;
+  `1/sqrt(x^2 - 9)` from 0 to 5 is `ln(3) - pi*I/2`.
 - **Integrals of a Bessel function times a power over `[0, oo)`**:
   `besselj(0, x)` and `besselj(1, x)` give 1, `besselj(2, x)/x` gives 1/2, and
   `besselj(0, a*x)` gives `1/a` for a positive `a`.
@@ -253,7 +263,8 @@ dimensions of their symbols.  This layer is experimental.
 
 Those of 0.63.0 and 0.62.0 below hold, except these, which are repaired:
 `integrate` of `sqrt(x^3)` for `x < 0`; `together` of `1/(0^y + 1) + x`; the numeric integrals over
-an infinite range that 0.61.0 to 0.63.0 refused, `besselj(0, x)` among them.
+an infinite range that 0.61.0 to 0.63.0 refused, `besselj(0, x)` among them; `x*sqrt(x^4 - 1)`
+from -1 to 1, which is 0 again.
 Units that are known only at run time are there now.
 
 New, or not listed before.  In `solve`:
@@ -272,14 +283,13 @@ New, or not listed before.  In `solve`:
 
 In `integrate`:
 
-- `ln(abs(u))` stands in some answers where `u` is not real on part of the line:
-  `integrate(1/sqrt(x^2 - 9))` is `ln(abs(x + sqrt(x^2 - 9)))`, whose derivative between -3
-  and 3 is 0 and not `1/sqrt(x^2 - 9)`.  Outside, where the integrand is real, it is right.
 - The antiderivative of `sqrt(1 - x)*sqrt(1 + x)` steps by π at `x = 1`, and that of
   `(1 + x)*sqrt(ln(x)^2)` at `x = -1`.
-- Some definite integrals that 0.63.0 answered are refused: `sqrt(x^2 - 2*x)` from -1
-  to 0 (right is `sqrt(3) + ln(2 - sqrt(3))/2`), `sqrt(x^2 + k*x)` in general to the left of both
-  zeros, and `ln(x^2)*sqrt(x^4 - x^2)` from 1 to 4.  `integrate_numeric` gives their values.
+- The antiderivative of `1/(x*ln(x)) - 1/ln(x)`, now `ln(ln(x)) - li(x)`, steps by `pi*I` at
+  `x = 1`, where the integrand has a removable gap; the form of 0.63.0 did not for
+  `x > 0`.  Definite integrals across such a gap are right or refused.
+- A few definite integrals that 0.63.0 answered are refused, among them
+  `ln(x^2)*sqrt(x^4 - x^2)` from 1 to 4; `integrate_numeric` gives its value, 42.484.
   `1/(x^2 + a^2)^(3/2)` from 0 to 1 is refused for a real `a`, since the integral
   diverges at `a = 0`; declare `a` positive.
 - Some of the new answers step at a point where the integrand is not real, as the
@@ -293,6 +303,8 @@ Elsewhere:
 - A numeric integral below about 10^-60 whose integrand cancels by more than some
   800 digits is still read as 0: `cos(x/10^100) - 1` over `[0, 3]`, right is -4.5e-200.
 - `besselj(0, x)/(1 + x)` over `[0, oo)` and its like are refused after 3 to 5 s.
+- `eval_complex64` of an integral that stays unevaluated can take over 40 s, for example
+  `sqrt(x^2)*(ln(x)^2*sqrt(ln(x)) + ln(x)*sqrt(ln(x)^3))` from -1 to 1.
 - Closed sums can fail at single values of a parameter: the sum of `k*a^k` for `k`
   from 0 to `n` is `nan` at `a = 0`, `n = 0`.
 - `Distribution::support()` and `parameters()` of a law with impossible parameters answer
@@ -307,7 +319,27 @@ Elsewhere:
 
 ### Measured
 
-(figures of the final run)
+16,209 tests and 1,630 documentation tests pass.  Of the 72,254 integrals of the
+Rubi collection 31,383 are answered and verified, 0 wrong; 0.63.0 answered 30,883.
+
+Of the 6.2 million printed results of the comparison corpus 262 differ from
+0.63.0: 186 antiderivatives, 75 answers of `solve` and `solve_as_set`, and one error
+message that is shorter.  Of the 186 antiderivatives, checked by differentiation with
+mpmath at points of both signs, 170 are right, among them 30 that were wrong and 107
+that were not found before; 3 wrong ones are refused now; 13 have functions that the check
+does not know.
+
+670 initial-value problems `y' = f(x, y)` with a root or an absolute value of the
+unknown, checked with mpmath next to the initial point:
+
+| | before | now |
+|---|---|---|
+| right | 302 | 473 |
+| refused | 346 | 179 |
+| wrong (complex solutions that hold on one side of the point only) | 22 | 18 |
+
+The 103 everyday calculations of the timing probe have the same values and take the
+same time (2.9 s together).
 
 ## [0.63.0] - 2026-12-31
 

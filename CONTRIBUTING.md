@@ -2204,8 +2204,11 @@ is an estimate calibrated on them.
 
 **Antiderivatives off the real line** (`integrate/verify.rs`,
 `integrate/nested_powers.rs`; since 0.64).  `F′ = f` holds on every interval
-where `f` is continuous, also where `f` is not real; the one difference
-allowed there is `ln|u|` for `ln u`.  A rewriting that is right "for `x > 0`"
+where `f` is continuous, also where `f` is not real.  `ln|u|` in an
+antiderivative needs a proof that `u` is real for every real value of the
+variable: `RealVariable` (`transforms/realness.rs`), asked in one place
+(`analytic_log_of_complex_arguments`).  Routes may go on writing `ln|u|`.  A
+rewriting that is right "for `x > 0`"
 (`(x^p)^q = x^(pq)`, `x = c^(−1/n)·e^(w/n)`) needs its locally constant factor
 back, and where that factor changes at a zero, a constant that keeps `F`
 continuous.  Read the constant from the form that is returned: `ln(c·x)` of an
