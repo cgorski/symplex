@@ -226,6 +226,16 @@ mod v36_s22p_proofs;
 mod v36_s23a_symbols;
 #[path = "v36/v36_s23b_calculus.rs"]
 mod v36_s23b_calculus;
+#[path = "v36/v36_s24a_certificates.rs"]
+mod v36_s24a_certificates;
+#[path = "v36/v36_s24b_codegen.rs"]
+mod v36_s24b_codegen;
+#[path = "v36/v36_s24c_text.rs"]
+mod v36_s24c_text;
+#[path = "v36/v36_s24d_ntheory.rs"]
+mod v36_s24d_ntheory;
+#[path = "v36/v36_s24n_numbers.rs"]
+mod v36_s24n_numbers;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]
