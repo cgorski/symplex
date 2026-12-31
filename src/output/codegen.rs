@@ -13,18 +13,20 @@ use rustc_hash::FxHashMap;
 pub(crate) mod codegen_c;
 /// Python (`math`), NumPy and Julia code generation (0.9.1).
 pub(crate) mod codegen_py;
+/// The constants of a formula in single precision.
+/// The names that a language takes.
+pub(crate) mod names;
 /// Shared `f64` special-function runtime (also embedded into generated code).
 pub(crate) mod numeric_rt;
 /// Extraction of runtime sections for embedding into generated Rust code.
 pub(crate) mod rt_embed;
-/// The constants of a formula in single precision.
 mod single;
 /// Units at the border of a generated function.
 pub(crate) mod units;
 
 pub use self::units::UnitLabel;
 use self::units::{Borders, Crossing, Sides};
-use crate::num::Rational;
+use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Constants the emitted formula cannot compute
@@ -275,14 +277,41 @@ pub(crate) fn group_constant_parts(
     let has_symbol = symbol_dependence(arena, root);
     let dep = |c: &ExprId| has_symbol.get(c).copied().unwrap_or(true);
     let mut map: FxHashMap<ExprId, ExprId> = FxHashMap::default();
+    let mut at_edges: FxHashMap<(ExprId, ExprId), ExprId> = FxHashMap::default();
     for id in crate::base::walk::post_order_ids(arena, root) {
         let node = arena.node(id).clone();
+        // Where a function jumps or ends, a quotient that is whole must be
+        // whole: `floor(x/49)` at 49 was 0 with the rounded number 1/49, and
+        // `sqrt(x/49 - 1)` NaN.
+        let edges: Vec<ExprId> = match &node {
+            ExprNode::Floor(x)
+            | ExprNode::Ceiling(x)
+            | ExprNode::Sign(x)
+            | ExprNode::Heaviside(x) => vec![*x],
+            ExprNode::Gt(a, b) | ExprNode::Ge(a, b) | ExprNode::Eq_(a, b) | ExprNode::Ne(a, b) => {
+                vec![*a, *b]
+            }
+            ExprNode::Pow(b, e)
+                if matches!(arena.node(*b), ExprNode::Add(_))
+                    && arena.as_num(*e).is_some_and(|r| !r.is_integer()) =>
+            {
+                vec![*b]
+            }
+            _ => Vec::new(),
+        };
+        for x in edges.into_iter().filter(dep) {
+            let now = map.get(&x).copied().unwrap_or(x);
+            if let Some(divided) = as_quotient(arena, now, fresh) {
+                at_edges.insert((id, x), divided);
+            }
+        }
         let (children, is_mul) = match &node {
             ExprNode::Add(ch) => (ch, false),
             ExprNode::Mul(ch) => (ch, true),
             _ => {
                 let new = crate::base::walk::rebuild_with(arena, id, &|c| {
-                    map.get(&c).copied().unwrap_or(c)
+                    let at_edge = at_edges.get(&(id, c)).copied();
+                    at_edge.or_else(|| map.get(&c).copied()).unwrap_or(c)
                 });
                 if new != id {
                     map.insert(id, new);
@@ -496,7 +525,8 @@ pub struct CodegenOptions {
     ///
     /// Fused multiply-add rounds once instead of twice, so results can differ
     /// from a plain `a*b + c` in the last bit; disable for bit-exact
-    /// reproduction of unfused arithmetic.
+    /// reproduction of unfused arithmetic.  A sum that subtracts one product
+    /// from another (`a*d - b*c`) is never fused: equal products must leave 0.
     pub use_mul_add: bool,
     /// Emit `debug_assert!` domain checks (e.g. `ln(x)` requires `x > 0`,
     /// `sqrt(x)` requires `x >= 0`, `lambertw(x)` requires `x >= -1/e`).
@@ -798,28 +828,42 @@ pub(crate) fn scalar_to_rust_fn(
     options: &CodegenOptions,
     borders: &Borders,
 ) -> Result<String, SymplexError> {
+    names::check_rust("to_rust_fn", name, args)?;
     let (signature, value) = signature(name, args, options, borders, Shape::Tuple)?;
     let folds = fold_constants_for_emission(arena, expr, "to_rust_fn", options.precision)?;
     let expr = folds.expr;
 
     // Run CSE if requested
     let (bindings_list, final_expr) = if options.cse {
-        let cse_result = crate::output::cse::cse(arena, expr);
+        // A checked part is not computed before the condition that guards it.
+        let cse_result = if options.checked_domain {
+            crate::output::cse::cse_unconditional(arena, expr, args)
+        } else {
+            crate::output::cse::cse_for_args(arena, expr, args)
+        };
         (cse_result.bindings, cse_result.expr)
     } else {
         (Vec::new(), expr)
     };
 
     check_body(arena, &bindings_list, &[final_expr], "to_rust_fn")?;
+    let parts = crate::output::cse::CseMultiResult {
+        bindings: bindings_list,
+        exprs: vec![final_expr],
+    };
+    let cut = crate::output::cse::cut_deep(arena, parts, args, options.checked_domain);
+    let bindings_list = cut.bindings;
+    let final_expr = cut.exprs.first().copied().unwrap_or(expr);
 
     // Post-CSE constant propagation: evaluate pure-constant bindings
-    let mut cse_constants: FxHashMap<usize, f64> = folds.by_index;
+    let mut cse_constants = Temporaries::of(arena, &bindings_list, folds.by_index);
     let mut kept_bindings: Vec<(usize, ExprId)> = Vec::new();
-    for (i, (_, binding_expr)) in bindings_list.iter().enumerate() {
+    for (position, (name, binding_expr)) in bindings_list.iter().enumerate() {
+        let i = temporary_of(arena, *name).unwrap_or(position);
         if is_pure_constant(arena, *binding_expr, &cse_constants)
             && let Some(val) = constant_binding_value(arena, *binding_expr, &cse_constants)
         {
-            cse_constants.insert(i, val);
+            cse_constants.constants.insert(i, val);
             continue;
         }
         kept_bindings.push((i, *binding_expr));
@@ -1019,6 +1063,207 @@ fn allow_parentheses(lines: &mut Vec<String>) {
     }
 }
 
+/// What the emitter knows of the temporaries, by the numbers in their names:
+/// the values of those that are constants, and which hold a product.
+#[derive(Default)]
+struct Temporaries {
+    constants: FxHashMap<usize, f64>,
+    products: rustc_hash::FxHashSet<usize>,
+}
+
+impl Temporaries {
+    fn of(arena: &Arena, bindings: &[(ExprId, ExprId)], constants: FxHashMap<usize, f64>) -> Self {
+        let is_product = |&(name, value): &(ExprId, ExprId)| {
+            temporary_of(arena, name).filter(|_| is_rounded_product(arena, value))
+        };
+        Temporaries {
+            constants,
+            products: bindings.iter().filter_map(is_product).collect(),
+        }
+    }
+}
+
+impl std::ops::Deref for Temporaries {
+    type Target = FxHashMap<usize, f64>;
+    fn deref(&self) -> &Self::Target {
+        &self.constants
+    }
+}
+
+/// Is `id` a product of at least two factors besides a number, or a whole power
+/// from the square up?
+pub(crate) fn is_rounded_product(arena: &Arena, id: ExprId) -> bool {
+    match arena.node(id) {
+        ExprNode::Neg(x) => is_rounded_product(arena, *x),
+        ExprNode::Mul(factors) => {
+            let numbers = factors.iter().filter(|&&f| arena.as_num(f).is_some());
+            factors.len() > numbers.count() + 1
+                || factors.iter().any(|&f| is_rounded_product(arena, f))
+        }
+        ExprNode::Pow(_, e) => arena.as_num(*e).is_some_and(|r| r.is_integer() && *r > 1),
+        _ => false,
+    }
+}
+
+/// The factors of a product above and below the line: `(b, n)` for `b^(-n)`,
+/// n from 1 to 10.
+pub(crate) fn quotient(arena: &Arena, factors: &[ExprId]) -> (Vec<ExprId>, Vec<(ExprId, i32)>) {
+    let mut above = Vec::with_capacity(factors.len());
+    let mut below = Vec::new();
+    for &f in factors {
+        let power = match arena.node(f) {
+            ExprNode::Pow(b, e) => arena
+                .as_num(*e)
+                .filter(|r| r.is_integer())
+                .and_then(|r| r.numer().to_i32())
+                .filter(|n| (-10..0).contains(n))
+                .map(|n| (*b, -n)),
+            _ => None,
+        };
+        match power {
+            Some(one) => below.push(one),
+            None => above.push(f),
+        }
+    }
+    (above, below)
+}
+
+/// Is `id` a product with something below the line and something above it?
+pub(crate) fn is_quotient(arena: &Arena, id: ExprId) -> bool {
+    let ExprNode::Mul(factors) = arena.node(id) else {
+        return false;
+    };
+    let (above, below) = quotient(arena, factors);
+    !above.is_empty() && !below.is_empty()
+}
+
+/// A sum or product with factors `p/q` that no float holds, as a quotient of
+/// whole numbers: `x/49 + 1/49` is `(x + 1)/49`.  A number that stands alone and
+/// has another denominator stays: `2/3 - d` is 0 where `d` is the float 2/3.
+/// `None`: nothing to divide by.
+fn as_quotient(
+    arena: &mut Arena,
+    id: ExprId,
+    fresh: &mut dyn FnMut(&mut Arena, ExprId, f64) -> ExprId,
+) -> Option<ExprId> {
+    let one = || Rational::from(1);
+    let terms: Vec<ExprId> = match arena.node(id) {
+        ExprNode::Add(terms) => terms.to_vec(),
+        ExprNode::Mul(_) => vec![id],
+        _ => return None,
+    };
+    let mut parts: Vec<(ExprId, Rational, Vec<ExprId>)> = Vec::with_capacity(terms.len());
+    for &term in &terms {
+        let (number, rest) = match arena.node(term) {
+            ExprNode::Num(_) => (arena.as_num(term)?.clone(), Vec::new()),
+            ExprNode::Mul(factors) => match factors.first().and_then(|&f| arena.as_num(f)) {
+                Some(r) => (r.clone(), factors[1..].to_vec()),
+                None => (one(), vec![term]),
+            },
+            _ => (one(), vec![term]),
+        };
+        parts.push((term, number, rest));
+    }
+    let common = |parts: &[(ExprId, Rational, Vec<ExprId>)]| {
+        let factors = parts.iter().filter(|(_, _, rest)| !rest.is_empty());
+        factors.fold(Integer::from(1), |l, (_, number, _)| l.lcm(number.denom()))
+    };
+    // Below 2²⁴ an `f32` holds every whole number; a power of two divides
+    // without a rounding.
+    let small = |n: &Integer| n.magnitude().bits() <= 24;
+    let mut divide = |arena: &mut Arena, parts: &[(ExprId, Rational, Vec<ExprId>)]| {
+        let below = common(parts);
+        if below.magnitude().count_ones() == 1 || !small(&below) {
+            return None;
+        }
+        let mut above = Vec::with_capacity(parts.len());
+        for (_, number, rest) in parts {
+            let whole = number * &below;
+            if !whole.is_integer() || !small(whole.numer()) {
+                return None;
+            }
+            let nid = arena.intern_num(whole);
+            let mut factors = vec![arena.intern(ExprNode::Num(nid))];
+            factors.extend(rest);
+            above.push(arena.mul(&factors));
+        }
+        let above = match above.as_slice() {
+            [one] => *one,
+            all => arena.add(all),
+        };
+        let nid = arena.intern_num(Rational::from(below.clone()));
+        let number = arena.intern(ExprNode::Num(nid));
+        let below = fresh(arena, number, below.to_f64());
+        let minus_one = arena.int(-1);
+        let inverse = arena.pow(below, minus_one);
+        Some(arena.mul(&[above, inverse]))
+    };
+    if let Some(all) = divide(arena, &parts) {
+        return Some(all);
+    }
+    let mut changed = false;
+    let mut sum = Vec::with_capacity(parts.len());
+    for part in parts {
+        let quotient = divide(arena, std::slice::from_ref(&part));
+        changed |= quotient.is_some();
+        sum.push(quotient.unwrap_or(part.0));
+    }
+    changed.then(|| arena.add(&sum))
+}
+
+/// Does the sum subtract one rounded product from another (`a*b - c*d`,
+/// `b^2 - 3*a*c`)?  Then nothing in it is fused: `a.mul_add(b, -(c*d))`
+/// rounds `c*d` and not `a*b`, so equal products leave the rounding error of
+/// one, 1e-17, where the difference is 0: `sqrt(a*b - c*d)` at `a = c`,
+/// `b = d` was NaN or 5e-9, the determinant of a singular matrix was not 0.
+/// Two products rounded alike cancel exactly.  `is_product` says it of a
+/// temporary.
+pub(crate) fn subtracts_products(
+    arena: &Arena,
+    terms: &[ExprId],
+    is_product: &dyn Fn(ExprId) -> bool,
+) -> bool {
+    let (mut plus, mut minus) = (false, false);
+    for &term in terms {
+        let (negative, product) = match arena.node(term) {
+            ExprNode::Neg(x) => (true, is_rounded_product(arena, *x) || is_product(*x)),
+            ExprNode::Mul(factors) => {
+                let coefficient = factors.first().and_then(|&f| arena.as_num(f));
+                (
+                    coefficient.is_some_and(Rational::is_negative),
+                    is_rounded_product(arena, term) || factors.iter().any(|&f| is_product(f)),
+                )
+            }
+            _ => (false, is_rounded_product(arena, term) || is_product(term)),
+        };
+        if product && negative {
+            minus = true;
+        } else if product {
+            plus = true;
+        }
+    }
+    plus && minus
+}
+
+/// Can the code for `y` in `atan2(y, x)` make a `-0.0` out of ordinary
+/// arguments?  `x*z` does at x = 0, z < 0, and `atan2(-0.0, -3)` is -π where
+/// the formula says π: 0 is added to it, which makes it `+0.0`.  A number and an
+/// argument are taken as they come.
+pub(crate) fn may_be_negative_zero(arena: &Arena, y: ExprId) -> bool {
+    match arena.node(y) {
+        ExprNode::Symbol(_) => temporary_of(arena, y).is_some_and(|i| i < FOLD_INDEX_BASE),
+        node => !node.is_atom(),
+    }
+}
+
+/// The number of the temporary that the symbol `id` stands for.
+fn temporary_of(arena: &Arena, id: ExprId) -> Option<usize> {
+    match arena.node(id) {
+        ExprNode::Symbol(sid) => crate::output::cse::temporary_index(arena.symbol_name(*sid)),
+        _ => None,
+    }
+}
+
 /// The word before the number of a temporary: `t`, for `t0`, `t1`, …; `t_` if
 /// an argument has such a name.  `let t0 = t0 * x;` made every later `t0` of
 /// the formula the temporary: `3*t0 + sin(t0*x) + …` was computed with
@@ -1073,6 +1318,7 @@ pub(crate) fn several_to_rust_fn(
     borders: &Borders,
     shape: Shape,
 ) -> Result<String, SymplexError> {
+    names::check_rust("to_rust_fn", name, args)?;
     let (signature, values) = signature(name, args, options, borders, shape)?;
     let total = entries.len();
     let operation = match shape {
@@ -1084,21 +1330,29 @@ pub(crate) fn several_to_rust_fn(
 
     // Run multi-expression CSE if requested
     let (bindings_list, final_entries) = if options.cse {
-        let cse_result = crate::output::cse::cse_multi(arena, entries);
+        let cse_result =
+            crate::output::cse::cse_multi_for_args(arena, entries, args, options.checked_domain);
         (cse_result.bindings, cse_result.exprs)
     } else {
         (Vec::new(), entries.to_vec())
     };
     check_body(arena, &bindings_list, &final_entries, "to_rust_fn")?;
+    let parts = crate::output::cse::CseMultiResult {
+        bindings: bindings_list,
+        exprs: final_entries,
+    };
+    let cut = crate::output::cse::cut_deep(arena, parts, args, options.checked_domain);
+    let (bindings_list, final_entries) = (cut.bindings, cut.exprs);
 
     // Post-CSE constant propagation: evaluate pure-constant bindings
-    let mut cse_constants: FxHashMap<usize, f64> = folded_values;
+    let mut cse_constants = Temporaries::of(arena, &bindings_list, folded_values);
     let mut kept_bindings: Vec<(usize, ExprId)> = Vec::new();
-    for (i, (_, binding_expr)) in bindings_list.iter().enumerate() {
+    for (position, (name, binding_expr)) in bindings_list.iter().enumerate() {
+        let i = temporary_of(arena, *name).unwrap_or(position);
         if is_pure_constant(arena, *binding_expr, &cse_constants)
             && let Some(val) = constant_binding_value(arena, *binding_expr, &cse_constants)
         {
-            cse_constants.insert(i, val);
+            cse_constants.constants.insert(i, val);
             continue;
         }
         kept_bindings.push((i, *binding_expr));
@@ -1185,8 +1439,13 @@ fn append_cfg_gated_module(lines: &mut Vec<String>, precision: Precision) {
         "cosh", "tanh", "asinh", "acosh", "atanh", "floor", "ceil", "signum",
     ] {
         let method = *func;
+        // Odd by hand: see the arm of `ExprNode::Atanh`.
+        let call = match method {
+            "atanh" => "abs().atanh().copysign(x)",
+            _ => &format!("{method}()"),
+        };
         lines.push(format!(
-            "    #[inline] pub fn {method}(x: {ft}) -> {ft} {{ x.{method}() }}"
+            "    #[inline] pub fn {method}(x: {ft}) -> {ft} {{ x.{call} }}"
         ));
     }
     lines.push(format!(
@@ -1288,7 +1547,7 @@ fn expr_to_rust(
     var_names: &[&str],
     options: &CodegenOptions,
 ) -> Result<String, SymplexError> {
-    expr_to_rust_cse(arena, id, var_names, options, &FxHashMap::default())
+    expr_to_rust_cse(arena, id, var_names, options, &Temporaries::default())
 }
 
 fn expr_to_rust_cse(
@@ -1296,7 +1555,7 @@ fn expr_to_rust_cse(
     id: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     let prec = options.precision;
     let suffix = prec.suffix();
@@ -1376,6 +1635,7 @@ fn expr_to_rust_cse(
                 if let ExprNode::Mul(factors) = arena.node(child)
                     && !is_neg_one_mul_codegen(arena, child)
                     && factors.len() >= 2
+                    && !is_quotient(arena, child)
                 {
                     fma_children.push(child);
                     continue;
@@ -1383,9 +1643,12 @@ fn expr_to_rust_cse(
                 non_fma_children.push(child);
             }
 
+            let is_product =
+                |x| temporary_of(arena, x).is_some_and(|i| cse_constants.products.contains(&i));
             if options.use_mul_add
                 && !fma_children.is_empty()
                 && (!non_fma_children.is_empty() || fma_children.len() >= 2)
+                && !subtracts_products(arena, &live, &is_product)
             {
                 return emit_fma_chain(
                     arena,
@@ -1454,6 +1717,12 @@ fn expr_to_rust_cse(
             }
             if live.len() == 1 {
                 return expr_to_rust_cse(arena, live[0], var_names, options, cse_constants);
+            }
+            // A quotient is a division (`floor(x/y)` at (49, 49) was 0 with
+            // `x * y.powi(-1)`), and `-1` above the line a sign.
+            let (above, below) = quotient(arena, &live);
+            if !above.is_empty() && !below.is_empty() {
+                return emit_quotient(arena, &above, &below, var_names, options, cse_constants);
             }
             // Detect leading -1 coefficient: emit -(rest) instead of (-1_f64 * rest)
             if live.len() >= 2
@@ -1540,7 +1809,10 @@ fn expr_to_rust_cse(
         ExprNode::Acos(x) => emit_unary(arena, x, "acos", var_names, options, cse_constants),
         ExprNode::Atan(x) => emit_unary(arena, x, "atan", var_names, options, cse_constants),
         ExprNode::Atan2(y, x) => {
-            let y_code = expr_to_rust_cse(arena, y, var_names, options, cse_constants)?;
+            let mut y_code = expr_to_rust_cse(arena, y, var_names, options, cse_constants)?;
+            if may_be_negative_zero(arena, y) {
+                y_code = format!("({y_code} + 0.0{suffix})");
+            }
             let x_code = expr_to_rust_cse(arena, x, var_names, options, cse_constants)?;
             emit_atan2(&y_code, &x_code, options)
         }
@@ -1549,6 +1821,19 @@ fn expr_to_rust_cse(
         ExprNode::Tanh(x) => emit_unary(arena, x, "tanh", var_names, options, cse_constants),
         ExprNode::Asinh(x) => emit_unary(arena, x, "asinh", var_names, options, cse_constants),
         ExprNode::Acosh(x) => emit_unary(arena, x, "acosh", var_names, options, cse_constants),
+        // std's `atanh` loses digits next to −1 (−8.40562138993 for
+        // −8.40562139102 at −0.9999999), not next to 1: odd by hand.
+        ExprNode::Atanh(x)
+            if options.math_backend == MathBackend::Std
+                && try_const_eval_f64(arena, x).is_none() =>
+        {
+            let code = expr_to_rust_cse(arena, x, var_names, options, cse_constants)?;
+            let call = "__a.abs().atanh().copysign(__a)";
+            Ok(format!(
+                "({{ let __a = {code}; {} }})",
+                wrap_domain_check(call, "__a", "atanh", options)
+            ))
+        }
         ExprNode::Atanh(x) => emit_unary(arena, x, "atanh", var_names, options, cse_constants),
         // A NaN argument gives NaN (it gave 0 and 0.5), as in `compile()`.
         // The argument is bound once when its own code repeats a
@@ -1567,7 +1852,7 @@ fn expr_to_rust_cse(
                     "if {v} > 0.0{s} {{ 1.0{s} }} else if {v} < 0.0{s} {{ {neg}{s} }} else if {v} == 0.0{s} {{ {zero}{s} }} else {{ {nan} }}"
                 )
             };
-            if has_duplicating_emission(arena, x, options) {
+            if has_duplicating_emission(arena, x, options) || ends_with_cast(&code) {
                 Ok(format!("({{ let __s = {code}; {} }})", chain("__s")))
             } else {
                 Ok(format!("({})", chain(&code)))
@@ -1780,7 +2065,7 @@ fn try_numopt(
     id: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Option<Result<String, SymplexError>> {
     let node = arena.node(id);
 
@@ -1870,7 +2155,7 @@ fn try_ln_1p(
     inner: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Option<Result<String, SymplexError>> {
     if let ExprNode::Add(children) = arena.node(inner)
         && children.len() == 2
@@ -1900,7 +2185,7 @@ fn try_log2(
     maybe_inv_ln2: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Option<Result<String, SymplexError>> {
     // maybe_ln must be Ln(x)
     let x = match arena.node(maybe_ln) {
@@ -1964,7 +2249,7 @@ fn emit_exp_m1_in_add(
     x: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     let x_code = expr_to_rust_cse(arena, x, var_names, options, cse_constants)?;
     let exp_m1_code = emit_numopt_call(&x_code, "exp_m1", "expm1", options)?;
@@ -2057,7 +2342,7 @@ fn eval_unary_f64(func: &str, val: f64) -> Option<f64> {
         "tanh" => val.tanh(),
         "asinh" => val.asinh(),
         "acosh" => val.acosh(),
-        "atanh" => val.atanh(),
+        "atanh" => val.abs().atanh().copysign(val),
         "signum" => {
             if val > 0.0 {
                 1.0
@@ -2344,15 +2629,69 @@ fn is_neg_one_mul_codegen(arena: &Arena, id: ExprId) -> bool {
     false
 }
 
+/// `(a * b / c / d)`; a leading −1 is a sign.  The divisions follow each other
+/// as in `compile()`: a product of the denominators may leave the range.
+fn emit_quotient(
+    arena: &Arena,
+    above: &[ExprId],
+    below: &[(ExprId, i32)],
+    var_names: &[&str],
+    options: &CodegenOptions,
+    cse_constants: &Temporaries,
+) -> Result<String, SymplexError> {
+    let is_minus_one = |id: ExprId| {
+        arena
+            .as_num(id)
+            .is_some_and(|r| r.is_integer() && r.numer().to_i64() == Some(-1))
+    };
+    let (sign, above) = match above {
+        [first, rest @ ..] if !rest.is_empty() && is_minus_one(*first) => ("-", rest),
+        all => ("", all),
+    };
+    let mut code = String::new();
+    for (i, &factor) in above.iter().enumerate() {
+        if i > 0 {
+            code.push_str(" * ");
+        }
+        code.push_str(&expr_to_rust_cse(
+            arena,
+            factor,
+            var_names,
+            options,
+            cse_constants,
+        )?);
+    }
+    for &(base, n) in below {
+        let b = expr_to_rust_cse(arena, base, var_names, options, cse_constants)?;
+        let bind = has_duplicating_emission(arena, base, options) || var_names.contains(&"_p2");
+        let power = if n == 1 {
+            b
+        } else {
+            emit_powi(&b, i64::from(n), bind, options)?
+        };
+        code.push_str(" / ");
+        code.push_str(&power);
+    }
+    Ok(if sign.is_empty() {
+        format!("({code})")
+    } else {
+        format!("(-({code}))")
+    })
+}
+
 /// Emit the non-neg-one part of a `Mul([-1, rest...])` node.
 fn emit_mul_without_neg_one(
     arena: &Arena,
     id: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     if let ExprNode::Mul(ref children) = arena.node(id).clone() {
+        let (above, below) = quotient(arena, &children[1..]);
+        if !above.is_empty() && !below.is_empty() {
+            return emit_quotient(arena, &above, &below, var_names, options, cse_constants);
+        }
         let rest: Result<Vec<String>, _> = children[1..]
             .iter()
             .map(|&c| expr_to_rust_cse(arena, c, var_names, options, cse_constants))
@@ -2384,7 +2723,7 @@ fn emit_fma_chain(
     non_fma_children: &[ExprId],
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     // Build the accumulator from non-FMA children (or the first Mul if all are FMA)
     let mut acc = if non_fma_children.is_empty() {
@@ -2526,7 +2865,7 @@ fn emit_sin_cos_binding(
     arg: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     let arg_code = expr_to_rust_cse(arena, arg, var_names, options, cse_constants)?;
     let call = match options.math_backend {
@@ -2606,12 +2945,20 @@ fn codegen_invariant(reason: &str) -> SymplexError {
 /// literals, `-(a * b)`) must be parenthesised before `.method()` is
 /// appended.  Everything else the printer produces is either an atom or
 /// already wrapped in `(…)`.
+///
+/// A cast (`libm::sin(x as f64) as f64`) is wrapped as well: neither a method
+/// call nor `<` may follow it.
 fn receiver(code: &str) -> String {
-    if code.starts_with('-') {
+    if code.starts_with('-') || ends_with_cast(code) {
         format!("({code})")
     } else {
         code.to_string()
     }
+}
+
+/// Is the last thing in `code`, outside of all parentheses, a cast to a float?
+fn ends_with_cast(code: &str) -> bool {
+    code.ends_with(" as f64") || code.ends_with(" as f32")
 }
 
 /// Emit a unary math function call, resolving the argument first.
@@ -2625,7 +2972,7 @@ fn emit_unary(
     func: &str,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     // Constant folding: evaluate at codegen time when the argument is known.
     // Float evidence: folds the f64 value the emitted code would compute.
@@ -2763,7 +3110,7 @@ fn emit_rt_unary(
     func: &str,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     if let Some(val) = try_const_eval_f64(arena, arg)
         && let Some(result) = eval_rt_unary(func, val)
@@ -2785,28 +3132,38 @@ fn emit_rt_binary(
     func: &str,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     let ca = expr_to_rust_cse(arena, a, var_names, options, cse_constants)?;
     let cb = expr_to_rust_cse(arena, b, var_names, options, cse_constants)?;
     Ok(rt_call(func, None, &[ca, cb], options))
 }
 
+/// The largest order or degree with code: a call takes a step per order,
+/// 0.05 s here (`legendre(2000000000, x)` took 11 s a call).
+const MAX_ORDER: u32 = 10_000_000;
+
 /// Resolve a compile-time integer order/degree for Bessel functions and
 /// orthogonal polynomials.
-fn const_order(arena: &Arena, id: ExprId, what: &str) -> Result<i32, SymplexError> {
+pub(crate) fn const_order(arena: &Arena, id: ExprId, what: &str) -> Result<i32, SymplexError> {
+    let bounded = |n: i32| match n.unsigned_abs() {
+        0..=MAX_ORDER => Ok(n),
+        _ => Err(SymplexError::unsupported(format!(
+            "{what} of order {n}: every call would take a step per order, at most {MAX_ORDER}"
+        ))),
+    };
     if let Some(r) = arena.as_num(id)
         && r.is_integer()
         && let Some(n) = r.numer().to_i32()
     {
-        return Ok(n);
+        return bounded(n);
     }
     if let ExprNode::Neg(inner) = arena.node(id)
         && let Some(r) = arena.as_num(*inner)
         && r.is_integer()
         && let Some(n) = r.numer().to_i32()
     {
-        return Ok(-n);
+        return bounded(-n);
     }
     Err(SymplexError::unsupported(format!(
         "{what} requires a constant integer order/degree, got `{}`",
@@ -2877,7 +3234,7 @@ fn emit_rt_func(
     args: &[ExprId],
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     let fname = f.spec().name;
     let arity_err = |n: usize| {
@@ -3044,7 +3401,7 @@ fn codegen_piecewise(
     branches: &[(ExprId, ExprId)],
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     if branches.is_empty() {
         return Ok(options.precision.nan().to_string());
@@ -3074,7 +3431,7 @@ fn bool_to_rust(
     id: ExprId,
     var_names: &[&str],
     options: &CodegenOptions,
-    cse_constants: &FxHashMap<usize, f64>,
+    cse_constants: &Temporaries,
 ) -> Result<String, SymplexError> {
     match arena.node(id).clone() {
         ExprNode::BoolTrue => Ok("true".to_string()),

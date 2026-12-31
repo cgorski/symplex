@@ -21,7 +21,7 @@
 //! | function | method | accuracy |
 //! |----------|--------|----------|
 //! | `gamma` | exact products (integers, half-integers), Lanczos (g=607/128, n=15), reflection | ≤ 2e-15 |
-//! | `lgamma` | ln Γ for 0.5 ≤ x < 20, Stirling for x ≥ 20, reflection (`ln\|Γ(x)\|` for x < 0) | ≈ 1e-15 absolute; relative accuracy degrades near the zeros x = 1, 2 |
+//! | `lgamma` | series about 2 with the recurrence for 0 < x < 20, Stirling for x ≥ 20, reflection (`ln\|Γ(x)\|` for x < 0) | ≤ 1e-15, relative also at the zeros x = 1, 2; x < 0: absolute |
 //! | `loggamma` | `lgamma` for x > 0 and at the poles, NaN for other x < 0 (SymPy's `loggamma` is not real there) | as `lgamma` |
 //! | `digamma` | recurrence to x ≥ 10, asymptotic series through x⁻¹⁴ | ≈ 1e-15 absolute |
 //! | `erf`, `erfc` | W. J. Cody's rational Chebyshev approximations | ≈ 1e-16, `erfc` keeps relative accuracy for large x |
@@ -143,6 +143,16 @@ fn gamma_sign(x: f64) -> f64 {
 fn is_gamma_pole(x: f64) -> bool {
     x <= 0.0 && is_int(x)
 }
+/// `(a + b) − s`, exactly, for the computed sum `s` (Knuth's TwoSum).
+fn sum_error(a: f64, b: f64, s: f64) -> f64 {
+    let bb = s - a;
+    (a - (s - bb)) + (b - bb)
+}
+/// ψ(x) for x > 0 as far as a correction of one rounding needs it:
+/// Γ(s + e) = Γ(s)·(1 + e·ψ(s)).
+fn psi_about(x: f64) -> f64 {
+    p_ln(x) - 0.5 / x
+}
 // @@end util
 
 // @@begin gamma
@@ -249,9 +259,10 @@ fn lanczos_gamma(x: f64) -> f64 {
 // @@begin lgamma
 /// ln|Γ(x)|.
 ///
-/// Poles return +∞.  Uses ln Γ(x) for 0.5 ≤ x < 20 (absolute error ≈ 1e-15,
-/// so relative accuracy degrades near the zeros x = 1 and x = 2), the
-/// Stirling series for x ≥ 20 and the reflection formula for x < 0.5.
+/// Poles return +∞.  Uses the series of ln Γ about 2 and the recurrence for
+/// 0 < x < 20 (relative accuracy also next to the zeros x = 1 and x = 2), the
+/// Stirling series for x ≥ 20 and the reflection formula for x < 0 (absolute
+/// accuracy next to the zeros there).
 pub fn lgamma(x: f64) -> f64 {
     if x.is_nan() {
         return f64::NAN;
@@ -262,15 +273,70 @@ pub fn lgamma(x: f64) -> f64 {
     if is_gamma_pole(x) {
         return f64::INFINITY;
     }
+    if x > 0.0 && x < 0.5 {
+        return lgamma_two(x) - p_ln1p(x) - p_ln(x);
+    }
     if x < 0.5 {
         return LN_PI - p_ln(p_abs(sin_pi(x))) - lgamma_pos(1.0 - x);
     }
     lgamma_pos(x)
 }
+/// `(−1)^k·(ζ(k) − 1)/k` for k = 2 … 28, the Maclaurin series of
+/// `ln Γ(2 + w) − (1 − γ)·w` (DLMF 5.7.3).
+const LGAMMA_TWO: [f64; 27] = [
+    0.3224670334241132,
+    -0.0673523010531981,
+    0.020580808427784546,
+    -0.007385551028673986,
+    0.0028905103307415234,
+    -0.001192753911703261,
+    0.0005096695247430425,
+    -0.00022315475845357939,
+    9.945751278180853e-05,
+    -4.492623673813314e-05,
+    2.050721277567069e-05,
+    -9.439488275268397e-06,
+    4.374866789907488e-06,
+    -2.039215753801366e-06,
+    9.55141213040742e-07,
+    -4.492469198764566e-07,
+    2.1207184805554665e-07,
+    -1.0043224823968099e-07,
+    4.7698101693639804e-08,
+    -2.2711094608943164e-08,
+    1.0838659214896955e-08,
+    -5.183475041970047e-09,
+    2.4836745438024785e-09,
+    -1.1921401405860912e-09,
+    5.731367241678862e-10,
+    -2.7595228851242334e-10,
+    1.330476437424449e-10,
+];
+/// ln Γ(2 + w) for |w| ≤ ½ (terms below 4⁻ᵏ/k), exact in the first order: the
+/// zero of ln Γ at 2 costs no digits.
+fn lgamma_two(w: f64) -> f64 {
+    let mut acc = 0.0;
+    for c in LGAMMA_TWO.iter().rev() {
+        acc = c + w * acc;
+    }
+    w * (0.42278433509846713 + w * acc)
+}
 /// ln Γ(x) for x ≥ 0.5.
 fn lgamma_pos(x: f64) -> f64 {
+    if x < 1.5 {
+        // Γ(x) = Γ(x + 1)/x.
+        return lgamma_two(x - 1.0) - p_ln1p(x - 1.0);
+    }
     if x < 20.0 {
-        return p_ln(gamma(x));
+        // Γ(x) = (x − 1)(x − 2)···y·Γ(y), 3/2 ≤ y ≤ 5/2, each factor exact.
+        // `ln(gamma(x))` lost all digits next to 1 and 2.
+        let mut y = x;
+        let mut product = 1.0;
+        while y > 2.5 {
+            y -= 1.0;
+            product *= y;
+        }
+        return p_ln(product) + lgamma_two(y - 2.0);
     }
     (x - 0.5) * p_ln(x) - x + LN_SQRT_2PI + stirling_corr(x)
 }
@@ -742,8 +808,8 @@ pub fn lambert_wm1(x: f64) -> f64 {
 /// Beta function B(a, b) = Γ(a)Γ(b)/Γ(a+b).
 ///
 /// Poles of Γ(a) or Γ(b) return NaN; a pole of Γ(a+b) alone returns 0.
-/// Small arguments use Γ directly; once the larger argument is ≥ 20 (and
-/// a + b ≥ 20), `beta_stirling`.
+/// Arguments and sums below 170 use Γ directly, others `beta_stirling`, which
+/// also is the better one where the larger argument is ≥ 20, the other not.
 pub fn beta(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
@@ -756,11 +822,25 @@ pub fn beta(a: f64, b: f64) -> f64 {
         return 0.0;
     }
     let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-    if hi >= 20.0 && s >= 20.0 && lo > -20.0 {
+    if hi >= 20.0 && s >= 20.0 && lo > -20.0 && (lo < 20.0 || s >= 170.0) {
         return beta_stirling(lo, hi);
     }
     if a > 0.0 && b > 0.0 && s < 171.0 {
-        return gamma(a) * gamma(b) / gamma(s);
+        // Γ(a + b) at the exact sum (B(30, 100) was off by 112 units of the
+        // last place through the exponential of a sum of logarithms).
+        let both = gamma(a) * gamma(b);
+        let v = if both.is_finite() {
+            both / gamma(s)
+        } else {
+            gamma(hi) / gamma(s) * gamma(lo)
+        };
+        return v * (1.0 - sum_error(a, b, s) * psi_about(s));
+    }
+    if p_abs(a) < 170.0 && p_abs(b) < 170.0 && p_abs(s) < 170.0 {
+        let v = gamma(a) * gamma(b) / gamma(s);
+        if p_abs(v) >= f64::MIN_POSITIVE && v.is_finite() {
+            return v;
+        }
     }
     let sign = gamma_sign(a) * gamma_sign(b) * gamma_sign(s);
     sign * p_exp(lgamma(a) + lgamma(b) - lgamma(s))
@@ -788,10 +868,25 @@ fn beta_stirling(a: f64, b: f64) -> f64 {
 }
 // @@end beta
 
+// @@begin gamma_above
+/// Γ(x + 1) at the exact sum: rounded, 127.8 + 1 is off by 1e-14, and Γ takes
+/// ψ = 4.9 times that (300 units of the last place).
+fn gamma_above(x: f64) -> f64 {
+    let s = x + 1.0;
+    let error = sum_error(x, 1.0, s);
+    let v = gamma(s);
+    if s > 1.0 && s < 171.7 && v.is_finite() {
+        v * (1.0 + error * psi_about(s))
+    } else {
+        v
+    }
+}
+// @@end gamma_above
+
 // @@begin factorial
 /// Factorial x! = Γ(x + 1) (exact for integers ≤ 22, ≈ 1e-15 beyond).
 pub fn factorial(x: f64) -> f64 {
-    gamma(x + 1.0)
+    gamma_above(x)
 }
 // @@end factorial
 
@@ -808,7 +903,12 @@ pub fn binomial(n: f64, k: f64) -> f64 {
     }
     let mut n = n;
     let mut sign = 1.0;
+    let mut c = n - k + 1.0;
+    // sin(πc); for a whole k it is ± sin(πn), where `n − k` has lost the last
+    // digits of a small n (C(1e-9, 1e5) was off by 0.4 %, C(1/3, 1e5) by 1e-11).
+    let mut sin_c = sin_pi(c);
     if is_int(k) {
+        sin_c = if is_even(k) { -sin_pi(n) } else { sin_pi(n) };
         if k < 0.0 {
             return 0.0;
         }
@@ -836,13 +936,15 @@ pub fn binomial(n: f64, k: f64) -> f64 {
             // All of k + 1, k − n, −n positive below (ln Γ cancelled 1.7e-11
             // of C(−3/2, 26656)).
             sign = if is_even(k) { 1.0 } else { -1.0 };
+            c = -n;
             n = k - n - 1.0;
         }
     }
     let a = n + 1.0;
     let b = k + 1.0;
-    let c = n - k + 1.0;
-    if is_gamma_pole(b) || is_gamma_pole(c) {
+    // A whole k has its zeros above; here `n − k + 1` only rounds to a pole
+    // (C(2e-12, 1e5) was 0, truly −2e-17).
+    if is_gamma_pole(b) || (!is_int(k) && is_gamma_pole(c)) {
         return if is_gamma_pole(a) { f64::NAN } else { 0.0 };
     }
     if is_gamma_pole(a) {
@@ -856,7 +958,7 @@ pub fn binomial(n: f64, k: f64) -> f64 {
         // C(1/2, k)): reflect Γ(c), 1/Γ(c) = Γ(1 − c)·sin(πc)/π, and take
         // Γ(k − n)/Γ(k + 1) = (k + 1)_{−(n+1)} by Stirling's difference
         // (ln Γ cancelled 5e-8 of C(1/2, 3.3·10⁷)).
-        return sign * gamma(a) * (sin_pi(c) / PI) * rising_factorial(b, -a);
+        return sign * gamma(a) * (sin_c / PI) * rising_factorial(b, -a);
     }
     // C(n, k) = 1/((n + 1)·B(k + 1, n − k + 1)) wherever B takes its
     // Stirling form, without the ln Γ cancellation (see `beta`); a
@@ -1143,6 +1245,17 @@ pub fn bessel_y(n: i32, x: f64) -> f64 {
     } else {
         n
     };
+    if x < f64::MIN_POSITIVE {
+        // As in `bessel_k`: −2/π times the leading terms.
+        let k = if n == 0 {
+            0.11593151565841245 - p_ln(x)
+        } else if n == 1 {
+            1.0 / x
+        } else {
+            f64::INFINITY
+        };
+        return -sign * k * (2.0 / PI);
+    }
     let (y0, y1) = if x <= 2.0 {
         bessel_y01_series(x)
     } else if x < 25.0 {
@@ -1168,6 +1281,10 @@ pub fn bessel_y(n: i32, x: f64) -> f64 {
         ym = y;
         y = yp;
         k += 1;
+        if y.is_infinite() {
+            // It stays so (∞ − ∞ in the next step but one was NaN).
+            break;
+        }
     }
     sign * y
 }
@@ -1218,7 +1335,10 @@ pub fn bessel_i(n: i32, x: f64) -> f64 {
             k += 1;
         }
         if ok {
-            return sign * p_exp(ax - 0.5 * p_ln(2.0 * PI * ax)) * sum;
+            // In two halves: e^x alone overflows before the value does, and
+            // `exp(x − ½ ln(2πx))` lost |x|·ε (365 units of the last place).
+            let half = p_exp(0.5 * ax);
+            return sign * half * (half / p_sqrt(2.0 * PI * ax)) * sum;
         }
     }
     // Power series (all terms positive).
@@ -1268,6 +1388,16 @@ pub fn bessel_k(n: i32, x: f64) -> f64 {
     }
     let n = if n < 0 { -n } else { n };
     let nf = n as f64;
+    if x < f64::MIN_POSITIVE {
+        // x/2 has lost digits: the leading terms, ln 2 − γ − ln x, 1/x, ∞.
+        return if n == 0 {
+            0.11593151565841245 - p_ln(x)
+        } else if n == 1 {
+            1.0 / x
+        } else {
+            f64::INFINITY
+        };
+    }
     if x <= 1.0 {
         let (k0, k1) = bessel_k01_series(x);
         if n == 0 {
@@ -1389,6 +1519,24 @@ fn bessel_k_trapezoid(nf: f64, x: f64, h: f64) -> f64 {
 // @@end bessel_k
 
 // @@begin orthopoly
+/// 2⁵¹²: past it both terms of a recurrence are divided by it, which is exact,
+/// so that no step subtracts ∞ from ∞ (`T₅(1e300)` was NaN, truly +∞).
+const POLY_BIG: f64 = 1.3407807929942597e154;
+/// `p·2^(512·shifts)`.
+fn poly_unscaled(p: f64, shifts: i32) -> f64 {
+    let mut p = p;
+    let mut left = shifts;
+    while left > 0 && p.is_finite() {
+        p *= POLY_BIG;
+        left -= 1;
+    }
+    p
+}
+/// The sign that `steps` more factors `x` give.  A step that leaves the range
+/// from below 2⁵¹² has |x| > 2⁵⁰⁰: the leading term is all there is.
+fn poly_sign(steps: i32, x: f64) -> f64 {
+    if x < 0.0 && steps % 2 != 0 { -1.0 } else { 1.0 }
+}
 /// Legendre polynomial P_n(x) (P_{−n} = P_{n−1}).
 pub fn legendre_p(n: i32, x: f64) -> f64 {
     let n = if n < 0 { -n - 1 } else { n };
@@ -1398,14 +1546,23 @@ pub fn legendre_p(n: i32, x: f64) -> f64 {
     let mut pm = 1.0;
     let mut p = x;
     let mut k = 1;
+    let mut shifts = 0;
     while k < n {
         let kf = k as f64;
         let pn = ((2.0 * kf + 1.0) * x * p - kf * pm) / (kf + 1.0);
         pm = p;
         p = pn;
         k += 1;
+        if p_abs(p) > POLY_BIG {
+            if p.is_infinite() {
+                return p * poly_sign(n - k, x);
+            }
+            p *= 1.0 / POLY_BIG;
+            pm *= 1.0 / POLY_BIG;
+            shifts += 1;
+        }
     }
-    p
+    poly_unscaled(p, shifts)
 }
 /// Chebyshev polynomial of the first kind T_n(x) (T_{−n} = T_n).
 pub fn chebyshev_t(n: i32, x: f64) -> f64 {
@@ -1416,13 +1573,22 @@ pub fn chebyshev_t(n: i32, x: f64) -> f64 {
     let mut tm = 1.0;
     let mut t = x;
     let mut k = 1;
+    let mut shifts = 0;
     while k < n {
         let tn = 2.0 * x * t - tm;
         tm = t;
         t = tn;
         k += 1;
+        if p_abs(t) > POLY_BIG {
+            if t.is_infinite() {
+                return t * poly_sign(n - k, x);
+            }
+            t *= 1.0 / POLY_BIG;
+            tm *= 1.0 / POLY_BIG;
+            shifts += 1;
+        }
     }
-    t
+    poly_unscaled(t, shifts)
 }
 /// Chebyshev polynomial of the second kind U_n(x) (U_{−n} = −U_{n−2}).
 pub fn chebyshev_u(n: i32, x: f64) -> f64 {
@@ -1436,13 +1602,22 @@ pub fn chebyshev_u(n: i32, x: f64) -> f64 {
     let mut um = 1.0;
     let mut u = 2.0 * x;
     let mut k = 1;
+    let mut shifts = 0;
     while k < n {
         let un = 2.0 * x * u - um;
         um = u;
         u = un;
         k += 1;
+        if p_abs(u) > POLY_BIG {
+            if u.is_infinite() {
+                return sign * u * poly_sign(n - k, x);
+            }
+            u *= 1.0 / POLY_BIG;
+            um *= 1.0 / POLY_BIG;
+            shifts += 1;
+        }
     }
-    sign * u
+    sign * poly_unscaled(u, shifts)
 }
 /// Physicists' Hermite polynomial H_n(x), n ≥ 0 (NaN for n < 0).
 pub fn hermite_h(n: i32, x: f64) -> f64 {
@@ -1455,13 +1630,22 @@ pub fn hermite_h(n: i32, x: f64) -> f64 {
     let mut hm = 1.0;
     let mut h = 2.0 * x;
     let mut k = 1;
+    let mut shifts = 0;
     while k < n {
         let hn = 2.0 * x * h - 2.0 * k as f64 * hm;
         hm = h;
         h = hn;
         k += 1;
+        if p_abs(h) > POLY_BIG {
+            if h.is_infinite() {
+                return h * poly_sign(n - k, x);
+            }
+            h *= 1.0 / POLY_BIG;
+            hm *= 1.0 / POLY_BIG;
+            shifts += 1;
+        }
     }
-    h
+    poly_unscaled(h, shifts)
 }
 /// Laguerre polynomial L_n(x), n ≥ 0 (NaN for n < 0).
 pub fn laguerre_l(n: i32, x: f64) -> f64 {
@@ -1474,14 +1658,23 @@ pub fn laguerre_l(n: i32, x: f64) -> f64 {
     let mut lm = 1.0;
     let mut l = 1.0 - x;
     let mut k = 1;
+    let mut shifts = 0;
     while k < n {
         let kf = k as f64;
         let ln = ((2.0 * kf + 1.0 - x) * l - kf * lm) / (kf + 1.0);
         lm = l;
         l = ln;
         k += 1;
+        if p_abs(l) > POLY_BIG {
+            if l.is_infinite() {
+                return l * poly_sign(n - k, -x);
+            }
+            l *= 1.0 / POLY_BIG;
+            lm *= 1.0 / POLY_BIG;
+            shifts += 1;
+        }
     }
-    l
+    poly_unscaled(l, shifts)
 }
 // @@end orthopoly
 
@@ -1630,7 +1823,8 @@ pub fn fibonacci(n: f64) -> f64 {
         return fib_real(n, false);
     }
     let m = p_abs(n);
-    if m > 4_000_000_000.0 {
+    // F_1477 and L_1476 are beyond the range; the doubling would subtract ∞.
+    if m > 2000.0 {
         return if n < 0.0 && is_even(m) {
             f64::NEG_INFINITY
         } else {
@@ -1654,7 +1848,8 @@ pub fn lucas(n: f64) -> f64 {
         return fib_real(n, true);
     }
     let m = p_abs(n);
-    if m > 4_000_000_000.0 {
+    // F_1477 and L_1476 are beyond the range; the doubling would subtract ∞.
+    if m > 2000.0 {
         return if n < 0.0 && !is_even(m) {
             f64::NEG_INFINITY
         } else {
@@ -1768,9 +1963,16 @@ pub fn factorial2(n: f64) -> f64 {
     if n.is_nan() {
         return f64::NAN;
     }
+    if n == f64::INFINITY {
+        return n;
+    }
     if !is_int(n) {
         let e = (cos_pi(n) - 1.0) / 4.0;
-        return p_powf(2.0, n / 2.0) * p_powf(PI / 2.0, e) * gamma(n / 2.0 + 1.0);
+        return p_powf(2.0, n / 2.0) * p_powf(PI / 2.0, e) * gamma_above(n / 2.0);
+    }
+    if n > 300.0 {
+        // 301!! is beyond the range; the loop below never ended at 1e300.
+        return f64::INFINITY;
     }
     if n >= -1.0 {
         let mut acc = 1.0;
@@ -1783,6 +1985,10 @@ pub fn factorial2(n: f64) -> f64 {
     }
     if is_even(n) {
         return f64::NAN;
+    }
+    if n < -400.0 {
+        // Below the smallest number from n = −313 on.
+        return 0.0;
     }
     // n odd, n ≤ −3: n!! = 1 / ((n+2)(n+4)···(−1))
     let mut acc = 1.0;
@@ -1838,6 +2044,9 @@ pub fn rising_factorial(x: f64, n: f64) -> f64 {
     }
     if is_gamma_pole(top) {
         return f64::NAN;
+    }
+    if x >= 20.0 && top >= 20.0 && top < 170.0 && x < 170.0 {
+        return gamma(top) / gamma(x) * (1.0 + sum_error(x, n, top) * psi_about(top));
     }
     if x >= 20.0 && top >= 20.0 && top.is_finite() {
         // ln Γ(x + n) − ln Γ(x) by Stirling's series, the difference formed
@@ -1902,11 +2111,23 @@ pub fn falling_factorial(x: f64, n: f64) -> f64 {
         }
     }
     let u = x + 1.0;
+    let v = u - n;
+    if u >= 20.0 && v >= 20.0 && u < 170.0 && v < 170.0 {
+        let up = sum_error(x, 1.0, u);
+        let down = up + sum_error(u, -n, v);
+        return gamma(u) / gamma(v) * (1.0 + up * psi_about(u) - down * psi_about(v));
+    }
     if !(is_int(n) && p_abs(n) <= 1000.0) && u >= 20.0 && u - n >= 20.0 && u.is_finite() {
         return p_exp(
             n * p_ln(u) - (u - n - 0.5) * p_ln1p(-n / u) - n + stirling_corr(u)
                 - stirling_corr(u - n),
         );
+    }
+    if is_int(n) && n > x {
+        // (−1)ⁿ·(−x)₍ₙ₎: in `x − n + 1` a small x is lost
+        // (falling_factorial(1.6e-12, 1e5) was 0, truly −4.5e456556).
+        let v = rising_factorial(-x, n);
+        return if is_even(n) { v } else { -v };
     }
     rising_factorial(x - n + 1.0, n)
 }

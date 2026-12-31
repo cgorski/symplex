@@ -4767,7 +4767,9 @@ impl Expr<Numeric> {
     ///
     /// The compiled function computes the value [`eval_f64`](Self::eval_f64)
     /// gives — principal branches over ℂ, SymPy's meaning — or NaN where
-    /// that value is not real.  There is no exception: `x^(1/3)` and every
+    /// that value, or the value of a part of the formula, is not real
+    /// (`abs(ln(x))` at −1: `eval_f64` gives π) or not finite
+    /// (`1/gamma(x)` at −1: 0).  `x^(1/3)` and every
     /// other non-integer rational power is NaN for `x < 0` (the principal
     /// `(−8)^(1/3)` is `1 + √3·i`; before 0.30 the compiled value was the
     /// real root −2), and [`log_gamma`](Self::log_gamma) is NaN for a

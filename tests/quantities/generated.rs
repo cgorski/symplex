@@ -46,7 +46,7 @@ pub fn root(
 ) -> ::symplex::quantities::Quantity<::symplex::quantities::Dim<::symplex::quantities::exponent::N1_2, ::symplex::quantities::exponent::P1_2, ::symplex::quantities::exponent::Z0, ::symplex::quantities::exponent::Z0, ::symplex::quantities::exponent::Z0, ::symplex::quantities::exponent::Z0, ::symplex::quantities::exponent::Z0>, f64> /* kg^(1/2)/m^(1/2) */ {
     let m = *m.si();
     let h = *h.si();
-    ::symplex::quantities::Quantity::from_si((m * h.powi(-1)).sqrt())
+    ::symplex::quantities::Quantity::from_si((m / h).sqrt())
 }
 #[allow(unused_parens)]
 #[must_use]

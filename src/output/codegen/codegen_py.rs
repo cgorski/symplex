@@ -909,7 +909,11 @@ impl Emitter<'_> {
                         Target::NumPy => "numpy.arctan2",
                         Target::Julia => "atan",
                     };
-                    self.call(name, &[&child(y)?, &child(x)?])
+                    let mut above = child(y)?;
+                    if super::may_be_negative_zero(self.arena, *y) {
+                        above = Rendered::atom(format!("{} + 0.0", above.at(PREC_ADD)));
+                    }
+                    self.call(name, &[&above, &child(x)?])
                 }
                 // `math.factorial` is integer-only (TypeError on floats since
                 // Python 3.10); the Rust/C back ends use Γ(x + 1) on reals too.
@@ -1198,8 +1202,10 @@ pub(crate) fn to_fn_code(
     // `(t0*y + t0 if x > 0 else y)` raised for x < 0).  NumPy evaluates
     // every branch anyway.
     let cse = match target {
-        Target::NumPy => crate::output::cse::cse(arena, folds.expr),
-        Target::Python | Target::Julia => crate::output::cse::cse_unconditional(arena, folds.expr),
+        Target::NumPy => crate::output::cse::cse_for_args(arena, folds.expr, args),
+        Target::Python | Target::Julia => {
+            crate::output::cse::cse_unconditional(arena, folds.expr, args)
+        }
     };
     super::check_body(arena, &cse.bindings, &[cse.expr], fn_name)?;
     let mut cse_slots: FxHashMap<ExprId, usize> = FxHashMap::default();

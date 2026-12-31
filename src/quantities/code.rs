@@ -392,7 +392,7 @@ impl QuantityFn {
         )?;
         let names = names(&args, OPERATION)?;
         for word in names.iter().map(String::as_str).chain([name]) {
-            if !is_word(word) {
+            if !codegen::names::is_word(word) {
                 return Err(SymplexError::invalid_argument(
                     OPERATION,
                     format!("`{word}` is no name in a program: use letters, digits and `_`"),
@@ -539,15 +539,6 @@ impl QuantityFn {
     /// if a name is a keyword of Rust; and at `F32` for a constant that no
     /// `f32` holds (`h²/8` = 5.5e-68).
     pub fn to_rust(&self, options: &CodegenOptions) -> Result<String, SymplexError> {
-        self.refuse_words("to_rust_fn", "Rust", RUST_WORDS)?;
-        // `fn f(None: f64)` is a pattern, no name.
-        let of_prelude = |arg: &&String| ["Some", "None", "Ok", "Err"].contains(&arg.as_str());
-        if let Some(arg) = self.args.iter().find(of_prelude) {
-            return Err(SymplexError::invalid_argument(
-                "to_rust_fn",
-                format!("an argument cannot be called `{arg}` in Rust: use another name"),
-            ));
-        }
         self.write(|arena, ids, args| match ids {
             [one] => {
                 codegen::scalar_to_rust_fn(arena, *one, &self.name, args, options, &self.borders)
@@ -574,14 +565,7 @@ impl QuantityFn {
     /// and if a name is a keyword of C or that of a function of `<math.h>`
     /// (`exp`, `round`, `log`).
     pub fn to_c(&self, options: &CodegenOptions) -> Result<String, SymplexError> {
-        self.refuse_words("to_c_fn", "C", C_WORDS)?;
-        if is_c_function(&self.name) {
-            return Err(SymplexError::invalid_argument(
-                "to_c_fn",
-                format!("C has a function `{}` already: use another name", self.name),
-            ));
-        }
-        let code = self.write(|arena, ids, args| match ids {
+        self.write(|arena, ids, args| match ids {
             [one] => codegen::codegen_c::scalar_to_c_fn(
                 arena,
                 *one,
@@ -598,19 +582,7 @@ impl QuantityFn {
                 options,
                 &self.borders,
             ),
-        })?;
-        // `double f(double sin) { return sin(sin); }`
-        let is_called = |arg: &&String| is_c_function(arg) && calls(&code, arg);
-        match self.args.iter().find(is_called) {
-            None => Ok(code),
-            Some(arg) => Err(SymplexError::invalid_argument(
-                "to_c_fn",
-                format!(
-                    "the formula calls the C function `{arg}`, and an argument has its name: use \
-                     another"
-                ),
-            )),
-        }
+        })
     }
 
     /// The generated Rust function called with these numbers, each in its
@@ -690,22 +662,6 @@ impl QuantityFn {
         };
         text(&mut first.inner.write().arena, &ids, &args)
     }
-
-    fn refuse_words(
-        &self,
-        operation: &'static str,
-        language: &str,
-        words: &str,
-    ) -> Result<(), SymplexError> {
-        let mut all = self.args.iter().chain([&self.name]);
-        match all.find(|name| words.split_whitespace().any(|word| word == *name)) {
-            None => Ok(()),
-            Some(word) => Err(SymplexError::invalid_argument(
-                operation,
-                format!("`{word}` is a keyword of {language}: use another name"),
-            )),
-        }
-    }
 }
 
 impl fmt::Debug for QuantityFn {
@@ -725,55 +681,6 @@ fn holds_in_any_unit(assumed: Assumptions, has_zero: bool) -> bool {
     } else {
         assumed.query(Props::RATIONAL).is_none()
     }
-}
-
-/// A letter or `_`, then letters, digits and `_`: a name in Rust and in C.
-fn is_word(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-        && chars.all(|c| c.is_alphanumeric() || c == '_')
-        && name != "_"
-}
-
-/// The keywords of Rust 2024, and those kept for later.
-const RUST_WORDS: &str = "abstract as async await become box break const continue crate do dyn else \
-    enum extern false final fn for gen if impl in let loop macro match mod move mut override priv \
-    pub ref return self Self static struct super trait true try type typeof unsafe unsized use \
-    virtual where while yield";
-
-/// The keywords of C99 and C11 that are words, those that C23 adds, and the
-/// macros of `<math.h>` that would replace the name.
-const C_WORDS: &str = "alignas alignof auto bool break case char const constexpr continue default do \
-    double else enum extern false float for goto if inline int long nullptr register restrict \
-    return short signed sizeof static static_assert struct switch thread_local true typedef typeof \
-    typeof_unqual union unsigned void volatile while NAN INFINITY HUGE_VAL HUGE_VALF HUGE_VALL";
-
-/// The functions of `<math.h>` in C99, each also with `f` and `l` at its end.
-const C_MATH: &str = "acos acosh asin asinh atan atan2 atanh cbrt ceil copysign cos cosh erf erfc \
-    exp exp2 expm1 fabs fdim floor fma fmax fmin fmod frexp hypot ilogb ldexp lgamma llrint \
-    llround log log10 log1p log2 logb lrint lround modf nan nearbyint nextafter nexttoward pow \
-    remainder remquo rint round scalbln scalbn sin sinh sqrt tan tanh tgamma trunc";
-
-/// Its macros that look like functions, and the functions that a compiler
-/// knows without a header.
-const C_OTHER: &str = "abs fpclassify isfinite isgreater isgreaterequal isinf isless islessequal \
-    islessgreater isnan isnormal isunordered labs llabs main signbit";
-
-/// Is `name` a function that a C program has with `<math.h>`?  Its own
-/// `double exp(double x)` would call itself.
-fn is_c_function(name: &str) -> bool {
-    let is_in = |all: &str, name: &str| all.split_whitespace().any(|word| word == name);
-    let stem = name.strip_suffix(['f', 'l']).unwrap_or(name);
-    is_in(C_MATH, name) || is_in(C_MATH, stem) || is_in(C_OTHER, name)
-}
-
-/// Is `name(` in the code, as a word?
-fn calls(code: &str, name: &str) -> bool {
-    code.match_indices(name).any(|(at, _)| {
-        let before = code[..at].chars().next_back();
-        code[at + name.len()..].starts_with('(')
-            && !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
-    })
 }
 
 impl<K: QuantityKind> Quantity<K> {

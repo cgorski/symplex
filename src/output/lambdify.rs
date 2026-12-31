@@ -31,9 +31,13 @@
 //! `(-8)^(1/3)`) is an error (`NotImplemented`, "the constant … is not
 //! real"), since a real-valued function cannot represent it.
 //!
-//! One rule, no exceptions: a compiled function returns the value `evalf`
+//! One rule: a compiled function returns the value `evalf`
 //! gives (principal branches over ℂ, SymPy's meaning), or NaN where that
-//! value is not real.  So `x^(p/q)` of a negative `x` is NaN for every
+//! value, or that of a part of the formula, is not real: `abs(ln(x))` is NaN
+//! at −1, where `eval_f64` gives π; so is a formula through a pole
+//! (`1/gamma(x)` at −1, whose value is 0).  A negative zero that is given as an
+//! argument is the limit from below at a branch cut (`atan2(y, x)` is −π at
+//! `y = -0.0`, `x < 0`); one that the formula makes (`atan2(-y, x)` at 0) is 0.  So `x^(p/q)` of a negative `x` is NaN for every
 //! non-integer `p/q` — odd denominators included (the principal
 //! `(-8)^(1/3)` is `1 + √3·i`; before 0.30 the compiled value was the real
 //! root −2, and a Cardano formula from `solve` compiled to a different root);
@@ -355,7 +359,7 @@ fn compile_program(
     let (folded, constants) = fold_constants_before_cse(arena, &evaled, var_names)?;
 
     // Shared CSE across all outputs.
-    let cse = crate::output::cse::cse_multi(arena, &folded);
+    let cse = crate::output::cse::cse_multi_for_args(arena, &folded, var_names, false);
 
     let mut locals: FxHashMap<SymbolId, usize> = FxHashMap::default();
     for (i, (name_id, _)) in cse.bindings.iter().enumerate() {
@@ -642,7 +646,9 @@ impl Program {
                 Instruction::Tanh => un!(|a: f64| a.tanh()),
                 Instruction::Asinh => un!(|a: f64| a.asinh()),
                 Instruction::Acosh => un!(|a: f64| a.acosh()),
-                Instruction::Atanh => un!(|a: f64| a.atanh()),
+                // Odd by hand: `f64::atanh` loses digits next to −1 (1.3e-10 of
+                // the value at −0.9999999), not next to 1.
+                Instruction::Atanh => un!(|a: f64| a.abs().atanh().copysign(a)),
                 // An undefined (NaN) argument stays undefined: `sign(sqrt(-1))`
                 // was 0 and `heaviside(asin(2))` 0.5 before 0.30.  (Float evidence:
                 // the `== 0.0` / `!= 0.0` tests below are the f64 semantics of the
@@ -1059,23 +1065,7 @@ impl<'a> Emitter<'a> {
     /// Resolve an expression to a compile-time integer (for orders of Bessel
     /// functions and degrees of orthogonal polynomials).
     fn const_i32(&self, id: ExprId, what: &str) -> Result<i32, SymplexError> {
-        if let Some(r) = self.arena.as_num(id)
-            && r.is_integer()
-            && let Some(n) = r.trunc().to_i32()
-        {
-            return Ok(n);
-        }
-        if let ExprNode::Neg(inner) = self.arena.node(id)
-            && let Some(r) = self.arena.as_num(*inner)
-            && r.is_integer()
-            && let Some(n) = r.trunc().to_i32()
-        {
-            return Ok(-n);
-        }
-        Err(SymplexError::unsupported(format!(
-            "{what} requires a constant integer order/degree, got `{}`",
-            self.arena.display(id)
-        )))
+        crate::output::codegen::const_order(self.arena, id, what)
     }
 
     fn unary(&mut self, child: ExprId, inst: Instruction) {
@@ -1194,15 +1184,42 @@ impl<'a> Emitter<'a> {
                 }
                 self.nary(children, Instruction::Add, 0.0);
             }
-            ExprNode::Mul(ref children) => self.nary(children, Instruction::Mul, 1.0),
+            ExprNode::Mul(ref children) => {
+                // A quotient is a division (`floor((x + 1)/y)` at (48, 49) was
+                // 0 with the rounded `1/y`), numerators first.
+                let (above, below) = crate::output::codegen::quotient(arena, children);
+                if above.is_empty() || below.is_empty() {
+                    self.nary(children, Instruction::Mul, 1.0);
+                    return Ok(());
+                }
+                let mut tasks: Vec<Task> = Vec::with_capacity(2 * above.len() + 3 * below.len());
+                for (i, &c) in above.iter().enumerate() {
+                    tasks.push(Task::Node(c));
+                    if i > 0 {
+                        tasks.push(Task::Emit(Instruction::Mul));
+                    }
+                }
+                for (base, n) in below {
+                    tasks.push(Task::Node(base));
+                    if n > 1 {
+                        tasks.push(Task::Emit(Instruction::Powi(n)));
+                    }
+                    tasks.push(Task::Emit(Instruction::Div));
+                }
+                self.push_seq(&tasks);
+            }
             ExprNode::Min(ref children) => self.nary(children, Instruction::Min2, f64::INFINITY),
             ExprNode::Max(ref children) => {
                 self.nary(children, Instruction::Max2, f64::NEG_INFINITY)
             }
             ExprNode::Pow(base, exp) => {
                 if let Some(r) = arena.as_num(exp) {
+                    // As the emitters: beyond ±10 `powf`, which rounds once.
+                    // `powi` multiplies its errors: `x^3650` was off by
+                    // 2.3e-13 of its value, `x^100000` by 1.9e-12.
                     if r.is_integer()
                         && let Some(n) = r.trunc().to_i32()
+                        && (-10..=10).contains(&n)
                     {
                         self.unary(base, Instruction::Powi(n));
                         return Ok(());
@@ -1264,6 +1281,15 @@ impl<'a> Emitter<'a> {
             ExprNode::Asin(x) => self.unary(x, Instruction::Asin),
             ExprNode::Acos(x) => self.unary(x, Instruction::Acos),
             ExprNode::Atan(x) => self.unary(x, Instruction::Atan),
+            ExprNode::Atan2(y, x) if crate::output::codegen::may_be_negative_zero(arena, y) => {
+                self.push_seq(&[
+                    Task::Node(y),
+                    Task::Emit(Instruction::PushConst(0.0)),
+                    Task::Emit(Instruction::Add),
+                    Task::Node(x),
+                    Task::Emit(Instruction::Atan2),
+                ]);
+            }
             ExprNode::Atan2(y, x) => self.binary(y, x, Instruction::Atan2),
             ExprNode::Sinh(x) => self.unary(x, Instruction::Sinh),
             ExprNode::Cosh(x) => self.unary(x, Instruction::Cosh),

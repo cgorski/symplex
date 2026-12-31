@@ -35,7 +35,13 @@ pub(crate) struct CseMultiResult {
 /// Nodes that appear 2+ times in the expression tree are extracted
 /// into named temporaries `__cse_0`, `__cse_1`, etc.
 pub(crate) fn cse(arena: &mut Arena, expr: ExprId) -> CseResult {
-    let multi = cse_multi_impl(arena, &[expr], false);
+    cse_for_args(arena, expr, &[])
+}
+
+/// [`cse`] for a function with the arguments `args`: no temporary is called
+/// like one of them, whether the expression has it or not.
+pub(crate) fn cse_for_args(arena: &mut Arena, expr: ExprId, args: &[&str]) -> CseResult {
+    let multi = cse_multi_impl(arena, &[expr], false, args);
     CseResult {
         bindings: multi.bindings,
         expr: multi.exprs[0],
@@ -50,8 +56,8 @@ pub(crate) fn cse(arena: &mut Arena, expr: ExprId) -> CseResult {
 /// where the branch is not taken — `t0 = math.sqrt(x)` for
 /// `Piecewise((√x + y√x, x > 0), (y, True))` raised `ValueError` at x < 0.
 /// Without such constructs the result is the one of [`cse`].
-pub(crate) fn cse_unconditional(arena: &mut Arena, expr: ExprId) -> CseResult {
-    let multi = cse_multi_impl(arena, &[expr], true);
+pub(crate) fn cse_unconditional(arena: &mut Arena, expr: ExprId, args: &[&str]) -> CseResult {
+    let multi = cse_multi_impl(arena, &[expr], true, args);
     CseResult {
         bindings: multi.bindings,
         expr: multi.exprs[0],
@@ -91,12 +97,71 @@ fn unconditional_nodes(arena: &Arena, roots: &[ExprId]) -> FxHashSet<ExprId> {
 /// named temporaries. Additionally, Add/Mul nodes that share ≥2 children
 /// have the shared subset factored into a new sub-expression.
 pub(crate) fn cse_multi(arena: &mut Arena, exprs: &[ExprId]) -> CseMultiResult {
-    cse_multi_impl(arena, exprs, false)
+    cse_multi_impl(arena, exprs, false, &[])
+}
+
+/// [`cse_multi`] for a function with the arguments `args` (see
+/// [`cse_for_args`]); `guarded`: extract only nodes evaluated on every path
+/// (see [`cse_unconditional`]).
+pub(crate) fn cse_multi_for_args(
+    arena: &mut Arena,
+    exprs: &[ExprId],
+    args: &[&str],
+    guarded: bool,
+) -> CseMultiResult {
+    cse_multi_impl(arena, exprs, guarded, args)
+}
+
+/// The number in the name `__cse_7` of a temporary; `None` for any other
+/// name, and for `__cse_07`, which no temporary has.
+pub(crate) fn temporary_index(name: &str) -> Option<usize> {
+    let digits = name.strip_prefix("__cse_")?;
+    let index: usize = digits.parse().ok()?;
+    (index.to_string() == digits).then_some(index)
+}
+
+/// The number of the first temporary: 0, or one more than that of a symbol
+/// `__cse_n` which the expressions or the arguments have already.  Someone
+/// who takes the parts of [`Ex::cse`](crate::api::expr::Expr::cse) and
+/// compiles them has such arguments: `3*__cse_0 + sin(__cse_0*x) + …` was
+/// computed with the new temporary `__cse_0*x` for the argument.  (The
+/// numbers of folded constants, from `FOLD_INDEX_BASE` up, are no
+/// temporaries.)
+fn first_index(arena: &Arena, exprs: &[ExprId], args: &[&str]) -> usize {
+    let mut seen: FxHashSet<ExprId> = FxHashSet::default();
+    let mut stack: Vec<ExprId> = exprs.to_vec();
+    let mut first = 0usize;
+    let mut take = |name: &str| {
+        if let Some(index) = temporary_index(name)
+            && index < crate::output::codegen::FOLD_INDEX_BASE
+        {
+            first = first.max(index + 1);
+        }
+    };
+    for arg in args {
+        take(arg);
+    }
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let node = arena.node(id);
+        if let ExprNode::Symbol(sid) = node {
+            take(arena.symbol_name(*sid));
+        }
+        node.for_each_child(|c| stack.push(c));
+    }
+    first
 }
 
 /// [`cse_multi`]; `guarded`: extract only nodes evaluated on every path
 /// (see [`cse_unconditional`]).
-fn cse_multi_impl(arena: &mut Arena, exprs: &[ExprId], guarded: bool) -> CseMultiResult {
+fn cse_multi_impl(
+    arena: &mut Arena,
+    exprs: &[ExprId],
+    guarded: bool,
+    args: &[&str],
+) -> CseMultiResult {
     if exprs.is_empty() {
         return CseMultiResult {
             bindings: Vec::new(),
@@ -180,8 +245,9 @@ fn cse_multi_impl(arena: &mut Arena, exprs: &[ExprId], guarded: bool) -> CseMult
     let mut bindings: Vec<(ExprId, ExprId)> = Vec::new();
     let mut replacement_map: FxHashMap<ExprId, ExprId> = FxHashMap::default();
 
+    let first = first_index(arena, exprs, args);
     for (i, &id) in extract.iter().enumerate() {
-        let name = format!("__cse_{i}");
+        let name = format!("__cse_{}", first + i);
         let name_id = arena.symbol(&name);
 
         // Replace any previously-extracted subexpressions within this one.
@@ -200,6 +266,81 @@ fn cse_multi_impl(arena: &mut Arena, exprs: &[ExprId], guarded: bool) -> CseMult
     CseMultiResult {
         bindings,
         exprs: final_exprs,
+    }
+}
+
+/// Levels of a formula written in one piece (see [`cut_deep`]): some 100 kB of
+/// stack; a formula that somebody wrote has fewer.
+const MAX_LEVELS: usize = 64;
+
+/// Put parts of a formula deeper than [`MAX_LEVELS`] into temporaries of
+/// their own.  The Rust emitter calls itself for every level: `sin(sin(…))`
+/// of 5,000 levels ended the program (stack overflow in a thread of 2 MB),
+/// and rustc would not take such a line either.  `guarded`: only parts
+/// evaluated on every path.
+pub(crate) fn cut_deep(
+    arena: &mut Arena,
+    parts: CseMultiResult,
+    args: &[&str],
+    guarded: bool,
+) -> CseMultiResult {
+    let CseMultiResult { bindings, exprs } = parts;
+    let mut all: Vec<ExprId> = Vec::with_capacity(2 * bindings.len() + exprs.len());
+    all.extend(bindings.iter().flat_map(|&(name, value)| [name, value]));
+    all.extend_from_slice(&exprs);
+    let mut next = first_index(arena, &all, args);
+    let mut out: Vec<(ExprId, ExprId)> = Vec::with_capacity(bindings.len());
+    let mut finals = Vec::with_capacity(exprs.len());
+    let mut cut: FxHashMap<ExprId, ExprId> = FxHashMap::default();
+    let roots = bindings
+        .into_iter()
+        .map(|(name, value)| (Some(name), value))
+        .chain(exprs.into_iter().map(|value| (None, value)));
+    for (name, root) in roots {
+        let always = guarded.then(|| unconditional_nodes(arena, &[root]));
+        let mut levels: FxHashMap<ExprId, usize> = FxHashMap::default();
+        for id in walk::post_order_ids(arena, root) {
+            if cut.contains_key(&id) {
+                levels.insert(id, 1);
+                continue;
+            }
+            let mut below = 0;
+            arena
+                .node(id)
+                .for_each_child(|c| below = below.max(levels.get(&c).copied().unwrap_or(0)));
+            // The parts of `ln(1 + x)`, `exp(x) - 1`, `ln(abs(gamma(x)))` stay
+            // with them, unless there is nothing else to cut.
+            let of_pattern = matches!(
+                arena.node(id),
+                ExprNode::Add(_) | ExprNode::Exp(_) | ExprNode::Abs(_) | ExprNode::Gamma(_)
+            );
+            let most = if of_pattern {
+                2 * MAX_LEVELS
+            } else {
+                MAX_LEVELS
+            };
+            let deep = below + 1 >= most
+                && id != root
+                && min_uses(arena, id) != usize::MAX
+                && always.as_ref().is_none_or(|a| a.contains(&id));
+            if deep {
+                let value = apply_replacements(arena, id, &cut);
+                let temporary = arena.symbol(&format!("__cse_{next}"));
+                next += 1;
+                out.push((temporary, value));
+                cut.insert(id, temporary);
+            }
+            levels.insert(id, if deep { 1 } else { below + 1 });
+        }
+        let value = apply_replacements(arena, root, &cut);
+        match name {
+            Some(name) => out.push((name, value)),
+            None => finals.push(value),
+        }
+    }
+    CseMultiResult {
+        bindings: out,
+        exprs: finals,
     }
 }
 

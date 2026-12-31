@@ -27,12 +27,15 @@
 //! The emitter walks the expression with an explicit stack (no recursion).
 
 use super::units::{Borders, Sides};
-use super::{CodegenOptions, Precision, lambert_rt_helper, rt_kernel, temporaries};
+use super::{
+    CodegenOptions, Precision, const_order, lambert_rt_helper, names, rt_kernel, temporaries,
+};
 use crate::base::arena::Arena;
 use crate::base::errors::SymplexError;
 use crate::base::func::{Backend, Func, Kernel};
 use crate::base::node::{ExprId, ExprNode};
 use crate::num::Integer;
+use crate::output::cse::{CseMultiResult, cut_deep};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeSet;
 
@@ -73,6 +76,7 @@ pub(crate) fn scalar_to_c_fn(
     options: &CodegenOptions,
     borders: &Borders,
 ) -> Result<String, SymplexError> {
+    names::check_c("to_c_fn", name, args)?;
     let ty = c_type(options.precision);
     let Sides {
         params,
@@ -82,15 +86,28 @@ pub(crate) fn scalar_to_c_fn(
     let expr = folds.expr;
 
     let (bindings, final_expr) = if options.cse {
-        let r = crate::output::cse::cse(arena, expr);
+        let r = if options.checked_domain {
+            crate::output::cse::cse_unconditional(arena, expr, args)
+        } else {
+            crate::output::cse::cse_for_args(arena, expr, args)
+        };
         (r.bindings, r.expr)
     } else {
         (Vec::new(), expr)
     };
     super::check_body(arena, &bindings, &[final_expr], "to_c_fn")?;
+    // (clang takes 256 parentheses in one another.)
+    let parts = CseMultiResult {
+        bindings,
+        exprs: vec![final_expr],
+    };
+    let cut = cut_deep(arena, parts, args, options.checked_domain);
+    let bindings = cut.bindings;
+    let final_expr = cut.exprs.first().copied().unwrap_or(expr);
     let (mut body, cse_slots) = c_bindings(arena, &bindings, args, &folds.values, options)?;
     let result = emit_expr(arena, final_expr, args, &cse_slots, &folds.values, options)?;
     body.push(format!("    return {};", strip_outer_parens(&result)));
+    names::check_c_calls("to_c_fn", &body, args)?;
     let unit = values.first().map_or("", String::as_str);
     let head = format!("{ty} {name}({}){unit}", c_params(ty, args, &params));
     Ok(c_unit(&head, &body, options))
@@ -106,6 +123,7 @@ pub(crate) fn several_to_c_fn(
     options: &CodegenOptions,
     borders: &Borders,
 ) -> Result<String, SymplexError> {
+    names::check_c("to_c_fn", name, args)?;
     let ty = c_type(options.precision);
     let Sides {
         params,
@@ -117,12 +135,19 @@ pub(crate) fn several_to_c_fn(
         .map(|(k, value)| (arena.symbol(&format!("__cse_{k}")), value))
         .collect();
     let (bindings, entries) = if options.cse {
-        let r = crate::output::cse::cse_multi(arena, &entries);
+        let r =
+            crate::output::cse::cse_multi_for_args(arena, &entries, args, options.checked_domain);
         (r.bindings, r.exprs)
     } else {
         (Vec::new(), entries)
     };
     super::check_body(arena, &bindings, &entries, "to_c_fn")?;
+    let parts = CseMultiResult {
+        bindings,
+        exprs: entries,
+    };
+    let cut = cut_deep(arena, parts, args, options.checked_domain);
+    let (bindings, entries) = (cut.bindings, cut.exprs);
     let (mut body, cse_slots) = c_bindings(arena, &bindings, args, &folds, options)?;
     let mut out = String::from("out");
     while args.contains(&out.as_str()) {
@@ -132,6 +157,7 @@ pub(crate) fn several_to_c_fn(
         let code = emit_expr(arena, entry, args, &cse_slots, &folds, options)?;
         body.push(format!("    {out}[{i}] = {};", strip_outer_parens(&code)));
     }
+    names::check_c_calls("to_c_fn", &body, args)?;
     let mut given = c_params(ty, args, &params);
     if args.is_empty() {
         given.clear();
@@ -151,6 +177,13 @@ pub(crate) fn several_to_c_fn(
     Ok(c_unit(&head, &body, options))
 }
 
+/// The place of each temporary, and which hold a product.
+#[derive(Default)]
+struct CTemporaries {
+    slots: FxHashMap<ExprId, usize>,
+    products: rustc_hash::FxHashSet<ExprId>,
+}
+
 /// The lines `const double t0 = …;`, and the place of each temporary.
 fn c_bindings(
     arena: &Arena,
@@ -158,11 +191,14 @@ fn c_bindings(
     args: &[&str],
     folds: &FxHashMap<ExprId, f64>,
     options: &CodegenOptions,
-) -> Result<(Vec<String>, FxHashMap<ExprId, usize>), SymplexError> {
+) -> Result<(Vec<String>, CTemporaries), SymplexError> {
     let ty = c_type(options.precision);
-    let mut cse_slots: FxHashMap<ExprId, usize> = FxHashMap::default();
-    for (i, (name_id, _)) in bindings.iter().enumerate() {
-        cse_slots.insert(*name_id, i);
+    let mut cse_slots = CTemporaries::default();
+    for (i, (name_id, value)) in bindings.iter().enumerate() {
+        cse_slots.slots.insert(*name_id, i);
+        if super::is_rounded_product(arena, *value) {
+            cse_slots.products.insert(*name_id);
+        }
     }
     let temp = temporaries(args);
     let mut body: Vec<String> = Vec::new();
@@ -237,6 +273,8 @@ enum Kind {
     /// A `Mul([-1, …])` whose leading `-1` is rendered by the parent sum
     /// (as `a - …`); the product itself is emitted without the sign.
     ValueStripNeg,
+    /// `b^n` of a factor `b^(-n)` below the line.
+    Below,
     Bool,
 }
 
@@ -244,8 +282,8 @@ enum Kind {
 enum Plan {
     /// `f(a)` for a `<math.h>` function (with optional domain check).
     Unary(&'static str),
-    /// `f(a, b)`.
-    Binary(&'static str),
+    /// `atan2(y, x)`; `true`: `atan2(y + 0.0, x)`.
+    Atan2(bool),
     /// `(-a)`.
     Neg,
     /// Sum with per-child sign; `fma` children occupy two value slots.
@@ -300,7 +338,7 @@ struct Frame {
 struct CEmitter<'a> {
     arena: &'a Arena,
     args: &'a [&'a str],
-    cse_slots: &'a FxHashMap<ExprId, usize>,
+    cse_slots: &'a CTemporaries,
     /// Folded constants: symbol → value.
     folds: &'a FxHashMap<ExprId, f64>,
     options: &'a CodegenOptions,
@@ -313,7 +351,7 @@ fn emit_expr(
     arena: &Arena,
     root: ExprId,
     args: &[&str],
-    cse_slots: &FxHashMap<ExprId, usize>,
+    cse_slots: &CTemporaries,
     folds: &FxHashMap<ExprId, f64>,
     options: &CodegenOptions,
 ) -> Result<String, SymplexError> {
@@ -405,6 +443,13 @@ impl<'a> CEmitter<'a> {
             return Ok(());
         }
         let v = Kind::Value;
+        if kind == Kind::Below
+            && let (_, below) = super::quotient(arena, &[id])
+            && let [(base, n)] = below[..]
+        {
+            self.schedule(id, Plan::PowInt(i64::from(n)), &[(base, v)]);
+            return Ok(());
+        }
         match node {
             ExprNode::Num(nid) => {
                 // Correctly rounded (`n / d` was ∞/∞ = NaN for parts past
@@ -413,7 +458,7 @@ impl<'a> CEmitter<'a> {
                 self.values.push(s);
             }
             ExprNode::Symbol(sid) => {
-                if let Some(&slot) = self.cse_slots.get(&id) {
+                if let Some(&slot) = self.cse_slots.slots.get(&id) {
                     self.values
                         .push(format!("{}{slot}", temporaries(self.args)));
                 } else if let Some(&value) = self.folds.get(&id) {
@@ -512,12 +557,16 @@ impl<'a> CEmitter<'a> {
                 let mut kids: Vec<(ExprId, Kind)> = Vec::new();
                 let mut signs = Vec::new();
                 let mut fma = Vec::new();
+                let is_product = |x| self.cse_slots.products.contains(&x);
+                let fuse = self.options.use_mul_add
+                    && !super::subtracts_products(arena, &children, &is_product);
                 for &c in children.iter() {
                     let (neg, child) = split_sign(arena, c);
-                    let is_fma = self.options.use_mul_add
+                    let is_fma = fuse
                         && !neg
                         && matches!(arena.node(c), ExprNode::Mul(f) if f.len() >= 2)
-                        && !is_neg_one_mul(arena, c);
+                        && !is_neg_one_mul(arena, c)
+                        && !super::is_quotient(arena, c);
                     signs.push(neg);
                     fma.push(is_fma);
                     kids.push(child);
@@ -575,10 +624,8 @@ impl<'a> CEmitter<'a> {
                         neg = kind != Kind::ValueStripNeg;
                         continue;
                     }
-                    if let ExprNode::Pow(b, e) = arena.node(c)
-                        && is_const(arena, *e, -1.0)
-                    {
-                        den.push((*b, v));
+                    if !super::quotient(arena, &[c]).1.is_empty() {
+                        den.push((c, Kind::Below));
                         continue;
                     }
                     num.push((c, v));
@@ -659,7 +706,10 @@ impl<'a> CEmitter<'a> {
             ExprNode::Asin(x) => self.schedule(id, Plan::Unary("asin"), &[(x, v)]),
             ExprNode::Acos(x) => self.schedule(id, Plan::Unary("acos"), &[(x, v)]),
             ExprNode::Atan(x) => self.schedule(id, Plan::Unary("atan"), &[(x, v)]),
-            ExprNode::Atan2(y, x) => self.schedule(id, Plan::Binary("atan2"), &[(y, v), (x, v)]),
+            ExprNode::Atan2(y, x) => {
+                let plan = Plan::Atan2(super::may_be_negative_zero(arena, y));
+                self.schedule(id, plan, &[(y, v), (x, v)]);
+            }
             ExprNode::Sinh(x) => self.schedule(id, Plan::Unary("sinh"), &[(x, v)]),
             ExprNode::Cosh(x) => self.schedule(id, Plan::Unary("cosh"), &[(x, v)]),
             ExprNode::Tanh(x) => self.schedule(id, Plan::Unary("tanh"), &[(x, v)]),
@@ -877,9 +927,14 @@ impl<'a> CEmitter<'a> {
                 let call = format!("{}({a})", self.mf(f));
                 self.with_domain_check(call, f, &a)
             }
-            Plan::Binary(f) => {
-                let ab = self.pop_n(2);
-                format!("{}({}, {})", self.mf(f), ab[0], ab[1])
+            Plan::Atan2(add_zero) => {
+                let yx = self.pop_n(2);
+                let zero = if add_zero {
+                    format!(" + {}", self.lit(0.0))
+                } else {
+                    String::new()
+                };
+                format!("{}({}{zero}, {})", self.mf("atan2"), yx[0], yx[1])
             }
             Plan::Neg => {
                 let a = self.pop_n(1).remove(0);
@@ -943,12 +998,12 @@ impl<'a> CEmitter<'a> {
                 } else {
                     format!("({})", vals[..n_num].join(" * "))
                 };
+                // One division after the other, as `compile()`: a product of the
+                // denominators may leave the range.
                 let body = if n_den == 0 {
                     num
-                } else if n_den == 1 {
-                    format!("({num} / {})", vals[n_num])
                 } else {
-                    format!("({num} / ({}))", vals[n_num..].join(" * "))
+                    format!("({num} / {})", vals[n_num..].join(" / "))
                 };
                 if neg { format!("(-{body})") } else { body }
             }
@@ -1120,26 +1175,6 @@ fn is_const(arena: &Arena, id: ExprId, value: f64) -> bool {
     false
 }
 
-fn const_order(arena: &Arena, id: ExprId, what: &str) -> Result<i32, SymplexError> {
-    if let Some(r) = arena.as_num(id)
-        && r.is_integer()
-        && let Some(n) = r.numer().to_i32()
-    {
-        return Ok(n);
-    }
-    if let ExprNode::Neg(inner) = arena.node(id)
-        && let Some(r) = arena.as_num(*inner)
-        && r.is_integer()
-        && let Some(n) = r.numer().to_i32()
-    {
-        return Ok(-n);
-    }
-    Err(SymplexError::unsupported(format!(
-        "{what} requires a constant integer order/degree, got `{}`",
-        arena.display(id)
-    )))
-}
-
 /// True for identifiers and numeric literals (safe to repeat textually).
 fn is_simple_operand(code: &str) -> bool {
     !code.is_empty()
@@ -1181,6 +1216,8 @@ fn strip_outer_parens(s: &str) -> &str {
     let mut depth: i32 = 0;
     for c in inner.chars() {
         match c {
+            // `const double t0 = assert(x > 0.0), log(x);` declares `log`.
+            ',' if depth == 0 => return s,
             '(' => depth += 1,
             ')' => {
                 depth -= 1;
@@ -1261,6 +1298,14 @@ static inline double symplex_cos_pi(double x) {
 }
 static inline double symplex_gamma_sign(double x) { return (x > 0.0 || symplex_is_even(floor(x))) ? 1.0 : -1.0; }
 static inline int symplex_is_gamma_pole(double x) { return x <= 0.0 && symplex_is_int(x); }
+/* (a + b) - s exactly (TwoSum), and psi(x) as far as a correction of one rounding needs it. */
+static inline double symplex_sum_error(double a, double b, double s) { double bb = s - a; return (a - (s - bb)) + (b - bb); }
+static inline double symplex_psi_about(double x) { return log(x) - 0.5 / x; }
+/* Gamma(x + 1) at the exact sum. */
+static inline double symplex_gamma_above(double x) {
+    double s = x + 1.0, v = tgamma(s);
+    return (s > 1.0 && s < 171.7 && isfinite(v)) ? v * (1.0 + symplex_sum_error(x, 1.0, s) * symplex_psi_about(s)) : v;
+}
 "#,
     },
     CHelper {
@@ -1301,9 +1346,14 @@ static inline double symplex_dirac_delta(double x) { return fabs(x) > 0.0 ? 0.0 
     },
     CHelper {
         name: "factorial",
-        deps: &[],
+        deps: &["util"],
         src: r#"
-static inline double symplex_factorial(double x) { return tgamma(x + 1.0); }
+static inline double symplex_factorial(double x) {
+    double acc = 1.0;
+    if (!(x >= 0.0 && x <= 170.0 && x == floor(x))) return symplex_gamma_above(x);
+    for (double k = 2.0; k <= x; k += 1.0) acc *= k;
+    return acc;
+}
 "#,
     },
     CHelper {
@@ -1540,6 +1590,8 @@ static inline double symplex_rising_factorial(double x, double n) {
     double top = x + n;
     if (symplex_is_gamma_pole(x)) return (symplex_is_int(n) && symplex_is_gamma_pole(top)) ? NAN : 0.0;
     if (symplex_is_gamma_pole(top)) return NAN;
+    if (x >= 20.0 && top >= 20.0 && top < 170.0 && x < 170.0)
+        return tgamma(top) / tgamma(x) * (1.0 + symplex_sum_error(x, n, top) * symplex_psi_about(top));
     if (x >= 20.0 && top >= 20.0 && isfinite(top))
         return exp((x - 0.5) * log1p(n / x) + n * log(top) - n + symplex_stirling_corr(top) - symplex_stirling_corr(x));
     if (fabs(x) < 170.0 && fabs(top) < 170.0) {
@@ -1569,8 +1621,16 @@ static inline double symplex_beta(double a, double b) {
     if (symplex_is_gamma_pole(a) || symplex_is_gamma_pole(b)) return NAN;
     if (symplex_is_gamma_pole(s)) return 0.0;
     double lo = a <= b ? a : b, hi = a <= b ? b : a;
-    if (hi >= 20.0 && s >= 20.0 && lo > -20.0) return symplex_beta_stirling(lo, hi);
-    if (a > 0.0 && b > 0.0 && s < 171.0) return tgamma(a) * tgamma(b) / tgamma(s);
+    if (hi >= 20.0 && s >= 20.0 && lo > -20.0 && (lo < 20.0 || s >= 170.0)) return symplex_beta_stirling(lo, hi);
+    if (a > 0.0 && b > 0.0 && s < 171.0) {
+        double both = tgamma(a) * tgamma(b);
+        double v = isfinite(both) ? both / tgamma(s) : tgamma(hi) / tgamma(s) * tgamma(lo);
+        return v * (1.0 - symplex_sum_error(a, b, s) * symplex_psi_about(s));
+    }
+    if (fabs(a) < 170.0 && fabs(b) < 170.0 && fabs(s) < 170.0) {
+        double v = tgamma(a) * tgamma(b) / tgamma(s);
+        if (fabs(v) >= 2.2250738585072014e-308 && isfinite(v)) return v;
+    }
     double sign = symplex_gamma_sign(a) * symplex_gamma_sign(b) * symplex_gamma_sign(s);
     return sign * exp(lgamma(a) + lgamma(b) - lgamma(s));
 }
@@ -1583,7 +1643,10 @@ static inline double symplex_beta(double a, double b) {
 /* Generalised binomial coefficient. */
 static inline double symplex_binomial(double n, double k) {
     if (isnan(n) || isnan(k)) return NAN;
+    double c = n - k + 1.0, sin_c = symplex_sin_pi(c);
     if (symplex_is_int(k)) {
+        /* sin(pi c) = +-sin(pi n): n - k has lost the last digits of a small n. */
+        sin_c = symplex_is_even(k) ? -symplex_sin_pi(n) : symplex_sin_pi(n);
         if (k < 0.0) return 0.0;
         double kk = k;
         if (symplex_is_int(n) && n >= 0.0) { if (k > n) return 0.0; if (n - k < k) kk = n - k; }
@@ -1597,14 +1660,15 @@ static inline double symplex_binomial(double n, double k) {
     if (symplex_is_int(k) && n < 0.0) {
         /* C(n, k) = (-1)^k C(k - n - 1, k): every Gamma argument positive below. */
         sign = symplex_is_even(k) ? 1.0 : -1.0;
+        c = -n;
         n = k - n - 1.0;
     }
-    double a = n + 1.0, b = k + 1.0, c = n - k + 1.0;
-    if (symplex_is_gamma_pole(b) || symplex_is_gamma_pole(c)) return symplex_is_gamma_pole(a) ? NAN : 0.0;
+    double a = n + 1.0, b = k + 1.0;
+    if (symplex_is_gamma_pole(b) || (!symplex_is_int(k) && symplex_is_gamma_pole(c))) return symplex_is_gamma_pole(a) ? NAN : 0.0;
     if (symplex_is_gamma_pole(a)) return NAN;
     if (a > 0.0 && b > 0.0 && c > 0.0 && a < 20.0) return sign * tgamma(a) / (tgamma(b) * tgamma(c));
     if (a > 0.0 && a < 171.0 && b >= 20.0 && c < 0.0)
-        return sign * tgamma(a) * (symplex_sin_pi(c) / 3.141592653589793) * symplex_rising_factorial(b, -a);
+        return sign * tgamma(a) * (sin_c / 3.141592653589793) * symplex_rising_factorial(b, -a);
     double lo = b <= c ? b : c, hi = b <= c ? c : b;
     if (hi >= 20.0 && b + c >= 20.0 && lo > -20.0) {
         double bb = symplex_beta(b, c);
@@ -1756,6 +1820,7 @@ static inline double symplex_bessel_y(int n, double x) {
     if (isinf(x)) return 0.0;
     double sign = 1.0;
     if (n < 0) { if (n % 2 != 0) sign = -sign; n = -n; }
+    if (x < 2.2250738585072014e-308) return -sign * (n == 0 ? 0.11593151565841245 - log(x) : (n == 1 ? 1.0 / x : INFINITY)) * (2.0 / 3.141592653589793);
     double y0, y1, jd;
     if (x <= 2.0) symplex_bessel_y01_series(x, &y0, &y1);
     else if (x < 25.0) symplex_bessel_miller(0, x, &jd, &y0, &y1);
@@ -1766,7 +1831,7 @@ static inline double symplex_bessel_y(int n, double x) {
     }
     if (n == 0) return sign * y0;
     double ym = y0, y = y1;
-    for (int k = 1; k < n; k++) { double yp = (2.0 * (double)k / x) * y - ym; ym = y; y = yp; }
+    for (int k = 1; k < n && !isinf(y); k++) { double yp = (2.0 * (double)k / x) * y - ym; ym = y; y = yp; }
     return sign * y;
 }
 "#,
@@ -1794,7 +1859,10 @@ static inline double symplex_bessel_i(int n, double x) {
             sum += term;
             if (prev < 1e-17 * fabs(sum)) { ok = 1; break; }
         }
-        if (ok) return sign * exp(ax - 0.5 * log(2.0 * 3.141592653589793 * ax)) * sum;
+        if (ok) {
+            double h = exp(0.5 * ax);
+            return sign * h * (h / sqrt(2.0 * 3.141592653589793 * ax)) * sum;
+        }
     }
     double half = 0.5 * ax, term = 1.0;
     for (int i = 1; i <= n; i++) term *= half / (double)i;
@@ -1850,6 +1918,7 @@ static inline double symplex_bessel_k(int n, double x) {
     if (isinf(x)) return 0.0;
     if (n < 0) n = -n;
     double nf = (double)n;
+    if (x < 2.2250738585072014e-308) return n == 0 ? 0.11593151565841245 - log(x) : (n == 1 ? 1.0 / x : INFINITY);
     if (x <= 1.0) {
         double km, k;
         symplex_bessel_k01_series(x, &km, &k);
@@ -1884,34 +1953,58 @@ static inline double symplex_bessel_k(int n, double x) {
 "#,
     },
     CHelper {
-        name: "legendre_p",
+        name: "poly",
         deps: &[],
+        src: r#"
+/* p * 2^(512 shifts), and the sign that `steps` more factors x give: no recurrence subtracts infinities. */
+static inline double symplex_poly_unscaled(double p, int shifts) {
+    while (shifts-- > 0 && isfinite(p)) p *= 1.3407807929942597e154;
+    return p;
+}
+static inline double symplex_poly_sign(int steps, double x) { return (x < 0.0 && steps % 2 != 0) ? -1.0 : 1.0; }
+"#,
+    },
+    CHelper {
+        name: "legendre_p",
+        deps: &["poly"],
         src: r#"
 static inline double symplex_legendre_p(int n, double x) {
     if (n < 0) n = -n - 1;
     if (n == 0) return 1.0;
     double pm = 1.0, p = x;
-    for (int k = 1; k < n; k++) { double kf = (double)k; double pn = ((2.0 * kf + 1.0) * x * p - kf * pm) / (kf + 1.0); pm = p; p = pn; }
-    return p;
+    int shifts = 0;
+    for (int k = 1; k < n; k++) { double kf = (double)k; double pn = ((2.0 * kf + 1.0) * x * p - kf * pm) / (kf + 1.0); pm = p; p = pn;
+        if (fabs(p) > 1.3407807929942597e154) {
+            if (isinf(p)) return p * symplex_poly_sign(n - k - 1, x);
+            p *= 7.458340731200207e-155; pm *= 7.458340731200207e-155; shifts++;
+        }
+    }
+    return symplex_poly_unscaled(p, shifts);
 }
 "#,
     },
     CHelper {
         name: "chebyshev_t",
-        deps: &[],
+        deps: &["poly"],
         src: r#"
 static inline double symplex_chebyshev_t(int n, double x) {
     if (n < 0) n = -n;
     if (n == 0) return 1.0;
     double tm = 1.0, t = x;
-    for (int k = 1; k < n; k++) { double tn = 2.0 * x * t - tm; tm = t; t = tn; }
-    return t;
+    int shifts = 0;
+    for (int k = 1; k < n; k++) { double tn = 2.0 * x * t - tm; tm = t; t = tn;
+        if (fabs(t) > 1.3407807929942597e154) {
+            if (isinf(t)) return t * symplex_poly_sign(n - k - 1, x);
+            t *= 7.458340731200207e-155; tm *= 7.458340731200207e-155; shifts++;
+        }
+    }
+    return symplex_poly_unscaled(t, shifts);
 }
 "#,
     },
     CHelper {
         name: "chebyshev_u",
-        deps: &[],
+        deps: &["poly"],
         src: r#"
 static inline double symplex_chebyshev_u(int n, double x) {
     if (n == -1) return 0.0;
@@ -1919,34 +2012,52 @@ static inline double symplex_chebyshev_u(int n, double x) {
     if (n < 0) { n = -n - 2; sign = -1.0; }
     if (n == 0) return sign;
     double um = 1.0, u = 2.0 * x;
-    for (int k = 1; k < n; k++) { double un = 2.0 * x * u - um; um = u; u = un; }
-    return sign * u;
+    int shifts = 0;
+    for (int k = 1; k < n; k++) { double un = 2.0 * x * u - um; um = u; u = un;
+        if (fabs(u) > 1.3407807929942597e154) {
+            if (isinf(u)) return sign * u * symplex_poly_sign(n - k - 1, x);
+            u *= 7.458340731200207e-155; um *= 7.458340731200207e-155; shifts++;
+        }
+    }
+    return sign * symplex_poly_unscaled(u, shifts);
 }
 "#,
     },
     CHelper {
         name: "hermite_h",
-        deps: &[],
+        deps: &["poly"],
         src: r#"
 static inline double symplex_hermite_h(int n, double x) {
     if (n < 0) return NAN;
     if (n == 0) return 1.0;
     double hm = 1.0, h = 2.0 * x;
-    for (int k = 1; k < n; k++) { double hn = 2.0 * x * h - 2.0 * (double)k * hm; hm = h; h = hn; }
-    return h;
+    int shifts = 0;
+    for (int k = 1; k < n; k++) { double hn = 2.0 * x * h - 2.0 * (double)k * hm; hm = h; h = hn;
+        if (fabs(h) > 1.3407807929942597e154) {
+            if (isinf(h)) return h * symplex_poly_sign(n - k - 1, x);
+            h *= 7.458340731200207e-155; hm *= 7.458340731200207e-155; shifts++;
+        }
+    }
+    return symplex_poly_unscaled(h, shifts);
 }
 "#,
     },
     CHelper {
         name: "laguerre_l",
-        deps: &[],
+        deps: &["poly"],
         src: r#"
 static inline double symplex_laguerre_l(int n, double x) {
     if (n < 0) return NAN;
     if (n == 0) return 1.0;
     double lm = 1.0, l = 1.0 - x;
-    for (int k = 1; k < n; k++) { double kf = (double)k; double ln = ((2.0 * kf + 1.0 - x) * l - kf * lm) / (kf + 1.0); lm = l; l = ln; }
-    return l;
+    int shifts = 0;
+    for (int k = 1; k < n; k++) { double kf = (double)k; double ln = ((2.0 * kf + 1.0 - x) * l - kf * lm) / (kf + 1.0); lm = l; l = ln;
+        if (fabs(l) > 1.3407807929942597e154) {
+            if (isinf(l)) return l * symplex_poly_sign(n - k - 1, -x);
+            l *= 7.458340731200207e-155; lm *= 7.458340731200207e-155; shifts++;
+        }
+    }
+    return symplex_poly_unscaled(l, shifts);
 }
 "#,
     },
@@ -2027,7 +2138,7 @@ static inline double symplex_fibonacci(double n) {
     if (!isfinite(n)) return NAN;
     if (!symplex_is_int(n)) return symplex_fib_real(n, 0);
     double m = fabs(n);
-    if (m > 4000000000.0) return (n < 0.0 && symplex_is_even(m)) ? -INFINITY : INFINITY;
+    if (m > 2000.0) return (n < 0.0 && symplex_is_even(m)) ? -INFINITY : INFINITY;
     double f, f1; symplex_fib_pair((unsigned long)m, &f, &f1);
     return (n < 0.0 && symplex_is_even(m)) ? -f : f;
 }
@@ -2042,7 +2153,7 @@ static inline double symplex_lucas(double n) {
     if (!isfinite(n)) return NAN;
     if (!symplex_is_int(n)) return symplex_fib_real(n, 1);
     double m = fabs(n);
-    if (m > 4000000000.0) return (n < 0.0 && !symplex_is_even(m)) ? -INFINITY : INFINITY;
+    if (m > 2000.0) return (n < 0.0 && !symplex_is_even(m)) ? -INFINITY : INFINITY;
     double f, f1; symplex_fib_pair((unsigned long)m, &f, &f1);
     double v = (f1 == INFINITY) ? f1 : (2.0 * f1 == INFINITY) ? f1 + (f1 - f) : 2.0 * f1 - f;
     return (n < 0.0 && !symplex_is_even(m)) ? -v : v;
@@ -2086,12 +2197,15 @@ static inline double symplex_harmonic(double n) {
         src: r#"
 static inline double symplex_factorial2(double n) {
     if (isnan(n)) return NAN;
+    if (n == INFINITY) return n;
     if (!symplex_is_int(n)) {
         double e = (symplex_cos_pi(n) - 1.0) / 4.0;
-        return pow(2.0, n / 2.0) * pow(3.141592653589793 / 2.0, e) * tgamma(n / 2.0 + 1.0);
+        return pow(2.0, n / 2.0) * pow(3.141592653589793 / 2.0, e) * symplex_gamma_above(n / 2.0);
     }
+    if (n > 300.0) return INFINITY;
     if (n >= -1.0) { double acc = 1.0; for (double k = n; k > 1.0; k -= 2.0) acc *= k; return acc; }
     if (symplex_is_even(n)) return NAN;
+    if (n < -400.0) return 0.0;
     double acc = 1.0;
     for (double k = n + 2.0; k <= -1.0; k += 2.0) acc *= k;
     return 1.0 / acc;
@@ -2115,8 +2229,14 @@ static inline double symplex_falling_factorial(double x, double n) {
         }
     }
     double u = x + 1.0;
+    double v = u - n;
+    if (u >= 20.0 && v >= 20.0 && u < 170.0 && v < 170.0) {
+        double up = symplex_sum_error(x, 1.0, u), down = up + symplex_sum_error(u, -n, v);
+        return tgamma(u) / tgamma(v) * (1.0 + up * symplex_psi_about(u) - down * symplex_psi_about(v));
+    }
     if (!(symplex_is_int(n) && fabs(n) <= 1000.0) && u >= 20.0 && u - n >= 20.0 && isfinite(u))
         return exp(n * log(u) - (u - n - 0.5) * log1p(-n / u) - n + symplex_stirling_corr(u) - symplex_stirling_corr(u - n));
+    if (symplex_is_int(n) && n > x) return symplex_is_even(n) ? symplex_rising_factorial(-x, n) : -symplex_rising_factorial(-x, n);
     return symplex_rising_factorial(x - n + 1.0, n);
 }
 "#,
