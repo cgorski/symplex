@@ -789,7 +789,7 @@ impl<S: Sort> Expr<S> {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::SizeLimit`] for a formula of more than 10,000,000 nodes
+    /// An error of the kind [`SizeLimit`](crate::errors::ErrorKind::SizeLimit) for a formula of more than 10,000,000 nodes
     /// written out, as from [`to_json`](Self::to_json): a tree holds a shared part at
     /// every place where it occurs.  (Up to 0.65 there was no limit and no error, and the
     /// call for such a formula did not return.)

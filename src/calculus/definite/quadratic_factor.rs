@@ -33,7 +33,7 @@
 //! ```
 //!
 //! The ends are taken in the homogeneous coordinates of
-//! [`linear_factors`](super::linear_factors), so one of them may be infinite.
+//! [`linear_factors`], so one of them may be infinite.
 
 use super::*;
 use crate::poly::factor_zassenhaus::factor_multivariate_many;

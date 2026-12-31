@@ -32,7 +32,7 @@
 //! numerator of a higher degree is the case with the further factor `Z`.
 //!
 //! A single quadratic denominator is in
-//! [`quadratic_factor`](super::quadratic_factor).
+//! [`quadratic_factor`].
 
 use std::collections::BTreeMap;
 
