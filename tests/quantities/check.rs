@@ -499,6 +499,27 @@ fn a_declared_name_is_that_symbol_in_a_text() -> Result<(), SymplexError> {
     Ok(())
 }
 
+/// `ctx.parse` reads a name that is declared with a dimension as that symbol.
+/// It was the constant: `R*i^2` with 10 Ω and 2 A gave −10 W.
+#[test]
+fn the_parser_reads_a_declared_letter_as_the_symbol() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    assert_eq!(ctx.parse("E")?, ctx.e());
+    let energy = Energy::symbol(&ctx, "E")?;
+    let current = Current::symbol(&ctx, "i")?;
+    ctx.declare_dimension("R", Resistance::dimension())?;
+    assert_eq!(&ctx.parse("E")?, energy.si());
+    let power = ctx.parse("R*i^2")?;
+    assert_eq!(power, ctx.symbol("R") * current.si().powi(2));
+    assert_eq!(dimension_of(&power)?, Power::dimension());
+    // Each letter for itself, and facts alone change nothing.
+    assert_eq!(ctx.parse("I^2")?, ctx.int(-1));
+    let other = Context::new();
+    other.symbol_with("E", &[Assumption::Positive])?;
+    assert_eq!(other.parse("E")?, other.e());
+    Ok(())
+}
+
 /// The signs of print.  Found by a user: `E = m·c²` was "unexpected character
 /// 'Â'".  Oracle: the same formulas in ASCII.
 #[test]

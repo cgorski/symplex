@@ -1561,9 +1561,9 @@ pub fn check_equation(lhs: &Ex, rhs: &Ex) -> Result<(), SymplexError> {
 /// product is `m*v` or `m v`; `mv` is one name.
 ///
 /// **A name that was declared with a dimension is that symbol**, also `E`,
-/// `e`, `I` and `i`.  [`Context::parse`] reads them as Euler's number and the
-/// imaginary unit, declared or not; there use the symbol itself.  With a
-/// charge `e` write `exp(x)` for the exponential function.
+/// `e`, `I` and `i`.  [`Context::parse`] reads them so too, once they are declared;
+/// before that they are Euler's number and the imaginary unit.  With a charge
+/// `e` write `exp(x)` for the exponential function.
 ///
 /// What cancels while the text is read is gone before the check: `E = m*c^2 +
 /// v - v` passes.

@@ -1248,9 +1248,13 @@ impl<'a> Parser<'a> {
                     self.app_arg = saved;
                     return self.call_with_args(arena, &name, &name_lower, &[arg?]);
                 }
+                // A name declared with a dimension is that quantity: `E` an
+                // energy, `I` a current.
+                let symbols = &arena.symbols;
+                let quantity = symbols.get(&name).and_then(|s| symbols.dimension(s));
                 match constant_of(arena, &name) {
-                    Some(c) => Ok(c),
-                    None => Ok(arena.symbol(&name)),
+                    Some(c) if quantity.is_none() => Ok(c),
+                    _ => Ok(arena.symbol(&name)),
                 }
             }
             // (A prefix `-` is read by `parse_expr`: it starts a product chain.)

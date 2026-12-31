@@ -380,12 +380,11 @@
 //! | [`Context::declare_dimension`](crate::prelude::Context::declare_dimension) | the dimension of a name that is known only at run time, or of a function `x(t)` |
 //!
 //! A symbol without a dimension is an error, never a pure number: that is
-//! declared too, as a [`Ratio`].  In the text of [`check_formulas`] the `E`
-//! above is the energy, and `E = ½·m·v²` is read as it is printed.  In
-//! [`ctx.parse`](crate::prelude::Context::parse) `E` and `e` are always
-//! Euler's number, `I` and `i` the imaginary unit: use the symbols there,
-//! `E.si()`.  Where such a letter is declared, [`dimension_of`] refuses an
-//! expression with the constant; but `R*i^2` has become `-R` by then.
+//! declared too, as a [`Ratio`].  A name with a dimension is that symbol in a
+//! text, for [`check_formulas`] and [`ctx.parse`](crate::prelude::Context::parse)
+//! alike: the `E` above is the energy.  Undeclared, `E` and `e` are Euler's
+//! number, `I` and `i` the imaginary unit; so declare first and read then.
+//! `E = ½·m·v²` is read by [`check_formulas`] as it is printed.
 //!
 //! **Two doors lead from an expression to a quantity.**  `x * METER` is for an
 //! `x` that is a number: it counts metres, and nothing is checked.
