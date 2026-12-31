@@ -152,8 +152,8 @@ method lives on the *argument* and takes the parameters first, as with
 | Eₙ, E₁ | `x.expint(&n)`, `x.e1()` | `Eₙ(0) = 1/(n−1)`, `E₀(x) = e^{−x}/x`, `Eₙ(∞) = 0` | `−Eₙ₋₁(x)` |
 | Shi, Chi | `x.shi()`, `x.chi()` | `Shi(0) = 0`, odd; `Chi(0) = −∞` | `sinh x/x`, `cosh x/x` |
 | Fresnel S, C | `x.fresnels()`, `x.fresnelc()` | `S(0) = 0`, `S(±∞) = ±1/2`, odd | `sin(πx²/2)`, `cos(πx²/2)` |
-| γ(s,x), Γ(s,x) | `x.lowergamma(&s)`, `x.uppergamma(&s)` | closed forms for integer and half-integer `s` (`Γ(1,x) = e^{−x}`, `Γ(0,x) = E₁(x)`, `Γ(½,x) = √π erfc(√x)`, …) | `±x^{s−1}e^{−x}` |
-| Liₛ(z) | `z.polylog(&s)` | `Liₛ(0) = 0`, `Liₛ(1) = ζ(s)` (true for `Re s > 1`; `eval` applies it for every `s`, so `polylog(0, 1)` folds to `−1/2` although `Li₀` has a pole at 1 — a known defect), `Liₛ(−1) = −η(s)`, `Li₁ = −ln(1−z)`, `Li₀ = z/(1−z)`, `Li₋ₙ` rational, `Li₂(½)` | `Liₛ₋₁(z)/z` |
+| γ(s,x), Γ(s,x) | `x.lowergamma(&s)`, `x.uppergamma(&s)` | closed forms for integer and half-integer `s` (`Γ(1,x) = e^{−x}`, `Γ(0,x) = E₁(x)`, `Γ(½,x) = √π erfc(√x)`, …); `Γ(s,0) = Γ(s)` where `Re s > 0` is known | `±x^{s−1}e^{−x}` |
+| Liₛ(z) | `z.polylog(&s)` | `Liₛ(0) = 0`, `Liₛ(1) = ζ(s)` where `Re s > 1` is known, `zoo` where `Re s ≤ 1` is, `Liₛ(−1) = −η(s)`, `Li₁ = −ln(1−z)`, `Li₀ = z/(1−z)`, `Li₋ₙ` rational, `Li₂(½)` | `Liₛ₋₁(z)/z` |
 | η(s) | `s.dirichlet_eta()` | `η(1) = ln 2`, `η(s) = (1−2^{1−s})ζ(s)` when `ζ(s)` folds | formal |
 | Ai, Bi, Ai′, Bi′ | `x.airyai()`, `x.airybi()`, `x.airyaiprime()`, `x.airybiprime()` | values at `0` in terms of `Γ(⅓)`, `Γ(⅔)`; limits at `±∞` | `Ai′ = airyaiprime`, `Ai″ = x·Ai` |
 | K(m), E(m) | `m.elliptic_k()`, `m.elliptic_e()` | `K(0) = E(0) = π/2`, `E(1) = 1`, `K(1) = z∞`, `K(½) = Γ(¼)²/(4√π)` | `(E − (1−m)K)/(2m(1−m))`, `(E − K)/(2m)` |

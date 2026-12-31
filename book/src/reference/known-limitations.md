@@ -83,13 +83,11 @@ reporting.
 
 **Symbolic results**
 
-- Two folds are applied too widely: `polylog(s, 1)` becomes `zeta(s)` for every `s` (true for
-  `Re s > 1`; `polylog(0, 1)` gives `-1/2` although `Li₀` has a pole at 1), and `uppergamma(y, 0)`
-  becomes `Gamma(y)` for a symbol without assumptions (true for `Re y > 0`).
+- `polylog(p, 1)` stays as it is for a symbol `p`, also for a positive one, because a declaration cannot
+  say "greater than 1"; written `polylog(p + 1, 1)` with a positive `p` it is `zeta(p + 1)`.
 - `zoo*stirling2(0, 8)` is `zoo` although the second factor is 0. Since 0.62 powers of 0 and step functions
   carry their condition: `0*0^y` and `Heaviside(y)/Heaviside(y)`, up to 0.61 `0` and `1`, are a `Piecewise`
   that is undefined where a factor is.
-- `together` combines `1/(0^y + 1) + x` into one fraction, whose denominator is infinite for `re(y) < 0`.
 - A set expression stays unevaluated where a member is real or not real but not proved so: `{p + I} \
   ℝ` for a positive `p` stays `{p + I} \ (-oo, oo)` (it is `{p + I}`), and `reals.contains(p + I)` is
   `None`.
