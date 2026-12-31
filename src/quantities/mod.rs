@@ -24,10 +24,13 @@
 //! ([`METER`](unit::METER), [`HOUR`](unit::HOUR), …).  Neither is in the
 //! prelude.
 //!
-//! A quantity that stands in a text or a file, `"90 km/h"`, is read with
-//! `parse`: [Units that arrive as text](#units-that-arrive-as-text).
+//! That is for what is known when the program is written.  What arrives while it
+//! runs is checked then, by the same rules, and the second half of this page is
+//! about that: [a quantity in a text](#units-that-arrive-as-text), as in
+//! `"90 km/h".parse()`; [settings files and tables](#files-and-tables); and
+//! whether [a formula is right](#checking-formulas).
 //!
-//! Five ideas carry the module, and this page takes them in order:
+//! Five ideas carry the types, and the page takes them in order:
 //!
 //! 1. A quantity is a number with a **label** that says what it is: a length,
 //!    a force.
@@ -345,71 +348,6 @@
 //! as a formula, and [`is_less_than`](Quantity::is_less_than) a
 //! [`Truth`](crate::Truth): true, false or unknown.
 //!
-//! # Checking formulas
-//!
-//! The compiler checks what is written in Rust.  A formula that comes as text,
-//! from a paper or a file, is checked while the program runs, by the
-//! dimensions its symbols were declared with.  [`check_formulas`] takes a
-//! whole list and answers for each:
-//!
-//! ```
-//! use symplex::prelude::*;
-//! use symplex::quantities::*;
-//!
-//! let ctx = Context::new();
-//! quantities!(ctx; m: Mass, v: Velocity, g: Acceleration, h: Length, E: Energy);
-//! let formulas = ["E = m*g*h + m*v^2/2", "E = m*g*h + v^2/2", "v = sqrt(2*g*h)"];
-//! for (formula, answer) in formulas.iter().zip(check_formulas(&ctx, &formulas)) {
-//!     if let Err(e) = answer {
-//!         assert_eq!(*formula, "E = m*g*h + v^2/2");
-//!         assert!(e.to_string().contains(
-//!             "the term 1/2*v^2 is a quantity in m²/s², the term g*h*m is an energy (J)"
-//!         ));
-//!     }
-//! }
-//! # Ok::<(), SymplexError>(())
-//! ```
-//!
-//! | | |
-//! |---|---|
-//! | [`dimension_of`] | the dimension of an expression, or the two terms that do not fit |
-//! | [`check_equation`], [`check_formulas`] | have both sides one dimension? |
-//! | [`Quantity::try_from_ex`] | an expression as a quantity, if it is one |
-//! | [`find_exponents`] | `F = m*v^a*r^b`: a is 2, b is −1 |
-//! | [`dimensionless_groups`] | what a pendulum depends on: `g*T^2/l` |
-//! | [`Context::declare_dimension`](crate::prelude::Context::declare_dimension) | the dimension of a name that is known only at run time, or of a function `x(t)` |
-//!
-//! A symbol without a dimension is an error, never a pure number: that is
-//! declared too, as a [`Ratio`].  A name with a dimension is that symbol in a
-//! text, for [`check_formulas`] and [`ctx.parse`](crate::prelude::Context::parse)
-//! alike: the `E` above is the energy.  Undeclared, `E` and `e` are Euler's
-//! number, `I` and `i` the imaginary unit; so declare first and read then.
-//! `E = ½·m·v²` is read by [`check_formulas`] as it is printed.
-//!
-//! **Two doors lead from an expression to a quantity.**  `x * METER` is for an
-//! `x` that is a number: it counts metres, and nothing is checked.
-//! `Length::try_from_ex(&x)` is for an `x` that is a length already, because
-//! its symbols are: a parsed formula, the result of a solver, anything that
-//! went through [`si`](Quantity::si).
-//!
-//! ```
-//! use symplex::prelude::*;
-//! use symplex::quantities::{unit::*, *};
-//!
-//! let ctx = Context::new();
-//! quantities!(ctx; v: Velocity, g: Acceleration);
-//! let height = Length::try_from_ex(&ctx.parse("v^2/(2*g)")?)?;
-//! let height = height.subs(&v, &(ctx.int(10) * (METER / SECOND)));
-//! assert_eq!(height.subs(&g, &(ctx.int(1) * STANDARD_GRAVITY)).show(METER, 3)?, "5.1 m");
-//! assert!(Length::try_from_ex(&ctx.parse("v/(2*g)")?).is_err());
-//! # Ok::<(), SymplexError>(())
-//! ```
-//!
-//! What agrees in its dimension can still be wrong: a factor 2, a sign, an
-//! energy for a torque, radians for turns.  And terms that cancel when an
-//! expression is built are gone before the check: in `x + t - t` there is no
-//! `t` any more.
-//!
 //! # Text
 //!
 //! | written as | gives |
@@ -435,52 +373,61 @@
 //!
 //! let e = "9.81 m/s^2".parse::<Velocity<f64>>().unwrap_err();
 //! assert!(e.to_string().ends_with("is an Acceleration (m/s²), expected a Velocity (m/s)"));
+//!
+//! // A unit that the user chooses, for a quantity of the types.
+//! let chosen: Unit<kind::Length> = "cm".parse()?;
+//! assert_eq!(height.show(chosen, 4)?, "167.6 cm");
 //! # Ok::<(), symplex::prelude::SymplexError>(())
 //! ```
 //!
-//! The `<f64>` is needed.  Without it a type is the exact one, `let q:
-//! AnyQuantity = "3 kg".parse()?` does not compile ("an exact quantity is read
-//! in a context"), and the exact way is `parse_in`: `"9.81 m/s^2"` is then
-//! 981/100, and nothing is rounded.
-//!
 //! If the kind is not known either, the text becomes an [`AnyQuantity`], and a
-//! unit alone an [`AnyUnit`]: values of different kinds in one list, a unit
-//! that a user chooses.  They follow the same rules as the types, and break
-//! them with an error at run time.  That is why they have no operators:
-//! `a.try_mul(&b)?` is the product, and `a.try_scaled(&1.5)?` the multiple.
+//! unit alone an [`AnyUnit`]: values of different kinds in one list, an entry in
+//! a form.  They follow the rules of the types, and break them with an error at
+//! run time.  That is why they have no operators: `a.try_mul(&b)?` is the
+//! product, and `a.try_scaled(&1.5)?` the multiple.  Where they want a unit, a
+//! text will do.
 //!
 //! ```
-//! use symplex::prelude::*;
-//! use symplex::quantities::{unit::*, *};
+//! use symplex::quantities::*;
 //!
-//! let (mass, g): (AnyQuantity<f64>, AnyQuantity<f64>) = ("80 kg".parse()?, "9.81 m/s^2".parse()?);
+//! let (mass, g): (AnyQuantity, AnyQuantity) = ("80 kg".parse()?, "9.81 m/s^2".parse()?);
 //! let weight = mass.try_mul(&g)?;
 //! assert_eq!(weight.kind_name(), Some("Force"));
-//! assert_eq!(format!("{:.1}", weight.in_unit(&"lbf".parse()?)?), "176.4");
+//! assert_eq!(weight.show("lbf", 4)?, "176.4 lbf");
 //! assert!(mass.try_add(&g).is_err());
 //!
 //! // From there into the types, checked once.
 //! let weight: Force<f64> = weight.try_into()?;
 //! assert_eq!(format!("{weight:.1}"), "784.8 N");
 //!
-//! // Exact, in a context.
+//! // A menu of units for what is shown.
+//! let speed: AnyQuantity = "90 km/h".parse()?;
+//! let names = UnitNames::standard();
+//! let menu: Vec<String> = names.of_dimension(speed.dimension()).map(|u| u.symbol()).collect();
+//! assert_eq!(menu, ["m/s", "kn", "c"]);
+//! # Ok::<(), symplex::prelude::SymplexError>(())
+//! ```
+//!
+//! **Exact** quantities are read in a context, with `parse_in`: `"9.81 m/s^2"` is
+//! then 981/100, and nothing is rounded.  Mind the short names: `AnyQuantity` is
+//! the fast one, because what arrives at run time is nearly always a number, but
+//! `Velocity` is the exact one, so `parse` needs `Velocity<f64>`.
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::*;
+//!
 //! let ctx = Context::new();
 //! let g = Acceleration::parse_in(&ctx, "9.81 m/s^2")?;
 //! assert_eq!(*g.si(), ctx.rational(981, 100));
-//!
-//! // A menu of units for what is shown.
-//! let menu: Vec<String> = UnitNames::standard()
-//!     .of_dimension(speed_of(&ctx)?.dimension())
-//!     .map(|unit| unit.symbol())
-//!     .collect();
-//! assert_eq!(menu, ["m/s", "kn", "c"]);
-//! # fn speed_of(ctx: &Context) -> Result<AnyQuantity, SymplexError> { AnyQuantity::parse_in(ctx, "90 km/h") }
+//! let any: AnyQuantity<Ex> = AnyQuantity::parse_in(&ctx, "1/3 h")?;
+//! assert_eq!(any.in_unit("min")?, ctx.int(20));
 //! # Ok::<(), SymplexError>(())
 //! ```
 //!
-//! This layer is **experimental**, also after version 1.0: names are added,
-//! and a text that is read today may be refused later because it turned out to
-//! have two meanings.
+//! This section and the next two, the layer for run time, are **experimental**,
+//! also after version 1.0: names are added, and a text that is read today may be
+//! refused later because it turned out to have two meanings.
 //!
 //! ## What is read
 //!
@@ -566,17 +513,20 @@
 //!     timeout: Time<f64>,
 //!     speed: Velocity<f64>,
 //!     inside: Temperature<f64>,
+//!     limits: Vec<AnyQuantity>,
 //! }
 //!
 //! let file = r#"{
 //!     "timeout": "5 min",
 //!     "speed": {"value": 90, "unit": "km/h"},
-//!     "inside": "20 °C"
+//!     "inside": "20 °C",
+//!     "limits": ["16 A", "230 V"]
 //! }"#;
 //! let settings: Settings = serde_json::from_str(file)?;
 //! assert_eq!(settings.timeout, 300.0 * SECOND);
 //! assert_eq!(settings.speed.to_string(), "25 m/s");
 //! assert_eq!(settings.inside, 20.0 * CELSIUS);
+//! assert_eq!(settings.limits[1].kind_name(), Some("Voltage"));
 //! # Ok::<(), serde_json::Error>(())
 //! ```
 //!
@@ -586,9 +536,10 @@
 //!
 //! A quantity is written in SI units, `{"value":300.0,"unit":"s"}`, or as the
 //! text `"300 s"` with `#[serde(with = "symplex::quantities::as_text")]`
-//! ([`as_text`](mod@as_text)).  NaN and the infinities are not written into a
-//! text format, that is an error: JSON has no word for them.
-//! [`AnyQuantity`] and [`AnyUnit`] are read and written in the same way.
+//! ([`as_text`](mod@as_text)).  **NaN and the infinities are not written** into a
+//! text format, that is an error: JSON has no word for them.  Where a value can
+//! be missing, use an `Option<Length<f64>>`.  The file has the unit and not the
+//! kind: an [`AnyQuantity`] that was a temperature comes back as kelvin.
 //!
 //! A [`Column`] holds numbers in the unit in which they were measured, and
 //! takes that unit from its header: `distance [km]`, `distance (km)` or
@@ -610,10 +561,103 @@
 //! let speed = Column::from_quantities("speed", KMH, speeds);
 //! assert_eq!(speed.header(), "speed [km/h]");
 //! assert_eq!(format!("{:.1?}", speed.values()), "[14.1, 15.0]");
+//!
+//! // A column whose kind only the header tells.
+//! assert_eq!(table.quantities("time")?[1].show("h", 3)?, "0.333 h");
 //! # Ok::<(), symplex::prelude::SymplexError>(())
 //! ```
 //!
-//! A cell that is empty or no number is an error with its row, not 0.
+//! A cell that is empty or no number is an error with its row, not 0.  What a
+//! "ton" is in this file, [`with_names`](Table::with_names) says.
+//!
+//! # Checking formulas
+//!
+//! A formula that comes as text, from a paper or a file, is checked by the
+//! dimensions its symbols were declared with.  [`check_formulas`] takes a whole
+//! list and answers for each:
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::*;
+//!
+//! let ctx = Context::new();
+//! quantities!(ctx; m: Mass, v: Velocity, g: Acceleration, h: Length, E: Energy);
+//! let formulas = ["E = m*g*h + ½·m·v²", "E = m*g*h + v^2/2", "v = sqrt(2*g*h)"];
+//! let answers = check_formulas(&ctx, &formulas);
+//! assert!(answers[0].is_ok() && answers[2].is_ok());
+//! let e = answers[1].as_ref().unwrap_err().to_string();
+//! assert!(e.contains(
+//!     "the term 1/2*v^2 is a quantity in m²/s², the term g*h*m is an energy (J)"
+//! ));
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! | | |
+//! |---|---|
+//! | [`dimension_of`] | the dimension of an expression, or the two terms that do not fit |
+//! | [`check_equation`], [`check_formulas`] | have both sides one dimension? |
+//! | [`Quantity::try_from_ex`] | an expression as a quantity, if it is one |
+//! | [`find_exponents`] | `F = m*v^a*r^b`: a is 2, b is −1 |
+//! | [`dimensionless_groups`] | what a pendulum depends on: `g*T^2/l` |
+//! | [`Context::declare_dimension`](crate::prelude::Context::declare_dimension) | the dimension of a name that is known only at run time, or of a function `x(t)` |
+//!
+//! A symbol without a dimension is an error, never a pure number: that is
+//! declared too, as a [`Ratio`].  A name with a dimension is that symbol in a
+//! text, for [`check_formulas`] and [`ctx.parse`](crate::prelude::Context::parse)
+//! alike: the `E` above is the energy.  Undeclared, `E` and `e` are Euler's
+//! number, `I` and `i` the imaginary unit; so declare first and read then.
+//!
+//! **From a formula to a number**, when names, values and units are all data:
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::*;
+//!
+//! let given = [("R", "10 Ω"), ("i", "2 A")];
+//! let ctx = Context::new();
+//! let mut values = Vec::new();
+//! for (name, text) in given {
+//!     let q: AnyQuantity = text.parse()?;
+//!     let symbol = ctx.declare_dimension(name, q.dimension())?;
+//!     values.push((symbol, ctx.from_f64(*q.si())?));
+//! }
+//! let mut power = ctx.parse("R*i^2")?;
+//! let dimension = dimension_of(&power)?;
+//! for (symbol, value) in &values {
+//!     power = power.subs(symbol, value);
+//! }
+//! let power = AnyQuantity::from_si(power.eval_f64()?, dimension);
+//! assert_eq!(power.show("mW", 3)?, "40000 mW");
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! **Two doors lead from an expression to a quantity.**  `x * METER` is for an
+//! `x` that is a number: it counts metres, and nothing is checked.
+//! `Length::try_from_ex(&x)` is for an `x` that is a length already, because
+//! its symbols are: a parsed formula, the result of a solver, anything that
+//! went through [`si`](Quantity::si).
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let ctx = Context::new();
+//! quantities!(ctx; v: Velocity, g: Acceleration);
+//! let height = Length::try_from_ex(&ctx.parse("v^2/(2*g)")?)?;
+//! let height = height.subs(&v, &(ctx.int(10) * (METER / SECOND)));
+//! assert_eq!(height.subs(&g, &(ctx.int(1) * STANDARD_GRAVITY)).show(METER, 3)?, "5.1 m");
+//! assert!(Length::try_from_ex(&ctx.parse("v/(2*g)")?).is_err());
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! What agrees in its dimension can still be wrong: a factor 2, a sign, an
+//! energy for a torque, radians for turns.  And terms that cancel when an
+//! expression is built are gone before the check: in `x + t - t` there is no
+//! `t` any more.
+//!
+//! **Known limits.**  [`check_formulas`] reads formulas as they are printed,
+//! `A = πr²` or `ω = 2πf`, and `ctx.parse` does not: to compute one, write
+//! `pi*r^2`.  A cube root is `V^(1/3)`; `³√V` is not read.
 //!
 //! # What the compiler says first
 //!
@@ -660,10 +704,15 @@
 //!   names ([`Quantity::symbol`]).
 //! * **A logarithm takes a ratio**: write `(m0 / m1).ln()`; the difference of
 //!   two logarithms of masses does not compile, although it is the same.
-//! * **A bare expression is not checked by `*`.**  `x * METER` takes any
-//!   [`Ex`](crate::prelude::Ex) `x` for a number; [`Quantity::try_from_ex`]
-//!   checks.  A quantity times a bare expression or times another storage does
-//!   not compile.
+//!   ([`dimension_of`] does accept `ln(m0) - ln(m1)`.)
+//! * **A bare expression is not checked by `*`**, only by
+//!   [`Quantity::try_from_ex`].  A quantity times a bare expression or times
+//!   another storage does not compile.
+//! * **Powers of a dimension count in half steps.**  Manning's coefficient, in
+//!   s/m^(1/3), has no kind and cannot be declared.
+//! * **Exact quantities, columns and tables have no serde.**  The formula of an
+//!   exact quantity is saved with `q.si().to_json()`, which keeps the
+//!   dimensions of its symbols.
 //! * **Logarithmic units** (dB, pH), **uncertainties** (10 ± 0.1 mm),
 //!   Gaussian and natural **unit systems**, and base dimensions of one's own
 //!   (money, bits) are not here.  Money or bits can be declared as kinds with

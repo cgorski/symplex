@@ -1,11 +1,11 @@
-error[E0277]: an exact quantity is read in a context: `parse_in(&ctx, text)`, and `parse()` reads a fast one, `AnyQuantity<f64>`, `Velocity<f64>`
- --> tests/ui_quantities/exact_quantity_from_text.rs:6:33
+error[E0277]: `parse()` reads a fast quantity, `Velocity<f64>`, and an exact one is read in a context: `Velocity::parse_in(&ctx, text)`
+ --> tests/ui_quantities/exact_quantity_from_text.rs:7:37
   |
-6 |     let q: AnyQuantity = "3 kg".parse().unwrap();
-  |                                 ^^^^^ exact, because `<f64>` is missing
+7 |     let q: AnyQuantity<Ex> = "3 kg".parse().unwrap();
+  |                                     ^^^^^ exact: here `<f64>` is missing
   |
-  = help: the trait `quantities::parse::ReadFromText` is not implemented for `AnyQuantity`
-  = note: `AnyQuantity` is short for `AnyQuantity<Ex>`, and `Velocity` for `Velocity<Ex>`
+  = help: the trait `quantities::parse::ReadFromText` is not implemented for `AnyQuantity<Expr<Numeric>>`
+  = note: `Velocity` is short for `Velocity<Ex>`; `AnyQuantity` is the fast one, `AnyQuantity<f64>`
 help: the trait `FromStr` is implemented for `AnyQuantity<V>`
  --> src/quantities/parse.rs
   |
@@ -13,4 +13,4 @@ help: the trait `FromStr` is implemented for `AnyQuantity<V>`
   | | where
   | |     AnyQuantity<V>: ReadFromText,
   | |_________________________________^
-  = note: required for `AnyQuantity` to implement `FromStr`
+  = note: required for `AnyQuantity<Expr<Numeric>>` to implement `FromStr`

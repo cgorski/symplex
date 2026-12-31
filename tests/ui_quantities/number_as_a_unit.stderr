@@ -1,0 +1,14 @@
+error[E0277]: a unit is wanted here: a text, `"km/h"`, a unit of the types, `KILOMETER / HOUR`, or an `AnyUnit`
+ --> tests/ui_quantities/number_as_a_unit.rs:6:27
+  |
+6 |     let _ = force.in_unit(5.0);
+  |                   ------- ^^^ no unit
+  |                   |
+  |                   required by a bound introduced by this call
+  |
+  = help: the trait `quantities::any::NamesUnit` is not implemented for `{float}`
+note: required by a bound in `AnyQuantity::<V>::in_unit`
+ --> src/quantities/any.rs
+  |
+  |     pub fn in_unit(&self, unit: impl NamesUnit) -> Result<V, SymplexError> {
+  |                                      ^^^^^^^^^ required by this bound in `AnyQuantity::<V>::in_unit`

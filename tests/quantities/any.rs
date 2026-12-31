@@ -553,8 +553,8 @@ fn temperatures() {
     // Kelvin above zero are not read in degrees, 20 °C would be 293.15.
     let above = Any::from((20.0 * CELSIUS).absolute());
     assert_eq!(above.in_unit(&unit("K")).unwrap(), 293.15);
-    assert_eq!(above.in_unit(&KELVINS.into()).unwrap(), 293.15);
-    assert!(above.in_unit(&unit("°C")).is_err() && above.in_unit(&CELSIUS_DEGREES.into()).is_err());
+    assert_eq!(above.in_unit(KELVINS).unwrap(), 293.15);
+    assert!(above.in_unit(&unit("°C")).is_err() && above.in_unit(CELSIUS_DEGREES).is_err());
     // In a product a degree is a distance.
     assert_eq!(read("5 W/(m²·°C)").si(), &5.0);
     let kelvin = read("6 J").try_div(&read("2 J/K")).unwrap();

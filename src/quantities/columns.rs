@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::any::AnyUnit;
+use super::any::{AnyQuantity, AnyUnit};
 use super::fast::reason;
 use super::kinds::{MeasuredIn, QuantityKind};
 use super::parse::UnitNames;
@@ -120,6 +120,75 @@ fn number(cell: &str) -> Result<f64, String> {
     })
 }
 
+/// The numbers below a header, as they stand there.
+fn read_cells<C: AsRef<str>>(
+    operation: &'static str,
+    header: &str,
+    cells: impl IntoIterator<Item = C>,
+) -> Result<Vec<f64>, SymplexError> {
+    let cells = cells.into_iter().enumerate();
+    cells
+        .map(|(row, cell)| {
+            number(cell.as_ref()).map_err(|why| {
+                let place = format!("row {} below the header `{}`", row + 1, header.trim());
+                SymplexError::invalid_argument(operation, format!("{place}: {why}"))
+            })
+        })
+        .collect()
+}
+
+/// A header and its unit, as `typed` takes it; `own` is the unit of the kind
+/// that is asked for, for the messages.
+fn read_header<U>(
+    operation: &'static str,
+    header: &str,
+    names: &UnitNames,
+    own: &str,
+    typed: impl FnOnce(&AnyUnit) -> Result<U, SymplexError>,
+) -> Result<(Header, U), SymplexError> {
+    let read = Header::read(header);
+    let own = if own.is_empty() { "1" } else { own };
+    let unit = match read.unit.as_str() {
+        // A pure number, as a table writes it.
+        "-" | "–" | "−" => Ok(AnyUnit::one()),
+        name => names.unit(name),
+    };
+    let is_unit = unit.is_ok();
+    let unit = unit.and_then(|unit| match read.second_unit(&unit, names) {
+        None => typed(&unit),
+        Some(second) => Err(SymplexError::invalid_argument(
+            operation,
+            format!("it names two units, `{second}` and `{unit}`"),
+        )),
+    });
+    match unit {
+        Ok(unit) => Ok((read, unit)),
+        Err(e) => {
+            let (title, text) = (&read.title, header.trim());
+            let why = match read.form {
+                Form::Bare => {
+                    format!("it names no unit; write it behind the title, as in `{title} [{own}]`")
+                }
+                Form::Square => reason(e),
+                Form::Round if is_unit => reason(e),
+                Form::Round => format!(
+                    "{}; if `({})` belongs to the title, write the unit behind it, as in `{text} [{own}]`",
+                    reason(e),
+                    read.unit
+                ),
+                Form::Stroke => format!(
+                    "{}; a unit with a stroke stands in brackets, as in `speed [km/h]`",
+                    reason(e)
+                ),
+            };
+            Err(SymplexError::invalid_argument(
+                operation,
+                format!("the header `{header}`: {why}"),
+            ))
+        }
+    }
+}
+
 /// A column of measurements: numbers in the unit in which they were measured,
 /// and a title.
 ///
@@ -229,15 +298,9 @@ impl<K: QuantityKind> Column<K> {
         cells: impl IntoIterator<Item = C>,
         names: &UnitNames,
     ) -> Result<Self, SymplexError> {
-        let mut column = Self::empty(operation, header, names)?;
-        for (row, cell) in cells.into_iter().enumerate() {
-            let value = number(cell.as_ref()).map_err(|why| {
-                let place = format!("row {} below the header `{}`", row + 1, header.trim());
-                SymplexError::invalid_argument(operation, format!("{place}: {why}"))
-            })?;
-            column.values.push(value);
-        }
-        Ok(column)
+        let column = Self::empty(operation, header, names)?;
+        let values = read_cells(operation, header, cells)?;
+        Ok(Column { values, ..column })
     }
 
     /// The column of a header, without numbers.
@@ -246,44 +309,8 @@ impl<K: QuantityKind> Column<K> {
         header: &str,
         names: &UnitNames,
     ) -> Result<Self, SymplexError> {
-        let wrong = |why: String| {
-            SymplexError::invalid_argument(operation, format!("the header `{header}`: {why}"))
-        };
-        let read = Header::read(header);
         let own = super::quantity::unit_of::<K>(super::text::Style::Unicode);
-        let own = if own.is_empty() { "1" } else { &own };
-        let unit = match read.unit.as_str() {
-            // A pure number, as a table writes it.
-            "-" | "–" | "−" => Ok(AnyUnit::one()),
-            name => names.unit(name),
-        };
-        let is_unit = unit.is_ok();
-        let unit = unit.and_then(|unit| match read.second_unit(&unit, names) {
-            None => unit.try_into_unit(),
-            Some(second) => Err(SymplexError::invalid_argument(
-                operation,
-                format!("it names two units, `{second}` and `{unit}`"),
-            )),
-        });
-        let unit = unit.map_err(|e| {
-            let (title, text) = (&read.title, header.trim());
-            wrong(match read.form {
-                Form::Bare => {
-                    format!("it names no unit; write it behind the title, as in `{title} [{own}]`")
-                }
-                Form::Square => reason(e),
-                Form::Round if is_unit => reason(e),
-                Form::Round => format!(
-                    "{}; if `({})` belongs to the title, write the unit behind it, as in `{text} [{own}]`",
-                    reason(e),
-                    read.unit
-                ),
-                Form::Stroke => format!(
-                    "{}; a unit with a stroke stands in brackets, as in `speed [km/h]`",
-                    reason(e)
-                ),
-            })
-        })?;
+        let (read, unit) = read_header(operation, header, names, &own, AnyUnit::try_into_unit)?;
         let ascii = read.unit.is_ascii();
         let Header { title, form, .. } = read;
         Ok(Column {
@@ -537,6 +564,34 @@ impl Table {
         const OP: &str = "Table::column";
         let column = self.find(OP, title)?;
         Column::read(OP, &column.header, &column.cells, &self.names)
+    }
+
+    /// The quantities of a column whose kind only its header tells.  Under a
+    /// header without a unit they are pure numbers.
+    ///
+    /// ```
+    /// use symplex::quantities::Table;
+    ///
+    /// let table = Table::from_rows([["probe", "load [kN]"], ["a", "1.5"], ["b", "2"]])?;
+    /// let loads = table.quantities("load")?;
+    /// assert_eq!(loads[0].kind_name(), Some("Force"));
+    /// assert_eq!(loads[0].in_unit("N")?, 1500.0);
+    /// # Ok::<(), symplex::prelude::SymplexError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`column`](Self::column), but for the kind.
+    pub fn quantities(&self, title: &str) -> Result<Vec<AnyQuantity>, SymplexError> {
+        const OP: &str = "Table::quantities";
+        let column = self.find(OP, title)?;
+        let any = |unit: &AnyUnit| Ok(unit.clone());
+        let (_, unit) = read_header(OP, &column.header, &self.names, "m", any)?;
+        let values = read_cells(OP, &column.header, &column.cells)?;
+        Ok(values
+            .into_iter()
+            .map(|x| AnyQuantity::new(x, &unit))
+            .collect())
     }
 
     /// The text of the column with this title, or with this whole header:

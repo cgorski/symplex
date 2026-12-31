@@ -1,0 +1,16 @@
+error[E0277]: a place on a scale, `symplex::quantities::kind::Temperature`, has no minus and no absolute value
+ --> tests/ui_quantities/abs_of_a_temperature.rs:6:13
+  |
+6 |     let _ = (-20.0 * CELSIUS).abs();
+  |             ^^^^^^^^^^^^^^^^^ a difference has them: `(a - b).abs()`
+  |
+  = help: the trait `quantities::kinds::Opposite` is not implemented for `symplex::quantities::kind::Temperature`
+  = note: the height above absolute zero is `t.absolute()`
+note: required by a bound in `Quantity::<K, V>::abs`
+ --> src/quantities/quantity.rs
+  |
+  |     pub fn abs(&self) -> Self
+  |            --- required by a bound in this associated function
+  |     where
+  |         K: Opposite,
+  |            ^^^^^^^^ required by this bound in `Quantity::<K, V>::abs`

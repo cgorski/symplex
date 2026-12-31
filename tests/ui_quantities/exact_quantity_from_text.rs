@@ -1,7 +1,8 @@
-//! `AnyQuantity` without a parameter is the exact one, and needs a context.
+//! An exact `AnyQuantity` needs a context.
 
+use symplex::prelude::Ex;
 use symplex::quantities::AnyQuantity;
 
 fn main() {
-    let q: AnyQuantity = "3 kg".parse().unwrap();
+    let q: AnyQuantity<Ex> = "3 kg".parse().unwrap();
 }

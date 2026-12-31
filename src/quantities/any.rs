@@ -684,6 +684,65 @@ impl<K: QuantityKind> From<Unit<K>> for AnyUnit {
     }
 }
 
+/// [`AnyUnit::try_into_unit`]: `let km: Unit<kind::Length> = unit.try_into()?;`
+impl<K: QuantityKind> TryFrom<AnyUnit> for Unit<K> {
+    type Error = SymplexError;
+    fn try_from(unit: AnyUnit) -> Result<Self, SymplexError> {
+        unit.try_into_unit()
+    }
+}
+
+/// [`AnyUnit::try_into_unit`]
+impl<K: QuantityKind> TryFrom<&AnyUnit> for Unit<K> {
+    type Error = SymplexError;
+    fn try_from(unit: &AnyUnit) -> Result<Self, SymplexError> {
+        unit.try_into_unit()
+    }
+}
+
+/// What names a unit where one is wanted at run time: a text, which is read by
+/// [`AnyUnit::parse`], or a unit of either layer.
+#[diagnostic::on_unimplemented(
+    message = "a unit is wanted here: a text, `\"km/h\"`, a unit of the types, `KILOMETER / HOUR`, or an `AnyUnit`",
+    label = "no unit"
+)]
+pub trait NamesUnit {
+    fn named_unit(self) -> Result<AnyUnit, SymplexError>;
+}
+
+macro_rules! text_names_unit {
+    ($($T:ty),*) => { $(
+        #[diagnostic::do_not_recommend]
+        impl NamesUnit for $T {
+            fn named_unit(self) -> Result<AnyUnit, SymplexError> {
+                AnyUnit::parse(self)
+            }
+        }
+    )* };
+}
+text_names_unit!(&str, &&str, &String);
+
+#[diagnostic::do_not_recommend]
+impl NamesUnit for AnyUnit {
+    fn named_unit(self) -> Result<AnyUnit, SymplexError> {
+        Ok(self)
+    }
+}
+
+#[diagnostic::do_not_recommend]
+impl NamesUnit for &AnyUnit {
+    fn named_unit(self) -> Result<AnyUnit, SymplexError> {
+        Ok(self.clone())
+    }
+}
+
+#[diagnostic::do_not_recommend]
+impl<K: QuantityKind> NamesUnit for Unit<K> {
+    fn named_unit(self) -> Result<AnyUnit, SymplexError> {
+        Ok(self.into())
+    }
+}
+
 impl PartialEq for AnyUnit {
     fn eq(&self, other: &Self) -> bool {
         self.dim == other.dim && self.unit.is_same(&other.unit)
@@ -712,22 +771,24 @@ impl fmt::Debug for AnyUnit {
 /// quantities of different kinds in one list, a value from a file, an entry
 /// in a form.
 ///
-/// The second parameter of [`Quantity`] is the first one here: `f64` is fast,
-/// [`Ex`] exact.  What the compiler checks for a [`Quantity`] is checked when
-/// the program runs, and is an error instead of a program that does not
-/// compile.
+/// `AnyQuantity` is the fast one, with an `f64`; `AnyQuantity<Ex>` is exact and
+/// is read in a context, with [`parse_in`](Self::parse_in).  (For the types it
+/// is the other way round: `Force` is exact, `Force<f64>` fast.  What arrives
+/// while a program runs is nearly always a number.)  What the compiler checks
+/// for a [`Quantity`] is checked when the program runs, and is an error instead
+/// of a program that does not compile.
 ///
 /// ```
 /// use symplex::quantities::{unit::*, *};
 ///
-/// let list: Vec<AnyQuantity<f64>> = vec![
+/// let list: Vec<AnyQuantity> = vec![
 ///     "9.81 m/s^2".parse()?,
 ///     "80 kg".parse()?,
 ///     (5.0 * KILOMETER).into(),
 /// ];
 /// let force: Force<f64> = list[0].try_mul(&list[1])?.try_into()?;
 /// assert_eq!(format!("{force:.1}"), "784.8 N");
-/// assert_eq!(list[2].in_unit(&"mi".parse()?)?.round(), 3.0);
+/// assert_eq!(list[2].in_unit("mi")?.round(), 3.0);
 ///
 /// let e = list[0].try_add(&list[1]).unwrap_err();
 /// assert!(e.to_string().contains("an Acceleration (m/s²) and a Mass (kg)"));
@@ -743,7 +804,7 @@ impl fmt::Debug for AnyUnit {
 /// stands for `a * b`, and a plain number goes in with
 /// `a.try_scaled(&1.5)?`.
 #[derive(Clone)]
-pub struct AnyQuantity<V = Ex> {
+pub struct AnyQuantity<V = f64> {
     pub(super) value: V,
     pub(super) dim: DimValue,
     pub(super) label: Label,
@@ -804,7 +865,20 @@ impl<V: Storage> AnyQuantity<V> {
         &self.value
     }
 
-    /// The number of `unit`s: 25 m/s are 90 km/h.
+    /// The number of `unit`s: 25 m/s are 90 km/h.  The unit is a text, a unit
+    /// of the types or an [`AnyUnit`].
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::*, AnyQuantity, UnitNames};
+    ///
+    /// let q: AnyQuantity = "25 m/s".parse()?;
+    /// assert_eq!(q.in_unit("km/h")?, 90.0);
+    /// assert_eq!(q.in_unit(KILOMETER / HOUR)?, 90.0);
+    /// // Names of one's own are read by those who know them.
+    /// let names = UnitNames::standard().with("kph", KILOMETER / HOUR);
+    /// assert_eq!(q.in_unit(names.unit("kph")?)?, 90.0);
+    /// # Ok::<(), symplex::prelude::SymplexError>(())
+    /// ```
     ///
     /// A temperature is read in °C as a place, a
     /// [`TemperatureDifference`](super::TemperatureDifference) as a distance.
@@ -816,8 +890,13 @@ impl<V: Storage> AnyQuantity<V> {
     /// quantity measures: another dimension, or another kind (a torque in J, a
     /// frequency in rpm).  An unnamed product is not read in Hz, rad/s, Gy, Sv
     /// or °C: say what it is, with
-    /// [`try_into_kind`](Self::try_into_kind).
-    pub fn in_unit(&self, unit: &AnyUnit) -> Result<V, SymplexError> {
+    /// [`try_into_kind`](Self::try_into_kind).  For a text also the errors of
+    /// [`AnyUnit::parse`].
+    pub fn in_unit(&self, unit: impl NamesUnit) -> Result<V, SymplexError> {
+        self.counted_in(&unit.named_unit()?)
+    }
+
+    fn counted_in(&self, unit: &AnyUnit) -> Result<V, SymplexError> {
         let hint = if self.dim != unit.dim {
             if combine(self.dim, unit.dim, 1) == Some(DimValue::default()) {
                 ": one is the reciprocal of the other, divide 1 by the quantity first".to_owned()
@@ -933,6 +1012,10 @@ impl<V: Storage> AnyQuantity<V> {
                 let places = self.label.is_class(Class::Absolute) && self.label == other.label;
                 let hint = if places {
                     ": two places on a scale have a difference and no sum"
+                } else if self.dim == other.dim
+                    && self.label.describe(self.dim) == other.label.describe(other.dim)
+                {
+                    ": these are two kinds of one name, one of them declared with `quantity!`"
                 } else {
                     ""
                 };
@@ -1091,7 +1174,7 @@ impl<V: Storage> AnyQuantity<V> {
     /// ```
     /// use symplex::quantities::{kind, AnyQuantity, Frequency, Velocity};
     ///
-    /// let q: AnyQuantity<f64> = "3000 rpm".parse()?;
+    /// let q: AnyQuantity = "3000 rpm".parse()?;
     /// assert!(q.try_into_kind::<kind::Frequency>().is_err()); // it would be 2π too large
     /// let f: Frequency<f64> = q.try_into_kind::<kind::AngularVelocity>()?.to_frequency();
     /// assert_eq!(format!("{f:.6}"), "50.000000 Hz");
@@ -1181,8 +1264,8 @@ impl AnyQuantity<f64> {
     /// ```
     /// use symplex::quantities::AnyQuantity;
     ///
-    /// let q: AnyQuantity<f64> = "100 km/h".parse()?;
-    /// assert_eq!(q.show(&"mi/h".parse()?, 4)?, "62.14 mi/h");
+    /// let q: AnyQuantity = "100 km/h".parse()?;
+    /// assert_eq!(q.show("mi/h", 4)?, "62.14 mi/h");
     /// # Ok::<(), symplex::prelude::SymplexError>(())
     /// ```
     ///
@@ -1190,8 +1273,9 @@ impl AnyQuantity<f64> {
     ///
     /// Those of [`in_unit`](Self::in_unit), and
     /// [`SymplexError::InvalidArgument`] for no digits.
-    pub fn show(&self, unit: &AnyUnit, digits: u32) -> Result<String, SymplexError> {
-        let number = text::significant(self.in_unit(unit)?, digits, "AnyQuantity::show")?;
+    pub fn show(&self, unit: impl NamesUnit, digits: u32) -> Result<String, SymplexError> {
+        let unit = unit.named_unit()?;
+        let number = text::significant(self.counted_in(&unit)?, digits, "AnyQuantity::show")?;
         Ok(text::with_unit(number, &unit.symbol()))
     }
 
@@ -1201,7 +1285,7 @@ impl AnyQuantity<f64> {
     /// use std::cmp::Ordering;
     /// use symplex::quantities::AnyQuantity;
     ///
-    /// let (a, b): (AnyQuantity<f64>, AnyQuantity<f64>) = ("90 km/h".parse()?, "24 m/s".parse()?);
+    /// let (a, b): (AnyQuantity, AnyQuantity) = ("90 km/h".parse()?, "24 m/s".parse()?);
     /// assert_eq!(a.try_cmp(&b)?, Ordering::Greater);
     /// # Ok::<(), symplex::prelude::SymplexError>(())
     /// ```
@@ -1221,7 +1305,7 @@ impl AnyQuantity<f64> {
     }
 }
 
-impl AnyQuantity {
+impl AnyQuantity<Ex> {
     /// The value in a unit, rounded to `digits` significant digits, with the
     /// symbol of the unit: [`Quantity::show`].
     ///
@@ -1229,8 +1313,9 @@ impl AnyQuantity {
     ///
     /// Those of [`in_unit`](Self::in_unit) and of
     /// [`Ex::eval_decimal`]: the formula has a symbol without a value.
-    pub fn show(&self, unit: &AnyUnit, digits: u32) -> Result<String, SymplexError> {
-        let number = self.in_unit(unit)?.eval_decimal(digits)?;
+    pub fn show(&self, unit: impl NamesUnit, digits: u32) -> Result<String, SymplexError> {
+        let unit = unit.named_unit()?;
+        let number = self.counted_in(&unit)?.eval_decimal(digits)?;
         Ok(text::with_unit(number, &unit.symbol()))
     }
 }
@@ -1272,7 +1357,7 @@ impl fmt::Display for AnyQuantity<f64> {
 }
 
 /// The formula, and the unit apart from it: `981/100 [m/s²]`.
-impl fmt::Display for AnyQuantity {
+impl fmt::Display for AnyQuantity<Ex> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = self.value.to_string();
         let unit = self.label.unit_text(self.dim, Style::of(f));

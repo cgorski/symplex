@@ -4,6 +4,6 @@ error[E0277]: an `AnyQuantity` has no operators, because each can fail: write `a
 6 |     let _ = force * way;
   |                   ^ `try_add`, `try_sub`, `try_mul`, `try_div`
   |
-  = help: the trait `quantities::refused::OperatorAtRunTime` is not implemented for `AnyQuantity<f64>`
+  = help: the trait `quantities::refused::OperatorAtRunTime` is not implemented for `AnyQuantity`
   = note: a plain number goes in with `a.try_scaled(&1.5)?`; into the types leads `a.try_into_kind()?`
-  = note: required for `&AnyQuantity<f64>` to implement `std::ops::Mul<&AnyQuantity<f64>>`
+  = note: required for `&AnyQuantity` to implement `std::ops::Mul<&AnyQuantity>`

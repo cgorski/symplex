@@ -455,7 +455,7 @@ fn written_by_another<K: QuantityKind>(unit: &str) -> Option<&'static str> {
 /// ```
 /// use symplex::quantities::{AnyQuantity, AnyUnit};
 ///
-/// let list: Vec<AnyQuantity<f64>> =
+/// let list: Vec<AnyQuantity> =
 ///     serde_json::from_str(r#"["9.81 m/s^2", {"value": 80, "unit": "kg"}, 0.5]"#)?;
 /// assert_eq!(list[1].kind_name(), Some("Mass"));
 /// let unit: AnyUnit = serde_json::from_str(r#""km/h""#)?;

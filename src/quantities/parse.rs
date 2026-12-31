@@ -23,6 +23,7 @@ use super::tables::{UNITS, kind};
 use super::text::{self, Style};
 use super::units::{PREFIXES, Part, Prefix, Unit};
 use crate::api::context::Context;
+use crate::api::expr::Ex;
 use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
 use crate::base::numeric::ratio_to_f64;
@@ -557,7 +558,7 @@ fn doubtful(name: &str) -> Option<&'static str> {
 ///     .with("ton", SHORT_TON)
 ///     .with("smoot", FOOT.multiple("smoot", 67, 12));
 /// assert_eq!(names.quantity("3 ton")?.to_string(), "2721.55422 kg");
-/// assert_eq!(names.quantity("364.4 smoot")?.in_unit(&names.unit("km")?)?.round(), 1.0);
+/// assert_eq!(names.quantity("364.4 smoot")?.in_unit("km")?.round(), 1.0);
 /// # Ok::<(), symplex::prelude::SymplexError>(())
 /// ```
 #[derive(Clone, Debug, Default)]
@@ -616,7 +617,7 @@ impl UnitNames {
     /// the text, for a text that is no quantity;
     /// [`InvalidArgument`](SymplexError::InvalidArgument) for a value out of
     /// the range of `f64`.
-    pub fn quantity(&self, text: &str) -> Result<AnyQuantity<f64>, SymplexError> {
+    pub fn quantity(&self, text: &str) -> Result<AnyQuantity, SymplexError> {
         self.read(text)?.fast(text, None)
     }
 
@@ -656,7 +657,11 @@ impl UnitNames {
     ///
     /// Those of [`quantity`](Self::quantity); a power of ten beyond ±10,000 is
     /// an error instead of the range of `f64`.
-    pub fn exact_quantity(&self, ctx: &Context, text: &str) -> Result<AnyQuantity, SymplexError> {
+    pub fn exact_quantity(
+        &self,
+        ctx: &Context,
+        text: &str,
+    ) -> Result<AnyQuantity<Ex>, SymplexError> {
         self.read(text)?.exact(ctx, text, None)
     }
 
@@ -975,7 +980,7 @@ impl Reading {
         ctx: &Context,
         text: &str,
         target: Option<Target>,
-    ) -> Result<AnyQuantity, SymplexError> {
+    ) -> Result<AnyQuantity<Ex>, SymplexError> {
         self.check(text, target)?;
         let (total, unit) = self.total()?;
         let number = match (total, self.parts.first()) {
@@ -2009,12 +2014,31 @@ impl FromStr for AnyUnit {
     }
 }
 
+/// A unit for the types: `let u: Unit<kind::Velocity> = "km/h".parse()?;`.  The
+/// kind that is asked for is checked, as by [`AnyUnit::try_into_unit`].
+///
+/// ```
+/// use symplex::quantities::{kind, unit::*, Unit};
+///
+/// let wanted: Unit<kind::Length> = "mi".parse()?;
+/// assert_eq!((8.04672 * KILOMETER).in_unit(wanted), 5.0);
+/// assert!("kg".parse::<Unit<kind::Length>>().is_err());
+/// # Ok::<(), symplex::prelude::SymplexError>(())
+/// ```
+impl<K: QuantityKind> FromStr for Unit<K> {
+    type Err = SymplexError;
+    fn from_str(text: &str) -> Result<Self, SymplexError> {
+        let names = UnitNames::standard();
+        names.for_kind::<K>().unit(text)?.try_into_unit()
+    }
+}
+
 /// What is read from a text alone: the fast quantities.  An exact number
 /// lives in a context.
 #[diagnostic::on_unimplemented(
-    message = "an exact quantity is read in a context: `parse_in(&ctx, text)`, and `parse()` reads a fast one, `AnyQuantity<f64>`, `Velocity<f64>`",
-    label = "exact, because `<f64>` is missing",
-    note = "`AnyQuantity` is short for `AnyQuantity<Ex>`, and `Velocity` for `Velocity<Ex>`"
+    message = "`parse()` reads a fast quantity, `Velocity<f64>`, and an exact one is read in a context: `Velocity::parse_in(&ctx, text)`",
+    label = "exact: here `<f64>` is missing",
+    note = "`Velocity` is short for `Velocity<Ex>`; `AnyQuantity` is the fast one, `AnyQuantity<f64>`"
 )]
 pub trait ReadFromText: Sized {
     fn read_text(text: &str) -> Result<Self, SymplexError>;
@@ -2034,7 +2058,7 @@ impl<K: QuantityKind> ReadFromText for Quantity<K, f64> {
     }
 }
 
-/// `"9.81 m/s^2".parse::<AnyQuantity<f64>>()`: the number rounded to an `f64`
+/// `"9.81 m/s^2".parse::<AnyQuantity>()`: the number rounded to an `f64`
 /// once, times the unit as in `9.81 * (METER / SECOND.pow::<2>())`.  An exact
 /// quantity is read with [`parse_in`](AnyQuantity::parse_in).
 impl<V: Storage> FromStr for AnyQuantity<V>
@@ -2075,7 +2099,7 @@ where
     }
 }
 
-impl AnyQuantity {
+impl AnyQuantity<Ex> {
     /// Reads a quantity exactly.
     ///
     /// ```

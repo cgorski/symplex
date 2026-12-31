@@ -27,5 +27,7 @@ mod stories_common;
 mod stories_uncommon;
 #[path = "quantities/symbols.rs"]
 mod symbols;
+#[path = "quantities/together.rs"]
+mod together;
 #[path = "quantities/unit_factors.rs"]
 mod unit_factors;

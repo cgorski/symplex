@@ -142,7 +142,7 @@ where
     }
 }
 
-/// `a * b` for quantities whose kinds are known at run time.
+/// `a * b` and `a * 1.5` for quantities whose kinds are known at run time.
 #[diagnostic::on_unimplemented(
     message = "an `AnyQuantity` has no operators, because each can fail: write `a.try_mul(&b)?`",
     label = "`try_add`, `try_sub`, `try_mul`, `try_div`",
@@ -169,17 +169,45 @@ macro_rules! operator_at_run_time {
         {
             type Output = Result<AnyQuantity<V>, SymplexError>;
             fn $f(self, _: $R) -> Self::Output {
-                Err(SymplexError::invalid_argument(
-                    "AnyQuantity",
-                    "no operators: use `try_add`, `try_sub`, `try_mul`, `try_div`",
-                ))
+                Err(no_operators())
             }
         }
     };
+    (@number $Tr:ident $f:ident [$($Q:ty),*]) => { $(
+        #[doc(hidden)]
+        impl<V> ops::$Tr<f64> for $Q
+        where
+            AnyQuantity<V>: OperatorAtRunTime,
+        {
+            type Output = Result<AnyQuantity<V>, SymplexError>;
+            fn $f(self, _: f64) -> Self::Output {
+                Err(no_operators())
+            }
+        }
+        #[doc(hidden)]
+        impl<V> ops::$Tr<$Q> for f64
+        where
+            AnyQuantity<V>: OperatorAtRunTime,
+        {
+            type Output = Result<AnyQuantity<V>, SymplexError>;
+            fn $f(self, _: $Q) -> Self::Output {
+                Err(no_operators())
+            }
+        }
+    )* };
 }
 operator_at_run_time! {
     Add add;
     Sub sub;
     Mul mul;
     Div div;
+}
+operator_at_run_time!(@number Mul mul [AnyQuantity<V>, &AnyQuantity<V>]);
+operator_at_run_time!(@number Div div [AnyQuantity<V>, &AnyQuantity<V>]);
+
+fn no_operators() -> SymplexError {
+    SymplexError::invalid_argument(
+        "AnyQuantity",
+        "no operators: use `try_add`, `try_sub`, `try_mul`, `try_div`, `try_scaled`",
+    )
 }

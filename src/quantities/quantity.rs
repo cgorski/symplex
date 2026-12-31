@@ -147,9 +147,20 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
         self.value.count_in(&unit)
     }
 
-    /// The absolute value.
+    /// The absolute value.  Not for a place on a scale, which has no minus
+    /// either: −20 °C would become 20 °C on one scale and stay on another.
+    /// The height above absolute zero is [`absolute`](Self::absolute).
+    ///
+    /// ```compile_fail,E0277
+    /// use symplex::quantities::unit::*;
+    ///
+    /// let _ = (-20.0 * CELSIUS).abs();
+    /// ```
     #[inline]
-    pub fn abs(&self) -> Self {
+    pub fn abs(&self) -> Self
+    where
+        K: Opposite,
+    {
         Self::raw(self.value.abs())
     }
 

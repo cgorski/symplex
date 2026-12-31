@@ -1,0 +1,51 @@
+error[E0277]: `Quantity<symplex::quantities::kind::Length>` is not a kind
+ --> tests/ui_quantities/type_for_a_kind.rs:6:31
+  |
+6 |     let _ = q.try_into_kind::<Length>();
+  |               -------------   ^^^^^^ a kind is wanted: `kind::Length` for the type `Length`
+  |               |
+  |               required by a bound introduced by this call
+  |
+  = help: the trait `QuantityKind` is not implemented for `Quantity<symplex::quantities::kind::Length>`
+  = note: the kinds are in `symplex::quantities::kind`; one of your own is declared with `quantity!`
+  = help: the following other types implement trait `QuantityKind`:
+            AbsolutePressure
+            AbsorbedDose
+            Action
+            Activity
+            Amount
+            CatalyticActivity
+            Concentration
+            Conductance
+          and $N others
+note: required by a bound in `AnyQuantity::<V>::try_into_kind`
+ --> src/quantities/any.rs
+  |
+  |     pub fn try_into_kind<K: QuantityKind>(&self) -> Result<Quantity<K, V>, SymplexError> {
+  |                             ^^^^^^^^^^^^ required by this bound in `AnyQuantity::<V>::try_into_kind`
+
+error[E0277]: `Quantity<symplex::quantities::kind::Length>` is not a kind
+ --> tests/ui_quantities/type_for_a_kind.rs:7:28
+  |
+7 |     let _ = table.column::<Length>("way");
+  |                   ------   ^^^^^^ a kind is wanted: `kind::Length` for the type `Length`
+  |                   |
+  |                   required by a bound introduced by this call
+  |
+  = help: the trait `QuantityKind` is not implemented for `Quantity<symplex::quantities::kind::Length>`
+  = note: the kinds are in `symplex::quantities::kind`; one of your own is declared with `quantity!`
+  = help: the following other types implement trait `QuantityKind`:
+            AbsolutePressure
+            AbsorbedDose
+            Action
+            Activity
+            Amount
+            CatalyticActivity
+            Concentration
+            Conductance
+          and $N others
+note: required by a bound in `Table::column`
+ --> src/quantities/columns.rs
+  |
+  |     pub fn column<K: QuantityKind>(&self, title: &str) -> Result<Column<K>, SymplexError> {
+  |                      ^^^^^^^^^^^^ required by this bound in `Table::column`

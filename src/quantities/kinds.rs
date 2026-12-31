@@ -10,6 +10,11 @@ use crate::base::dimension::DimValue;
 /// has named yet.
 ///
 /// Implemented by [`quantity!`](crate::quantity), not by hand.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a kind",
+    label = "a kind is wanted: `kind::Length` for the type `Length`",
+    note = "the kinds are in `symplex::quantities::kind`; one of your own is declared with `quantity!`"
+)]
 pub trait QuantityKind: 'static {
     /// The dimension.
     type Dim: Dimension;
@@ -213,9 +218,14 @@ pub trait SubKind<B> {
     type Out: QuantityKind;
 }
 
-/// The kinds with an opposite, `-a`: all but the places on an absolute
-/// scale.  `-(20 °C)` would be −566.3 °C.  A missing operator is reported in
-/// the compiler's own words, with the name of the rule in a note.
+/// The kinds with an opposite, `-a`, and an absolute value: all but the places
+/// on an absolute scale.  `-(20 °C)` would be −566.3 °C.  A missing operator is
+/// reported in the compiler's own words, with the name of the rule in a note.
+#[diagnostic::on_unimplemented(
+    message = "a place on a scale, `{Self}`, has no minus and no absolute value",
+    label = "a difference has them: `(a - b).abs()`",
+    note = "the height above absolute zero is `t.absolute()`"
+)]
 pub trait Opposite {}
 #[diagnostic::do_not_recommend]
 impl<K: QuantityKind> Opposite for K where K::Class: rule::HasOpposite {}
