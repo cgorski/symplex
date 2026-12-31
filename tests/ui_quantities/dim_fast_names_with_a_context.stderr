@@ -11,7 +11,7 @@ help: the trait `symplex::quantities::formula::KeptExact` is implemented for `Ex
    |
    | impl KeptExact for Ex {
    | ^^^^^^^^^^^^^^^^^^^^^
-   = note: required for `Quantity<symplex::quantities::kind::Mass, f64>` to implement `symplex::quantities::formula::ExactName`
+   = note: required for `Quantity<Mass, f64>` to implement `symplex::quantities::formula::ExactName`
 note: required by a bound in `symplex::quantities::formula::exact_name`
   --> src/quantities/formula.rs
    |

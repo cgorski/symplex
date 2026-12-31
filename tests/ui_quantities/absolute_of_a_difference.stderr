@@ -13,7 +13,7 @@ help: the following other types implement trait `symplex::quantities::Point`
   |                       ^^^^^^^^^^^^^^^^^^^^
   |                       |
   |                       `AbsolutePressure`
-  |                       `symplex::quantities::kind::Temperature`
+  |                       `Temperature`
 ...
   | / kinds! {
   | |     /// A pure number: a ratio of two quantities of one kind.

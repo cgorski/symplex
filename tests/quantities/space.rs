@@ -488,15 +488,16 @@ fn vectors_in_generated_functions() -> R {
     let ctx = Context::new();
     quantities!(ctx; f: Vector3<Force>, r: Vector3<Length>);
     let work = Energy::of(f.dot(&r)).to_rust_fn("work", (&f, &r))?;
-    for line in ["f_x: f64 /* N */,", "r_z: f64 /* m */,", ") -> f64 /* J */ {"] {
+    for line in [
+        "f_x: f64 /* N */,",
+        "r_z: f64 /* m */,",
+        ") -> f64 /* J */ {",
+    ] {
         assert!(work.contains(line), "{work}");
     }
     let torque = Vector3::<Torque>::of(r.cross(&f));
     let code = QuantityFn::new("torque", &torque, (&r, &f))?.to_c(&CodegenOptions::default())?;
-    assert!(
-        code.contains("double out[3] /* N*m, N*m, N*m */"),
-        "{code}"
-    );
+    assert!(code.contains("double out[3] /* N*m, N*m, N*m */"), "{code}");
     Ok(())
 }
 

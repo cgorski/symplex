@@ -1,4 +1,4 @@
-error[E0277]: `ThermodynamicTemperature` cannot be measured in a unit of `symplex::quantities::kind::Temperature`
+error[E0277]: `ThermodynamicTemperature` cannot be measured in a unit of `Temperature`
  --> tests/ui_quantities/absolute_temperature_in_celsius.rs:6:49
   |
 6 |     let _ = (20.0 * CELSIUS).absolute().in_unit(CELSIUS);
@@ -6,10 +6,10 @@ error[E0277]: `ThermodynamicTemperature` cannot be measured in a unit of `symple
   |                                         |
   |                                         required by a bound introduced by this call
   |
-  = help: the trait `quantities::kinds::ScaleUnit<ThermodynamicTemperature>` is not implemented for `symplex::quantities::kind::Temperature`
+  = help: the trait `quantities::kinds::ScaleUnit<ThermodynamicTemperature>` is not implemented for `Temperature`
   = note: a `TemperatureDifference` is read in `KELVINS` or `CELSIUS_DEGREES`; a `ThermodynamicTemperature` becomes a `Temperature` again with `Temperature::above_zero(…)`
-  = note: required for `ThermodynamicTemperature` to implement `quantities::kinds::rule::Read<symplex::quantities::kind::Temperature, Plain, Absolute>`
-  = note: required for `ThermodynamicTemperature` to implement `quantities::kinds::MeasuredIn<symplex::quantities::kind::Temperature>`
+  = note: required for `ThermodynamicTemperature` to implement `quantities::kinds::rule::Read<Temperature, Plain, Absolute>`
+  = note: required for `ThermodynamicTemperature` to implement `quantities::kinds::MeasuredIn<Temperature>`
 note: required by a bound in `Quantity::<K, V>::in_unit`
  --> src/quantities/quantity.rs
   |

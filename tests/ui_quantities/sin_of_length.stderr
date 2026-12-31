@@ -10,9 +10,9 @@ help: the following other types implement trait `symplex::quantities::kinds::Pur
  --> src/quantities/kinds.rs
   |
   | impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   | impl PureNumber for super::tables::kind::Angle {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Angle`
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Angle`
   | impl PureNumber for super::tables::kind::Ratio {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Ratio`
 note: required by a bound in `Quantity::<K, V>::sin`

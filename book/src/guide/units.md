@@ -33,7 +33,7 @@ The numbers that the examples of symplex print were the same before and after.
 
 ## Before and after
 
-**Symbols, a product, a value.** A symbol can be refused now, because one name has one dimension; so `symbol` returns a `Result`. A value is put in with its unit.
+**Symbols, a product, a value.** A symbol can be refused now, because one name is one kind of quantity; so `symbol` returns a `Result`. A value is put in with its unit.
 
 ```rust,ignore
 use symplex::units::*;                                    // 0.64

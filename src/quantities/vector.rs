@@ -28,8 +28,8 @@ use crate::base::dimension::DimValue;
 use crate::base::errors::SymplexError;
 use crate::base::node::ExprNode;
 use crate::base::symbol::{Declaration, Measure};
-use crate::output::codegen::UnitLabel;
 use crate::base::walk;
+use crate::output::codegen::UnitLabel;
 
 /// A vector in space: three quantities of one kind, `Vector3<Force<f64>>`.
 ///
@@ -71,7 +71,7 @@ use crate::base::walk;
 /// ```
 ///
 /// A vector goes wherever [`Quantities`] go, as one of the arguments or results
-/// of [`compile`](super::compile):
+/// of [`compile`]:
 ///
 /// ```
 /// use symplex::prelude::*;
@@ -530,7 +530,7 @@ impl<K: QuantityKind> Vector3<Quantity<K>> {
     ///
     /// # Errors
     ///
-    /// Those of [`compile`](super::compile).
+    /// Those of [`compile`].
     pub fn compile<In>(
         &self,
         args: impl Quantities<Fast = In>,

@@ -1,8 +1,8 @@
-error[E0277]: `symplex::quantities::kind::Frequency` and `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` cannot be added
+error[E0277]: `Frequency` and `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` cannot be added
  --> tests/ui_quantities/add_hertz_and_unnamed_rate.rs:6:25
   |
 6 |     let _ = 1.0 * HERTZ + 1.0 / (1.0 * SECOND);
   |                         ^ different quantities
   |
-  = help: the trait `quantities::kinds::AddKind<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>` is not implemented for `symplex::quantities::kind::Frequency`
+  = help: the trait `quantities::kinds::AddKind<Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>` is not implemented for `Frequency`
   = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum

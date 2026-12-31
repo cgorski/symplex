@@ -1,12 +1,12 @@
-error[E0277]: `symplex::quantities::kind::Temperature` and `ThermodynamicTemperature` cannot be added
+error[E0277]: `Temperature` and `ThermodynamicTemperature` cannot be added
  --> tests/ui_quantities/temperature_plus_absolute.rs:7:15
   |
 7 |     let _ = a + b.absolute();
   |               ^ different quantities
   |
   = note: both sides must be the same kind, or a product of the same dimension; two absolute temperatures have no sum
-help: the trait `Add<symplex::quantities::kind::Temperature, ThermodynamicTemperature>` is not implemented for `(Absolute, Plain)`
-      but trait `Add<symplex::quantities::kind::Temperature, TemperatureDifference>` is implemented for it
+help: the trait `Add<Temperature, ThermodynamicTemperature>` is not implemented for `(Absolute, Plain)`
+      but trait `Add<Temperature, TemperatureDifference>` is implemented for it
  --> src/quantities/kinds.rs
   |
   |               impl<$($g)*> $Tr<$A, $B> for ($CA, $CB) where $($w)* {

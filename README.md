@@ -795,6 +795,8 @@ assert_eq!(speed.show(KILOMETER / HOUR, 3).unwrap(), "88.5 km/h");
 assert!("55 mi".parse::<Velocity<f64>>().is_err());
 ```
 
+Quantities stand in vectors (`Vector3<Force<f64>>`, whose cross product with an arm is a torque) and in matrices with a dimension for each row and column. Equations, systems and differential equations are solved for quantities. `fit_line` gives the slope of a line through measurements with its standard error and its unit, a plot writes the unit on each axis, and `to_c_fn` writes a formula as a C function whose arguments say theirs: `double force(double m /* kg */, double a /* m/s^2 */)`.
+
 Quantities are also read from settings files (`timeout = "5 min"`) and from tables whose headers name their units (`distance [km]`), and formulas that are text are checked by the dimensions of their symbols: `check_formulas(&ctx, &["E = m*g*h + v^2/2"])` says which term is no energy. This layer for run time is experimental.
 
 There are also vectors (`Vector3<Force<f64>>`) and matrices with a unit for each row and column, a straight line through measurements whose slope has its unit, plots with the units on the axes, and functions in C or Rust that say the unit of every argument.

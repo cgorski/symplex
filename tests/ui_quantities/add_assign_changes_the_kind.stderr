@@ -4,4 +4,4 @@ error[E0271]: type mismatch resolving `<(Plain, Absolute) as Add<TemperatureDiff
 7 |     d += 1.0 * KELVIN;
   |       ^^ expected `TemperatureDifference`, found `Temperature`
   |
-  = note: required for `Quantity<TemperatureDifference, f64>` to implement `AddAssign<Quantity<symplex::quantities::kind::Temperature, f64>>`
+  = note: required for `Quantity<TemperatureDifference, f64>` to implement `AddAssign<Quantity<Temperature, f64>>`

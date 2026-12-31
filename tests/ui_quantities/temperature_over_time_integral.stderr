@@ -2,13 +2,13 @@ error[E0277]: a temperature on a scale: use `.absolute()` for kelvin above zero,
   --> tests/ui_quantities/temperature_over_time_integral.rs:10:37
    |
 10 |     let _ = (ctx.int(20) * CELSIUS).try_integrate_definite(&t, &Time::zero(&ctx), &day);
-   |                                     ^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Temperature` enters no product, quotient, power or root
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^ `Temperature` enters no product, quotient, power or root
    |
-   = help: the trait `quantities::kinds::TemperatureInProduct<symplex::quantities::kind::Temperature>` is not implemented for `Absolute`
+   = help: the trait `quantities::kinds::TemperatureInProduct<Temperature>` is not implemented for `Absolute`
    = note: the gas law is `n * r * t.absolute()`; heating by 20 °C is `m * c * (20.0 * CELSIUS_DEGREES)`
-   = note: required for `TemperatureDifference` to implement `quantities::kinds::StepOf<symplex::quantities::kind::Temperature>`
-   = note: required for `Absolute` to implement `quantities::kinds::rule::FactorOf<symplex::quantities::kind::Temperature>`
-   = note: required for `symplex::quantities::kind::Temperature` to implement `quantities::kinds::Factor`
+   = note: required for `TemperatureDifference` to implement `quantities::kinds::StepOf<Temperature>`
+   = note: required for `Absolute` to implement `quantities::kinds::rule::FactorOf<Temperature>`
+   = note: required for `Temperature` to implement `quantities::kinds::Factor`
 note: required by a bound in `quantities::exact::<impl Quantity<K>>::try_integrate_definite`
   --> src/quantities/exact.rs
    |

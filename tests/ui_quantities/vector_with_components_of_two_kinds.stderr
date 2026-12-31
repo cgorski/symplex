@@ -6,8 +6,8 @@ error[E0308]: mismatched types
   |             |
   |             arguments to this function are incorrect
   |
-  = note: expected struct `Quantity<symplex::quantities::kind::Length, f64>`
-             found struct `Quantity<symplex::quantities::kind::Time, f64>`
+  = note: expected struct `Quantity<Length, f64>`
+             found struct `Quantity<Time, f64>`
 note: associated function defined here
  --> src/quantities/vector.rs
   |

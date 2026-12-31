@@ -4,5 +4,5 @@ error[E0308]: mismatched types
 11 |     let _ = work.call(([3.0, 4.0, 0.0] * NEWTON, 2.0 * METER));
    |                                                  ^^^^^^^^^^^ expected `Vector3<Quantity<Length, f64>>`, found `Quantity<Length, f64>`
    |
-   = note: expected struct `Vector3<Quantity<symplex::quantities::kind::Length, f64>>`
-              found struct `Quantity<symplex::quantities::kind::Length, f64>`
+   = note: expected struct `Vector3<Quantity<Length, f64>>`
+              found struct `Quantity<Length, f64>`

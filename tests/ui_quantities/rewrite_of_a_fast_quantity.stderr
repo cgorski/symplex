@@ -1,8 +1,8 @@
-error[E0599]: no method named `rewrite` found for struct `Quantity<symplex::quantities::kind::Length, f64>` in the current scope
+error[E0599]: no method named `rewrite` found for struct `Quantity<Length, f64>` in the current scope
  --> tests/ui_quantities/rewrite_of_a_fast_quantity.rs:6:27
   |
 6 |     let _ = (2.0 * METER).rewrite(|e| e.expand());
-  |                           ^^^^^^^ method not found in `Quantity<symplex::quantities::kind::Length, f64>`
+  |                           ^^^^^^^ method not found in `Quantity<Length, f64>`
   |
   = note: the method was found for
           - `Quantity<K>`

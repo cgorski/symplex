@@ -1,12 +1,12 @@
-error[E0277]: `sin`, `cosh`, `exp`, `ln` and `number` need an angle or a pure number, not `symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+error[E0277]: `sin`, `cosh`, `exp`, `ln` and `number` need an angle or a pure number, not `Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   --> tests/ui_quantities/dim_logarithm_of_a_mixed_ratio.rs:10:30
    |
 10 |     let _ = dim!(ctx, Ratio: ln(m / l));
    |                              ^^ has a physical dimension
    |
-   = help: the trait `symplex::quantities::kinds::PureNumber` is not implemented for `symplex::quantities::Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+   = help: the trait `symplex::quantities::kinds::PureNumber` is not implemented for `Dim<symplex::quantities::exponent::N1, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
    = note: divide by a quantity of the same kind first, as in `(x / x0).exp()`; `in_unit(…)` gives the number of units
-help: the trait `symplex::quantities::kinds::PureNumber` is implemented for `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+help: the trait `symplex::quantities::kinds::PureNumber` is implemented for `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   --> src/quantities/kinds.rs
    |
    | impl PureNumber for Dim<Z0, Z0, Z0, Z0, Z0, Z0, Z0> {}

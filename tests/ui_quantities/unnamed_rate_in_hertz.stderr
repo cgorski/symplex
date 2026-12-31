@@ -1,4 +1,4 @@
-error[E0277]: `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` cannot be measured in a unit of `symplex::quantities::kind::Frequency`
+error[E0277]: `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` cannot be measured in a unit of `Frequency`
  --> tests/ui_quantities/unnamed_rate_in_hertz.rs:7:33
   |
 7 |     let _ = (1.0 / tau).in_unit(HERTZ);
@@ -6,10 +6,10 @@ error[E0277]: `symplex::quantities::Dim<symplex::quantities::exponent::Z0, sympl
   |                         |
   |                         required by a bound introduced by this call
   |
-  = help: the trait `quantities::kinds::ChosenUnit<symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>` is not implemented for `symplex::quantities::kind::Frequency`
+  = help: the trait `quantities::kinds::ChosenUnit<Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>` is not implemented for `Frequency`
   = note: say what is counted: `Frequency::cycles(q)` or `AngularVelocity::radians(q)`; for the other kinds of this sort `choose(q)`
-  = note: required for `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` to implement `quantities::kinds::rule::Read<symplex::quantities::kind::Frequency, Bare, Twin>`
-  = note: required for `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` to implement `quantities::kinds::MeasuredIn<symplex::quantities::kind::Frequency>`
+  = note: required for `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` to implement `quantities::kinds::rule::Read<Frequency, Bare, Twin>`
+  = note: required for `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::N1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>` to implement `quantities::kinds::MeasuredIn<Frequency>`
 note: required by a bound in `Quantity::<K, V>::in_unit`
  --> src/quantities/quantity.rs
   |

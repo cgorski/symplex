@@ -1,10 +1,10 @@
-error[E0277]: `Unit<symplex::quantities::kind::Velocity>` in `dim!` is no quantity
+error[E0277]: `Unit<Velocity>` in `dim!` is no quantity
   --> tests/ui_quantities/dim_constant_of_nature.rs:10:35
    |
 10 |     let _ = dim!(ctx, Energy: m * SPEED_OF_LIGHT^2);
    |                                   ^^^^^^^^^^^^^^ no quantity
    |
-   = help: the trait `symplex::quantities::formula::ExactName` is not implemented for `Unit<symplex::quantities::kind::Velocity>`
+   = help: the trait `symplex::quantities::formula::ExactName` is not implemented for `Unit<Velocity>`
    = note: an expression that stands for a length is `&x * METER`, one that stands for a pure number `Ratio::from_si(x)`; a unit or a constant of nature is bound first: `let c = ctx.int(1) * SPEED_OF_LIGHT;`
 help: the following other types implement trait `symplex::quantities::formula::ExactName`
   --> src/quantities/formula.rs

@@ -4,5 +4,5 @@ error[E0308]: mismatched types
 10 |     let _ = DhParams { theta: &theta, d: &theta, a: &l, alpha: &theta };
    |                                          ^^^^^^ expected `&Quantity<Length>`, found `&Quantity<Angle>`
    |
-   = note: expected reference `&Quantity<symplex::quantities::kind::Length>`
-              found reference `&Quantity<symplex::quantities::kind::Angle>`
+   = note: expected reference `&Quantity<Length>`
+              found reference `&Quantity<Angle>`

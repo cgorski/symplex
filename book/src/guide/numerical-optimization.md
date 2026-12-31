@@ -10,7 +10,7 @@ Three conventions hold everywhere in the module:
 
 ## Bracketing roots
 
-`brent_root(f, a, b, &opts)` is Brent–Dekker: inverse quadratic interpolation, secant and bisection steps chosen adaptively, so it converges superlinearly on smooth functions and never slower than bisection. `bisect` is the plain fallback. Both require `f(a)·f(b) < 0` and return a point within `xtol + rtol·|x|` of a sign change (`RootOpts::default()` is `xtol = 2e-12`, `rtol = 4ε`, `max_iter = 100`). `newton_root(f, df, x0, &opts)` polishes from a point and detects divergence instead of looping.
+`brent_root(f, a, b, &opts)` is Brent–Dekker: inverse quadratic interpolation, secant and bisection steps chosen adaptively, so it converges superlinearly on smooth functions and never slower than bisection. `bisect` is the plain fallback. Both require `f(a)·f(b) < 0` and return a point within `xtol + rtol·|x|` of a zero (`RootOpts::default()` is `xtol = 2e-12`, `rtol = 4ε`, `max_iter = 100`). A sign change without a zero, at a pole or a jump, is an error. `newton_root(f, df, x0, &opts)` polishes from a point and detects divergence instead of looping.
 
 On an `Ex`, `find_root_bracket(&x, a, b)` compiles and brackets in one call; free symbols other than `x` are a `FreeSymbol` error, not a silent `NaN`.
 
@@ -57,9 +57,9 @@ For a system of equations, `solve_numeric_system` (damped Newton with a symbolic
 
 ## Nelder–Mead
 
-`nelder_mead(f, &x0, &opts)` is the downhill-simplex method with the standard reflect/expand/contract/shrink steps; for more than two variables it uses the dimension-adaptive coefficients that keep the method usable in higher dimensions. `NaN` objective values are treated as `+∞`, so the simplex simply moves away from regions where `f` is undefined. It returns a `MinimizeResult { x, fun, iterations, evaluations, converged }`.
+`nelder_mead(f, &x0, &opts)` is the downhill-simplex method with the standard reflect/expand/contract/shrink steps; for more than two variables it uses the dimension-adaptive coefficients that keep the method usable in higher dimensions. `NaN` objective values are treated as `+∞`, so the simplex simply moves away from regions where `f` is undefined. It returns a `MinimizeResult { x, fun, iterations, evaluations, converged }`; `converged` also says that a second search, begun at the answer, found nothing lower.
 
-`MinimizeOpts::default()` is `xtol = 1e-8`, `ftol = 1e-12`, `max_iter = 0` (meaning `200·n`) and `initial_step = 0.0` (SciPy's 5 % perturbation of each coordinate of `x0`).
+`MinimizeOpts::default()` is `xtol = 1e-8`, `ftol = 1e-12`, `max_iter = 0` (meaning `600·n`) and `initial_step = 0.0` (SciPy's 5 % perturbation of each coordinate of `x0`).
 
 ```rust
 use symplex::prelude::*;
@@ -73,7 +73,7 @@ fn main() {
     let opts = MinimizeOpts { max_iter: 2000, ..MinimizeOpts::default() };
     let r = nelder_mead(rosen, &[-1.2, 1.0], &opts).unwrap();
     println!("x = ({:.6}, {:.6}), f = {:.2e}", r.x[0], r.x[1], r.fun);   // x = (1.000000, 1.000000), f = 1.10e-18
-    println!("{} {} {}", r.iterations, r.evaluations, r.converged);      // 116 219 true
+    println!("{} {} {}", r.iterations, r.evaluations, r.converged);      // 170 328 true
 
     // Exhausting the budget is not an error: you still get the best vertex.
     let tight = MinimizeOpts { max_iter: 20, ..MinimizeOpts::default() };

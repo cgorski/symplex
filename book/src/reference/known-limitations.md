@@ -186,7 +186,7 @@ interface work for 1.0.
 - Extreme parameters in statistics: the lower tail of a gamma or χ² law with a shape from about
   `4.5·10⁹` (`chi_squared(34000000000).cdf(33999990340.5)`), densities with both shapes huge
   (`F(3e128, 3e128)`, `Beta(1e128, 1e128)`), a windowed sum beyond 65,536 terms (a binomial with
-  `n·p·(1 − p)` near `4·10⁶`), the exact Clopper–Pearson interval beyond 120 trials.
+  `n·p·(1 − p)` near `4·10⁶`).
 - The envelope of the statistics module. The library aims to answer for finite `f64` arguments,
   distribution parameters between `2⁻⁵³` and `2⁵³` in magnitude, and probabilities and levels down
   to `10⁻³⁰⁰`; beyond that a refusal is the intended result where an answer would be slow. Since

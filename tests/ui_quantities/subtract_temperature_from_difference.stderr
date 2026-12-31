@@ -1,8 +1,8 @@
-error[E0277]: `symplex::quantities::kind::Temperature` cannot be subtracted from `TemperatureDifference`
+error[E0277]: `Temperature` cannot be subtracted from `TemperatureDifference`
  --> tests/ui_quantities/subtract_temperature_from_difference.rs:6:28
   |
 6 |     let _ = 10.0 * KELVINS - 300.0 * KELVIN;
   |                            ^ different quantities
   |
-  = help: the trait `quantities::kinds::SubKind<symplex::quantities::kind::Temperature>` is not implemented for `TemperatureDifference`
+  = help: the trait `quantities::kinds::SubKind<Temperature>` is not implemented for `TemperatureDifference`
   = note: both sides must be the same kind, or a product of the same dimension

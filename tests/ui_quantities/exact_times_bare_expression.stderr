@@ -4,6 +4,6 @@ error[E0277]: a quantity times an expression without a unit: write `q.scaled(&ct
 8 |     let _ = ctx.int(3) * METER * ctx.symbol("x");
   |                                ^ an expression without a unit
   |
-  = help: the trait `quantities::refused::ExpressionAfterQuantity` is not implemented for `Quantity<symplex::quantities::kind::Length>`
+  = help: the trait `quantities::refused::ExpressionAfterQuantity` is not implemented for `Quantity<Length>`
   = note: an expression that stands for a quantity needs its unit: `x * METER`
-  = note: required for `Quantity<symplex::quantities::kind::Length>` to implement `std::ops::Mul<Expr<Numeric>>`
+  = note: required for `Quantity<Length>` to implement `std::ops::Mul<Expr<Numeric>>`

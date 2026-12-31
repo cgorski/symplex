@@ -4,5 +4,5 @@ error[E0308]: mismatched types
 10 |     let _ = plot_svg(&t, &[&s, &f])?;
    |                                ^^ expected `&Column<Length>`, found `&Column<Force>`
    |
-   = note: expected reference `&symplex::quantities::Column<symplex::quantities::kind::Length>`
-              found reference `&symplex::quantities::Column<symplex::quantities::kind::Force>`
+   = note: expected reference `&symplex::quantities::Column<Length>`
+              found reference `&symplex::quantities::Column<Force>`

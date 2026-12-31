@@ -305,7 +305,7 @@ fn main() -> Result<(), SymplexError> {
 
 The numbers that cross are in SI units; `QuantityFn` writes several formulas as one function, and `QuantityFn::with_unit` takes km/h or °C instead. In `f32` a constant that does not fit is an error that names it, but an intermediate result that depends on the arguments can still become ∞ or 0. More on generated code: [Code Generation](./code-generation.md).
 
-### One name, one dimension
+### One name, one kind
 
 The context remembers what a symbol measures. A `T` that was declared as a time cannot become a temperature:
 
@@ -323,7 +323,7 @@ fn main() -> Result<(), SymplexError> {
 }
 ```
 
-It remembers the dimension, not the name of the kind. An energy `E` and a torque `E` are one symbol, and so are an `f` in hertz and an `f` in radians per second: give such pairs two names.
+It remembers the kind as well. An energy `E` and a torque `E` cannot be one symbol, and neither can an `f` in hertz and an `f` in radians per second: the second declaration is an error, so give such pairs two names. A name that was declared with a dimension alone, `ctx.declare_dimension("E", …)`, goes with each kind of that dimension.
 
 ## What the compiler says first
 

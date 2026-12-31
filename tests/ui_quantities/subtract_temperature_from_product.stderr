@@ -1,8 +1,8 @@
-error[E0277]: `symplex::quantities::kind::Temperature` cannot be subtracted from `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+error[E0277]: `Temperature` cannot be subtracted from `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
  --> tests/ui_quantities/subtract_temperature_from_product.rs:7:18
   |
 7 |     let _ = rise - 300.0 * KELVIN;
   |                  ^ different quantities
   |
-  = help: the trait `quantities::kinds::SubKind<symplex::quantities::kind::Temperature>` is not implemented for `symplex::quantities::Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+  = help: the trait `quantities::kinds::SubKind<Temperature>` is not implemented for `Dim<symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::P1, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
   = note: both sides must be the same kind, or a product of the same dimension

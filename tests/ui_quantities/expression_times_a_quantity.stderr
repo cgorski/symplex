@@ -1,10 +1,10 @@
-error[E0277]: an expression has no operator with `&Quantity<symplex::quantities::kind::Time>`
+error[E0277]: an expression has no operator with `&Quantity<Time>`
  --> tests/ui_quantities/expression_times_a_quantity.rs:9:26
   |
 9 |     let _ = 2 * ctx.pi() * &t;
   |                          ^ not an expression, and not one of the number types below
   |
-  = help: the trait `Scalar` is not implemented for `&Quantity<symplex::quantities::kind::Time>`
+  = help: the trait `Scalar` is not implemented for `&Quantity<Time>`
   = note: a quantity of `symplex::quantities` is multiplied by an expression with `scaled`: `q.scaled(&(2 * ctx.pi()))`
   = help: the following other types implement trait `Scalar`:
             BigInt
@@ -15,4 +15,4 @@ error[E0277]: an expression has no operator with `&Quantity<symplex::quantities:
             symplex::num_rational::Ratio<BigInt>
             u32
             u64
-  = note: required for `Expr<Numeric>` to implement `std::ops::Mul<&Quantity<symplex::quantities::kind::Time>>`
+  = note: required for `Expr<Numeric>` to implement `std::ops::Mul<&Quantity<Time>>`

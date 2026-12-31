@@ -1,4 +1,4 @@
-error[E0277]: `symplex::quantities::kind::Temperature` cannot be measured in a unit of `TemperatureDifference`
+error[E0277]: `Temperature` cannot be measured in a unit of `TemperatureDifference`
  --> tests/ui_quantities/temperature_in_kelvins.rs:6:38
   |
 6 |     let _ = (20.0 * CELSIUS).in_unit(KELVINS);
@@ -6,18 +6,18 @@ error[E0277]: `symplex::quantities::kind::Temperature` cannot be measured in a u
   |                              |
   |                              required by a bound introduced by this call
   |
-  = help: the trait `quantities::kinds::PlaceUnit<symplex::quantities::kind::Temperature>` is not implemented for `TemperatureDifference`
+  = help: the trait `quantities::kinds::PlaceUnit<Temperature>` is not implemented for `TemperatureDifference`
   = note: a temperature is read in `CELSIUS`, `FAHRENHEIT` or `KELVIN`; what is above the zero of a scale is `.absolute()`
 help: the following other types implement trait `quantities::kinds::PlaceUnit<A>`
  --> src/quantities/kinds.rs
   |
   |   impl PlaceUnit<super::tables::kind::AbsolutePressure> for super::tables::kind::Pressure {}
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `symplex::quantities::kind::Pressure`
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Pressure`
   | / impl PlaceUnit<super::tables::kind::AbsolutePressure>
   | |     for <super::tables::kind::Pressure as QuantityKind>::Dim
-  | |____________________________________________________________^ `<symplex::quantities::kind::Pressure as QuantityKind>::Dim`
-  = note: required for `symplex::quantities::kind::Temperature` to implement `quantities::kinds::rule::Read<TemperatureDifference, Absolute, Plain>`
-  = note: required for `symplex::quantities::kind::Temperature` to implement `quantities::kinds::MeasuredIn<TemperatureDifference>`
+  | |____________________________________________________________^ `<Pressure as QuantityKind>::Dim`
+  = note: required for `Temperature` to implement `quantities::kinds::rule::Read<TemperatureDifference, Absolute, Plain>`
+  = note: required for `Temperature` to implement `quantities::kinds::MeasuredIn<TemperatureDifference>`
 note: required by a bound in `Quantity::<K, V>::in_unit`
  --> src/quantities/quantity.rs
   |

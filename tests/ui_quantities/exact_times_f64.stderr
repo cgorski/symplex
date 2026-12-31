@@ -1,10 +1,10 @@
-error[E0277]: cannot multiply `Quantity<symplex::quantities::kind::Length>` by `{float}`
+error[E0277]: cannot multiply `Quantity<Length>` by `{float}`
  --> tests/ui_quantities/exact_times_f64.rs:8:32
   |
 8 |     let _ = ctx.int(3) * METER * 2.5;
-  |                                ^ no implementation for `Quantity<symplex::quantities::kind::Length> * {float}`
+  |                                ^ no implementation for `Quantity<Length> * {float}`
   |
-  = help: the trait `std::ops::Mul<{float}>` is not implemented for `Quantity<symplex::quantities::kind::Length>`
+  = help: the trait `std::ops::Mul<{float}>` is not implemented for `Quantity<Length>`
   = help: the following other types implement trait `std::ops::Mul<Rhs>`:
             `&Quantity<A, V>` implements `std::ops::Mul<&Quantity<B, V>>`
             `&Quantity<A, V>` implements `std::ops::Mul<&Unit<B>>`

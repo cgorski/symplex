@@ -4,5 +4,5 @@ error[E0277]: write `[3.0, 4.0, 0.0] * METER`, or `[ctx.int(3), ctx.int(4), ctx.
 6 |     let _ = [3, 4, 0] * METER;
   |                       ^ whole numbers times a unit
   |
-  = help: the trait `quantities::vector::UnitAfterIntegers` is not implemented for `Unit<symplex::quantities::kind::Length>`
-  = note: required for `[i32; 3]` to implement `std::ops::Mul<Unit<symplex::quantities::kind::Length>>`
+  = help: the trait `quantities::vector::UnitAfterIntegers` is not implemented for `Unit<Length>`
+  = note: required for `[i32; 3]` to implement `std::ops::Mul<Unit<Length>>`

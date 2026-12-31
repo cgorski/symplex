@@ -7,4 +7,4 @@ error[E0308]: mismatched types
   |            expected due to this
   |
   = note: expected struct `Quantity<symplex::quantities::kind::Force>`
-             found struct `Quantity<symplex::quantities::Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>`
+             found struct `Quantity<Dim<symplex::quantities::exponent::P1, symplex::quantities::exponent::P1, symplex::quantities::exponent::N2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>>`

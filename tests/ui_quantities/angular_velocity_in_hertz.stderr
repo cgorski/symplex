@@ -6,8 +6,8 @@ error[E0308]: mismatched types
   |                          |
   |                          arguments to this method are incorrect
   |
-  = note: expected struct `Unit<symplex::quantities::kind::AngularVelocity>`
-             found struct `Unit<symplex::quantities::kind::Frequency>`
+  = note: expected struct `Unit<AngularVelocity>`
+             found struct `Unit<Frequency>`
 note: method defined here
  --> src/quantities/quantity.rs
   |

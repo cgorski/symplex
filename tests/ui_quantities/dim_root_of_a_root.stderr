@@ -2,9 +2,9 @@ error[E0277]: this root does not exist: the powers of a dimension count in half 
   --> tests/ui_quantities/dim_root_of_a_root.rs:10:35
    |
 10 |     let _ = dim!(ctx, Ratio: sqrt(sqrt(l)));
-   |                                   ^^^^^^ the square root of `symplex::quantities::Dim<symplex::quantities::exponent::P1_2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+   |                                   ^^^^^^ the square root of `Dim<symplex::quantities::exponent::P1_2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
    |
-   = help: the trait `symplex::quantities::dim::DimRoot` is not implemented for `symplex::quantities::Dim<symplex::quantities::exponent::P1_2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
+   = help: the trait `symplex::quantities::dim::DimRoot` is not implemented for `Dim<symplex::quantities::exponent::P1_2, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0, symplex::quantities::exponent::Z0>`
 note: required by a bound in `Quantity::<K, V>::sqrt`
   --> src/quantities/quantity.rs
    |

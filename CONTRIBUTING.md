@@ -552,6 +552,24 @@ unless the node says otherwise in `Pass::bind`.
 `tests/quantities/pint_formulas.tsv` is written by
 `scripts/gen_pint_formulas.py`: a formula is added there, not in the table.
 
+**A quantity in generated code** (`src/quantities/code.rs`; since 0.65).  A new kind
+needs a row in `in_uom!`: the type of the crate `uom`, `Dimension`, or `Refused` with the
+reason, where uom's type would take another unit for it.  A test compares the
+two tables, and the names with `tests/quantities/uom_0_36.tsv`, which is read out of
+uom's source.  Generated code takes no name that an argument may have:
+temporaries go through `codegen::temporaries(args)`.
+
+**Several quantities at once** are `Quantities`: a tuple, a reference, a vector.
+A new sort of entry says what each of its formulas is, for generated code
+(`push_units`) and for `QuantityMatrix::jacobian` (`dimensions`).
+`scripts/gen_space_table.py` writes `tests/quantities/space.tsv` with numpy, SymPy and
+mpmath, and with a calculator for the dimensions of a matrix that knows
+nothing of the rule in `src/quantities/matrix.rs`.
+
+A plot of measurements takes its axes from `Axis::of_measurements`
+(`src/plotting/svg_plot.rs`), which compares nothing with a fixed number: a column
+may count coulombs or pascals.  `Axis::of_curve` is for `to_svg` alone.
+
 The symbol table keeps the dimension of a symbol beside its facts, under the
 same rule: `ContextInner::declare_with_dimension` adds and never changes, and
 another dimension is an error.  It keeps the kind too (`Measure`,
@@ -1169,7 +1187,7 @@ every group's modules:
 | `legacy` | `tests/legacy/{round*_*,math*_bugs,bugfinder*,*_validation,…}.rs` (23 modules) | Regression suites from bug-hunting rounds |
 | `proptests` | `tests/proptests/{proptest_*,test_proptest_new,test_quality_props,test_units_proptest}.rs` (~150 properties) | Algebraic axioms, idempotence, value preservation, round-trips. `<stem>.proptest-regressions` files live next to the sources |
 | `perf` | `tests/perf/{simplify_perf_test,perf_analysis}.rs` | `#[ignore]`d benchmarks (`--release -- --ignored --nocapture`) |
-| `ui_tests` | `tests/ui_tests.rs` + `tests/ui/*.rs` | trybuild compile-fail snapshots for the units type system (`Mass + Length` must not compile) and the shape errors of `matrix!` |
+| `ui_tests` | `tests/ui_tests.rs` + `tests/ui/*.rs` | trybuild compile-fail snapshots for `Truth` and `Found` (no use as a `bool`), and the errors of `matrix!` and `expr!`; those of the units are `ui_quantities_tests` |
 | `ui_symbol_tests` | `tests/ui_symbol_tests.rs` + `tests/ui_symbol/{pass,fail,pending}/*.rs` | The compile contract for `Symbol` (`tests/ui_symbol/README.md`): programs that must compile (built into the test binary, one module per file), programs that must not (trybuild snapshots), and programs that must compile at 1.0 and do not yet |
 | `quantities` | `tests/quantities/*.rs` (9 modules) | `symplex::quantities`: user stories, the rules of the kinds, printing, symbols, and the factor of every unit against pint (`tests/quantities/pint_factors.tsv`, written by `scripts/gen_pint_factors.py`) |
 | `ui_quantities_tests` | `tests/ui_quantities_tests.rs` + `tests/ui_quantities/*.rs` | trybuild snapshots for `symplex::quantities`: programs that must not compile, one mistake each |
@@ -1401,6 +1419,11 @@ mixing.
 6. **Examples are tests too**: every `examples/*.rs` runs in CI and must exit
    0 in a few seconds. `examples/readme_snippets.rs` mirrors every code block
    in `README.md` — update it when you change the README.
+
+**A test that moves with its module is counted.**  When a module goes, every old
+test gets a line in a table: moved, held by a named other test, or the feature is
+gone.  The tests of `symplex::units` found a chain rule that the new module
+lacked, and nobody had missed it.
 
 ---
 

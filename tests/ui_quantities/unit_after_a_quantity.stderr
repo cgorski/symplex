@@ -4,6 +4,6 @@ error[E0277]: write the units in parentheses: 40.0 * (NEWTON * METER)
 6 |     let _ = 40.0 * NEWTON * METER;
   |                           ^ a quantity times a unit
   |
-  = help: the trait `quantities::refused::UnitAfterQuantity` is not implemented for `Unit<symplex::quantities::kind::Length>`
+  = help: the trait `quantities::refused::UnitAfterQuantity` is not implemented for `Unit<Length>`
   = note: a unit used as a constant is a quantity: `1.0 * STANDARD_GRAVITY`
-  = note: required for `Quantity<symplex::quantities::kind::Force, f64>` to implement `std::ops::Mul<Unit<symplex::quantities::kind::Length>>`
+  = note: required for `Quantity<Force, f64>` to implement `std::ops::Mul<Unit<Length>>`

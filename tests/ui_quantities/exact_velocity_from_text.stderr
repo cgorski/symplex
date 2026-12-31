@@ -4,7 +4,7 @@ error[E0277]: `parse()` reads a fast quantity, `Velocity<f64>`, and an exact one
 6 |     let v = "90 km/h".parse::<Velocity>();
   |                       ^^^^^ exact: here `<f64>` is missing
   |
-  = help: the trait `quantities::parse::ReadFromText` is not implemented for `Quantity<symplex::quantities::kind::Velocity>`
+  = help: the trait `quantities::parse::ReadFromText` is not implemented for `Quantity<Velocity>`
   = note: `Velocity` is short for `Velocity<Ex>`; `AnyQuantity` is the fast one, `AnyQuantity<f64>`
 help: the trait `FromStr` is implemented for `Quantity<K, V>`
  --> src/quantities/parse.rs
@@ -13,4 +13,4 @@ help: the trait `FromStr` is implemented for `Quantity<K, V>`
   | | where
   | |     Quantity<K, V>: ReadFromText,
   | |_________________________________^
-  = note: required for `Quantity<symplex::quantities::kind::Velocity>` to implement `FromStr`
+  = note: required for `Quantity<Velocity>` to implement `FromStr`

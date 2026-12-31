@@ -126,7 +126,7 @@ Every factorisation returns a named struct from `symplex::decompositions` (all i
 
 | Method | Returns | Preconditions (→ `Err`) |
 |--------|---------|-------------------------|
-| `lu()` | `Lu { l, u, perm }` with `P·A = L·U` | square |
+| `lu()` | `Lu { l, u, perm }` with `P·A = L·U` | square; a singular one too |
 | `cholesky()` | `L` with `L·Lᵀ = A` | symmetric, positive definite |
 | `ldl()` | `Ldl { l, d }` with `A = L·D·Lᵀ` | symmetric |
 | `qr()` | `Qr { q, r }` with `A = Q·R`, exact radicals | — |

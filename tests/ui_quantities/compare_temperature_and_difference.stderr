@@ -4,5 +4,5 @@ error[E0308]: mismatched types
 6 |     let _ = 300.0 * KELVIN < 10.0 * KELVINS;
   |                              ^^^^^^^^^^^^^^ expected `Quantity<Temperature, f64>`, found `Quantity<TemperatureDifference, f64>`
   |
-  = note: expected struct `Quantity<symplex::quantities::kind::Temperature, f64>`
+  = note: expected struct `Quantity<Temperature, f64>`
              found struct `Quantity<TemperatureDifference, f64>`

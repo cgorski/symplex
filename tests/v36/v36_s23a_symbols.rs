@@ -708,7 +708,7 @@ fn integral(ctx: &Context, f: &str, a: &str, b: &str) -> Result<String, SymplexE
 }
 
 /// B-C07-47.  Before: each was refused ("no antiderivative in closed form and no matching known
-/// integral").  Oracle: mpmath 1.3 `quad` of the principal values between the singular points
+/// integral"), but for the first two, which 0.64.0 answered.  Oracle: mpmath 1.3 `quad` of the principal values between the singular points
 /// is 0 to 1e-6 of `quad(abs)`, which is finite.
 #[test]
 fn an_odd_integrand_over_a_symmetric_range_is_zero() {
