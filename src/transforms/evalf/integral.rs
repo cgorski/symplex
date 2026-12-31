@@ -383,6 +383,9 @@ fn eval_definite_integral_anew(
         (Ok((a, _)), Ok((b, _))) if a.is_finite() && b.is_finite() => {
             a == b || (a.abs().max(b.abs()) / (b - a).abs()).log2() > FAR_RANGE_BITS
         }
+        // Nor does a quadrature resolve the wave of `J₁(x)/x` towards `∞`:
+        // two digits after 3 s.
+        (Ok(_), Ok(_)) => bessel_times_power(arena, body, var),
         _ => false,
     };
     let known = if far {
@@ -417,6 +420,28 @@ fn eval_definite_integral_anew(
         }
         _ => Err(refused),
     }
+}
+
+/// Bits below which a value has no digit: `evalf` asks for one digit and four
+/// bits, 7.3.
+const ONE_DIGIT: f64 = 7.0;
+
+/// Is `body` one `J_ν` times a power of `var` and constants?
+fn bessel_times_power(arena: &Arena, body: ExprId, var: ExprId) -> bool {
+    let factors = match arena.node(body) {
+        ExprNode::Mul(cs) => cs.as_slice(),
+        _ => std::slice::from_ref(&body),
+    };
+    let mut waves = 0;
+    for &f in factors {
+        match arena.node(f) {
+            ExprNode::Lib(LibFn::BesselJ, _) => waves += 1,
+            ExprNode::Pow(b, e) if *b == var && arena.as_num(*e).is_some() => {}
+            _ if f == var || !walk::contains(arena, f, var) => {}
+            _ => return false,
+        }
+    }
+    waves == 1
 }
 
 /// The closed form `value` (in the private arena `pa`) of a definite
@@ -617,6 +642,14 @@ fn eval_definite_integral_bigfloat(
         eval_definite_integral_by_rule(arena, body, var, lo, hi, cache, w, false)?
     };
     let prec = w.bits();
+    // A 0 within its bound where the default rule has a value that is not 0:
+    // no digit of it is known (a ball around 0 is read as an integral equal
+    // to 0).
+    let zero = |b: &CBall| accuracy::contains_zero(&b.mid, b.err.joint());
+    if zero(&ball) && !zero(&default) {
+        debug!("evalf: Gauss–Legendre has 0 where the default rule has a value");
+        return Ok(CBall::new(ball.mid, accuracy::Bound::UNKNOWN));
+    }
     let part = |a: &BigFloat, b: &BigFloat, own: accuracy::ErrExp, err: accuracy::ErrExp| {
         let apart = accuracy::part_lg(&a.sub(b, prec + 64, RM));
         accuracy::lsum(own, accuracy::lsum(apart, err))
@@ -629,6 +662,17 @@ fn eval_definite_integral_bigfloat(
         ?bound,
         "evalf: a Gauss–Legendre value against the default rule"
     );
+    // Not one digit, and the default rule ran out of nodes, not of bits: no
+    // precision brings one.  The closed form is asked next (`cos(x)/x` over
+    // `[1, 3000]`; up to 0.63 it was when Gauss–Legendre happened to refuse
+    // at the next precision).
+    let stuck = {
+        let _rule = quad::RuleGuard::set(false);
+        quad::recall(&quad::memo_key(arena, body, var, lo, hi), prec).is_some()
+    };
+    if stuck && accuracy::accurate_bits(&ball.mid, bound.joint()).is_some_and(|a| a < ONE_DIGIT) {
+        return Err(quad::no_digit());
+    }
     Ok(CBall::new(ball.mid, bound))
 }
 
@@ -716,6 +760,8 @@ fn eval_definite_integral_by_rule(
     let lo_f = f64_of(&lo_e, f64::NEG_INFINITY)?;
     let hi_f = f64_of(&hi_e, f64::INFINITY)?;
     drop(q);
+    let body_p = quad::without_growth(&mut pa, body_p, var_p, lo_e.as_ref(), hi_e.as_ref())
+        .unwrap_or(body_p);
     // Interior breakpoints, located in the private arena.
     let range = crate::base::interval::Interval::closed(lo_f, hi_f);
     let points = quadrature_breakpoints(
@@ -745,7 +791,7 @@ fn eval_definite_integral_by_rule(
         prec,
         w.cc,
     );
-    let (points, scales, size, layers, beyond_reach, sizes, unresolved) = match guide {
+    let (points, scales, size, layers, beyond_reach, sizes, unresolved, endless) = match guide {
         Some(g) => (
             g.points,
             g.scales,
@@ -754,8 +800,9 @@ fn eval_definite_integral_by_rule(
             g.beyond_reach,
             g.sizes,
             g.unresolved,
+            g.endless,
         ),
-        None => (points, [0, 0], None, Vec::new(), false, None, None),
+        None => (points, [0, 0], None, Vec::new(), false, None, None, false),
     };
     // The body shifted to each bound and breakpoint `e` other than 0,
     // `body(e ± x)`: the nodes next to `e` are placed at their distance from
@@ -818,6 +865,12 @@ fn eval_definite_integral_by_rule(
     let run = if beyond_reach {
         // No node is evaluated; the closed form is asked next.
         Err(quad::beyond_reach())
+    } else if endless {
+        // Nor here, and an `f64` value is refused with it.  From 0.61.0 to
+        // 0.63 `∫₀^∞ J₀(x) dx` was refused so after 25 to 44 s, at nodes
+        // near `x = 2^1600`.
+        debug!("evalf: a Bessel function whose envelope is not integrable");
+        Err(quad::QuadError::NotDecaying)
     } else if let Some(share) = unresolved
         && !light
     {

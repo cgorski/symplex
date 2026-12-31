@@ -1,6 +1,7 @@
 //! Known-value table (part of [`definite`](super)).
 
 use super::*;
+use crate::base::func::LibFn;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Known-value table
@@ -804,11 +805,12 @@ fn plus_one(arena: &mut Arena, p: ExprId) -> ExprId {
 
 /// The table for `∫₀^∞`: each entry is independent, so a failed structural
 /// match inside one entry never prevents the next from being tried.
-const HALF_LINE_ENTRIES: [Entry; 9] = [
+const HALF_LINE_ENTRIES: [Entry; 10] = [
     entry_exp_linear,
     entry_exp_gaussian,
     entry_fresnel,
     entry_trig_over_power,
+    entry_bessel_power,
     entry_algebraic_beta,
     entry_trig_over_quadratic,
     entry_ln_over_quadratic,
@@ -994,6 +996,42 @@ fn entry_trig_over_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<E
     let neg_p1 = arena.neg(p1);
     let b_pow = arena.pow(bcoef, neg_p1);
     Some(arena.mul(&[g, tr, b_pow]))
+}
+
+/// `x^p J_ν(bx)` → `2^p Γ((1+ν+p)/2)/(Γ((1+ν−p)/2) b^{p+1})` for `b > 0` and
+/// numbers `ν ≥ 0`, `−ν−1 < p < 1/2` (Weber; DLMF 10.22.43): `J_ν(bx)` →
+/// `1/b`.  Up to 0.63 `∫₀^∞ J₀(x) dx` had no value.
+fn entry_bessel_power(arena: &mut Arena, s: &mut Shape, at: Site) -> Option<ExprId> {
+    let (base, e) = s.powers.pop()?;
+    let p = s.take_x_pow(arena);
+    s.used_up()?;
+    if e != arena.one() {
+        return None;
+    }
+    let ExprNode::Lib(LibFn::BesselJ, args) = arena.node(base) else {
+        return None;
+    };
+    let &[order, arg] = args.as_slice() else {
+        return None;
+    };
+    let nu = as_ratio(arena, order).filter(|nu| !nu.is_negative())?;
+    let pr = as_ratio(arena, p)?;
+    let b = pure_linear_coeff(arena, arg, at.x)?;
+    let one = Q::one();
+    let half = Q::new(BigInt::one(), BigInt::from(2));
+    if !is_positive(arena, b) || pr <= -(&nu + &one) || pr >= half {
+        return None;
+    }
+    let above = ratio_expr(arena, &((&one + &nu + &pr) * &half));
+    let below = ratio_expr(arena, &((&one + &nu - &pr) * &half));
+    let (above, below) = (gamma_of(arena, above)?, gamma_of(arena, below)?);
+    let ratio = arena.div(above, below);
+    let two = arena.int(2);
+    let two_pow = arena.pow(two, p);
+    let p1 = plus_one(arena, p);
+    let neg_p1 = arena.neg(p1);
+    let b_pow = arena.pow(b, neg_p1);
+    Some(arena.mul(&[two_pow, ratio, b_pow]))
 }
 
 /// `x^p (k + c x^n)^{−m}` → `(1/n) k^{s−m} c^{−s} B(s, m−s)` with

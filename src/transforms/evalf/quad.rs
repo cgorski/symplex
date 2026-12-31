@@ -241,6 +241,9 @@ const MAX_GL_DEGREE: u32 = 7;
 /// The first Gauss–Legendre degree whose agreement with the one before is
 /// accepted (24 against 12 points).
 const MIN_GL_DEGREE: u32 = 4;
+/// A Gauss–Legendre node with fewer correct bits than this (half of the
+/// lowest working precision) has cancelled ([`Quad::run`]).
+const HALF_BITS: f64 = 64.0;
 /// Gauss–Legendre node sets kept per thread.
 const GL_CACHE: usize = 8;
 /// Precisions kept in the integrand's constant cache.
@@ -276,6 +279,9 @@ pub(super) struct Integrand<'a> {
     dependent: Vec<ExprId>,
     /// The variable-free nodes the dependent ones read.
     frontier: Vec<ExprId>,
+    /// The dependent sums and logarithms that have another form where their
+    /// parts cancel ([`Uncancelled`]).
+    uncancelled: FxHashMap<ExprId, Uncancelled>,
     /// Per precision: the values and bounds of the frontier, and the latest
     /// values of the dependent nodes.
     scratch: FxHashMap<usize, (FxHashMap<ExprId, Complex>, ErrMap)>,
@@ -319,12 +325,17 @@ impl<'a> Integrand<'a> {
                 }
             }
         }
+        let uncancelled = dependent
+            .iter()
+            .filter_map(|&id| Some((id, Uncancelled::of(arena, id, &dep)?)))
+            .collect();
         Integrand {
             arena,
             root,
             var,
             dependent,
             frontier,
+            uncancelled,
             scratch: FxHashMap::default(),
         }
     }
@@ -356,6 +367,13 @@ impl<'a> Integrand<'a> {
             );
             match evaluated {
                 Ok((v, b)) => {
+                    let other = self
+                        .uncancelled
+                        .get(&id)
+                        .filter(|_| accuracy::contains_zero(&v, b.joint()))
+                        .and_then(|form| form.value(cache, errs, prec))
+                        .filter(|(_, e)| e.joint() < b.joint());
+                    let (v, b) = other.unwrap_or((v, b));
                     cache.insert(id, v);
                     errs.insert(id, b);
                 }
@@ -685,6 +703,235 @@ struct Close {
     gap: f64,
     logarithm: bool,
     ratio: Option<f64>,
+}
+
+/// Another form of a node whose parts cancel where an operand is small: at
+/// a far node of `∫ (1 − e^{−e^{−(x − 50)²}}) dx` over ℝ the exponent is
+/// `−2^(−10⁶)`, the integrand was `0 ± 2^−p` at `p` bits, and its weight
+/// made more of that than of the integral: refused, up to 0.63, for terms
+/// that do not decay.
+enum Uncancelled {
+    /// `Σ q·e^g + Σ rest` with numbers `q`, one of them with `g = 0`, whose
+    /// sum is exactly 0: `Σ q·(e^g − 1) + Σ rest`.
+    Sum {
+        powers: Vec<(Q, ExprId)>,
+        rest: Vec<ExprId>,
+    },
+    /// `ln(1 + Σ rest)`.
+    Ln(Vec<ExprId>),
+}
+
+impl Uncancelled {
+    /// That of `id`; `dep` holds the nodes that depend on the variable.
+    fn of(arena: &Arena, id: ExprId, dep: &FxHashSet<ExprId>) -> Option<Uncancelled> {
+        let numbers = |cs: &[ExprId]| {
+            let mut sum = Q::zero();
+            let mut others = Vec::new();
+            for &c in cs {
+                match arena.as_num(c) {
+                    Some(q) => sum += q,
+                    None => others.push(c),
+                }
+            }
+            (sum, others)
+        };
+        match arena.node(id) {
+            ExprNode::Ln(c) => match arena.node(*c) {
+                ExprNode::Add(cs) => {
+                    let (sum, rest) = numbers(cs);
+                    sum.is_one().then_some(Uncancelled::Ln(rest))
+                }
+                _ => None,
+            },
+            ExprNode::Add(cs) => {
+                let (mut sum, others) = numbers(cs);
+                let exponent = |c: ExprId| match arena.node(c) {
+                    ExprNode::Exp(g) if dep.contains(g) => Some(*g),
+                    _ => None,
+                };
+                let (mut powers, mut rest) = (Vec::new(), Vec::new());
+                for c in others {
+                    let power = match arena.node(c) {
+                        ExprNode::Neg(e) => exponent(*e).map(|g| (-Q::one(), g)),
+                        ExprNode::Mul(fs) => match fs.as_slice() {
+                            &[a, b] => arena
+                                .as_num(a)
+                                .and_then(|q| Some((q.clone(), exponent(b)?))),
+                            _ => None,
+                        },
+                        _ => exponent(c).map(|g| (Q::one(), g)),
+                    };
+                    match power {
+                        Some((q, g)) => {
+                            sum += &q;
+                            powers.push((q, g));
+                        }
+                        None => rest.push(c),
+                    }
+                }
+                (sum.is_zero() && !powers.is_empty()).then_some(Uncancelled::Sum { powers, rest })
+            }
+            _ => None,
+        }
+    }
+
+    /// The value and its bound at `p` bits from the operands' in `cache` and
+    /// `errs`; `None` where an operand is not small or not real.
+    fn value(
+        &self,
+        cache: &FxHashMap<ExprId, Complex>,
+        errs: &ErrMap,
+        p: usize,
+    ) -> Option<(Complex, Bound)> {
+        let wide = p + SUM_GUARD;
+        let read = |id: &ExprId| -> Option<(BigFloat, ErrExp)> {
+            let (v, b) = (cache.get(id)?, *errs.get(id)?);
+            (accuracy::exactly_real(v, b) && !b.is_unknown()).then(|| (v.0.clone(), b.re))
+        };
+        // The sum of `parts`, each with its bound.
+        let add = |parts: Vec<(BigFloat, ErrExp)>| {
+            let mut sum = BigFloat::new(wide);
+            let (mut err, mut size) = (accuracy::EXACT, accuracy::EXACT);
+            for (v, e) in parts {
+                sum = sum.add(&v, wide, RM);
+                err = accuracy::lsum(err, e);
+                size = accuracy::lsum(size, lg(&v));
+            }
+            (sum, accuracy::lsum(err, accuracy::shift(size, -(p as f64))))
+        };
+        let (v, err) = match self {
+            Uncancelled::Sum { powers, rest } => {
+                let mut parts = Vec::with_capacity(powers.len() + rest.len());
+                for (q, g) in powers {
+                    let (g, e) = read(g)?;
+                    let (m, e) = exp_m1(&g, e, p)?;
+                    let q = crate::base::numeric::ratio_to_bigfloat(q, wide, RM);
+                    let v = m.mul(&q, wide, RM);
+                    let rounding = accuracy::shift(lg(&v), -(p as f64));
+                    parts.push((v, accuracy::lsum(accuracy::shift(e, lg(&q)), rounding)));
+                }
+                for c in rest {
+                    parts.push(read(c)?);
+                }
+                add(parts)
+            }
+            Uncancelled::Ln(rest) => {
+                let (r, e) = add(rest.iter().map(read).collect::<Option<Vec<_>>>()?);
+                ln_1p(&r, e, p)?
+            }
+        };
+        Some(((v, BigFloat::new(p)), Bound::real(err)))
+    }
+}
+
+/// `e^g − 1` for `g` known to `2^e`, by its series, with its bound; `None`
+/// unless `abs(g) + 2^e < 1/2` (where the derivative is below 2).
+fn exp_m1(g: &BigFloat, e: ErrExp, p: usize) -> Option<(BigFloat, ErrExp)> {
+    if accuracy::lsum(lg(g), e) >= -1.0 {
+        return None;
+    }
+    let wide = p + SUM_GUARD;
+    let (mut sum, mut term) = (g.clone(), g.clone());
+    for n in 2..=p as u64 {
+        if term.is_zero() || lg(&term) < lg(g) - wide as f64 {
+            break;
+        }
+        term = term.mul(g, wide, RM).div(&small(n), wide, RM);
+        sum = sum.add(&term, wide, RM);
+    }
+    let rounding = accuracy::shift(lg(g), -(p as f64));
+    Some((sum, accuracy::lsum(accuracy::shift(e, 1.0), rounding)))
+}
+
+/// `ln(1 + r)` for `r` known to `2^e` as `2·artanh(r/(2 + r))`, by its series,
+/// with its bound; `None` unless `abs(r) + 2^e < 1/2`.
+fn ln_1p(r: &BigFloat, e: ErrExp, p: usize) -> Option<(BigFloat, ErrExp)> {
+    if accuracy::lsum(lg(r), e) >= -1.0 {
+        return None;
+    }
+    let wide = p + SUM_GUARD;
+    let z = r.div(&small(2).add(r, wide, RM), wide, RM);
+    let square = z.mul(&z, wide, RM);
+    let (mut sum, mut power) = (z.clone(), z.clone());
+    for n in 1..=p as u64 {
+        power = power.mul(&square, wide, RM);
+        if power.is_zero() || lg(&power) < lg(&z) - wide as f64 {
+            break;
+        }
+        sum = sum.add(&power.div(&small(2 * n + 1), wide, RM), wide, RM);
+    }
+    let rounding = accuracy::shift(lg(r), -(p as f64));
+    Some((
+        scale2(&sum, 1),
+        accuracy::lsum(accuracy::shift(e, 1.0), rounding),
+    ))
+}
+
+/// `ln cosh y = y − ln 2 + ln(1 + e^{−2y})` and `ln sinh y = y − ln 2 + ln(1
+/// − e^{−2y})` in `body` over a range with one infinite end, `lo` or `hi`
+/// (`None`), on which `y`, linear in `var` with rational coefficients, does
+/// not change its sign: where the growing part cancels against the rest, so
+/// that the body becomes shorter.  `None` otherwise.  Up to 0.63 `ln(cosh(x/30))
+/// − x/30 + ln 2` over `[0, ∞)` was refused: `cosh` has no value at the far
+/// nodes, and next to them the three terms are their rounding.
+pub(super) fn without_growth(
+    pa: &mut Arena,
+    body: ExprId,
+    var: ExprId,
+    lo: Option<&End>,
+    hi: Option<&End>,
+) -> Option<ExprId> {
+    let (end, up) = match (lo, hi) {
+        (Some(End::Rational(q)), None) => (q.clone(), true),
+        (None, Some(End::Rational(q))) => (q.clone(), false),
+        _ => return None,
+    };
+    let post = walk::post_order_ids(pa, body);
+    let mut out = body;
+    for &id in &post {
+        let ExprNode::Ln(c) = pa.node(id) else {
+            continue;
+        };
+        let (y, even) = match pa.node(*c) {
+            ExprNode::Cosh(y) => (*y, true),
+            ExprNode::Sinh(y) => (*y, false),
+            _ => continue,
+        };
+        if linear_coefficient(pa, y, var).is_none() {
+            continue;
+        }
+        let (zero, one) = (pa.zero, pa.int(1));
+        let at_zero = crate::transforms::subs::subs(pa, y, var, zero);
+        let at_one = crate::transforms::subs::subs(pa, y, var, one);
+        let (Some(b), Some(s)) = (pa.as_num(at_zero).cloned(), pa.as_num(at_one).cloned()) else {
+            continue;
+        };
+        let slope = s - &b;
+        let at_end = &slope * &end + b;
+        // `y` grows towards the infinite end and is not negative before.
+        let rises = (slope > Q::zero()) == up;
+        let negative = if rises {
+            at_end < Q::zero()
+        } else {
+            at_end > Q::zero()
+        };
+        if slope.is_zero() || negative || !(rises || even) {
+            continue;
+        }
+        let y = if rises { y } else { pa.neg(y) };
+        let two = pa.int(2);
+        let ln_2 = pa.ln(two);
+        let minus_two = pa.int(-2);
+        let double = pa.mul(&[minus_two, y]);
+        let falling = pa.exp(double);
+        let falling = if even { falling } else { pa.neg(falling) };
+        let near_one = pa.add(&[one, falling]);
+        let small = pa.ln(near_one);
+        let minus_ln_2 = pa.neg(ln_2);
+        let form = pa.add(&[y, minus_ln_2, small]);
+        out = crate::transforms::subs::subs(pa, out, id, form);
+    }
+    (out != body && walk::post_order_ids(pa, out).len() < post.len()).then_some(out)
 }
 
 /// `abs(a)` when `e` is `a·var + b` with a rational `a` and a `b` free of
@@ -1136,6 +1383,11 @@ pub(super) struct Quad<'a> {
     reach: Option<f64>,
     /// The integrand's frequency ([`Integrand::frequency`]), once computed.
     frequency: Option<f64>,
+    /// Evaluate a Gauss–Legendre node again at more bits while its error
+    /// exceeds its share ([`Quad::run`]).
+    refine: bool,
+    /// A node with fewer than [`HALF_BITS`] was met.
+    vague: bool,
 }
 
 impl<'a> Quad<'a> {
@@ -1169,6 +1421,8 @@ impl<'a> Quad<'a> {
             sizes: None,
             reach: None,
             frequency: None,
+            refine: false,
+            vague: false,
         }
     }
 
@@ -1942,6 +2196,138 @@ impl<'a> Quad<'a> {
         nodes
     }
 
+    /// The point `x = centre ± …` of the Gauss–Legendre map of `piece` at `pw`
+    /// bits, with its error bound: `x = centre + C·s` on a finite piece, on a
+    /// half-infinite one `x = e ∓ u ± 2u/(s + 1)` with the weight factor
+    /// `2u/(s + 1)²` (mpmath's `transform_nodes`, `u = 1`), `centre = e ∓ u`.
+    fn gl_centre(
+        &mut self,
+        piece: &Piece,
+        pw: usize,
+        cc: &mut Consts,
+    ) -> Result<(BigFloat, ErrExp), SymplexError> {
+        let unit = scale2(&small(1), piece.scale());
+        let (centre, end_err) = match piece {
+            Piece::Finite(a, b) => {
+                let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
+                let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
+                (scale2(&av.add(&bv, pw, RM), -1), accuracy::lsum(ae, be))
+            }
+            Piece::Upper(a, _) => {
+                let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
+                (av.sub(&unit, pw, RM), ae)
+            }
+            Piece::Lower(b, _) => {
+                let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
+                (bv.add(&unit, pw, RM), be)
+            }
+        };
+        let err = accuracy::lsum(end_err, ulp2(&centre, pw));
+        Ok((centre, err))
+    }
+
+    /// The weighted value of the Gauss–Legendre node `(s, w, rel)` (the
+    /// abscissa, its weight and their relative error), evaluated at the
+    /// working precision.  In a second run ([`Quad::run`]) it is evaluated
+    /// again at more bits as a node of tanh-sinh is ([`Quad::term`]): while
+    /// its error exceeds the larger of `budget` and its own size `·2^−(pe −
+    /// 8)`, up to the cap.  It ends earlier where more bits do not help: the
+    /// rounding of the abscissa is then what the value does not have.
+    fn gl_term(
+        &mut self,
+        piece: &Piece,
+        half: &(BigFloat, ErrExp),
+        centre: &(BigFloat, ErrExp),
+        node: (&BigFloat, &BigFloat, ErrExp),
+        budget: ErrExp,
+        cc: &mut Consts,
+    ) -> Result<Term, SymplexError> {
+        let psum = self.pe + SUM_GUARD;
+        let pw = self.pe + NODE_GUARD;
+        let (s, w, node_rel) = node;
+        // The offset from the centre, its error, and the weight.
+        let (offset, offset_err, weight) = match piece {
+            Piece::Finite(..) => {
+                let offset = half.0.mul(s, pw, RM);
+                let err = accuracy::lsum(accuracy::shift(node_rel, lg(&offset)), half.1);
+                (offset, err, half.0.mul(w, pw, RM))
+            }
+            Piece::Upper(..) | Piece::Lower(..) => {
+                let one = small(1);
+                let double = 1 + piece.scale();
+                let sp1 = s.add(&one, pw, RM);
+                let u = scale2(&one.div(&sp1, pw, RM), double);
+                let square = sp1.mul(&sp1, pw, RM);
+                let weight = scale2(&w.div(&square, pw, RM), double);
+                let err = accuracy::shift(node_rel, lg(&u) - lg(&sp1));
+                let up = matches!(piece, Piece::Upper(..));
+                (if up { u } else { u.neg() }, err, weight)
+            }
+        };
+        let mut p = self.pe;
+        let mut last: Option<(Term, usize)> = None;
+        loop {
+            if let Err(e) = self.work.charge(1, "evalf") {
+                return last.map(|(t, _)| t).ok_or(e);
+            }
+            let near = if p == self.pe {
+                centre.clone()
+            } else {
+                crate::base::budget::check(super::pace_units(p) / 32, "evalf")?;
+                self.gl_centre(piece, p + NODE_GUARD, cc)?
+            };
+            let x = near.0.add(&offset, p, RM);
+            let x_err = accuracy::lsum(accuracy::lsum(near.1, offset_err), ulp2(&x, p));
+            let evaluated = self.f.eval(&x, x_err, &mut Wp::new(p, cc));
+            let CBall { mid: fv, err: fb } = match (evaluated, last.take()) {
+                (Ok(ball), before) => {
+                    let v = &ball.mid;
+                    if ball.err.is_unknown()
+                        || v.0.is_nan()
+                        || v.0.is_inf()
+                        || v.1.is_nan()
+                        || v.1.is_inf()
+                    {
+                        return before.map(|(t, _)| t).ok_or_else(|| {
+                            not_converged("the integrand has no error bound at a node")
+                        });
+                    }
+                    last = before;
+                    ball
+                }
+                (Err(_), Some((t, _))) => return Ok(t),
+                (Err(e), None) => return Err(e),
+            };
+            let value = (fv.0.mul(&weight, psum, RM), fv.1.mul(&weight, psum, RM));
+            let size = accuracy::lg_abs(&value);
+            let err = accuracy::lsum(
+                accuracy::lsum(
+                    accuracy::shift(fb.joint(), lg(&weight)),
+                    accuracy::shift(node_rel + 2.0, size),
+                ),
+                accuracy::shift(1.0 - psum as f64, size),
+            );
+            let seen = !underflowed(&fv, fb);
+            let helped = last
+                .as_ref()
+                .is_none_or(|(t, q)| err <= t.err - ((p - q) / 2) as f64);
+            let term = Term {
+                value,
+                err,
+                real: accuracy::exactly_real(&fv, fb),
+                seen,
+            };
+            let target = budget.max(size - (self.pe as f64 - 8.0));
+            let fine = err <= target || !seen;
+            self.vague |= !fine && size - err < HALF_BITS;
+            if fine || !self.refine || p >= self.p_cap || !helped {
+                return Ok(term);
+            }
+            last = Some((term, p));
+            p = quantize(p + more_bits(err - target) + 16).min(self.p_cap);
+        }
+    }
+
     /// Integrate a finite piece by Gauss–Legendre quadrature of increasing
     /// degree, accepted when two successive degrees agree as tanh-sinh's
     /// levels must (mpmath's `GaussLegendre`): no node clusters at the ends,
@@ -1951,30 +2337,12 @@ impl<'a> Quad<'a> {
         let pe = self.pe;
         let psum = pe + SUM_GUARD;
         let pw = pe + NODE_GUARD;
-        let one = small(1);
-        let scale = piece.scale();
-        let unit = scale2(&one, scale);
-        // `x = centre + C·s` on a finite piece; on a half-infinite one
-        // `x = e ∓ u ± 2u/(s + 1)` with weight factor `2u/(s + 1)²` (mpmath's
-        // `transform_nodes`, `u = 1`), `centre` holding `e ∓ u`.
-        let (centre, c, end_err, upper) = match piece {
-            Piece::Finite(a, b) => {
-                let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
-                let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
-                let (c, _) = self.half_width(a, b, cc)?;
-                let mid = scale2(&av.add(&bv, pw, RM), -1);
-                let err = accuracy::lsum(accuracy::lsum(ae, be), ulp2(&mid, pw));
-                (mid, c, err, None)
-            }
-            Piece::Upper(a, _) => {
-                let (av, ae) = self.end_value(a, &mut Wp::new(pw, cc))?;
-                (av.sub(&unit, pw, RM), one.clone(), ae, Some(true))
-            }
-            Piece::Lower(b, _) => {
-                let (bv, be) = self.end_value(b, &mut Wp::new(pw, cc))?;
-                (bv.add(&unit, pw, RM), one.clone(), be, Some(false))
-            }
+        let half = match piece {
+            Piece::Finite(a, b) => self.half_width(a, b, cc)?,
+            _ => (small(1), accuracy::EXACT),
         };
+        let centre = self.gl_centre(piece, pw, cc)?;
+        let floor = accuracy::shift(self.abs_floor, -NODE_SHARE);
         let rel_tol_bits = (self.prec - TARGET_GUARD.min(self.prec)) as f64;
         let mut prev: Option<Complex> = None;
         let mut out = PieceOut {
@@ -2004,49 +2372,22 @@ impl<'a> Quad<'a> {
             let mut rerr = accuracy::EXACT;
             let mut real = true;
             let mut seen = false;
+            // What a node may be wrong by: as for tanh-sinh, by the sum so far
+            // in the first degree and by the size of the last one from then on.
+            let share = prev
+                .is_some()
+                .then(|| accuracy::shift(out.l1, -1.0 - rel_tol_bits - NODE_SHARE).max(floor));
             for (r, w) in list.iter() {
                 for sign in [false, true] {
-                    self.work.charge(1, "evalf")?;
                     let s = if sign { r.neg() } else { r.clone() };
-                    let (x, weight) = match upper {
-                        None => (centre.add(&c.mul(&s, pw, RM), pe, RM), c.mul(w, pw, RM)),
-                        Some(up) => {
-                            let sp1 = s.add(&one, pw, RM);
-                            let u = scale2(&one.div(&sp1, pw, RM), 1 + scale);
-                            let x = if up {
-                                centre.add(&u, pe, RM)
-                            } else {
-                                centre.sub(&u, pe, RM)
-                            };
-                            let square = sp1.mul(&sp1, pw, RM);
-                            (x, scale2(&w.div(&square, pw, RM), 1 + scale))
-                        }
-                    };
-                    let x_err = accuracy::lsum(end_err, ulp2(&x, pe));
-                    let CBall { mid: fv, err: fb } =
-                        self.f.eval(&x, x_err, &mut Wp::new(pe, cc))?;
-                    if fb.is_unknown()
-                        || fv.0.is_nan()
-                        || fv.0.is_inf()
-                        || fv.1.is_nan()
-                        || fv.1.is_inf()
-                    {
-                        return Err(not_converged("the integrand has no error bound at a node"));
-                    }
-                    let value = (fv.0.mul(&weight, psum, RM), fv.1.mul(&weight, psum, RM));
-                    let size = accuracy::lg_abs(&value);
-                    let err = accuracy::lsum(
-                        accuracy::lsum(
-                            accuracy::shift(fb.joint(), lg(&weight)),
-                            accuracy::shift(node_rel + 2.0, size),
-                        ),
-                        accuracy::shift(1.0 - psum as f64, size),
-                    );
-                    real &= accuracy::exactly_real(&fv, fb);
-                    seen |= !underflowed(&fv, fb);
-                    l1 = accuracy::lsum(l1, accuracy::lsum(size, err));
-                    rerr = accuracy::lsum(rerr, err);
-                    sum = c_add(&sum, &value, psum, RM);
+                    let budget =
+                        share.unwrap_or_else(|| accuracy::shift(l1, -(pe as f64 + 8.0)).max(floor));
+                    let t = self.gl_term(piece, &half, &centre, (&s, w, node_rel), budget, cc)?;
+                    real &= t.real;
+                    seen |= t.seen;
+                    l1 = accuracy::lsum(l1, accuracy::lsum(accuracy::lg_abs(&t.value), t.err));
+                    rerr = accuracy::lsum(rerr, t.err);
+                    sum = c_add(&sum, &t.value, psum, RM);
                 }
             }
             let rounding =
@@ -2080,9 +2421,45 @@ impl<'a> Quad<'a> {
         Ok(out)
     }
 
+    /// Integrate over `pieces`.  A sum that is 0 within its bound, with
+    /// Gauss–Legendre nodes that lost half of their bits, is computed again
+    /// with the nodes at more bits, and a value that run finds is taken.
+    ///
+    /// Up to 0.63 the first stood.  An integrand that cancels below the
+    /// working precision was 0 within its bound at every node, every degree
+    /// agreed, and a sum 0 within `2⁻⁶⁰` is read as an integral equal to 0:
+    /// `∫₀³ 10¹⁰⁰(atan(x + 10¹⁰⁰) − atan 10¹⁰⁰) dx`, `4.5·10⁻¹⁰⁰`, was `0` with
+    /// Gauss–Legendre as the caller's rule, and so was by the default rule the
+    /// same times `cos 500x`, whose pieces Gauss–Legendre takes.  (Not in every
+    /// run: a far tail read as 0 was then held to digits of its own, and
+    /// `(1 + erf(x/10))·e^{−x²/16}` over ℝ took a minute for a second.)
+    pub(super) fn run(&mut self, pieces: Vec<Piece>, cc: &mut Consts) -> Result<RunOut, QuadError> {
+        let again = pieces.clone();
+        let out = self.run_once(pieces, cc)?;
+        if !self.vague || !accuracy::contains_zero(&out.value, out.err) {
+            return Ok(out);
+        }
+        debug!(
+            err = out.err,
+            "quadrature: 0 within its bound at unresolved nodes; again at more bits"
+        );
+        self.refine = true;
+        self.work = Work::new(BudgetKind::QuadratureEvaluations, self.work.cap());
+        self.abs_floor = self.least_floor;
+        let finer = self.run_once(again, cc)?;
+        // Still 0: nothing was found, and the first stands with its bound.
+        // (A wide one is refused; in a draft `√(x + 10¹⁰⁰⁰) − 10⁵⁰⁰` over
+        // `[1/2, 2]`, refused before, was 0.)
+        Ok(if accuracy::contains_zero(&finer.value, finer.err) {
+            out
+        } else {
+            finer
+        })
+    }
+
     /// Integrate over `pieces`, bisecting a finite piece that does not
     /// converge.
-    pub(super) fn run(&mut self, pieces: Vec<Piece>, cc: &mut Consts) -> Result<RunOut, QuadError> {
+    fn run_once(&mut self, pieces: Vec<Piece>, cc: &mut Consts) -> Result<RunOut, QuadError> {
         let psum = self.pe + SUM_GUARD;
         let mut total = c_zero(psum);
         let mut err = accuracy::EXACT;
@@ -2664,7 +3041,7 @@ pub(super) fn unresolved_wave(share: f64) -> QuadError {
 
 /// No digit of the integral is known (the caller knows how many were
 /// asked): the documented refusal is `PrecisionExhausted`.
-fn no_digit() -> QuadError {
+pub(super) fn no_digit() -> QuadError {
     QuadError::Failed(SymplexError::precision_exhausted(0, 0))
 }
 
@@ -2780,6 +3157,10 @@ fn gauss_legendre(m: u32, pw: usize) -> (Vec<(BigFloat, BigFloat)>, ErrExp) {
             }
         }
         let mut rb = bigfloat::from_f64(r, pw);
+        // The correct bits of `rb` before a step.  The weight takes `P_n′` at
+        // a root that has them all: up to 0.63 it was the slope one step
+        // earlier, and a weight stated to `2⁻²⁹³` was wrong by `2⁻¹⁸⁸` (24
+        // points, 304 bits), by `2⁻¹⁷⁷` with 96 points.
         let mut bits = 40usize;
         let t4 = loop {
             let (mut t1, mut t2) = (one.clone(), BigFloat::new(pw));
@@ -2795,10 +3176,10 @@ fn gauss_legendre(m: u32, pw: usize) -> (Vec<(BigFloat, BigFloat)>, ErrExp) {
                 .mul(&rb.mul(&t1, pw, RM).sub(&t2, pw, RM), pw, RM)
                 .div(&den, pw, RM);
             rb = rb.sub(&t1.div(&t4, pw, RM), pw, RM);
-            bits *= 2;
             if bits >= pw + 16 {
                 break t4;
             }
+            bits *= 2;
         };
         let om = one.sub(&rb.mul(&rb, pw, RM), pw, RM);
         let w = scale2(&one, 1).div(&om.mul(&t4.mul(&t4, pw, RM), pw, RM), pw, RM);

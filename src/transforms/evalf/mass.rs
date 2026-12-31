@@ -166,6 +166,11 @@ pub(super) struct MassMap {
     /// One term, which does not oscillate: its layers' masses are lower
     /// bounds of `∫|f|` too, whatever its signs (`z·f(z)`).
     single: bool,
+    /// `ln` of the largest mass of a layer by the integrand's values at nine
+    /// points of it, for one term whose waves are those of a Bessel
+    /// function: a lower bound of `∫|f|` as well, where the envelope's mass
+    /// is none (a narrow peak at a zero of `J₀`).
+    felt: Option<f64>,
     /// A limit on terms, anchors or evaluations was hit: places are missing.
     cut_short: bool,
     /// `ln` of the mass of the largest layer beyond [`MAX_LAYERS`].
@@ -175,6 +180,9 @@ pub(super) struct MassMap {
     opposed: bool,
     /// A function in it has a logarithm at an anchor.
     logarithmic: bool,
+    /// One term with a factor `J_ν` or `Y_ν` whose envelope falls no faster
+    /// than `1/x` towards an infinite end.
+    endless: bool,
     sizes: Option<Sizes>,
 }
 
@@ -199,6 +207,9 @@ pub(super) struct Guide {
     /// The share of the integrand's mass that lies where no node resolves its
     /// wave, from [`UNRESOLVED_SHARE`] on: no digit is to be had.
     pub(super) unresolved: Option<f64>,
+    /// The integral does not converge absolutely, and its waves are those of
+    /// a Bessel function: no node resolves them ([`Fading`]).
+    pub(super) endless: bool,
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -426,6 +437,9 @@ enum Op {
     Tanh(usize),
     /// `sin`, `cos`: counted as 1 (an envelope), `sin y` as `|y|` below 1.
     Oscillation(Option<usize>),
+    /// `J_ν`, `Y_ν` as a factor: its value up to its first maximum, its
+    /// envelope from there on.
+    Fading(Box<Fading>),
     /// The first value whose condition holds.
     Branches(Vec<(usize, Option<usize>)>),
     /// Any other function of the variable: its `f64` value.  The nodes of
@@ -455,6 +469,50 @@ struct Ends {
     small: [Option<(f64, f64, Signed)>; 2],
     growth: Option<Growth>,
     branch: Option<Branch>,
+}
+
+/// A factor `J_ν(y)` or `Y_ν(y)` of a term, `ν ≥ 0` a number.
+///
+/// It fades like `y^(−1/2)` and has a zero in every stretch of `π`: read at
+/// single points its maxima are chance ones.  From 0.61.0 to 0.63 the map of
+/// `J₀` over `[0, ∞)` had 14 of them for layers, out to `e^669`, and the
+/// quadrature took 25 to 44 s for the pieces cut there before it refused.
+/// From the first maximum on it counts as its envelope (but for the places
+/// next to an anchor within which it does not turn, [`turned`]),
+/// `|J_ν(y)|, |Y_ν(y)| ≤ √(J_ν² + Y_ν²) ≤ √(2/π)·(y² − ν²)^(−1/4)` for `ν >
+/// 1/2` and `≤ √(2/(πy))` for `ν ≤ 1/2`: both are limits that Nicholson's
+/// integral (DLMF 10.9.30) shows to be approached from below (Watson, *Theory
+/// of Bessel Functions*, §13.74).
+struct Fading {
+    operand: usize,
+    /// The factor as a function of the variable.
+    of: Box<dyn Fn(f64) -> f64>,
+    ends: Option<Ends>,
+    order: f64,
+    /// `J_ν` of an integer order: a negative operand has the same envelope.
+    even: bool,
+    /// The first maximum of `abs(J_ν)` beyond `y = ν`, `ν + 0.8086·ν^(1/3)`,
+    /// or of `abs(Y_ν)` beyond its first zero, `ν + 1.8211·ν^(1/3) +
+    /// 0.94·ν^(−1/3)` (DLMF §10.21(vii), large orders); for small
+    /// orders 1 and 2.2 (`Y₀` has it at 2.197).  The value is 0.01 to 0.14
+    /// nats below the envelope there.
+    turn: f64,
+}
+
+impl Fading {
+    /// The envelope at the operand `y`; `None` before the first maximum.
+    fn envelope(&self, y: Signed) -> Option<Signed> {
+        let known = y.l >= self.turn.ln() && (y.s > 0.0 || self.even);
+        let ratio = if self.order > 0.5 {
+            (self.order.ln() - y.l).exp()
+        } else {
+            0.0
+        };
+        known.then(|| Signed {
+            s: 1.0,
+            l: 0.5 * (std::f64::consts::FRAC_2_PI.ln() - y.l) - 0.25 * (-ratio * ratio).ln_1p(),
+        })
+    }
 }
 
 /// The functions with a logarithm or a square root at an operand `±1`, read
@@ -896,6 +954,8 @@ struct Table {
     logarithmic: Cell<bool>,
     /// The nodes of the last evaluation next to their constant parts.
     near: RefCell<Vec<Near>>,
+    /// `J_ν` and `Y_ν` count by their values, not by their envelopes.
+    bare: Cell<bool>,
     memo: FxHashMap<ExprId, usize>,
     leaves: Vec<Leaf>,
     tests: Vec<Vec<Test>>,
@@ -1171,6 +1231,54 @@ impl Table {
         }
     }
 
+    /// The factor `f` when it is `J_ν` or `Y_ν` with a numeric order `ν ≥ 0`
+    /// of an argument in `var`, or such a function to a power up to the 8th:
+    /// its node and its argument (`None` for a power).
+    fn fading(
+        &mut self,
+        pa: &mut Arena,
+        f: ExprId,
+        var: ExprId,
+        cc: &mut Consts,
+    ) -> Option<(usize, Option<ExprId>)> {
+        let (base, power) = wave_power(pa, f);
+        let ExprNode::Lib(name @ (LibFn::BesselJ | LibFn::BesselY), args) = pa.node(base) else {
+            return None;
+        };
+        let first = matches!(name, LibFn::BesselJ);
+        let &[order, argument] = args.as_slice() else {
+            return None;
+        };
+        let q = pa.as_num(order)?;
+        let even = first && q.is_integer();
+        let order = ratio_to_f64(q).filter(|n| (0.0..=1e6).contains(n))?;
+        if !walk::contains(pa, argument, var) {
+            return None;
+        }
+        let of = function_of(pa, base, var, cc)?;
+        self.compile_tests(pa, argument, var, cc);
+        let operand = self.compile(pa, argument, var, true, cc);
+        let ends = Ends::new(pa, base, argument, operand, cc);
+        let root = order.cbrt();
+        let turn = if first {
+            (order + 0.8086 * root).max(1.0)
+        } else {
+            (order + 1.8211 * root + 0.94 / root.max(1.0)).max(2.2)
+        };
+        let node = self.push(Op::Fading(Box::new(Fading {
+            operand,
+            of,
+            ends,
+            order,
+            even,
+            turn,
+        })));
+        Some(match power {
+            Some(e) => (self.push(Op::Pow(node, e)), None),
+            None => (node, Some(argument)),
+        })
+    }
+
     /// The nodes that `roots` take, operands first.
     fn reachable(&self, roots: impl Iterator<Item = usize>) -> Vec<usize> {
         let mut seen: FxHashSet<usize> = FxHashSet::default();
@@ -1184,6 +1292,7 @@ impl Table {
                     stack.extend(cs);
                 }
                 Some(Op::PowOf(a, b)) => stack.extend([*a, *b]),
+                Some(Op::Fading(f)) => stack.push(f.operand),
                 Some(
                     Op::Pow(a, _)
                     | Op::Oscillation(Some(a))
@@ -1384,21 +1493,11 @@ impl Table {
                         }
                     })
                     .unwrap_or(UNREAD),
-                Some(Op::Call(f, _, ends)) => {
-                    let v = f(x);
-                    let beside = |e: &Ends| {
-                        let (base, d) = near.get(e.operand).copied().flatten()?;
-                        let branch = e.branch?;
-                        let value = branch.at(base, d)?;
-                        if matches!(branch, Branch::Atanh | Branch::EllipticK) {
-                            self.logarithmic.set(true);
-                        }
-                        Some(value)
-                    };
-                    ends.as_ref()
-                        .and_then(|e| beside(e).or_else(|| e.read(get(e.operand), v)))
-                        .unwrap_or_else(|| Signed::of(v))
-                }
+                Some(Op::Call(f, _, ends)) => self.call(f(x), ends.as_ref(), &near, at),
+                Some(Op::Fading(f)) => f
+                    .envelope(get(f.operand))
+                    .filter(|_| !self.bare.get() && turned(near.get(f.operand)))
+                    .unwrap_or_else(|| self.call((f.of)(x), f.ends.as_ref(), &near, at)),
                 Some(Op::Erfc(f, c)) => {
                     let y = get(*c).value();
                     if y > 20.0 {
@@ -1422,6 +1521,22 @@ impl Table {
                 *slot = there;
             }
         }
+    }
+
+    /// A function taken whole, whose `f64` value at the point is `v`.
+    fn call(&self, v: f64, ends: Option<&Ends>, near: &[Near], at: &[Signed]) -> Signed {
+        let beside = |e: &Ends| {
+            let (base, d) = near.get(e.operand).copied().flatten()?;
+            let branch = e.branch?;
+            let value = branch.at(base, d)?;
+            if matches!(branch, Branch::Atanh | Branch::EllipticK) {
+                self.logarithmic.set(true);
+            }
+            Some(value)
+        };
+        let operand = |e: &Ends| at.get(e.operand).copied().unwrap_or(UNREAD);
+        ends.and_then(|e| beside(e).or_else(|| e.read(operand(e), v)))
+            .unwrap_or_else(|| Signed::of(v))
     }
 
     /// The node `i`, whose parts cancel at the distance `e^u`, from its
@@ -1639,6 +1754,24 @@ impl Table {
                         Order::Falls
                     }
                     _ => Order::Unknown,
+                },
+                // (Waves count as their envelopes, far out alone.)
+                Some(Op::Fading(f)) if far => match get(f.operand) {
+                    Order::Power { e, logs }
+                        if e > 0.0
+                            && at.get(f.operand).is_some_and(|y| f.envelope(*y).is_some()) =>
+                    {
+                        Order::Power {
+                            e: -0.5 * e,
+                            logs: -0.5 * logs,
+                        }
+                    }
+                    _ => Order::Unknown,
+                },
+                Some(Op::Oscillation(None)) if far => FLAT,
+                Some(Op::Oscillation(Some(y))) if far => match get(*y) {
+                    Order::Power { e, .. } if e > 0.0 => FLAT,
+                    order => order,
                 },
                 Some(Op::Branches(bs)) => bs
                     .iter()
@@ -1983,6 +2116,12 @@ pub(super) fn mass_map(
                 });
                 continue;
             }
+            if !whole && let Some((node, argument)) = table.fading(pa, f, var, cc) {
+                // (Beyond its first maxima a wave of the argument's frequency.)
+                frequencies.push(argument.and_then(|a| ln_frequency(pa, a, var, cc)));
+                roots.push(node);
+                continue;
+            }
             table.compile_tests(pa, f, var, cc);
             roots.push(table.compile(pa, f, var, true, cc));
         }
@@ -1998,7 +2137,7 @@ pub(super) fn mass_map(
         );
         let oscillates = nodes
             .iter()
-            .any(|&i| matches!(table.ops.get(i), Some(Op::Oscillation(_))));
+            .any(|&i| matches!(table.ops.get(i), Some(Op::Oscillation(_) | Op::Fading(_))));
         terms.push(Term {
             factors: roots,
             conditions: tests,
@@ -2022,6 +2161,7 @@ pub(super) fn mass_map(
     // A zero of an inner sum that `f64` does not resolve, or narrow peaks of
     // a function of `sin` or `cos` that were not all placed.
     let mut blurred = lost_roots;
+    let mut endless = false;
     // Where a function of `sin` or `cos` has its peaks.
     let waves = wave_anchors(
         pa,
@@ -2043,6 +2183,7 @@ pub(super) fn mass_map(
     let mut hidden = f64::NEG_INFINITY;
     let at = RefCell::new(vec![UNREAD; table.ops.len()]);
     let mut layers: Vec<Layer> = Vec::new();
+    let mut felt = f64::NEG_INFINITY;
     let mut ends: Vec<EndMass> = Vec::new();
     let mut places: Vec<ExprId> = Vec::new();
     let mut signs = [false; 2];
@@ -2060,6 +2201,12 @@ pub(super) fn mass_map(
             continue;
         }
         let weight = u32::try_from(term.nodes.len()).unwrap_or(u32::MAX).max(1);
+        let has = |wanted: fn(&Op) -> bool| {
+            let mut ops = term.nodes.iter().filter_map(|&n| table.ops.get(n));
+            ops.any(wanted)
+        };
+        let fades = has(|op| matches!(op, Op::Fading(_)));
+        let waves_only_so = fades && !has(|op| matches!(op, Op::Oscillation(_)));
         let most = if term.whole {
             2 * MAX_ANCHORS
         } else {
@@ -2110,6 +2257,7 @@ pub(super) fn mass_map(
                 Some(Op::Pow(c, e)) if !(0.0..=4.0).contains(e) => sharpened.push(*c),
                 Some(Op::PowOf(b, e)) => sharpened.extend([*b, *e]),
                 Some(Op::Call(_, cs, _) | Op::Extreme(cs, _)) => sharpened.extend(cs),
+                Some(Op::Fading(f)) => sharpened.push(f.operand),
                 _ => {}
             }
         }
@@ -2453,7 +2601,12 @@ pub(super) fn mass_map(
                         });
                     let held = match order {
                         Order::Falls => continue,
-                        Order::Power { e, .. } if !term.oscillates && v.l.is_finite() => {
+                        // (Two such terms may cancel: `J₀(x)·(1 − tanh x)`.)
+                        Order::Power { e, logs } if term.oscillates => {
+                            endless |= far && e >= -1.0 && logs >= -1.0 && !several && fades;
+                            None
+                        }
+                        Order::Power { e, .. } if v.l.is_finite() => {
                             let sigma = if far { -(1.0 + e) } else { 1.0 + e };
                             let held = if sigma > 0.0 {
                                 v.l + u - sigma.ln()
@@ -2501,6 +2654,7 @@ pub(super) fn mass_map(
                             Op::Tanh(c) | Op::Erfc(_, c) | Op::Exp(c) | Op::Sinh(c) | Op::Cosh(c),
                         ) => Some(*c),
                         Some(Op::Call(_, cs, _)) => cs.first().copied(),
+                        Some(Op::Fading(f)) => Some(f.operand),
                         _ => None,
                     };
                     let Some(Op::Leaf(k)) = operand.and_then(|c| table.ops.get(c)) else {
@@ -2553,6 +2707,17 @@ pub(super) fn mass_map(
                     &mut lost,
                     &mut |peak, inner, outer, half, height, ln_mass| {
                         let negative = value(peak).s < 0.0;
+                        if !several && waves_only_so {
+                            table.bare.set(true);
+                            let [below, above] = half;
+                            let most = (-4..=4)
+                                .map(|k| f64::from(k) / 4.0)
+                                .map(|k| peak + k * if k < 0.0 { below } else { above })
+                                .map(&mass)
+                                .fold(f64::NEG_INFINITY, f64::max);
+                            table.bare.set(false);
+                            felt = felt.max(most + ln_mass - height);
+                        }
                         layers.push(Layer {
                             anchor: anchor.id,
                             at: anchor.at.clone(),
@@ -2627,6 +2792,8 @@ pub(super) fn mass_map(
         "evalf: the mass map of an integrand"
     );
     let single = !several && !terms.iter().any(|t| t.oscillates);
+    // (That of `sin` and `cos` is not asked for its values.)
+    let felt = Some(felt).filter(|m| !several && m.is_finite());
     // One term that is one wave times an envelope followed everywhere, whose
     // mass ends.
     let wave = match frequencies.as_slice() {
@@ -2659,11 +2826,13 @@ pub(super) fn mass_map(
         beyond_reach,
         one_signed,
         single,
+        felt,
         cut_short,
         dropped,
         // (Of any size: `10⁻³⁰/x` diverges.)
         opposed: signs == [true, true] && edge > f64::NEG_INFINITY,
         logarithmic,
+        endless,
         sizes,
     })
 }
@@ -2712,7 +2881,10 @@ impl Sizes {
         if !table.ops.iter().enumerate().all(read) {
             return None;
         }
-        let calls = table.ops.iter().any(|op| matches!(op, Op::Call(..)));
+        let calls = table
+            .ops
+            .iter()
+            .any(|op| matches!(op, Op::Call(..) | Op::Fading(_)));
         let zero = pa.zero;
         let mut side = |up: bool| {
             table
@@ -2876,7 +3048,7 @@ impl Sizes {
             .l;
             // (A function that is 0 in `f64` may have underflowed.)
             let unread = |&i: &usize| {
-                matches!(self.table.ops.get(i), Some(Op::Call(..)))
+                matches!(self.table.ops.get(i), Some(Op::Call(..) | Op::Fading(_)))
                     && at.get(i).is_none_or(|v| !v.l.is_finite())
             };
             if l.is_nan() || term.nodes.iter().any(unread) {
@@ -3110,14 +3282,32 @@ fn grid(limit: f64) -> Vec<f64> {
     grid
 }
 
-/// Is `f` a `sin` or `cos` that depends on `var`, or a power of one up to
-/// the 8th?  (`cos^6000` is a row of narrow peaks, no wave.)
-fn is_wave_factor(pa: &Arena, f: ExprId, var: ExprId) -> bool {
+/// Has an operand changed by 1 or more between the anchor and here?  (Within
+/// less a Bessel function does not run through its wave, and its value tells
+/// more than its envelope: a factor `10^−4` wide at a zero of `J₀`.)
+fn turned(near: Option<&Near>) -> bool {
+    near.copied()
+        .flatten()
+        .is_none_or(|(base, d)| base.abs().ln() + d.l >= 0.0)
+}
+
+/// The base and the exponent of `f` when it is a power up to the 8th, or `f`
+/// itself.  (`cos^6000` is a row of narrow peaks, no wave.)
+fn wave_power(pa: &Arena, f: ExprId) -> (ExprId, Option<f64>) {
     let most = Q::from_integer(BigInt::from(8));
-    let base = match pa.node(f) {
-        ExprNode::Pow(b, e) if pa.as_num(*e).is_some_and(|e| e > &Q::zero() && e <= &most) => *b,
-        _ => f,
-    };
+    match pa.node(f) {
+        ExprNode::Pow(b, e) => match pa.as_num(*e) {
+            Some(q) if q > &Q::zero() && q <= &most => (*b, ratio_to_f64(q)),
+            _ => (f, None),
+        },
+        _ => (f, None),
+    }
+}
+
+/// Is `f` a `sin` or `cos` that depends on `var`, or a power of one up to
+/// the 8th?
+fn is_wave_factor(pa: &Arena, f: ExprId, var: ExprId) -> bool {
+    let (base, _) = wave_power(pa, f);
     matches!(pa.node(base), ExprNode::Sin(_) | ExprNode::Cos(_)) && walk::contains(pa, base, var)
 }
 
@@ -3738,7 +3928,12 @@ pub(super) fn guide(
     Some(Guide {
         points: kept.iter().map(|c| as_end(c.id)).collect(),
         scales,
-        size: best.filter(|_| (map.one_signed || map.single) && map.complete),
+        size: if map.one_signed || map.single {
+            best
+        } else {
+            map.felt.map(|m| m * LOG2_E)
+        }
+        .filter(|_| map.complete),
         layers: anchors
             .into_iter()
             .chain(
@@ -3758,6 +3953,7 @@ pub(super) fn guide(
         sizes: map.sizes,
         complete: map.complete,
         unresolved,
+        endless: map.endless,
     })
 }
 
