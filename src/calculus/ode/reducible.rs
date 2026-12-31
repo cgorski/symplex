@@ -141,13 +141,15 @@ pub(super) fn try_nth_order_reducible(
     let solutions = known_roots(arena, implicit, func);
     if solutions.len() == 1 {
         let sol = crate::transforms::eval::eval(arena, solutions[0].value);
-        let mut constants = p_result.constants;
-        constants.push(c2);
-        return Some(OdeResult {
-            solution: sol,
-            constants,
-            branches: Vec::new(),
-        });
+        if !holds_for_one_sign(arena, expr, sol, func, var, c2) {
+            let mut constants = p_result.constants;
+            constants.push(c2);
+            return Some(OdeResult {
+                solution: sol,
+                constants,
+                branches: Vec::new(),
+            });
+        }
     }
 
     // Return implicit form.

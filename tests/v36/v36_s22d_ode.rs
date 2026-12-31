@@ -234,6 +234,237 @@ fn an_initial_value_takes_the_branch_of_the_equation() {
     }
 }
 
+/// `y′ = rhs`, `y(x0) = y0` for `y(x)`, the letters of `declared` with their assumption.
+fn initial_value_problem(
+    rhs: &str,
+    declared: &[(&str, Assumption)],
+    x0: &str,
+    y0: &str,
+) -> (Context, Ex, Result<Ex, SymplexError>) {
+    let (ctx, x, _, yx) = setting();
+    for (name, assumption) in declared {
+        ctx.symbol_with(name, &[*assumption]).unwrap();
+    }
+    let start = InitialCondition {
+        order: 0,
+        x: ctx.parse(x0).unwrap(),
+        value: ctx.parse(y0).unwrap(),
+    };
+    let equation = yx.diff(&x) - ctx.parse(rhs).unwrap();
+    let answer = equation.solve_ode_ivp(&yx, &x, &[start]);
+    (ctx, x, answer)
+}
+
+/// `answer` has the value `y0` at `x0` and solves `y′ = rhs` at `x0 ± 1/50`, for each value of `k`.
+fn assert_solves(ctx: &Context, answer: &Ex, rhs: &str, x0: &str, y0: &str, values: &[Ex]) {
+    let (x, k) = (ctx.symbol("x"), ctx.parse("k").unwrap());
+    let yx = ctx.parse("y(x)").unwrap();
+    let x0 = ctx.parse(x0).unwrap();
+    let miss = answer - ctx.parse(y0).unwrap();
+    let residual = answer.diff(&x) - ctx.parse(rhs).unwrap().subs(&yx, answer);
+    for value in values {
+        let at = |e: &Ex, p: &Ex| e.subs(&x, p).subs(&k, value).eval_f64().unwrap();
+        assert!(at(&miss, &x0).abs() < 1e-13, "{rhs}, {y0}: {answer}");
+        for near in [ctx.rational(1, 50), ctx.rational(-1, 50)] {
+            let r = at(&residual, &(&x0 + near));
+            assert!(
+                r.abs() < 1e-10,
+                "{rhs}, y({x0}) = {y0}, k = {value}: {answer}: {r}"
+            );
+        }
+    }
+}
+
+/// With a parameter in the equation the branch of a root or of an absolute value is still the one of
+/// the equation.  In 0.63.0 no fit was checked when a parameter was left in it: `y′ = k·(y − √y)`,
+/// `y(0) = 1` had `(1 − 2·e^{kx/2})²`, whose slope at 0 is `2k` where the equation has 0 (right: 1), and
+/// `y′ = −k·y^(2/3)`, `y(1) = −1` a real cubic, where the right side is not real.  The equations with
+/// `|y|` and `√(y²)` were refused there; quadratic drag, `v′ = −k·v·|v|`, is among them.
+/// Oracle: the initial value, and the residual at `x₀ ± 1/50` for three values of `k`.
+#[test]
+fn a_parameter_does_not_hide_the_wrong_branch() {
+    let starts = [
+        ("0", "2"),
+        ("0", "-2"),
+        ("1", "3"),
+        ("1", "-3"),
+        ("-1", "-1/2"),
+    ];
+    for rhs in [
+        "-k*y(x)*abs(y(x))",
+        "k*y(x)*abs(y(x))",
+        "-k*y(x)*abs(y(x))*x",
+        "-k*(y(x) - 1)*abs(y(x) - 1)",
+        "-k*y(x)*sqrt(y(x)^2)",
+        "k*y(x)*(y(x)^2)^(1/3)",
+        "-k*y(x)^2",
+        "k*sqrt(y(x)^4)",
+    ] {
+        for (x0, y0) in starts {
+            for declared in [&[("k", Assumption::Positive)][..], &[]] {
+                let (ctx, _, answer) = initial_value_problem(rhs, declared, x0, y0);
+                let answer = answer.unwrap_or_else(|e| panic!("{rhs}, y({x0}) = {y0}: {e}"));
+                let values = [ctx.rational(1, 2), ctx.int(2), ctx.rational(17, 5)];
+                assert_solves(&ctx, &answer, rhs, x0, y0, &values);
+            }
+        }
+    }
+    for (rhs, x0, y0) in [
+        ("-k*sqrt(y(x))", "0", "4"),
+        ("k*sqrt(y(x))", "1", "4"),
+        ("-k*x*sqrt(y(x))", "0", "1"),
+        ("k*(y(x) - sqrt(y(x)))", "0", "1"),
+        ("k*(y(x) - sqrt(y(x)))", "0", "4"),
+        ("-k*y(x)*abs(y(x))/x", "1", "-3"),
+        ("-k*y(x)*abs(y(x))/x", "1", "3"),
+    ] {
+        let (ctx, _, answer) = initial_value_problem(rhs, &[("k", Assumption::Positive)], x0, y0);
+        let answer = answer.unwrap_or_else(|e| panic!("{rhs}, y({x0}) = {y0}: {e}"));
+        let values = [ctx.rational(1, 2), ctx.int(2), ctx.rational(17, 5)];
+        assert_solves(&ctx, &answer, rhs, x0, y0, &values);
+    }
+    let (ctx, x, answer) = initial_value_problem(
+        "-k*y(x)*abs(y(x))",
+        &[("k", Assumption::Positive)],
+        "0",
+        "-2",
+    );
+    let expected = -(ctx.parse("k").unwrap() * &x + ctx.rational(1, 2)).powi(-1);
+    assert!((answer.unwrap() - expected).simplify().is_zero_structural());
+}
+
+/// An initial value whose sign decides the branch needs its declaration; where the other sign has no
+/// real solution, it does not.  In 0.63.0 `y′ = √(k − y)`, `y(0) = 1` had `1 − x·√(k − 1) − x²/4`, which
+/// falls where the equation rises.  Oracle: `c/(1 − cx)` solves `y′ = y²`, `c/(1 + cx)` solves `y′ = −y²`;
+/// the drain of a tank `h′ = −k·√(2gh)` has `(1 − kx·√(g/2))²`; the residuals at two points.
+#[test]
+fn the_sign_of_an_initial_value_is_asked_for_where_it_matters() {
+    let (_, _, answer) = initial_value_problem("y(x)*abs(y(x))", &[], "0", "c");
+    let error = answer.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Undetermined);
+    let reason = error.to_string();
+    assert!(
+        reason.contains("does not satisfy the equation for c = "),
+        "{reason}"
+    );
+    assert!(reason.contains("can be declared"), "{reason}");
+    // The formula for `c > 0` is not real for `c < 0`, where the problem is; and the sign of `g - 1/2`
+    // depends on the size of `g`.
+    for (rhs, x0, y0) in [
+        ("k*y(x)*sqrt(abs(y(x)))", "0", "c"),
+        ("k*(y(x) + g)*abs(y(x) + g)", "2", "-1/2"),
+    ] {
+        let real = [
+            ("c", Assumption::Real),
+            ("g", Assumption::Real),
+            ("k", Assumption::Real),
+        ];
+        let (_, _, answer) = initial_value_problem(rhs, &real, x0, y0);
+        assert!(answer.is_err(), "{rhs}: {}", answer.unwrap());
+    }
+    for (sign, c, expected) in [
+        (Assumption::Positive, 3, "c/(1 - c*x)"),
+        (Assumption::Negative, -3, "c/(1 + c*x)"),
+    ] {
+        let (ctx, x, answer) = initial_value_problem("y(x)*abs(y(x))", &[("c", sign)], "0", "c");
+        let off = answer.unwrap() - ctx.parse(expected).unwrap();
+        for p in [ctx.rational(1, 10), ctx.rational(-1, 7)] {
+            let at = off.subs(&x, &p).subs(&ctx.parse("c").unwrap(), &ctx.int(c));
+            assert!(at.eval_f64().unwrap().abs() < 1e-13, "{expected}");
+        }
+    }
+
+    let (ctx, x, tank) = initial_value_problem("-k*sqrt(2*g*y(x))", &[], "0", "1");
+    let off = tank.unwrap() - ctx.parse("(1 - k*x*sqrt(g/2))^2").unwrap();
+    let (k, g) = (ctx.parse("k").unwrap(), ctx.parse("g").unwrap());
+    let at = off
+        .subs(&x, &ctx.rational(1, 9))
+        .subs(&k, &ctx.rational(1, 2));
+    assert!(at.subs(&g, &ctx.int(10)).eval_f64().unwrap().abs() < 1e-13);
+
+    let (ctx, _, answer) =
+        initial_value_problem("sqrt(k - y(x))", &[("k", Assumption::Positive)], "0", "1");
+    let values = [ctx.int(2), ctx.int(5)];
+    assert_solves(&ctx, &answer.unwrap(), "sqrt(k - y(x))", "0", "1", &values);
+}
+
+/// A start where the right side is 0 has the constant solution.  In 0.63.0 it was refused where no
+/// member of the general solution takes the value: `y′ = y²`, `y(0) = 0` is not among `−1/(C1 + x)`.
+/// Oracle: the constant makes both sides 0, and SymPy 1.14 `checkodesol` has it.
+#[test]
+fn a_start_at_rest_stays_there() {
+    for (rhs, y0) in [
+        ("y(x)^2", "0"),
+        ("y(x)*(3 - y(x))", "3"),
+        ("1 - y(x)^2", "1"),
+        ("y(x)*ln(y(x))", "1"),
+        ("k*y(x)*ln(y(x))", "1"),
+        ("k*y(x)*ln(c/y(x))", "c"),
+        ("abs(y(x))", "0"),
+        ("-k*y(x)*abs(y(x))", "0"),
+    ] {
+        let signs = [("k", Assumption::Positive), ("c", Assumption::Positive)];
+        let (ctx, _, answer) = initial_value_problem(rhs, &signs, "0", y0);
+        let answer = answer.unwrap_or_else(|e| panic!("{rhs}: {e}"));
+        assert_eq!(answer, ctx.parse(y0).unwrap(), "{rhs}");
+    }
+}
+
+/// The general solution of an equation with `|y|` or `√(y²)` holds for both signs of the unknown.
+/// In 0.63.0 it was left with an unevaluated integral.  Each explicit formula holds for one sign, so
+/// `solve_ode` has the implicit solution and `solve_ode_all` both formulas.
+/// Oracle: along `F(x, y) = 0` the slope is `−F_x/F_y`, compared with the right side at `y = ±2`; the
+/// residual of each formula where it has its sign.
+#[test]
+fn a_general_solution_holds_for_both_signs() {
+    for text in [
+        "y(x)*abs(y(x))",
+        "-3*y(x)*abs(y(x))",
+        "x*y(x)*abs(y(x))",
+        "y(x)*sqrt(y(x)^2)",
+        "k*y(x)*abs(y(x))",
+    ] {
+        let (ctx, x, y, yx) = setting();
+        let k = ctx.symbol_with("k", &[Assumption::Positive]).unwrap();
+        let rhs = ctx.parse(text).unwrap();
+        let equation = yx.diff(&x) - &rhs;
+        let implicit = equation.try_solve_ode(&yx, &x).unwrap();
+        assert!(implicit.contains(&yx), "{text}: {implicit}");
+        let f = implicit.subs(&yx, &y);
+        let slope = -(f.diff(&x) / f.diff(&y)) - rhs.subs(&yx, &y);
+        for value in [2, -2] {
+            let at = slope.subs(&y, &ctx.int(value)).subs(&k, &ctx.int(3));
+            let at = at.subs(&x, &ctx.rational(7, 5)).eval_f64().unwrap();
+            assert!(at.abs() < 1e-12, "{text}, y = {value}: {implicit}: {at}");
+        }
+
+        let families = equation.solve_ode_all(&yx, &x).unwrap();
+        assert_eq!(families.len(), 2, "{text}");
+        let mut signs = Vec::new();
+        for family in &families {
+            let residual = family.diff(&x) - rhs.subs(&yx, family);
+            for c in [-5, 5] {
+                let at = |e: &Ex| {
+                    e.subs(&ctx.symbol("C1"), &ctx.int(c))
+                        .subs(&k, &ctx.int(3))
+                        .subs(&x, &ctx.rational(3, 5))
+                        .eval_f64()
+                        .unwrap()
+                };
+                if at(&residual).abs() < 1e-12 {
+                    signs.push(at(family) > 0.0);
+                }
+            }
+        }
+        signs.sort_unstable();
+        assert_eq!(signs, [false, true], "{text}: {families:?}");
+    }
+    // A root of `y⁴` is `y²` for both signs: one formula.
+    let (ctx, x, _, yx) = setting();
+    let equation = yx.diff(&x) - ctx.parse("sqrt(y(x)^4)").unwrap();
+    assert!(!equation.try_solve_ode(&yx, &x).unwrap().contains(&yx));
+}
+
 /// An implicit answer contains the unknown as the caller writes it, and a refusal of the initial-value
 /// solver names it so.  Before: refused without a reason.  Oracle: differentiating
 /// `y³/3 − cos y − x − C1 = 0` gives `(y² + sin y)·y′ = 1`, the equation.

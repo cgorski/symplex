@@ -91,6 +91,7 @@ use change_of_var::*;
 use closed_forms::*;
 pub(crate) use declared::*;
 use lambert::*;
+pub(crate) use parametric::parameter_samples;
 use parametric::*;
 pub(crate) use peeling::*;
 use rational_exp::*;

@@ -62,6 +62,12 @@ dimensions of their symbols.  This layer is experimental.
 - **An equation with `y(0)` in it is refused by `solve_ode`.**  Before: `y' = y*y(0)` with
   the plain symbol `y` had the answer `C1/exp(-x*y(0))`.  What to do: write a symbol for
   the constant, or give the value as an initial condition.
+- **`solve_ode_ivp` refuses an answer that is known to fail for values of the parameters
+  that the declarations allow**, where the equation has a root or an absolute value of the
+  unknown.  Before: `y' = sqrt(g*y)`, `y(0) = c` had `g/4*(x + sqrt(4*c/g))^2`, which falls
+  at 0 where the equation rises when `g` and `c` are negative.  After: an error that names
+  such values; with `g` and `c` declared positive the answer.  What to do: declare the signs of the
+  parameters.
 - **Writing a quantity that is NaN or infinite into a text format is an error,
   and so is reading one.**  Before: `serde_json` wrote `{"value":null,"unit":"m"}`,
   which could not be read back, and TOML wrote and read `nan` and `inf`.
@@ -101,7 +107,13 @@ dimensions of their symbols.  This layer is experimental.
   example `y' = y^2 + 1/x^2`; those without a rational solution were refused.
 - **Antiderivatives** of `sqrt(x^5)`, `sqrt((x-1)^3)`, `sqrt(c*x^3)`, `((a*x+b)^3)^(1/3)`,
   `sqrt(x^3)*exp(-x)`, `sqrt(x^3 + x^4)` and `1/abs(x)`.  With them the
-  equations `y' = abs(y)`, `y' = y*abs(y)` and their like have their solutions.
+  equations `y' = abs(y)`, `y' = y*abs(y)` and their like have their solutions.  Where a
+  formula holds for one sign of `y` only, `solve_ode` returns the implicit solution, which
+  holds for both, `-C1 - x - 1/abs(y)` for the second, and `solve_ode_all` the formula for each
+  sign.  With an initial value the formula is chosen: quadratic drag, `v' = -k*v*abs(v)`,
+  `v(0) = -2` has `-1/(k*x + 1/2)`.
+- **An initial value at which the right side is 0 has the constant solution**:
+  `y' = y^2`, `y(0) = 0` gives 0 and `y' = y*(3 - y)`, `y(5) = 3` gives 3, refused before.
 - **Definite integrals over a range where the integrand is not real**:
   `sqrt(x^2 - 1)` from 0 to 2 is `sqrt(3) - ln(sqrt(3) + 2)/2 + pi*I/4`, refused in 0.63.0;
   `1/sqrt(x^2 - 9)` from 0 to 5 is `ln(3) - pi*I/2`.
@@ -200,6 +212,11 @@ dimensions of their symbols.  This layer is experimental.
   `y' + C1*y = 0` gave `C1/exp(C1*x)`, right is `C2/exp(C1*x)`; `y' = C1*y`, `y(0) = 3` gave
   `3*exp(3*x)`, right is `3*exp(C1*x)`; `y' = y`, `y(0) = 2*C1` gave `0`, right is
   `2*C1*exp(x)`.  The same in systems.  The constants take the names that are free.
+- **`solve_ode_ivp` took the wrong branch of a root when a parameter was in the
+  equation.**  `y' = k*(y - sqrt(y))`, `y(0) = 1` gave `(1 - 2*exp(k*x/2))^2`, whose slope at 0 is
+  `2*k` where the equation has 0; right is `1`.  `y' = sqrt(k - y)`, `y(0) = 1` gave a solution that
+  falls where the equation rises, and `y' = k*y^(2/3)`, `y(1) = -1` a real cubic where the right side
+  is not real.  With a number for `k` they were right.
 - **Sums of a term that is 0 but at finitely many integers.**  The sum of `0^(k - 1)`
   for `k` from 1 to 2049, and to infinity, was `nan` and is 1.  `KroneckerDelta(k, 3)*k^2`
   from 0 to infinity was not summed and is 9.
@@ -319,7 +336,7 @@ Elsewhere:
 
 ### Measured
 
-16,209 tests and 1,630 documentation tests pass.  Of the 72,254 integrals of the
+16,213 tests and 1,630 documentation tests pass.  Of the 72,254 integrals of the
 Rubi collection 31,383 are answered and verified, 0 wrong; 0.63.0 answered 30,883.
 
 Of the 6.2 million printed results of the comparison corpus 262 differ from
@@ -334,9 +351,20 @@ unknown, checked with mpmath next to the initial point:
 
 | | before | now |
 |---|---|---|
-| right | 302 | 473 |
-| refused | 346 | 179 |
+| right | 302 | 475 |
+| refused | 346 | 177 |
 | wrong (complex solutions that hold on one side of the point only) | 22 | 18 |
+
+2,880 more with a parameter, `y' = k*f(x, y)` and `y' = -k*f(x, y)` for a positive `k`, 80
+right sides and 18 initial values, checked at `k = 2`:
+
+| | before | now |
+|---|---|---|
+| right | 1,652 | 2,021 |
+| refused | 810 | 612 |
+| wrong | 123 | 0 |
+| complex solutions that hold on one side of the point only | 291 | 243 |
+| without a value next to the point | 4 | 4 |
 
 The 103 everyday calculations of the timing probe have the same values and take the
 same time (2.9 s together).

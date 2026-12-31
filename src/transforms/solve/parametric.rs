@@ -1131,6 +1131,43 @@ fn fast_lambert_w(z: Complex64, lower: bool) -> Option<Complex64> {
     Some(w)
 }
 
+/// Fewest and most choices of values of [`parameter_samples`], and the
+/// magnitudes for each combination of signs: a sum of a parameter and a number
+/// changes its sign between a small and a large one (`|c + g|`); 32 are every
+/// combination of the signs of five real ones.
+const PARAMETER_SAMPLES: std::ops::RangeInclusive<usize> = 8..=32;
+const MAGNITUDES_FOR_SIGNS: usize = 4;
+
+/// Most parameters for which [`parameter_samples`] looks for values.
+const MAX_VARIED_PARAMETERS: usize = 16;
+
+/// Choices of values for `parameters` that their assumptions allow, from the
+/// pools of [`failing_sample`]: every combination of signs in turn, a
+/// parameter without assumptions taken real.  Empty when no value of the
+/// pools is allowed for one of them, or there are more than
+/// [`MAX_VARIED_PARAMETERS`].
+pub(crate) fn parameter_samples(arena: &mut Arena, parameters: &[ExprId]) -> Vec<Vec<ExprId>> {
+    if parameters.len() > MAX_VARIED_PARAMETERS {
+        return Vec::new();
+    }
+    let cx = SolveCx::principal(Domain::Real);
+    let mut pools: Vec<Vec<Vec<ExprId>>> = Vec::with_capacity(parameters.len());
+    let mut combinations = 1usize;
+    for (i, &p) in parameters.iter().enumerate() {
+        let kinds = values_of_kinds(arena, p, i, &cx);
+        if kinds.is_empty() {
+            return Vec::new();
+        }
+        combinations = combinations.saturating_mul(kinds.len());
+        pools.push(kinds);
+    }
+    let (fewest, most) = PARAMETER_SAMPLES.into_inner();
+    let wanted = combinations.saturating_mul(MAGNITUDES_FOR_SIGNS);
+    (0..wanted.clamp(fewest, most))
+        .map(|k| sample(&pools, k))
+        .collect()
+}
+
 /// The values [`failing_sample`] tries for the `i`-th parameter `p`, those
 /// its assumptions allow, by kind (positive, negative, not real; kinds
 /// without a value left out).  A parameter without assumptions is real

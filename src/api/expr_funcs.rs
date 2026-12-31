@@ -4421,7 +4421,10 @@ impl Expr<Numeric> {
     /// `C1`, `C2`, … (a name that the equation uses for a parameter is left
     /// out: `y′ + C1·y = 0` has `C2·e^{−C1·x}`).  A solution that could not
     /// be solved for the unknown is an expression that still contains it and
-    /// is zero on the solutions.  If the ODE cannot be solved, or has the
+    /// is zero on the solutions; so is the answer where every explicit formula
+    /// holds for one sign of the unknown only (`y′ = y·|y|` has
+    /// `−1/|y| − x − C1`; [`solve_ode_all`](Self::solve_ode_all) has the
+    /// formulas).  If the ODE cannot be solved, or has the
     /// unknown in a form that is refused, returns an unevaluated
     /// `DSolve(expr, func, var)` node; [`try_solve_ode`](Self::try_solve_ode)
     /// says why.

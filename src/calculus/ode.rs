@@ -117,6 +117,12 @@
 //! initial conditions on each family in turn (`y' = y³`, `y(0) = −1` is on
 //! the negative one).
 //!
+//! Where the equation has `|y|`, `sign(y)` or a root of an even power of `y`,
+//! such as `√(y²)`, an explicit formula may hold for one sign of `y` only:
+//! `y′ = y·|y|` has `1/(−C1 − x)` for `y > 0` and `1/(C1 + x)` for `y < 0`.
+//! [`OdeResult::solution`] is then the implicit solution, which holds for both
+//! (`−1/|y| − x − C1`), and [`OdeResult::branches`] are the explicit ones.
+//!
 //! A formula is a solution where it is real on the principal branch:
 //! `y' = √y` gives `(x/2 + C1/2)²`, a solution for `x + C1 ≥ 0` only (for
 //! `x + C1 < 0` its derivative is negative while `√y ≥ 0`; the global
@@ -174,7 +180,8 @@ pub struct OdeResult {
     /// The other families of the general solution, in the same constants:
     /// with `solution` they form the complete set (`y′ = y³` has
     /// `(C1 − 2x)^(−1/2)` and `−(C1 − 2x)^(−1/2)`).  Empty when `solution`
-    /// is the whole family.  See *Branches* in the module docs.
+    /// is the whole family.  Where `solution` still contains `func` they are
+    /// its explicit pieces.  See *Branches* in the module docs.
     pub branches: Vec<ExprId>,
 }
 
@@ -240,14 +247,12 @@ fn dsolve_families(
     // Every method left the solution implicit: its roots in `func`, each a
     // family (see [`explicit_families`]; the additive constant is the last).
     if let Some(r) = &best
+        && r.branches.is_empty()
         && let Some(&c) = r.constants.last()
-        && let Some((solution, branches)) = explicit_families(arena, expr, r.solution, func, var, c)
+        && let Some(solved) =
+            solved_for_unknown(arena, expr, r.solution, r.constants.clone(), func, var, c)
     {
-        return Some(OdeResult {
-            solution,
-            constants: r.constants.clone(),
-            branches,
-        });
+        return Some(solved);
     }
     best
 }
@@ -798,7 +803,10 @@ fn try_solve_for_highest_derivative(
         let Some(res) = dsolve(arena, branch, func, var) else {
             continue;
         };
-        if contains_sym(arena, res.solution, func_sym)
+        // (families that hold for one sign of `func` each: the other root has
+        // the rest)
+        let implicit = contains_sym(arena, res.solution, func_sym);
+        if implicit && res.branches.is_empty()
             || crate::base::walk::has_unevaluated(arena, res.solution)
             || res.constants.len() != n
         {
@@ -809,7 +817,8 @@ fn try_solve_for_highest_derivative(
             Some(_) => {}
             None => constants = Some(res.constants.clone()),
         }
-        for f in std::iter::once(res.solution).chain(res.branches) {
+        let first = (!implicit).then_some(res.solution);
+        for f in first.into_iter().chain(res.branches) {
             if !families.contains(&f) && families.len() < MAX_BRANCHES {
                 families.push(f);
             }

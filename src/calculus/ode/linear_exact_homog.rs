@@ -548,11 +548,14 @@ pub(super) fn try_exact_ode(
     let solutions = known_roots(arena, f_minus_c1, func);
 
     if solutions.len() == 1 {
-        return Some(OdeResult {
-            solution: solutions[0].value,
-            constants: vec![c1],
-            branches: Vec::new(),
-        });
+        let solution = with_every_constant(arena, expr, solutions[0].value, func, var, c1);
+        if !holds_for_one_sign(arena, expr, solution, func, var, c1) {
+            return Some(OdeResult {
+                solution,
+                constants: vec![c1],
+                branches: Vec::new(),
+            });
+        }
     }
 
     // The implicit solution `F(x, y) − C1` (= 0), in the form of the other
@@ -850,7 +853,7 @@ pub(super) fn try_homogeneous_coefficient(
                 ExprNode::Exp(a) => crate::base::walk::contains(arena, a, ln_abs_x),
                 _ => false,
             });
-        if !exp_of_abs {
+        if !exp_of_abs && !holds_for_one_sign(arena, expr, sol, func, var, c1) {
             return Some(OdeResult {
                 solution: sol,
                 constants: vec![c1],

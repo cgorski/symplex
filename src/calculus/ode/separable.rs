@@ -176,19 +176,118 @@ pub(super) fn try_full_separable(
     let implicit = arena.add(&[lhs_integral, neg_rhs, neg_c1]);
     let implicit = crate::transforms::eval::eval(arena, implicit);
     if !integral_failed(arena, implicit)
-        && let Some((solution, branches)) = explicit_families(arena, expr, implicit, func, var, c1)
+        && let Some(solved) = solved_for_unknown(arena, expr, implicit, vec![c1], func, var, c1)
     {
-        return Some(OdeResult {
-            solution,
-            constants: vec![c1],
-            branches,
-        });
+        return Some(solved);
     }
     Some(OdeResult {
         solution: implicit,
         constants: vec![c1],
         branches: Vec::new(),
     })
+}
+
+/// The implicit solution `implicit = 0` of the ODE `expr = 0`, with the
+/// `constants` of which `c1` is the additive one, solved for the unknown
+/// ([`explicit_families`]).
+///
+/// Where the equation has an even function of the unknown
+/// ([`has_an_even_function_of`]) and a family fails it for some values, each
+/// family holds for one sign only, and `implicit` for both: it is the
+/// `solution` then, and the families are the `branches`.  `y′ = y·|y|` has
+/// `−1/|y| − x − C1`, with `1/(−C1 − x)` where that is positive and
+/// `1/(C1 + x)` where that is negative.
+pub(super) fn solved_for_unknown(
+    arena: &mut Arena,
+    expr: ExprId,
+    implicit: ExprId,
+    constants: Vec<ExprId>,
+    func: ExprId,
+    var: ExprId,
+    c1: ExprId,
+) -> Option<OdeResult> {
+    let (solution, branches) = explicit_families(arena, expr, implicit, func, var, c1)?;
+    let families = std::iter::once(solution).chain(branches.iter().copied());
+    for family in families.collect::<Vec<_>>() {
+        if holds_for_one_sign(arena, expr, family, func, var, c1) {
+            return Some(OdeResult {
+                solution: implicit,
+                constants,
+                branches: std::iter::once(solution).chain(branches).collect(),
+            });
+        }
+    }
+    Some(OdeResult {
+        solution,
+        constants,
+        branches,
+    })
+}
+
+/// Does the ODE `expr = 0` have an even function of the unknown
+/// ([`has_an_even_function_of`]), and does the family `sol` certainly fail it
+/// at a sample point?  `true` too where its parameters have no values to try.
+pub(super) fn holds_for_one_sign(
+    arena: &mut Arena,
+    expr: ExprId,
+    sol: ExprId,
+    func: ExprId,
+    var: ExprId,
+    c1: ExprId,
+) -> bool {
+    if !has_an_even_function_of(arena, expr, func) {
+        return false;
+    }
+    let mut parameters = crate::base::walk::free_symbols(arena, expr);
+    for s in crate::base::walk::free_symbols(arena, sol) {
+        if !parameters.contains(&s) {
+            parameters.push(s);
+        }
+    }
+    parameters.retain(|&s| s != func && s != var && !is_constant_name(arena, s));
+    let mut samples = crate::transforms::solve::parameter_samples(arena, &parameters);
+    // (one choice of magnitudes for each combination of signs is enough)
+    samples.truncate(1 << parameters.len().min(3));
+    if samples.is_empty() {
+        return true;
+    }
+    samples.into_iter().any(|values| {
+        let (mut expr, mut sol) = (expr, sol);
+        for (&p, v) in parameters.iter().zip(values) {
+            expr = crate::transforms::subs::subs(arena, expr, p, v);
+            sol = crate::transforms::subs::subs(arena, sol, p, v);
+        }
+        let mut fails = false;
+        residual_at_samples(arena, expr, sol, func, var, c1, |zero| {
+            fails = zero.is_false();
+            !fails
+        });
+        fails
+    })
+}
+
+/// Does `expr` have `|u|`, `sign(u)` or a root of a product with an even
+/// power of `u`, where `u` contains the unknown `func`?  The inversion of such
+/// a function gives a branch for each sign of `u`.
+fn has_an_even_function_of(arena: &mut Arena, expr: ExprId, func: ExprId) -> bool {
+    crate::base::walk::post_order_ids(arena, expr)
+        .into_iter()
+        .any(|id| match *arena.node(id) {
+            ExprNode::Abs(u) | ExprNode::Sign(u) => crate::base::walk::contains(arena, u, func),
+            ExprNode::Pow(base, q) if arena.as_num(q).is_some_and(|q| !q.is_integer()) => {
+                collect_mul_factors(arena, base).into_iter().any(|factor| {
+                    match *arena.node(factor) {
+                        ExprNode::Pow(u, p) => {
+                            arena.as_num(p).is_some_and(|p| {
+                                p.is_integer() && num_integer::Integer::is_even(p.numer())
+                            }) && crate::base::walk::contains(arena, u, func)
+                        }
+                        _ => false,
+                    }
+                })
+            }
+            _ => false,
+        })
 }
 
 /// The families `y = …` of the implicit solution `implicit = 0` of the ODE
@@ -278,10 +377,7 @@ pub(super) fn explicit_families(
     };
     // A family `e^{k·C1 + r}` misses `C1·e^{r}` for `C1 ≤ 0`.
     for f in &mut fams {
-        let renamed = absorb_exp_constant(arena, *f, c1);
-        if renamed != *f && family_verifies(arena, expr, renamed, func, var, c1) {
-            *f = renamed;
-        }
+        *f = with_every_constant(arena, expr, *f, func, var, c1);
         *f = exp_log_to_power(arena, *f);
         // `W(C1)/x` is the family `C1/x`.
         if let Some(renamed) = rename_constant_function(arena, *f, var, c1)
@@ -649,6 +745,24 @@ fn absorb_exp_constant(arena: &mut Arena, e: ExprId, c1: ExprId) -> ExprId {
     crate::transforms::eval::eval(arena, out)
 }
 
+/// The family `f` with its constant renamed by [`absorb_exp_constant`], where
+/// that solves the ODE `expr = 0`: `e^{C1 + r}` misses `C1·e^{r}` for `C1 ≤ 0`.
+pub(super) fn with_every_constant(
+    arena: &mut Arena,
+    expr: ExprId,
+    f: ExprId,
+    func: ExprId,
+    var: ExprId,
+    c1: ExprId,
+) -> ExprId {
+    let renamed = absorb_exp_constant(arena, f, c1);
+    if renamed != f && family_verifies(arena, expr, renamed, func, var, c1) {
+        renamed
+    } else {
+        f
+    }
+}
+
 /// Does `sol` solve `expr = 0`?  Its [`residual_verdict`], or [`checkodesol`]
 /// when that is undecided.  Used for the families [`explicit_families`]
 /// derives by dropping `|·|` and renaming the constant.
@@ -685,6 +799,36 @@ fn residual_verdict(
     var: ExprId,
     c1: ExprId,
 ) -> Truth {
+    let (mut evaluated, mut passed, mut refuted) = (0usize, 0usize, 0usize);
+    residual_at_samples(arena, expr, sol, func, var, c1, |zero| {
+        evaluated += 1;
+        match zero {
+            Truth::True => passed += 1,
+            Truth::False => refuted += 1,
+            Truth::Unknown => {}
+        }
+        passed < 2
+    });
+    if passed >= 2 {
+        Truth::True
+    } else if evaluated >= 2 && refuted == evaluated {
+        Truth::False
+    } else {
+        Truth::Unknown
+    }
+}
+
+/// The residual of [`residual_verdict`] at its sample points, each where it
+/// has a value given to `visit` ([`residual_zero_at`]) until that is `false`.
+fn residual_at_samples(
+    arena: &mut Arena,
+    expr: ExprId,
+    sol: ExprId,
+    func: ExprId,
+    var: ExprId,
+    c1: ExprId,
+    mut visit: impl FnMut(Truth) -> bool,
+) {
     let chain = derivative_chain(arena, func, var);
     let order = (1..chain.len())
         .rev()
@@ -704,7 +848,6 @@ fn residual_verdict(
         .into_iter()
         .filter(|&s| s != c1 && s != var && is_constant_name(arena, s))
         .collect();
-    let (mut evaluated, mut passed, mut refuted) = (0usize, 0usize, 0usize);
     for (xn, xd) in [(3i64, 7i64), (11, 9), (-5, 4)] {
         for (cn, cd) in [(2i64, 3i64), (-5, 4), (7, 5), (-1, 3)] {
             let xv = arena.rational(xn, xd);
@@ -716,28 +859,12 @@ fn residual_verdict(
                 e = crate::transforms::subs::subs(arena, e, o, ov);
             }
             let r = crate::transforms::eval::eval(arena, e);
-            let Some(zero) = residual_zero_at(arena, r) else {
-                continue;
-            };
-            evaluated += 1;
-            match zero {
-                Truth::True => {
-                    passed += 1;
-                    if passed >= 2 {
-                        return Truth::True;
-                    }
-                }
-                Truth::False => refuted += 1,
-                Truth::Unknown => {}
+            if let Some(zero) = residual_zero_at(arena, r)
+                && !visit(zero)
+            {
+                return;
             }
         }
-    }
-    if passed >= 2 {
-        Truth::True
-    } else if evaluated >= 2 && refuted == evaluated {
-        Truth::False
-    } else {
-        Truth::Unknown
     }
 }
 

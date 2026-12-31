@@ -968,7 +968,13 @@ impl Ex {
     /// linear) system with [`linsolve`]; a system nonlinear in the constants
     /// is solved in triangular order (the condition with the fewest
     /// constants first), trying every root, and a fit is kept only if the
-    /// ODE holds at the initial points.  When the general solution has
+    /// ODE holds at the initial points.  Where the equation has a root or an
+    /// absolute value of the unknown and a parameter, that is tried for values
+    /// of the parameters that their declarations allow, and a fit that fails
+    /// for one with a real solution is not returned (`y′ = y·|y|`, `y(0) = c`
+    /// needs the sign of `c`).  When no family meets the conditions and the
+    /// constant with the initial value solves the equation, it is the answer
+    /// (`y′ = y²`, `y(0) = 0`).  When the general solution has
     /// several families ([`solve_ode_all`](Ex::solve_ode_all)) the first on
     /// which the conditions can be met is used (`y′ = y³`, `y(0) = −1` is on
     /// `−(C1 − 2x)^(−1/2)`).  Constants not pinned down by the conditions
@@ -1048,15 +1054,37 @@ impl Ex {
         ics: &[InitialCondition],
     ) -> Result<Ex, SymplexError> {
         let (func, var) = (&self.wrap(posed.func), &self.wrap(posed.var));
-        let (families, constants) = self.ode_families(posed, "solve_ode_ivp")?;
+        // Every family failed: a constant with the values of the conditions,
+        // where it solves the equation (`y′ = y·ln y`, `y(0) = 1`).
+        let constant = || constant_solution(self, func, var, ics);
+        let (families, constants) = match self.ode_families(posed, "solve_ode_ivp") {
+            Ok(found) => found,
+            Err(e) => return constant().ok_or(e),
+        };
         // A fitted candidate is taken only when its residual at the initial
         // points is proved 0 there, or it solves the equation identically
         // (`check_ode_solution` proves that by identities only, among them
         // `e^{W(z)} = z/W(z)`; at a point where every part is finite the
-        // residual is then 0).
-        let accept = |candidate: &Ex| match ode_holds_at(self, candidate, func, var, ics) {
-            Truth::Unknown if self.check_ode_solution(candidate, func, var) => Truth::True,
-            decided => decided,
+        // residual is then 0).  With parameters in the equation there is
+        // nothing to prove at a point: it is taken when no values of them
+        // refute it.
+        let refuted_at: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        let accept = |candidate: &Ex| {
+            if let Some(values) = fails_for_parameters(self, candidate, func, var, &constants, ics)
+            {
+                refuted_at.borrow_mut().get_or_insert_with(|| {
+                    format!(
+                        "the fitted solution {} does not satisfy the equation for {values}; the \
+                         signs of the parameters can be declared",
+                        self.written(posed, candidate)
+                    )
+                });
+                return Truth::False;
+            }
+            match ode_holds_at(self, candidate, func, var, ics) {
+                Truth::Unknown if self.check_ode_solution(candidate, func, var) => Truth::True,
+                decided => decided,
+            }
         };
         // Lagrange's formula for a linear equation with constant
         // coefficients is exact by construction (the unique solution of the
@@ -1111,6 +1139,12 @@ impl Ex {
                 Err(e) => last_error = Some(e),
             }
         }
+        if let Some(sol) = constant() {
+            return Ok(sol);
+        }
+        if let Some(reason) = refuted_at.into_inner() {
+            return Err(SymplexError::computation_failed("solve_ode_ivp", reason));
+        }
         Err(last_error.unwrap_or_else(|| {
             SymplexError::computation_failed(
                 "solve_ode_ivp",
@@ -1124,8 +1158,11 @@ impl Ex {
     /// returns the first; together they are the complete set (`y′ = y³` has
     /// `(C1 − 2x)^(−1/2)` and `−(C1 − 2x)^(−1/2)`, `y″ = y′³` has
     /// `C2 ∓ √(C1 − 2x)`).  An implicit family still contains `func` (its
-    /// zero set is the family; see [`solve_ode`](Ex::solve_ode)).  The
-    /// unknown is written `y(x)` or `y`, as there.
+    /// zero set is the family; see [`solve_ode`](Ex::solve_ode)).  Where
+    /// `solve_ode` returns the implicit solution because each explicit one
+    /// holds for one sign of the unknown, these are the explicit ones
+    /// (`y′ = y·|y|`: `1/(−C1 − x)` where it is positive, `1/(C1 + x)`
+    /// where it is negative).  The unknown is written `y(x)` or `y`, as there.
     ///
     /// # Errors
     ///
@@ -1152,7 +1189,14 @@ impl Ex {
     /// ```
     pub fn solve_ode_all(&self, func: &Ex, var: &Ex) -> Result<Vec<Ex>, SymplexError> {
         let posed = self.pose_ode(func, var, &[], "solve_ode_all")?;
-        let (families, _) = self.ode_families(&posed, "solve_ode_all")?;
+        let (mut families, _) = self.ode_families(&posed, "solve_ode_all")?;
+        // An implicit solution with its explicit families: these, when every
+        // sign of the unknown has one.
+        if families.len() > 2 && families[0].contains(&self.wrap(posed.func)) {
+            families.remove(0);
+        } else if families.len() == 2 && families[0].contains(&self.wrap(posed.func)) {
+            families.truncate(1);
+        }
         let families: Vec<Ex> = families.iter().map(|f| self.written(&posed, f)).collect();
         if let Some(bad) = families.iter().find(|f| f.has_unevaluated()) {
             return Err(SymplexError::computation_failed(
@@ -1444,6 +1488,35 @@ fn linear_cc_lagrange_ivp(ode: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition
     Some(ode.wrap(sol))
 }
 
+/// The unknown `func` with its formal derivatives, and `candidate` with its
+/// derivatives up to the highest order in the ODE `ode = 0`.
+fn ode_derivatives(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex) -> (Vec<Ex>, Vec<Ex>) {
+    let mut chain = vec![func.clone()];
+    let mut max_order = 0;
+    for k in 1..=MAX_ODE_ORDER {
+        let next = chain[k - 1].formal_diff(var);
+        if ode.contains(&next) {
+            max_order = k;
+        }
+        chain.push(next);
+    }
+    let mut derivs = vec![candidate.clone()];
+    for k in 1..=max_order {
+        derivs.push(derivs[k - 1].diff(var));
+    }
+    (chain, derivs)
+}
+
+/// The ODE `ode = 0` with `derivs` in the place of `chain`, both of
+/// [`ode_derivatives`].
+fn ode_residual(ode: &Ex, chain: &[Ex], derivs: &[Ex]) -> Ex {
+    let mut residual = ode.clone();
+    for (y, value) in chain.iter().zip(derivs).rev() {
+        residual = residual.subs(y, value);
+    }
+    residual
+}
+
 /// Does `candidate` satisfy the ODE `ode = 0` (in `func(var)`) at the points
 /// of the initial conditions?  The residual there is decided by
 /// [`residual_is_zero`] (exact tests, the values of Lambert W at `g·e^g`,
@@ -1468,23 +1541,9 @@ fn linear_cc_lagrange_ivp(ode: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition
 /// branch (`y′ = x·y·|y|`, `y(0) = −1`: `1/(−x²/2 − 1)` solves
 /// `y′ = −x·y·|y|`, and both sides are 0 at `x = 0`).
 fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition]) -> Truth {
-    let mut chain = vec![func.clone()];
-    let mut max_order = 0;
-    for k in 1..=MAX_ODE_ORDER {
-        let next = chain[k - 1].formal_diff(var);
-        if ode.contains(&next) {
-            max_order = k;
-        }
-        chain.push(next);
-    }
-    let mut derivs = vec![candidate.clone()];
-    for k in 1..=max_order {
-        derivs.push(derivs[k - 1].diff(var));
-    }
-    let mut residual = ode.clone();
-    for k in (0..=max_order).rev() {
-        residual = residual.subs(&chain[k], &derivs[k]);
-    }
+    let (chain, derivs) = ode_derivatives(ode, candidate, func, var);
+    let max_order = derivs.len() - 1;
+    let residual = ode_residual(ode, &chain, &derivs);
     let mut points: Vec<&Ex> = Vec::new();
     for ic in ics {
         if !points.contains(&&ic.x) {
@@ -1540,6 +1599,125 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
 /// holds on one side of `x₀` at least, however short the other side is; one
 /// that holds less far than this (about 10⁻⁶) on both is refused.
 const NEAR_THE_CONDITION: i64 = 1 << 20;
+
+/// Values of the parameters, allowed by their assumptions, for which
+/// `candidate` certainly fails the ODE `ode = 0`, which has a branch in the
+/// unknown ([`has_a_branch_of`]), at a condition or on both sides of it, as
+/// [`ode_holds_at`] asks for numbers; written for a message.  `None` when none
+/// of the values tried is one, or there is nothing to ask: no parameter, or a
+/// constant of integration is left.
+///
+/// The equation is asked where it is real: where the formula holds for some
+/// values with a real problem, values at which the right side is not real for
+/// the initial value do not count (`y′ = −k·√(2gy)`, `y(0) = 1` for `g < 0`);
+/// `y′ = y·√|y|`, `y(0) = c` is a real problem for both signs of `c`.
+///
+/// Up to 0.63 an equation with a parameter was not checked: `y′ = k·(y − √y)`,
+/// `y(0) = 1` had `(1 − 2·e^{kx/2})²`, for which `y′(0) = 2k` and the right side
+/// is 0.
+fn fails_for_parameters(
+    ode: &Ex,
+    candidate: &Ex,
+    func: &Ex,
+    var: &Ex,
+    constants: &[Ex],
+    ics: &[InitialCondition],
+) -> Option<String> {
+    if !has_a_branch_of(ode, func) || constants.iter().any(|c| candidate.contains(c)) {
+        return None;
+    }
+    let mut parameters: Vec<Ex> = Vec::new();
+    let given = ics.iter().flat_map(|ic| [&ic.x, &ic.value]);
+    for e in [ode, candidate].into_iter().chain(given) {
+        for s in e.free_symbols() {
+            if s != *var && s != *func && !parameters.contains(&s) {
+                parameters.push(s);
+            }
+        }
+    }
+    if parameters.is_empty() {
+        return None;
+    }
+    let ids: Vec<ExprId> = parameters.iter().map(Ex::raw_id).collect();
+    let samples = crate::transforms::solve::parameter_samples(&mut ode.inner.write().arena, &ids);
+    let (chain, derivs) = ode_derivatives(ode, candidate, func, var);
+    let residual = ode_residual(ode, &chain, &derivs);
+    // For each condition the equation at its values, the highest derivative 0:
+    // not real where the equation has no real solution through them.
+    let order = derivs.len() - 1;
+    let problems: Vec<Ex> = ics
+        .iter()
+        .map(|at| {
+            let mut e = ode.subs(&chain[order], &ode.context().zero());
+            for k in (0..order).rev() {
+                let given = ics.iter().find(|ic| ic.order == k && ic.x == at.x);
+                let value = given.map_or_else(|| derivs[k].subs(var, &at.x), |ic| ic.value.clone());
+                e = e.subs(&chain[k], &value);
+            }
+            e
+        })
+        .collect();
+    let finite = |e: &Ex| {
+        crate::base::budget::aside(|| e.eval_complex64())
+            .is_ok_and(|z| z.re.is_finite() && z.im.is_finite())
+    };
+    let mut not_real: Option<String> = None;
+    let mut holds_where_real = false;
+    for values in samples {
+        let values: Vec<Ex> = values.into_iter().map(|v| ode.wrap(v)).collect();
+        let at_values = |e: &Ex| {
+            let pairs = parameters.iter().zip(&values);
+            pairs.fold(e.clone(), |e, (p, v)| e.subs(p, v))
+        };
+        let residual = at_values(&residual);
+        let candidate = at_values(candidate);
+        let fails = |x: &Ex| has_a_nonzero_digit(&residual.subs(var, x).eval());
+        let (mut refuted, mut all_real) = (false, true);
+        for (ic, problem) in ics.iter().zip(&problems) {
+            let x0 = at_values(&ic.x);
+            if !finite(&candidate.subs(var, &x0).eval()) {
+                all_real = false;
+                continue;
+            }
+            let step = x0.context().rational(1, NEAR_THE_CONDITION);
+            let near = [&x0 + &step, &x0 - &step];
+            refuted |= fails(&x0) || near.iter().all(fails);
+            // (certified: the imaginary part has a sign)
+            let problem = at_values(problem);
+            all_real &= !near.iter().chain([&x0]).any(|x| {
+                let e = problem.subs(var, x).eval();
+                let signs = e.inner.read().arena.part_signs(e.raw_id());
+                signs.is_some_and(|s| s.im.is_some())
+            });
+        }
+        if !refuted {
+            holds_where_real |= all_real;
+            continue;
+        }
+        let shown: Vec<String> = parameters
+            .iter()
+            .zip(&values)
+            .map(|(p, v)| format!("{p} = {v}"))
+            .collect();
+        if all_real {
+            return Some(shown.join(", "));
+        }
+        not_real.get_or_insert_with(|| shown.join(", "));
+    }
+    not_real.filter(|_| !holds_where_real)
+}
+
+/// The constant that has the values of the conditions `ics` (one value of the
+/// unknown, derivatives 0), where it is proved to solve the ODE `ode = 0`.
+fn constant_solution(ode: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition]) -> Option<Ex> {
+    let value = &ics.iter().find(|ic| ic.order == 0)?.value;
+    let fits = ics.iter().all(|ic| match ic.order {
+        0 => ic.value == *value,
+        _ => ic.value.is_zero_structural(),
+    });
+    (fits && !value.contains(var) && ode.check_ode_solution(value, func, var))
+        .then(|| value.clone())
+}
 
 /// Does the equation `ode` have a power with an exponent that is no integer,
 /// an absolute value or a sign with the unknown `func` inside?  Then a formula
