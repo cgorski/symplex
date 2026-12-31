@@ -242,12 +242,37 @@ pub(super) fn affine_monomial_parts(
 /// have terms without an `e^{q·w}` (`Ei(2w)` for `∫ x/ln(3x)`), and `K` is
 /// kept (`x = K·e^{w/n}`, `e^{q·w} = (x/K)^{q·n}`); powers of the
 /// logarithm's argument are `gᵐ = e^{m·w}` (`√(5x)/ln(5x)`).
+///
+/// `xᵐ = Kᵐ·e^{m·w/n}` with that `K` is an identity for `x > 0` only: for `x <
+/// 0`, the quotient `xᵐ·(c·xⁿ)^{−m/n}` is another constant.  Where the answer
+/// with `c^{−1/n}` fails the check, it is computed for parameters in their
+/// place and they are put back as those quotients (Rubi's form).  Up to 0.63 `∫ √(ln(3x³)) dx` had a
+/// derivative that is not the integrand at `x < 0`.
 pub(super) fn try_log_substitution(
     arena: &mut Arena,
     expr: ExprId,
     var: ExprId,
     var_sym: SymbolId,
     anywhere: bool,
+) -> Option<ExprId> {
+    let mut rejected = false;
+    log_substitution(arena, expr, var, var_sym, anywhere, false, &mut rejected).or_else(|| {
+        rejected
+            .then(|| log_substitution(arena, expr, var, var_sym, anywhere, true, &mut false))
+            .flatten()
+    })
+}
+
+/// [`try_log_substitution`] with `Kᵐ = c^{−m/n}`, or (`any_sign`) with
+/// `xᵐ·(c·xⁿ)^{−m/n}`; `rejected` is set when the answer failed the check.
+fn log_substitution(
+    arena: &mut Arena,
+    expr: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+    anywhere: bool,
+    any_sign: bool,
+    rejected: &mut bool,
 ) -> Option<ExprId> {
     let order = crate::base::walk::post_order_ids(arena, expr);
     // The logarithm: one `ln(g)` of `x`, no other.
@@ -318,17 +343,31 @@ pub(super) fn try_log_substitution(
             absorbs = true;
         }
     }
-    let scale = ((anywhere || absorbs) && c != arena.one).then(|| {
+    let scale = (!any_sign && (anywhere || absorbs) && c != arena.one).then(|| {
         let minus_one = arena.int(-1);
         let e = arena.div(minus_one, n);
         let k = arena.pow(c, e);
         crate::transforms::eval::eval(arena, k)
     });
-    // x^m → K^m·e^{m·w/n}, x → K·e^{w/n}.
-    let x_power = |arena: &mut Arena, m: ExprId| -> ExprId {
+    // x^m → K^m·e^{m·w/n}, x → K·e^{w/n}; with `any_sign`, `(symbol, m)` for
+    // every `x^m`.
+    let mut quotients: Vec<(ExprId, ExprId)> = Vec::new();
+    let mut x_power = |arena: &mut Arena, m: ExprId| -> ExprId {
         let mw = arena.mul(&[m, w]);
         let mwn = arena.div(mw, n);
         let e = arena.exp(mwn);
+        if any_sign {
+            let q = match quotients.iter().find(|&&(_, k)| k == m) {
+                Some(&(q, _)) => q,
+                None => {
+                    let name = format!("__lk{}", quotients.len());
+                    let q = crate::transforms::subs::fresh_symbol(arena, &name, &[expr, var, w]);
+                    quotients.push((q, m));
+                    q
+                }
+            };
+            return arena.mul(&[q, e]);
+        }
         match scale {
             Some(k) => {
                 let k_m = arena.pow(k, m);
@@ -374,17 +413,29 @@ pub(super) fn try_log_substitution(
             && crate::base::walk::has_free_symbol(arena, arg, w_sym)
         {
             let (q, r) = symbolic_linear_coeff_of(arena, arg, w, w_sym)?;
-            let qn = arena.mul(&[q, n]);
-            let x_qn = arena.pow(x_over_k, qn);
+            let x_qn = if any_sign {
+                arena.pow(g, q)
+            } else {
+                let qn = arena.mul(&[q, n]);
+                arena.pow(x_over_k, qn)
+            };
             let e_r = arena.exp(r);
             let repl = arena.mul(&[e_r, x_qn]);
             back = arena.subs_structural(back, id, repl);
         }
     }
     let back = crate::transforms::eval::eval(arena, back);
-    let back = arena.subs_structural(back, w, ln_node);
+    let mut back = arena.subs_structural(back, w, ln_node);
+    for (q, m) in quotients {
+        let e = arena.div(m, n);
+        let e = arena.neg(e);
+        let (x_m, g_m) = (arena.pow(var, m), arena.pow(g, e));
+        let quotient = arena.mul(&[x_m, g_m]);
+        back = arena.subs_structural(back, q, quotient);
+    }
     let back = crate::transforms::eval::eval(arena, back);
     if candidate_rejected(arena, expr, back, var, var_sym) {
+        *rejected = true;
         tracing::debug!("integrate: rejecting unverified logarithmic-substitution closed form");
         return None;
     }

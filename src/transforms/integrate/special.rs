@@ -1608,7 +1608,7 @@ const MAX_EXPLICIT_ROOT_DEGREE: usize = 4;
 const MAX_EXPLICIT_ROOT_SIZE: usize = 48;
 
 /// The number of nodes of `e` written out as a tree, counted up to `cap`.
-fn written_size(arena: &Arena, e: ExprId, cap: usize) -> usize {
+pub(super) fn written_size(arena: &Arena, e: ExprId, cap: usize) -> usize {
     let mut size: FxHashMap<ExprId, usize> = FxHashMap::default();
     for id in crate::base::walk::post_order_ids(arena, e) {
         let mut s: usize = 1;

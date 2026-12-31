@@ -50,6 +50,7 @@ use crate::poly::Poly;
 mod algebraic;
 mod biquadratic;
 mod mobius;
+mod nested_powers;
 mod piecewise;
 mod products;
 mod rational_constants;
@@ -62,6 +63,7 @@ mod verify;
 use algebraic::*;
 use biquadratic::*;
 use mobius::*;
+use nested_powers::*;
 use piecewise::*;
 use products::*;
 use rational_constants::*;
@@ -134,6 +136,7 @@ impl IntegrateCall {
                 ))
             });
             STEP_END.with(|c| c.set(u64::MAX));
+            NESTED_POWERS_USED.with(|u| u.set(false));
             INTEGRATE_MEMO.with(|m| m.borrow_mut().clear());
             VERDICT_MEMO.with(|m| m.borrow_mut().clear());
             JUMP_MEMO.with(|m| m.borrow_mut().clear());
@@ -424,6 +427,50 @@ fn integrate_stages(arena: &mut Arena, expr: ExprId, var: ExprId, var_sym: Symbo
     };
     let result = if crate::base::walk::has_unevaluated(arena, result) {
         integrate_terms_separately(arena, expr, var, var_sym).unwrap_or(result)
+    } else {
+        result
+    };
+    // Powers of powers: `∫ √(x³) dx = ⅖·x·√(x³)`.  Last, so that every answer
+    // of another stage keeps its form, unless it has a flaw
+    // (`∫ ((x + c)⁴)^{1/4}/(1 + x²) dx` stepped at `x = −c` up to 0.63).
+    let unevaluated = crate::base::walk::has_unevaluated(arena, result);
+    let found = if !unevaluated
+        && SUBST_DEPTH.with(std::cell::Cell::get) == 0
+        && has_nested_radicals(arena, expr, var, var_sym)
+    {
+        flaw(arena, expr, result, var, var_sym, false)
+    } else {
+        None
+    };
+    // A step off the reals only: with parameters the answer stands (another
+    // one cost 450 s of the Rubi suite's 1,200 s for answers like those of
+    // `∫ x·(b·x + c·x²)^{3/2} dx`), unless a nested-power answer went into it
+    // (`∫ ln(x)·√((x + c)²) dx` by parts).
+    let composed = NESTED_POWERS_USED.with(std::cell::Cell::get);
+    let again = match found {
+        Some(Flaw::Real) => true,
+        Some(Flaw::OffTheReals) => {
+            composed
+                || crate::base::walk::free_symbols(arena, expr)
+                    .iter()
+                    .all(|&s| s == var)
+        }
+        None => unevaluated,
+    };
+    let result = if again
+        && !arena.stopped_by_caller()
+        && let Some(r) = stage!(
+            arena,
+            "nested_powers",
+            expr,
+            try_nested_powers(arena, expr, var, var_sym)
+        )
+        && let r = accept_or_unevaluated(arena, expr, r, var, var_sym)
+        && !crate::base::walk::has_unevaluated(arena, r)
+    {
+        r
+    } else if found == Some(Flaw::Real) || (found.is_some() && composed) {
+        arena.intern(ExprNode::Integral(expr, var))
     } else {
         result
     };
@@ -1302,6 +1349,27 @@ fn integrate_node_uncached(
                 let rewritten = arena.sub(arena.one, sech_sq);
                 return integrate_node(arena, rewritten, var, var_sym, depth - 1);
             }
+        }
+    }
+
+    // ── (p·x + q)^(−n), n ≥ 2, with parameters: the power rule ───────
+    // The rational integrator below multiplies the denominator out: `∫ ((a +
+    // b + g + h)³·x + (a + b)⁴)^(−16) dx` did not come back up to 0.63.
+    if let ExprNode::Pow(base, exp) = *arena.node(expr)
+        && let Some(n) = arena.as_num(exp).cloned()
+        && n.is_integer()
+        && n < Q::from_integer((-1).into())
+        && matches!(arena.node(base), ExprNode::Add(_))
+        && crate::base::walk::free_symbols(arena, base).len() > 1
+        && let Some((slope, _)) = symbolic_linear_coeff_of(arena, base, var, var_sym)
+    {
+        let m = n + Q::one();
+        let m_id = arena.num_ratio(m);
+        let power = arena.pow(base, m_id);
+        let scale = arena.mul(&[slope, m_id]);
+        let result = arena.div(power, scale);
+        if !candidate_rejected(arena, expr, result, var, var_sym) {
+            return result;
         }
     }
 
@@ -4160,9 +4228,10 @@ mod tests {
             ftc_verdict(f, "ln(x - RootOf(x^5 - x + 1, 1))"),
             FtcVerdict::Verified
         );
+        // (Up to 0.63 `Undecided`: the root is not real, and neither is `f`.)
         assert_eq!(
             ftc_verdict(f, "2*ln(x - RootOf(x^5 - x + 1, 1))"),
-            FtcVerdict::Undecided
+            FtcVerdict::Wrong
         );
     }
 

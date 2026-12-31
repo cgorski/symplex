@@ -62,8 +62,8 @@ const FTC_SAMPLE_POINTS: [(i64, i64); 6] = [(1, 3), (-5, 7), (13, 11), (-17, 5),
 /// The second round of sample points, tried only when the first found no
 /// point where `F′ = f`: nearer to 0 and farther out, for integrands that
 /// are real only on part of the line (`√(x − 5)` is complex at every
-/// point of the first round, and `F′` may legitimately differ from it
-/// there under the real-variable convention).
+/// point of the first round, and the `ln|u|` of `F` may differ there from
+/// the `ln u` it stands for).
 const FTC_RETRY_POINTS: [(i64, i64); 6] =
     [(1, 19), (-3, 23), (37, 4), (-29, 3), (211, 7), (-307, 9)];
 
@@ -88,14 +88,15 @@ const FTC_DECISIVE_FACTOR: f64 = 16.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FtcVerdict {
     /// `F′ = f` at one sample point at least, where `F` evaluates too, and
-    /// `F′ ≠ f` at none where `f` is real.
+    /// `F′ ≠ f` at none, but for `ln|u|` in place of `ln u` where `f` is not
+    /// real ([`with_plain_logs`]).
     Verified,
-    /// `F′ ≠ f` at a sample point where `f` is real, or `F′ − f` is a
-    /// non-zero constant.
+    /// `F′ ≠ f` at a sample point otherwise, or `F′ − f` is a non-zero
+    /// constant.
     Wrong,
     /// `f` evaluates at some sample point, but `F′` agrees with it at none:
-    /// `F′` does not evaluate there, it differs from `f` only where `f` is
-    /// complex, or it agrees only where `F` itself does not evaluate.
+    /// `F′` does not evaluate there, it differs from `f` only by the `ln|u|`
+    /// of a complex `u`, or it agrees only where `F` itself does not evaluate.
     Undecided,
     /// No numeric test is possible: `F` or `F′` has an unevaluated node, a
     /// parameter has declared assumptions, or `f` itself evaluates at no
@@ -120,8 +121,8 @@ pub(super) enum FtcVerdict {
 ///   generic point where `f` is defined is not the derivative of an
 ///   antiderivative of `f` there; nor is an `F` that is undefined wherever
 ///   its `F′` agrees with `f` (the vanishing denominator cancelled in
-///   `F′`) an antiderivative.  A difference only where `f` is complex is
-///   excused by the real-variable convention but verifies nothing:
+///   `F′`) an antiderivative.  A difference that `ln|u|` explains where `f`
+///   is complex is excused but verifies nothing:
 ///   `ln|x − c|` for `∫ dx/(x − c)` with an imaginary `c` differs from
 ///   `f` at every point.  A retry at higher precision would
 ///   add nothing: `evalf` already re-evaluates up to twice the working
@@ -254,7 +255,19 @@ fn jumps_at_argument_poles(
             return false;
         }
     }
-    for p in poles {
+    steps_at(arena, f, big_f, var, &poles).is_some()
+}
+
+/// The first of `points` where `big_f` steps although `f` is continuous and
+/// bounded there.
+fn steps_at(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    points: &[f64],
+) -> Option<f64> {
+    for &p in points {
         let eps = 1e-7 * p.abs().max(1.0);
         let at = |arena: &mut Arena, e: ExprId, t: f64| -> Option<num_complex::Complex64> {
             let q = crate::base::numeric::f64_to_ratio_exact(t)?;
@@ -269,18 +282,31 @@ fn jumps_at_argument_poles(
             continue;
         };
         let scale = f_lo.norm().max(f_hi.norm());
-        if scale.is_nan() || scale >= 1e6 || (f_lo - f_hi).norm() > 1e-3 * scale.max(1.0) {
+        let gap = (f_lo - f_hi).norm();
+        if scale.is_nan() || scale >= 1e6 {
             continue;
+        }
+        if gap > 1e-3 * scale.max(1.0) {
+            // A step of `f`, or continuous like `∛(x + 1)` at −1: then the gap
+            // shrinks with the distance.
+            let near = 1e-6 * eps;
+            let (Some(lo), Some(hi)) = (at(arena, f, p - near), at(arena, f, p + near)) else {
+                continue;
+            };
+            let closer = (lo - hi).norm();
+            if closer.is_nan() || closer > 0.5 * gap {
+                continue;
+            }
         }
         let (Some(big_lo), Some(big_hi)) = (at(arena, big_f, p - eps), at(arena, big_f, p + eps))
         else {
             continue;
         };
         if (big_hi - big_lo).norm() > 1e-4 * big_lo.norm().max(1.0) + 100.0 * eps * scale.max(1.0) {
-            return true;
+            return Some(p);
         }
     }
-    false
+    None
 }
 
 thread_local! {
@@ -334,6 +360,8 @@ enum ParameterValues {
     /// `i·FTC_PARAMETER_IMAG[k]` where that satisfies its declaration (always,
     /// for one without declared assumptions); the others as in `Real`.
     Complex,
+    /// As `Real`, the negative value first.
+    Negated,
 }
 
 /// `f` and `big_f` with their parameters bound, and whether any of them
@@ -343,6 +371,256 @@ struct BoundCandidate {
     f: ExprId,
     big_f: ExprId,
     may_be_complex: bool,
+}
+
+/// What [`flaw`] finds in an answer for an integrand with nested radicals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Flaw {
+    /// It steps only where `f` is continuous but not real on both sides
+    /// (`∫ (3x − 4x²)^{5/2} dx` at 0, the end of the interval where `f` is
+    /// real): right on each side.
+    OffTheReals,
+    /// It steps where `f` is real, or is no antiderivative when the
+    /// parameters take the other sign.
+    Real,
+}
+
+/// Does `big_f` step at a zero of a nested radicand of `f` where `f` is
+/// continuous, or differ from an antiderivative of `f` when the parameters
+/// take the other sign?  `F′ = f` at the sample points of
+/// [`check_antiderivative`] says nothing about either.  Up to 0.63 `∫ √(x⁴ +
+/// x²) dx` was `(x⁴ + x²)^{3/2}/(3x³)`, with a step of ⅔ at 0.
+///
+/// The other sign is as dear as the check itself.  An answer of the other
+/// stages (not `composed`) gets it only when it or `f` is not analytic in the
+/// parameters (`|c|`): analytic ones continue from one sign to the other.
+pub(super) fn flaw(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+    composed: bool,
+) -> Option<Flaw> {
+    let other_sign = composed
+        || !analytic_in_parameters(arena, f, var_sym)
+        || !analytic_in_parameters(arena, big_f, var_sym);
+    let mut found = None;
+    for (mode, bound) in bound_both_ways(arena, f, big_f, var) {
+        if mode == ParameterValues::Negated
+            && other_sign
+            && check_bound_antiderivative(
+                arena,
+                bound.f,
+                bound.big_f,
+                var,
+                var_sym,
+                &mut Vec::new(),
+            ) == FtcVerdict::Wrong
+        {
+            return Some(Flaw::Real);
+        }
+        let mut zeros: Vec<f64> = Vec::new();
+        for r in zeros_of_nested_radicals(arena, bound.f, var, var_sym) {
+            zeros.extend(crate::transforms::evalf::eval_const_f64(arena, r));
+        }
+        for z in zeros {
+            if steps_at(arena, bound.f, bound.big_f, var, &[z]).is_none() {
+                continue;
+            }
+            found = Some(Flaw::OffTheReals);
+            let near = 1e-7 * z.abs().max(1.0);
+            let real = [z - near, z + near].into_iter().all(|t| {
+                crate::base::numeric::f64_to_ratio_exact(t).is_some_and(|q| {
+                    let t = arena.num_ratio(q);
+                    let f_at = crate::transforms::subs::subs(arena, bound.f, var, t);
+                    numeric_value(arena, f_at).is_some_and(|v| {
+                        crate::transforms::evalf::is_real_to_digits(&v, FTC_CHECK_DIGITS)
+                    })
+                })
+            });
+            if real {
+                return Some(Flaw::Real);
+            }
+        }
+    }
+    found
+}
+
+/// `f` and `big_f` with the parameters at real values, and once more at the
+/// values of the other sign when there are any.
+fn bound_both_ways(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+) -> SmallVec<[(ParameterValues, BoundCandidate); 2]> {
+    let has_parameters = crate::base::walk::free_symbols(arena, f)
+        .iter()
+        .any(|&s| s != var);
+    let mut out = SmallVec::new();
+    for mode in [ParameterValues::Real, ParameterValues::Negated] {
+        if (mode == ParameterValues::Real || has_parameters)
+            && let Some(bound) = bind_parameters(arena, f, big_f, var, mode)
+        {
+            out.push((mode, bound));
+        }
+    }
+    out
+}
+
+/// Does the answer `big_f`, put together from locally constant factors
+/// ([`try_nested_powers`]), step where `f` is continuous?  Its parts are
+/// antiderivatives on intervals and may have cuts of their own (`∫ √((x² −
+/// 1)⁵)/(1 + x²) dx` came with a step at the regular point 0).
+pub(super) fn steps_anywhere(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> bool {
+    bound_both_ways(arena, f, big_f, var)
+        .into_iter()
+        .any(|(_, bound)| {
+            !cuts_only_at_zeros(arena, bound.f, bound.big_f, var, var_sym)
+                && steps_on_the_grid(arena, bound.f, bound.big_f, var)
+        })
+}
+
+/// Can `F` step only at a zero of a linear function, or where `f` does?  So
+/// it is when every function with a branch cut in `F` is one of `f`, or has a
+/// linear argument (powers of `x` and `x − 1`, `ln|2x + 1|`).  Most answers for
+/// powers of powers are of this kind, and need no search
+/// ([`steps_on_the_grid`]).
+fn cuts_only_at_zeros(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> bool {
+    let own: FxHashSet<ExprId> = crate::base::walk::post_order_ids(arena, f)
+        .into_iter()
+        .collect();
+    for id in crate::base::walk::post_order_ids(arena, big_f) {
+        if own.contains(&id) || !contains_var(arena, id, var_sym) {
+            continue;
+        }
+        let argument = match *arena.node(id) {
+            ExprNode::Symbol(_)
+            | ExprNode::Add(_)
+            | ExprNode::Mul(_)
+            | ExprNode::Neg(_)
+            | ExprNode::Exp(_)
+            | ExprNode::Sin(_)
+            | ExprNode::Cos(_)
+            | ExprNode::Sinh(_)
+            | ExprNode::Cosh(_)
+            | ExprNode::Erf(_)
+            | ExprNode::Erfc(_) => continue,
+            ExprNode::Pow(b, e) => {
+                if own.contains(&b) || arena.as_num(e).is_some_and(|q| q.is_integer()) {
+                    continue;
+                }
+                b
+            }
+            ExprNode::Ln(a) | ExprNode::Abs(a) | ExprNode::Sign(a) => match *arena.node(a) {
+                ExprNode::Abs(u) => u,
+                _ => a,
+            },
+            _ => return false,
+        };
+        if symbolic_linear_coeff_of(arena, argument, var, var_sym).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Intervals of [`steps_on_the_grid`], and the ends of the grid: wide enough
+/// for the zeros of ordinary radicands, off every small rational.
+const STEP_GRID: (u32, f64, f64) = (20, -4.0371, 4.1193);
+
+/// A smaller difference of `F(b) − F(a)` from the trapezoidal rule, next to
+/// `1 + |F|`, is not looked at: the steps in question are values of
+/// logarithms and arcs (`2πi`, `π/2`) times ordinary coefficients.
+const SMALLEST_STEP: f64 = 0.02;
+
+/// Halvings of an interval with a step: `0.4·2⁻³⁰` is `4·10⁻¹⁰`, where a
+/// continuous `F` moves by less than the tolerance.
+const STEP_BISECTIONS: u32 = 30;
+
+/// Does `F` step at a point where `f` is continuous?  An interval of
+/// [`STEP_GRID`] where `F(b) − F(a)` is clearly not `∫ₐᵇ f` (Simpson's rule;
+/// its distance from the trapezoidal rule is far above its error) is halved
+/// towards the step; one that is left where `f` is unbounded or steps too is
+/// none.  It can only refuse an answer.
+fn steps_on_the_grid(arena: &mut Arena, f: ExprId, big_f: ExprId, var: ExprId) -> bool {
+    let (n, lo, hi) = STEP_GRID;
+    let h = (hi - lo) / f64::from(n);
+    let value = |arena: &mut Arena, e: ExprId, x: f64| {
+        let q = crate::base::numeric::f64_to_ratio_exact(x)?;
+        let x = arena.num_ratio(q);
+        let e = crate::transforms::subs::subs(arena, e, var, x);
+        let e = crate::transforms::eval::eval(arena, e);
+        crate::transforms::evalf::evalf_complex64(arena, e)
+            .ok()
+            .filter(|z| z.re.is_finite() && z.im.is_finite())
+    };
+    type Ends = (f64, num_complex::Complex64, num_complex::Complex64);
+    // Is `F(b) − F(a)` clearly not the integral over `[a, b]`?
+    let clear_gap = |arena: &mut Arena, a: &Ends, b: &Ends| -> bool {
+        let w = b.0 - a.0;
+        let first = (b.2 - a.2 - (a.1 + b.1) * (0.5 * w)).norm();
+        if first <= SMALLEST_STEP * (1.0 + a.2.norm().min(b.2.norm())) {
+            return false;
+        }
+        let Some(fm) = value(arena, f, 0.5 * (a.0 + b.0)) else {
+            return false;
+        };
+        let simpson = (a.1 + 4.0 * fm + b.1) * (w / 6.0);
+        let trapezoid = (a.1 + b.1) * (0.5 * w);
+        let gap = (b.2 - a.2 - simpson).norm();
+        let doubt = (simpson - trapezoid).norm();
+        // √ε: the difference of two `f64` values, half their digits cancelled.
+        gap > 4.0 * doubt + f64::EPSILON.sqrt() * (1.0 + a.2.norm() + b.2.norm())
+    };
+    let ends = |arena: &mut Arena, x: f64| -> Option<Ends> {
+        Some((x, value(arena, f, x)?, value(arena, big_f, x)?))
+    };
+    let mut last = ends(arena, lo);
+    for i in 1..=n {
+        let next = ends(arena, lo + h * f64::from(i));
+        if let (Some(mut a), Some(mut b)) = (last, next)
+            && clear_gap(arena, &a, &b)
+        {
+            let wide = (a.1 - b.1).norm();
+            let mut found = true;
+            for _ in 0..STEP_BISECTIONS {
+                let Some(m) = ends(arena, 0.5 * (a.0 + b.0)) else {
+                    found = false;
+                    break;
+                };
+                if clear_gap(arena, &a, &m) {
+                    b = m;
+                } else if clear_gap(arena, &m, &b) {
+                    a = m;
+                } else {
+                    found = false;
+                    break;
+                }
+            }
+            let near = (a.1 - b.1).norm();
+            let bounded = a.1.norm().max(b.1.norm()) < 1e3 * (1.0 + wide);
+            if found && bounded && near <= 1e-2 * (1.0 + a.1.norm()) {
+                tracing::debug!(at = b.0, "integrate: the candidate steps");
+                return true;
+            }
+        }
+        last = next;
+    }
+    false
 }
 
 /// `f` and `big_f` with every free symbol other than `var` bound to a
@@ -402,15 +680,23 @@ fn bind_parameters(
             let im = arena.mul(&[im, i]);
             candidates.push(arena.add(&[re, im]));
         }
-        candidates.push(re);
-        candidates.push(arena.rational(-p, q));
+        let minus_re = arena.rational(-p, q);
+        candidates.extend(match mode {
+            ParameterValues::Negated => [minus_re, re],
+            _ => [re, minus_re],
+        });
         // An integer parameter at the numerator (distinct odd primes, so
         // again no accidental relation), its negative, or twice either
         // for an even one.  Up to 0.46 no candidate satisfied `integer`,
         // and every antiderivative with an integer parameter was accepted
         // untested: `∫ sin(kx)·sin(|k|x) dx` as a quotient by `k − |k|`.
+        let sign = if mode == ParameterValues::Negated {
+            -1
+        } else {
+            1
+        };
         for m in [1, -1, 2, -2] {
-            candidates.push(arena.int(m * p));
+            candidates.push(arena.int(sign * m * p));
         }
         let value = candidates
             .into_iter()
@@ -454,10 +740,10 @@ fn value_satisfies(
 /// exact cancellation to 0 is what `evalf`'s zero detection is built for).
 /// `|F′ − f| ≤ tol·max(1, |f|)` is an agreement, real or complex; a larger
 /// difference is
-/// [`FtcVerdict::Wrong`] where `f` is real and no evidence where it is
-/// complex (the real-variable convention: `ln|x|` for `∫ dx/x` differs
-/// from `1/x` for `x < 0` only in a complex continuation, and the
-/// continuation of `f` is what is compared there).
+/// [`FtcVerdict::Wrong`], unless `f` is complex there and the difference goes
+/// away with `ln u` for the `ln|u|` of `F` ([`with_plain_logs`]).  Up to 0.63
+/// every difference was excused where `f` is complex, and `x^{5/2}` passed for
+/// an antiderivative of `√(x³)`.
 ///
 /// That first round binds every parameter to a real rational
 /// ([`ParameterValues::Real`]), where `ln|a·x + 1|/a` and `ln(a·x + 1)/a`
@@ -671,6 +957,9 @@ fn check_bound_antiderivative(
         return FtcVerdict::Untestable;
     }
     let residual = arena.sub(d_big_f, f);
+    // `(F̃′, F̃′ − f)` for `F` with `ln u` in place of its `ln|u|`, computed
+    // at the first point that asks for it.
+    let mut plain_logs: Option<Option<(ExprId, ExprId)>> = None;
     if !contains_var(arena, residual, var_sym)
         && let Some(r) = residual_abs(arena, residual)
     {
@@ -709,8 +998,24 @@ fn check_bound_antiderivative(
                         agrees = numeric_value(arena, big_f_at).is_some();
                     }
                 }
-                FtcPoint::DerivativeUnevaluable | FtcPoint::Differs { f_real: false } => {
+                FtcPoint::DerivativeUnevaluable => integrand_evaluates = true,
+                FtcPoint::Differs { f_real: false } => {
                     integrand_evaluates = true;
+                    let plain = *plain_logs
+                        .get_or_insert_with(|| with_plain_logs(arena, f, big_f, var, var_sym));
+                    let excused = plain.is_some_and(|(d, r)| {
+                        !matches!(
+                            ftc_point(arena, f, d, r, var, point),
+                            FtcPoint::Differs { .. }
+                        )
+                    });
+                    if !excused {
+                        tracing::debug!(
+                            point = %arena.display(point),
+                            "integrate: F′ ≠ f where the integrand is not real"
+                        );
+                        return FtcVerdict::Wrong;
+                    }
                 }
                 FtcPoint::Differs { f_real: true } => {
                     tracing::debug!(
@@ -730,6 +1035,46 @@ fn check_bound_antiderivative(
     } else {
         FtcVerdict::Untestable
     }
+}
+
+/// `(F̃′, F̃′ − f)` for `F̃` = `big_f` with `ln u` in place of every `ln|u|` of
+/// the variable that `f` does not contain itself; `None` when there is none.
+///
+/// `ln|u|` is what the integrator writes for `∫ u′/u` of a real `u`, and
+/// where `u` is not real, `(ln|u|)′ = Re(u′/u)` is not `u′/u = (ln u)′`.
+/// That is the one difference the check excuses where `f` is not real
+/// (`ln|x + √(x² − 1)|` for `∫ dx/√(x² − 1)` on `(−1, 1)`): `F̃′ = f` there.
+/// A power with a wrong phase (`x^{3/2}` for `√(x³)`) differs in `F̃` too.
+fn with_plain_logs(
+    arena: &mut Arena,
+    f: ExprId,
+    big_f: ExprId,
+    var: ExprId,
+    var_sym: SymbolId,
+) -> Option<(ExprId, ExprId)> {
+    let own: FxHashSet<ExprId> = crate::base::walk::post_order_ids(arena, f)
+        .into_iter()
+        .collect();
+    let mut out = big_f;
+    for id in crate::base::walk::post_order_ids(arena, big_f) {
+        if let ExprNode::Ln(inner) = *arena.node(id)
+            && let ExprNode::Abs(u) = *arena.node(inner)
+            && contains_var(arena, u, var_sym)
+            && !own.contains(&id)
+        {
+            let plain = arena.ln(u);
+            out = arena.subs_structural(out, id, plain);
+        }
+    }
+    if out == big_f {
+        return None;
+    }
+    let d = crate::transforms::diff::diff(arena, out, var);
+    if crate::base::walk::has_unevaluated(arena, d) {
+        return None;
+    }
+    let residual = arena.sub(d, f);
+    Some((d, residual))
 }
 
 /// The comparison of `F′` with `f` at one sample point.
@@ -760,8 +1105,8 @@ fn ftc_point(
     let Some(f_abs) = crate::transforms::evalf::abs_to_f64(&f_val).filter(|v| v.is_finite()) else {
         return FtcPoint::IntegrandUnevaluable;
     };
-    // `f_real` excuses a difference where `f` is complex (the real-variable
-    // convention, `ln|x|` parts) and admits the point to the complex round.
+    // A difference where `f` is not real may be the `ln|u|` of a complex `u`
+    // ([`with_plain_logs`]); a real point is admitted to the complex round.
     // Reading an imaginary part negligible next to the real part (below the
     // 30 digits: `e⁻⁸⁰·i` next to 1) as real is the stricter reading, right
     // either way: such a point excuses nothing, and a candidate whose `F′`

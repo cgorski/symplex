@@ -352,10 +352,48 @@ pub(super) fn try_reciprocal_sqrt_substitution(
         return None;
     }
     let inv_x = arena.pow(var, arena.neg_one);
+    // G = P(t)·(c t² + b t + a)^{1/2}: then F = Q^{1/2}·P(1/x)/x, which holds
+    // for every complex x (`x = √v` of an outer substitution).  Up to 0.63
+    // `∫ asin(√x)/x² dx` had a `sign(√x)`, wrong for x < 0.
+    let half = arena.rational(1, 2);
+    let root_t = arena.pow(q_rev, half);
+    if let Some(p) = quotient_by_factor(arena, res_t, root_t, t_sym) {
+        let p = arena.subs_structural(p, t, inv_x);
+        let root_x = arena.pow(q_expr, half);
+        let result = arena.mul(&[root_x, inv_x, p]);
+        return Some(crate::transforms::eval::eval(arena, result));
+    }
     let g_of_x = arena.subs_structural(res_t, t, inv_x);
     let sgn = arena.sign(var);
     let result = arena.mul(&[sgn, g_of_x]);
     Some(crate::transforms::eval::eval(arena, result))
+}
+
+/// `e/r` for a sum `e` with the factor `r` in every term, the quotient rational
+/// in `t`; `None` otherwise.
+fn quotient_by_factor(arena: &mut Arena, e: ExprId, r: ExprId, t: SymbolId) -> Option<ExprId> {
+    let e = crate::transforms::expand::expand(arena, e);
+    let terms: Vec<ExprId> = match arena.node(e) {
+        ExprNode::Add(children) => children.to_vec(),
+        _ => vec![e],
+    };
+    let mut out = Vec::with_capacity(terms.len());
+    for term in terms {
+        let factors: Vec<ExprId> = match arena.node(term) {
+            ExprNode::Mul(children) => children.to_vec(),
+            _ => vec![term],
+        };
+        let at = factors.iter().position(|&f| f == r)?;
+        let rest: Vec<ExprId> = factors
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != at)
+            .map(|(_, &f)| f)
+            .collect();
+        out.push(arena.mul(&rest));
+    }
+    let q = arena.add(&out);
+    is_rational_in(arena, q, t).then_some(q)
 }
 
 /// `tanᵐ(g)·sec²(g)` → `tanᵐ⁺¹(g)/((m+1)·g')` and `secⁿ(g)·tan(g)` →

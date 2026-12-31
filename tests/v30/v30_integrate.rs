@@ -178,8 +178,10 @@ fn parameter_free_arguments_keep_ln_abs() {
 /// `√((x + a)²)` was rewritten to `|x + a|` inside the integrator (the
 /// nested-power flattening read an unassumed `a` as real), and the
 /// unevaluated answer named a different integral: at `a = i`, `x = 0` the
-/// integrand is `√(−1) = i`, not `|i| = 1`.  For a declared-real `a` the
-/// rewrite is an identity and stays.
+/// integrand is `√(−1) = i`, not `|i| = 1`.
+///
+/// Updated in 0.64: both have a closed form now, `½·(x + a)·√((x + a)²)`,
+/// which holds for a complex `a` too (`√(u²)/u` is locally constant).
 ///
 /// SymPy: `sqrt((x + a)**2)` stays as it is; `sqrt((0 + I)**2)` → `I`;
 /// `Abs(I)` → 1.
@@ -188,12 +190,12 @@ fn square_root_of_a_square_with_a_complex_parameter_is_not_an_absolute_value() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let f = p(&ctx, "sqrt((x + a)^2)");
-    assert_eq!(f.integrate(&x).to_string(), "Integral(sqrt((a + x)^2), x)");
+    assert_eq!(f.integrate(&x).to_string(), "1/2*sqrt((a + x)^2)*(a + x)");
     let ctx = Context::new();
     ctx.symbol_with("a", &[Assumption::Real]).unwrap();
     let x = ctx.symbol("x");
     let f = p(&ctx, "sqrt((x + a)^2)");
-    assert_eq!(f.integrate(&x).to_string(), "Integral(abs(a + x), x)");
+    assert_eq!(f.integrate(&x).to_string(), "1/2*sqrt((a + x)^2)*(a + x)");
 }
 
 /// The degenerate-parameter wrapper solved a denominator of a partial
