@@ -2307,7 +2307,8 @@ impl Func {
     /// instead.  `C`, `B` and `W` are the display's names and are read as they
     /// are printed: `w(x, t)` is a deflection and `c(t)` a concentration, not
     /// Lambert's `W` or a binomial (up to 0.65 they were, also in
-    /// `Context::apply("w", …)`).
+    /// `Context::apply("w", …)`).  `Γ`, `ζ` and `ψ` are what `pretty` writes
+    /// for functions and what a person writes for a damping ratio or a wave.
     pub(crate) fn other_meaning(name: &str) -> Option<&'static str> {
         Some(match name {
             "Li" => "li(x) is the logarithmic integral from 0, and Li(x) = li(x) - li(2)",
@@ -2316,6 +2317,9 @@ impl Func {
             "b" => "the beta function is B(x, y)",
             "c" => "the binomial coefficient is C(n, k)",
             "w" => "Lambert's function is W(x)",
+            "Γ" => "the gamma function is gamma(x), and a product is Γ*(x)",
+            "ζ" => "the zeta function is zeta(x), and a product is ζ*(x)",
+            "ψ" => "the digamma function is digamma(x), and a product is ψ*(x)",
             _ => return None,
         })
     }

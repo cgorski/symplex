@@ -10,7 +10,7 @@
 //!   `sin^2(x)` is `sin(x)^2`
 //! - Parentheses: `(`, `)`
 //! - Atoms: numbers (`12`, `1.5`, `.5`, `1e-3`, all exact), symbol names
-//!   in letters of any script (`x_1`, `α`, `x₁`)
+//!   in letters of any script (`x_1`, `α`, `x₁`) but `π`: `2πr` is `2*pi*r`
 //! - Constants: `pi`, `e`, `I`, `inf`, `nan`
 //! - The signs of print: `·` `×` `÷` `−` `²` `⁻¹` `√` `π` `∞` `≤` `≥` `≠` `∧` `∨` `¬`
 //!
@@ -1121,6 +1121,7 @@ impl<'a> Lexer<'a> {
             '−' | '–' => Token::Minus,
             '√' => Token::Root,
             '∞' => Token::Ident("oo".into()),
+            'π' => Token::Ident("π".into()),
             '≤' | '⩽' => Token::Le,
             '≥' | '⩾' => Token::Ge,
             '≠' => Token::Ne,
@@ -1196,14 +1197,15 @@ fn raised_digit(c: char) -> Option<char> {
 }
 
 /// May a name begin with `c`: a letter of any script, or `_`?  Not a raised
-/// or lowered letter (`2ⁿ` is no product), and not the letters of print for
-/// the constants (`ⅈ`, `ⅇ`).
+/// or lowered letter (`2ⁿ` is no product), not the letters of print for
+/// the constants (`ⅈ`, `ⅇ`), and not `π`, which is the constant wherever it
+/// stands: `2πr` is `2·π·r`, and a symbol `πr` has quotes.
 fn is_name_start(c: char) -> bool {
     c.is_ascii_alphabetic()
         || c == '_'
         || (!c.is_ascii()
             && c.is_alphabetic()
-            && !matches!(c, 'ª' | 'º' | 'ⅅ'..='ⅉ' | 'ℯ' | '\u{2b0}'..='\u{2ff}'
+            && !matches!(c, 'π' | 'ª' | 'º' | 'ⅅ'..='ⅉ' | 'ℯ' | '\u{2b0}'..='\u{2ff}'
                 | '\u{1d2c}'..='\u{1d6a}' | '\u{1d78}' | '\u{1d9b}'..='\u{1dbf}'
                 | '\u{2070}'..='\u{209c}'))
 }
@@ -1346,8 +1348,13 @@ fn starts_operand(token: &Token) -> bool {
 /// Is `name` before a `(` a factor for [`parse_implicit`] (`x(x + 1)`,
 /// `k₁(x - a)`, `pi(r + 1)`)?  One letter with its index, a constant, the
 /// name of a Greek letter, or a name the context has as a symbol; any other
-/// name of several letters is a function that is not known here.
+/// name of several letters is a function that is not known here.  So are
+/// `Γ`, `ζ` and `ψ`, which `pretty` writes for functions, unless the context
+/// has a symbol of that name.
 fn is_factor_name(arena: &Arena, name: &str) -> bool {
+    if matches!(name, "Γ" | "ζ" | "ψ") {
+        return has_symbol(arena, name);
+    }
     let mut rest = name.chars();
     rest.next();
     let index = rest.as_str();

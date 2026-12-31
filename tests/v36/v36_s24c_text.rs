@@ -516,3 +516,62 @@ fn a_long_sum_is_read_at_once() {
         assert_eq!(ctx.parse(text).unwrap().eval().to_string(), want, "{text}");
     }
 }
+
+/// `2πr` was refused up to 0.65 (`unexpected character 'π'`).  `π` is the constant wherever it stands, as `∞` is, and
+/// a symbol with a `π` in its name has quotes.  Oracle: the same formula in ASCII.
+#[test]
+fn pi_is_a_sign_and_no_letter_of_a_name() {
+    for (typed, ascii) in [
+        ("2πr", "2*pi*r"),
+        ("πr²", "pi*r^2"),
+        ("πd", "pi*d"),
+        ("4/3πr^3", "4/3*pi*r^3"),
+        ("sin(2πft)", "sin(2*pi*ft)"),
+        ("1/(2πfC)", "1/(2*pi*fC)"),
+        ("e^(iπ)", "-1"),
+        ("2πi", "2*pi*I"),
+        ("x·π", "x*pi"),
+        ("rπ", "r*pi"),
+        ("ππ", "pi^2"),
+        ("√π", "sqrt(pi)"),
+    ] {
+        let ctx = Context::new();
+        let right = ctx.parse(ascii).unwrap();
+        assert_eq!(ctx.parse(typed).unwrap(), right, "{typed}");
+        assert_eq!(ctx.parse_implicit(typed).unwrap(), right, "{typed}");
+    }
+    let ctx = Context::new();
+    // Before a bracket `parse` takes functions only, `pi(r + 1)` as `π(r + 1)`; `parse_implicit` reads the product.
+    let right = ctx.parse("2*pi*(r + 1)").unwrap();
+    assert_eq!(ctx.parse_implicit("2π(r + 1)").unwrap(), right);
+    assert!(ctx.parse("2π(r + 1)").is_err() && ctx.parse("2pi(r + 1)").is_err());
+    for name in ["πr", "rπ", "x_π", "π"] {
+        let e = 2 * ctx.symbol(name);
+        assert_eq!(e.to_string(), format!("2*'{name}'"));
+        assert_eq!(
+            Context::new().parse(&e.to_string()).unwrap().to_string(),
+            e.to_string()
+        );
+    }
+}
+
+/// `pretty` writes the gamma, zeta and digamma functions as `Γ(x)`, `ζ(x)`, `ψ(x)`: typed, they are refused with what to
+/// write, also by `parse_implicit`, which would read a product.  A symbol of that name is a factor as before.
+#[test]
+fn a_greek_function_of_print_is_no_product() {
+    for (text, says) in [
+        ("Γ(x)", "gamma(x)"),
+        ("ζ(2)", "zeta(x)"),
+        ("ψ(x + 1)", "digamma(x)"),
+    ] {
+        let ctx = Context::new();
+        for e in [ctx.parse(text), ctx.parse_implicit(text)] {
+            let e = e.unwrap_err().to_string();
+            assert!(e.contains(says), "{text}: {e}");
+        }
+    }
+    let ctx = Context::new();
+    let (zeta, x) = (ctx.symbol("ζ"), ctx.symbol("x"));
+    assert_eq!(ctx.parse_implicit("ζ(x + 1)").unwrap(), &zeta * (&x + 1));
+    assert_eq!(ctx.parse("2ζ*x").unwrap(), 2 * &zeta * &x);
+}
