@@ -143,6 +143,31 @@ In the rest of the library, beside those of 0.62.0:
   domain: an eigenvector can still be divided by a function that is 0 on a piece
   which none of the points meets.
 
+### Measured
+
+16,029 tests pass, and 72,254 integrals of the Rubi collection as before (0
+wrong).  The 6.2 million printed results of the comparison corpus are those of
+0.62.0, and so are the values of the 103 everyday calculations of the timing
+probe, in the same time (2.9 s together).
+
+For the quantities, by a reader who had not written them: of 2,000 random
+formulas with units, right and wrong ones, the compiler accepts those that an
+independent calculator of dimensions accepts, and no other; the values of the
+right ones agree to 1e-9.  The factors of the units are compared with those of
+pint.
+
+For the repairs, answers that were wrong:
+
+| Cases | before | now |
+|---|---|---|
+| 67 systems of polynomials with a known number of solutions | 2 | 0 |
+| 720 equations with two fractional powers and a parameter | 36 | 0 |
+| 1,110 matrices with a parameter: an eigenvector without a value at a point of the domain | 162 | 10 (at the single point `t = -1/2` of `1/(2*t + 1)`) |
+| 534 logarithms and square roots of matrices: no value | 68 | 0 |
+| 512 image sets, empty or not | 82 | 0 |
+| 152 Z-transforms with long shifts: wrong, or a panic in a debug build | 35 | 0 |
+| 27 names of a parameter in 26 operations | 11 | 0 |
+
 ## [0.62.0] - 2026-12-31
 
 A release about surprises in ordinary use, and it breaks programs on purpose

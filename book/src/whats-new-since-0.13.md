@@ -18,14 +18,19 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
   product knows its dimension, and a result is read in the unit you want.  It works for `f64` (`Force<f64>`) and
   for formulas (`Force`).  The chapter [Physical Quantities](./guide/quantities.md) is the introduction.  It
   replaces `symplex::units`, which stays for now and goes away in a later release; the two do not mix.
-- **New — a symbol remembers its dimension.**  A `T` declared as a time with `Time::symbol` cannot be declared as a
-  temperature in the same context: that is an error.
+- **New — a symbol remembers its dimension.**  With the new module a `T` declared as a time cannot be
+  declared as a temperature in the same context: that is an error.
 - **Breaking — reading JSON declares facts.**  The JSON of an expression carries what is declared about its symbols,
   and `Context::from_json` adds it to the context.  A document that contradicts the context is refused with an
   error.  Read documents from elsewhere into a context of their own.
+- **Behaviour — refused instead of wrong.**  `solve_system_ex` returns a list of more than 512 solutions only when it is
+  proved complete; two large systems had lost some or all of theirs.  `matrix_log` refuses a matrix with an eigenvalue
+  that is not proved nonzero, and `fglm` returns `None` instead of using 12 GB of memory.
+- **Fixed.**  Eigenvectors are no longer divided by something that is 0 on the declared domain, such as a sine that
+  vanishes for every integer; Z-transforms have the right power for shifts beyond 2^63; a parameter may have the name of
+  one of the library's helpers.
 
 ## 0.62
-
 
 - **Breaking — no reserved names in the macros.**  In `expr!`, `eq!`, `matrix!` and `dim!` a name is the Rust
   variable of that name.  Up to 0.61 `E`, `I`, `pi` and `oo` were the constants even when a variable of
