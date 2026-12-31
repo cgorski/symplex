@@ -173,9 +173,10 @@ fn parse_implicit_products_and_application() {
     // (`re`, `im`, `arg`, …) are symbols unless parenthesised.
     assert!(ctx.parse_implicit("sin + 1").is_err());
     assert_eq!(ctx.parse_implicit("re x").unwrap(), ctx.symbol("re") * &x);
-    // The strict parser is unchanged: `sin x` is the product of the symbol
-    // `sin` and `x` there, and `x(x+1)` is an unknown-function error.
-    assert_eq!(ctx.parse("sin x").unwrap(), ctx.symbol("sin") * &x);
+    // The strict parser asks for the parentheses (`sin x` was the product of
+    // a symbol `sin` and `x` up to 0.65), and `x(x+1)` is an
+    // unknown-function error.
+    assert!(ctx.parse("sin x").is_err());
     assert!(ctx.parse("x(x+1)").is_err());
 }
 
@@ -235,17 +236,17 @@ fn mathml_presentation_structure() {
     );
     assert_well_formed(&xml);
 
-    // Unrenderable nodes are `NotImplemented`, not a guess.  (`RootOf` was
-    // one up to 0.60.0; it is a call under its name, as in `to_latex`.)
+    // The forms without a notation of their own are a call under their
+    // name, as in `to_latex` (`RootOf` was refused up to 0.60.0, `Series`
+    // up to 0.65).
     let r = ctx.parse("RootOf(x^5 - x - 1, 0)").unwrap();
     let xml = r.to_mathml().unwrap();
     assert!(xml.contains("<mi>RootOf</mi><mo>&#x2061;</mo>"), "{xml}");
     assert_well_formed(&xml);
     let r = ctx.parse("Series(sin(x), x, 0, 4)").unwrap();
-    assert!(matches!(
-        r.to_mathml(),
-        Err(SymplexError::NotImplemented(_))
-    ));
+    let xml = r.to_mathml().unwrap();
+    assert!(xml.contains("<mi>Series</mi><mo>&#x2061;</mo>"), "{xml}");
+    assert_well_formed(&xml);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

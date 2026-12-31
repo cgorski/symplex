@@ -80,7 +80,9 @@ fn parse_min_max_variadic_round_trip() {
     roundtrip(&ctx, &Ex::max_of(&ctx, [x.clone(), y.clone(), z.clone()]));
     assert_eq!(ctx.parse("min(1, 2, 3, 4, 5)").unwrap().eval(), ctx.int(1));
     assert_eq!(ctx.parse("max(1, 2, 3, 4, 5)").unwrap().eval(), ctx.int(5));
-    assert!(ctx.parse("min(1)").is_err(), "min needs ≥ 2 arguments");
+    // The node holds one argument too, and prints so (refused up to 0.65).
+    assert!(ctx.parse("min(x)").is_ok());
+    assert!(ctx.parse("min()").is_err());
 }
 
 #[test]

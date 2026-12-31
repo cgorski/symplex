@@ -622,7 +622,8 @@ fn as_symbol_and_is_symbol_look_at_the_node() {
         assert!(e.is_symbol(), "{e}");
         let s = e.as_symbol().unwrap();
         assert_eq!(s.as_ex(), e);
-        assert_eq!(s.name(), e.to_string());
+        // The text of a symbol named like a constant has quotes (0.66).
+        assert_eq!(s.name(), e.to_string().trim_matches('\''));
         assert_eq!(Symbol::try_from(e).unwrap(), s);
     }
     assert_eq!(

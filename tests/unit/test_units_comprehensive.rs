@@ -86,7 +86,7 @@ fn diff_charge_wrt_time_is_current() {
     let q = Charge::from_si(expr!(ctx, i * t));
     let t_var = Time::symbol(&ctx, "t").unwrap();
     let current: Current = Current::of(q.diff(&t_var));
-    assert_eq!(format!("{}", current.si()), "i");
+    assert_eq!(current.si(), &ctx.symbol("i"));
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn diff_power_wrt_voltage_is_current() {
     let p = Power::from_si(expr!(ctx, i * v));
     let v_var = Voltage::symbol(&ctx, "v").unwrap();
     let current: Current = Current::of(p.diff(&v_var));
-    assert_eq!(format!("{}", current.si()), "i");
+    assert_eq!(current.si(), &ctx.symbol("i"));
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn int_current_wrt_time_is_charge() {
     let cur = Current::from_si(expr!(ctx, i).clone());
     let t_var = Time::symbol(&ctx, "t").unwrap();
     let q: Charge = Charge::of(cur.integrate(&t_var));
-    assert_eq!(format!("{}", q.si()), "i*t");
+    assert_eq!(q.si(), &(ctx.symbol("i") * ctx.symbol("t")));
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn ftc_current_through_charge() {
     let t_var = Time::symbol(&ctx, "t").unwrap();
     let charge: Charge = Charge::of(cur.integrate(&t_var));
     let cur_back: Current = Current::of(charge.diff(&t_var));
-    assert_eq!(format!("{}", cur_back.si()), "i");
+    assert_eq!(cur_back.si(), &ctx.symbol("i"));
 }
 
 #[test]

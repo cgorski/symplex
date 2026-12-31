@@ -1250,7 +1250,7 @@ funcs! {
         LogGamma => FuncSpec {
             name: "LogGamma", parse: &[], arity: Exactly(1), sort: Function(23),
             tex: Tex::Call(r"\ln \Gamma"),
-            pretty: Pretty::Heads { unicode: "lgamma", ascii: "lgamma" }, mathml: Mml::Own,
+            pretty: Pretty::Heads { unicode: "lgamma", ascii: "LogGamma" }, mathml: Mml::Own,
             conj: Conj::OffCut(NEG0), real_on: RealOn::PositiveReals, parity: Neither,
             poles: Poles::NonPositiveIntegers(&[0]),
             constants: Constants::Folded,
@@ -1259,7 +1259,7 @@ funcs! {
         /// Digamma `ψ(x)`.
         Digamma => FuncSpec {
             name: "Digamma", parse: &[], arity: Exactly(1), sort: Function(24), tex: Tex::Call(r"\psi"),
-            pretty: Pretty::Heads { unicode: "ψ", ascii: "psi" }, mathml: Mml::Head("&#x3C8;"),
+            pretty: Pretty::Heads { unicode: "ψ", ascii: "Digamma" }, mathml: Mml::Head("&#x3C8;"),
             conj: Conj::Entire, real_on: RealOn::Reals, parity: Neither,
             poles: Poles::NonPositiveIntegers(&[0]),
             constants: Constants::Folded,
@@ -2302,6 +2302,24 @@ impl Func {
         Func::is_internal_head(name)
     }
 
+    /// The call names that are another function than the one the table reads
+    /// under the same letters in another case, each with what to write
+    /// instead.  `C`, `B` and `W` are the display's names and are read as they
+    /// are printed: `w(x, t)` is a deflection and `c(t)` a concentration, not
+    /// Lambert's `W` or a binomial (up to 0.65 they were, also in
+    /// `Context::apply("w", …)`).
+    pub(crate) fn other_meaning(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "Li" => "li(x) is the logarithmic integral from 0, and Li(x) = li(x) - li(2)",
+            "si" => "Si(x) is the sine integral from 0, and si(x) = Si(x) - pi/2",
+            "chi" => "Chi(x) is the hyperbolic cosine integral",
+            "b" => "the beta function is B(x, y)",
+            "c" => "the binomial coefficient is C(n, k)",
+            "w" => "Lambert's function is W(x)",
+            _ => return None,
+        })
+    }
+
     /// Does the parser read the call name `name` (compared ignoring ASCII
     /// case) as this function: is it the function's `name` or one of its
     /// `parse` names?  Two kinds of name are never read: the head of an
@@ -2915,6 +2933,10 @@ mod tests {
                 names.push(spec.name.to_ascii_lowercase());
             }
             for name in names {
+                // `si`, `chi`, `b`, `c`, `w`: no names of the function.
+                if Func::other_meaning(&name).is_some() {
+                    continue;
+                }
                 let src = format!("{name}({})", SLOTS[..n].join(", "));
                 let back = ctx.parse(&src).unwrap_or_else(|err| panic!("{src}: {err}"));
                 assert_eq!(back.raw_id(), e.raw_id(), "{src}");
@@ -3254,8 +3276,8 @@ mod tests {
             Pretty::Brackets { ascii, .. } => ascii.open,
             _ => "",
         };
-        assert_eq!(head(Func::LogGamma), "lgamma");
-        assert_eq!(head(Func::Digamma), "psi");
+        assert_eq!(head(Func::LogGamma), "LogGamma");
+        assert_eq!(head(Func::Digamma), "Digamma");
         assert_eq!(head(Func::Sign), "sgn");
         assert_eq!(head(Func::Ceiling), "ceil(");
     }

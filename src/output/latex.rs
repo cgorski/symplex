@@ -26,8 +26,9 @@ use crate::base::numeric::Q;
 use crate::prelude::*;
 
 use super::common::{
-    beyond_print, display_sort_key, extract_negative_power, is_neg_coeff_mul, is_neg_one_mul,
-    oversize_note,
+    base_needs_brackets, beyond_print, body_needs_brackets, denominator_needs_brackets,
+    display_sort_key, extract_negative_power, factor_needs_brackets, is_neg_coeff_mul,
+    is_neg_one_mul, oversize_note, postfix_needs_brackets,
 };
 use crate::num::{Integer, Rational};
 
@@ -101,15 +102,55 @@ fn symbol_to_latex(name: &str) -> String {
     if let Some(idx) = name.find('_') {
         let base = &name[..idx];
         let sub = &name[idx + 1..];
-        let latex_base = greek_base(base).unwrap_or_else(|| base.to_string());
-        return format!("{}_{{{}}}", latex_base, sub);
+        let latex_base = greek_base(base).unwrap_or_else(|| escape_tex(base));
+        return format!("{}_{{{}}}", latex_base, subscript_to_latex(sub));
     }
 
     if let Some(g) = greek_base(name) {
         return g;
     }
 
-    name.to_string()
+    escape_tex(name)
+}
+
+/// The subscript of a name; `b_c_d` nests (`b_{c_d}`), because TeX refuses
+/// two subscripts of one base.
+fn subscript_to_latex(sub: &str) -> String {
+    let mut parts: Vec<&str> = sub.split('_').collect();
+    let Some(last) = parts.pop() else {
+        return String::new();
+    };
+    let Some(before) = parts.pop() else {
+        return escape_tex(last);
+    };
+    let mut out = format!("{}_{}", escape_tex(before), escape_tex(last));
+    for part in parts.into_iter().rev() {
+        out = format!("{}_{{{out}}}", escape_tex(part));
+    }
+    out
+}
+
+/// A name with the characters that TeX reads as commands escaped: up to 0.65
+/// everything behind the `%` of a symbol `a%b` was a comment.
+fn escape_tex(name: &str) -> String {
+    if name.chars().all(char::is_alphanumeric) {
+        return name.to_string();
+    }
+    let mut out = String::with_capacity(name.len() + 8);
+    for c in name.chars() {
+        match c {
+            '%' | '#' | '&' | '$' | '{' | '}' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\\' => out.push_str(r"\backslash "),
+            '^' => out.push_str(r"\text{\^{}}"),
+            '~' => out.push_str(r"\sim "),
+            c if c.is_whitespace() => out.push_str(r"\ "),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The LaTeX of the bound variable and of the body of an image set.  The
@@ -140,6 +181,11 @@ fn image_set_latex_parts(arena: &Arena, var: ExprId, body: ExprId) -> (String, S
     }
     let body_tex = body_tex.replace(&var_tex, &plain_tex);
     (plain_tex, body_tex)
+}
+
+/// Is `name` the name of a Greek letter (`mu`, `Omega`)?
+pub(crate) fn is_greek_name(name: &str) -> bool {
+    GREEK_LETTERS.contains(&name)
 }
 
 /// If `name` is a Greek letter, return `\name`; otherwise None.
@@ -210,207 +256,225 @@ impl fmt::Display for LatexWriter<'_> {
 // Mul rendering helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Heuristic: does this rendered string look like a plain number?
-fn looks_like_number(s: &str) -> bool {
-    if s.is_empty() {
-        return false;
-    }
-    let s = s.strip_prefix('-').unwrap_or(s);
-    s.chars().all(|c| c.is_ascii_digit())
-}
-
-/// Join multiplication factors with implicit multiplication (space) or \cdot.
-fn join_mul_factors(factors: &[String]) -> String {
-    if factors.len() == 1 {
-        return factors[0].clone();
-    }
-
-    let mut result = String::new();
-    for (i, f) in factors.iter().enumerate() {
-        if i > 0 {
-            let prev = &factors[i - 1];
-            if looks_like_number(prev) && looks_like_number(f) {
-                // Two adjacent numbers need an explicit multiplication sign.
-                result.push_str(r" \cdot ");
-            } else if looks_like_number(prev) {
-                // Numeric coefficient followed by a non-numeric factor:
-                // use implicit multiplication (no separator), e.g. "3x^{2}".
-            } else {
-                result.push(' ');
+/// Does the printed form of `id`, standing without brackets, show a digit (or
+/// a numeric fraction) first?  Behind a number that needs a `\cdot`: up to
+/// 0.65 `2*3^x` was `23^{x}`, and `3\frac{1}{2}` is a mixed number.
+fn shows_number_first(arena: &Arena, mut id: ExprId) -> bool {
+    loop {
+        id = match arena.node(id) {
+            ExprNode::Num(n) => return !arena.num(*n).is_negative(),
+            // A product in a product: only a tree from outside has one.
+            ExprNode::Mul(_) => return true,
+            ExprNode::Pow(base, exp) => {
+                let as_power = arena
+                    .as_num(*exp)
+                    .is_none_or(|r| !r.is_negative() && (r.is_integer() || !r.numer().is_one()));
+                if !as_power
+                    || base_needs_brackets(arena, *base)
+                    || trig_func_parts(arena, *base).is_some()
+                {
+                    return false;
+                }
+                *base
+            }
+            node => {
+                // `n!`, `n!!`, `{x}^{\left(n\right)}`: the operand comes first.
+                let operand = match node.func_head().map(|f| f.spec().tex) {
+                    Some(Tex::Postfix(_)) => true,
+                    Some(Tex::Layout(pieces)) => {
+                        let shown = pieces.iter().find(|p| !matches!(p, TexPiece::Lit("{")));
+                        matches!(shown, Some(TexPiece::Group(0) | TexPiece::Arg(0)))
+                    }
+                    _ => false,
+                };
+                match node.children().first() {
+                    Some(&arg) if operand && !postfix_needs_brackets(arena, arg) => arg,
+                    _ => return false,
+                }
             }
         }
-        result.push_str(f);
-    }
-    result
-}
-
-/// Render a single Mul factor, wrapping Add children in \left(...\right).
-fn render_mul_factor(arena: &Arena, id: ExprId) -> String {
-    let s = latex_to_string(arena, id);
-    if matches!(arena.node(id), ExprNode::Add(_)) {
-        format!("\\left({}\\right)", s)
-    } else {
-        s
     }
 }
 
-/// Render a Pow base, wrapping compound expressions in \left(...\right).
-///
-/// Besides sums/products/negations this also wraps nested powers (a bare
-/// `x^{a}^{b}` is a LaTeX "double superscript" error) and negative or
-/// non-integer numeric bases (`\left(-2\right)^{x}`,
-/// `\left(\frac{2}{3}\right)^{x}`).
-fn render_pow_base(arena: &Arena, base: ExprId) -> String {
-    let s = latex_to_string(arena, base);
-    let wrap = match arena.node(base) {
-        ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_) | ExprNode::Pow(_, _) => true,
-        ExprNode::Num(nid) => {
-            let r = arena.num(*nid);
-            r.is_negative() || !r.is_integer()
-        }
-        _ => false,
-    };
-    if wrap {
-        format!("\\left({}\\right)", s)
+/// `id`, in `\left(…\right)` if `brackets`, in output order.
+fn bracketed(id: ExprId, brackets: bool, out: &mut Vec<LatexItem>) {
+    if brackets {
+        out.push(LatexItem::Lit(r"\left("));
+        out.push(LatexItem::Expr(id));
+        out.push(LatexItem::Lit(r"\right)"));
     } else {
-        s
+        out.push(LatexItem::Expr(id));
     }
 }
 
-/// Render a Mul node to a complete LaTeX string.
-///
-/// Handles: leading -1/1, fraction rendering (negative powers → denominator),
-/// implicit multiplication.
-fn render_mul(arena: &Arena, children: &[ExprId]) -> String {
-    if children.is_empty() {
-        return "1".to_string();
-    }
-
-    // Check for leading -1 or 1
-    let first_node = arena.node(children[0]);
-    let is_neg_one = if let ExprNode::Num(nid) = first_node {
-        *arena.num(*nid) == -1
-    } else {
-        false
-    };
-    let is_pos_one = if let ExprNode::Num(nid) = first_node {
-        *arena.num(*nid) == 1
-    } else {
-        false
-    };
-
-    let (skip_first, prefix) = if children.len() > 1 && is_neg_one {
-        (true, "-")
-    } else if children.len() > 1 && is_pos_one {
-        (true, "")
-    } else {
-        (false, "")
-    };
-
-    let start_idx = if skip_first { 1 } else { 0 };
-    let factors = &children[start_idx..];
-
-    // Separate numerator and denominator factors
-    let mut numer_factors: Vec<String> = Vec::new();
-    let mut denom_factors: Vec<String> = Vec::new();
-
-    for &factor in factors {
-        if let Some((base_id, pos_exp_str)) = extract_negative_power(arena, factor) {
-            if pos_exp_str == r"\frac{1}{2}" {
-                // b^(-1/2) → …/\sqrt{b}, as the plain-text printer does.
-                denom_factors.push(format!(r"\sqrt{{{}}}", latex_to_string(arena, base_id)));
-                continue;
-            }
-            let base_latex = render_pow_base(arena, base_id);
-            if pos_exp_str == "1" {
-                denom_factors.push(base_latex);
-            } else {
-                denom_factors.push(format!("{}^{{{}}}", base_latex, pos_exp_str));
-            }
-        } else {
-            numer_factors.push(render_mul_factor(arena, factor));
-        }
-    }
-
-    if denom_factors.is_empty() {
-        // Pure product
-        let body = if numer_factors.is_empty() {
-            "1".to_string()
-        } else {
-            join_mul_factors(&numer_factors)
-        };
-        format!("{}{}", prefix, body)
-    } else {
-        // Fraction
-        let numer_str = if numer_factors.is_empty() {
-            "1".to_string()
-        } else {
-            join_mul_factors(&numer_factors)
-        };
-        let denom_str = join_mul_factors(&denom_factors);
-        if prefix == "-" {
-            format!("-\\frac{{{}}}{{{}}}", numer_str, denom_str)
-        } else {
-            format!("\\frac{{{}}}{{{}}}", numer_str, denom_str)
-        }
-    }
+/// The base of a power, in brackets where the exponent would be read as that
+/// of a part (a bare `x^{a}^{b}` is a LaTeX "double superscript" error).
+fn pow_base(arena: &Arena, base: ExprId, out: &mut Vec<LatexItem>) {
+    bracketed(base, base_needs_brackets(arena, base), out);
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Add rendering helpers
-// ═══════════════════════════════════════════════════════════════════════════
-
-/// Render a Mul with leading -1 without the leading factor.
-/// Returns the LaTeX for the remaining factors.
-fn render_mul_without_neg_one(arena: &Arena, id: ExprId) -> String {
-    if let ExprNode::Mul(children) = arena.node(id) {
-        let rest = &children[1..];
-        if rest.len() == 1 {
-            return latex_to_string(arena, rest[0]);
-        }
-        // Render as a Mul of the remaining factors
-        render_mul(arena, rest)
-    } else {
-        latex_to_string(arena, id)
-    }
+/// Push `items`, given in output order, onto the work-stack.
+fn push_in_order(items: Vec<LatexItem>, stack: &mut Vec<LatexItem>) {
+    stack.extend(items.into_iter().rev());
 }
 
-/// Render a Mul with negative leading coefficient as subtraction content.
-/// Returns the LaTeX string with the coefficient negated.
-fn render_neg_coeff_mul_as_subtraction(arena: &Arena, id: ExprId) -> String {
-    if let ExprNode::Mul(children) = arena.node(id)
-        && let Some(&first) = children.first()
-        && let ExprNode::Num(nid) = arena.node(first)
+/// Push the body of `\sum`, `\lim`, `\frac{d}{dx}`, in brackets where it
+/// would not be read as a whole.
+fn push_body(arena: &Arena, body: ExprId, stack: &mut Vec<LatexItem>) {
+    let mut out = Vec::new();
+    bracketed(body, body_needs_brackets(arena, body), &mut out);
+    push_in_order(out, stack);
+}
+
+/// A `Mul` node in output order: the sign of the coefficient, a fraction for
+/// the negative powers, juxtaposed factors.
+fn mul_items(arena: &Arena, children: &[ExprId], out: &mut Vec<LatexItem>) {
+    if let [first, rest @ ..] = children
+        && !rest.is_empty()
+        && let Some(c) = arena.as_num(*first)
     {
-        let r = arena.num(*nid);
-        let pos_r = -r.clone();
-
-        // Build a new children list with the positive coefficient
-        // Replace the first child in the rendering
-        let coeff_str = render_num_value(&pos_r);
-
-        let rest_factors: Vec<String> = children[1..]
-            .iter()
-            .map(|&c| render_mul_factor(arena, c))
-            .collect();
-
-        if pos_r == 1 {
-            // Coefficient is 1 after negation → just render rest
-            if rest_factors.is_empty() {
-                return "1".to_string();
-            }
-            return join_mul_factors(&rest_factors);
+        if c.is_negative() {
+            out.push(LatexItem::Lit("-"));
         }
-
-        let mut all_factors = vec![coeff_str];
-        all_factors.extend(rest_factors);
-
-        // Check for fraction rendering (negative powers in rest)
-        // For simplicity, delegate to render_mul with modified children
-        // Actually, let's just join them
-        return join_mul_factors(&all_factors);
+        return product_items(arena, &c.abs(), rest, !c.is_negative(), out);
     }
-    latex_to_string(arena, id)
+    product_items(arena, &Rational::one(), children, true, out);
+}
+
+/// `coefficient · factors` in output order, for a coefficient that is not
+/// negative.  `first`: nothing stands before the product (no minus sign).
+fn product_items(
+    arena: &Arena,
+    coefficient: &Q,
+    factors: &[ExprId],
+    first: bool,
+    out: &mut Vec<LatexItem>,
+) {
+    let (denominator, numerator): (Vec<ExprId>, Vec<ExprId>) = factors
+        .iter()
+        .partition(|&&f| extract_negative_power(arena, f).is_some());
+    let fraction = !denominator.is_empty();
+    let (above, below) = match (fraction, coefficient.is_one()) {
+        (_, true) => (None, None),
+        (false, false) => (Some(render_num_value(coefficient)), None),
+        (true, false) => (
+            (!coefficient.numer().is_one()).then(|| coefficient.numer().to_string()),
+            (!coefficient.is_integer()).then(|| coefficient.denom().to_string()),
+        ),
+    };
+    if fraction {
+        out.push(LatexItem::Lit(r"\frac{"));
+    }
+    // ── Numerator ──────────────────────────────────────────────
+    if above.is_none() && numerator.is_empty() {
+        out.push(LatexItem::Lit("1"));
+    }
+    let leads = above.is_none() && (first || fraction);
+    // Whether the factor before is a whole number.
+    let mut after_number = above.as_ref().map(|_| fraction || coefficient.is_integer());
+    out.extend(above.map(LatexItem::Owned));
+    for (i, &factor) in numerator.iter().enumerate() {
+        let brackets =
+            factor_needs_brackets(arena, factor, i == 0 && leads, i + 1 == numerator.len());
+        match after_number {
+            None => {}
+            Some(true) if !brackets && shows_number_first(arena, factor) => {
+                out.push(LatexItem::Lit(r" \cdot "));
+            }
+            Some(true) => {}
+            Some(false) => out.push(LatexItem::Lit(" ")),
+        }
+        bracketed(factor, brackets, out);
+        after_number = Some(!brackets && arena.as_num(factor).is_some_and(|r| r.is_integer()));
+    }
+    if !fraction {
+        return;
+    }
+    // ── Denominator ────────────────────────────────────────────
+    out.push(LatexItem::Lit("}{"));
+    let mut after_number = below.as_ref().map(|_| true);
+    out.extend(below.map(LatexItem::Owned));
+    for &factor in &denominator {
+        let Some((base, exponent)) = extract_negative_power(arena, factor) else {
+            continue;
+        };
+        let root = exponent == r"\frac{1}{2}";
+        let alone = denominator.len() == 1 && after_number.is_none();
+        let brackets = match exponent.as_str() {
+            _ if root => false,
+            "1" => denominator_needs_brackets(arena, base, alone),
+            _ => base_needs_brackets(arena, base),
+        };
+        match after_number {
+            None => {}
+            Some(true) if !root && !brackets && shows_number_first(arena, base) => {
+                out.push(LatexItem::Lit(r" \cdot "));
+            }
+            Some(true) => {}
+            Some(false) => out.push(LatexItem::Lit(" ")),
+        }
+        if root {
+            // b^(-1/2) → …/\sqrt{b}, as the plain-text printer does.
+            out.push(LatexItem::Lit(r"\sqrt{"));
+            out.push(LatexItem::Expr(base));
+            out.push(LatexItem::Lit("}"));
+        } else {
+            bracketed(base, brackets, out);
+            if exponent != "1" {
+                out.push(LatexItem::Owned(format!("^{{{exponent}}}")));
+            }
+        }
+        after_number = Some(
+            !root
+                && !brackets
+                && exponent == "1"
+                && arena.as_num(base).is_some_and(|r| r.is_integer()),
+        );
+    }
+    out.push(LatexItem::Lit("}"));
+}
+
+/// A sum in output order: the terms sorted for display, the negative ones as
+/// subtractions.
+fn add_items(arena: &Arena, children: &[ExprId], out: &mut Vec<LatexItem>) {
+    if children.is_empty() {
+        out.push(LatexItem::Lit("0"));
+        return;
+    }
+    let mut order: SmallVec<[ExprId; 6]> = SmallVec::from_slice(children);
+    order.sort_by_key(|a| display_sort_key(arena, *a));
+    for (i, &child) in order.iter().enumerate() {
+        let minus = LatexItem::Lit(if i == 0 { "-" } else { " - " });
+        match arena.node(child) {
+            ExprNode::Neg(inner) => {
+                out.push(minus);
+                bracketed(*inner, matches!(arena.node(*inner), ExprNode::Add(_)), out);
+            }
+            ExprNode::Mul(factors)
+                if is_neg_one_mul(arena, child) || is_neg_coeff_mul(arena, child) =>
+            {
+                out.push(minus);
+                let c = arena
+                    .as_num(factors[0])
+                    .map_or_else(Rational::one, |c| c.abs());
+                product_items(arena, &c, &factors[1..], false, out);
+            }
+            ExprNode::NegInfinity => {
+                out.push(minus);
+                out.push(LatexItem::Lit(r"\infty"));
+            }
+            ExprNode::Num(n) if arena.num(*n).is_negative() => {
+                out.push(minus);
+                out.push(LatexItem::Owned(render_num_value(&arena.num(*n).abs())));
+            }
+            _ => {
+                if i > 0 {
+                    out.push(LatexItem::Lit(" + "));
+                }
+                out.push(LatexItem::Expr(child));
+            }
+        }
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -496,7 +560,7 @@ fn push_tex_facet(arena: &Arena, name: Func, args: &[ExprId], stack: &mut Vec<La
         return false;
     }
     let group = |stack: &mut Vec<LatexItem>, arg: ExprId| {
-        if arena.node(arg).is_atom() {
+        if !postfix_needs_brackets(arena, arg) {
             stack.push(LatexItem::Expr(arg));
         } else {
             stack.push(LatexItem::Lit(r"\right)"));
@@ -572,96 +636,18 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
 
         // ── Add ────────────────────────────────────────────────────
         //
-        // Rendered eagerly because we need to sort children and detect
-        // subtraction patterns across the entire child list.
+        // The terms are sorted, and the negative ones are subtracted.
         ExprNode::Add(ref children) => {
-            let children = children.clone();
-            if children.is_empty() {
-                stack.push(LatexItem::Lit("0"));
-                return;
-            }
-
-            // Sort children by display key
-            let mut display_order: SmallVec<[ExprId; 6]> = children;
-            display_order.sort_by_key(|a| display_sort_key(arena, *a));
-
-            let mut result = String::new();
-
-            for (i, &child) in display_order.iter().enumerate() {
-                let child_node = arena.node(child);
-
-                if let ExprNode::Neg(inner) = child_node {
-                    // Neg(x) → " - x"
-                    let inner = *inner;
-                    let inner_latex = latex_to_string(arena, inner);
-                    if i == 0 {
-                        // Wrap Add children of inner in parens
-                        if matches!(arena.node(inner), ExprNode::Add(_)) {
-                            result.push_str(&format!("-\\left({}\\right)", inner_latex));
-                        } else {
-                            result.push_str(&format!("-{}", inner_latex));
-                        }
-                    } else if matches!(arena.node(inner), ExprNode::Add(_)) {
-                        result.push_str(&format!(" - \\left({}\\right)", inner_latex));
-                    } else {
-                        result.push_str(&format!(" - {}", inner_latex));
-                    }
-                } else if is_neg_one_mul(arena, child) {
-                    // Mul([-1, rest...]) → " - rest"
-                    let rest_latex = render_mul_without_neg_one(arena, child);
-                    if i == 0 {
-                        result.push_str(&format!("-{}", rest_latex));
-                    } else {
-                        result.push_str(&format!(" - {}", rest_latex));
-                    }
-                } else if is_neg_coeff_mul(arena, child) {
-                    // Mul([-n, rest...]) → " - n*rest"
-                    let sub_latex = render_neg_coeff_mul_as_subtraction(arena, child);
-                    if i == 0 {
-                        result.push_str(&format!("-{}", sub_latex));
-                    } else {
-                        result.push_str(&format!(" - {}", sub_latex));
-                    }
-                } else if i == 0 {
-                    // Check if the child is a negative number
-                    if let ExprNode::Num(nid) = arena.node(child) {
-                        let r = arena.num(*nid);
-                        if r.is_negative() && !r.is_integer() {
-                            // Negative fraction at leading position
-                            result.push_str(&render_num_value(r));
-                        } else {
-                            result.push_str(&latex_to_string(arena, child));
-                        }
-                    } else {
-                        result.push_str(&latex_to_string(arena, child));
-                    }
-                } else {
-                    // Check if child is a negative number
-                    if let ExprNode::Num(nid) = arena.node(child) {
-                        let r = arena.num(*nid);
-                        if r.is_negative() {
-                            let pos_r = -r.clone();
-                            let pos_str = render_num_value(&pos_r);
-                            result.push_str(&format!(" - {}", pos_str));
-                        } else {
-                            result.push_str(&format!(" + {}", latex_to_string(arena, child)));
-                        }
-                    } else {
-                        result.push_str(&format!(" + {}", latex_to_string(arena, child)));
-                    }
-                }
-            }
-
-            stack.push(LatexItem::Owned(result));
+            let mut out = Vec::new();
+            add_items(arena, children, &mut out);
+            push_in_order(out, stack);
         }
 
         // ── Mul ────────────────────────────────────────────────────
-        //
-        // Rendered eagerly because fraction detection requires scanning
-        // all children.
         ExprNode::Mul(ref children) => {
-            let children_vec: Vec<ExprId> = children.iter().copied().collect();
-            stack.push(LatexItem::Owned(render_mul(arena, &children_vec)));
+            let mut out = Vec::new();
+            mul_items(arena, children, &mut out);
+            push_in_order(out, stack);
         }
 
         // ── Pow ────────────────────────────────────────────────────
@@ -699,18 +685,23 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
                 }
                 // exp = -1 → \frac{1}{base}
                 if *r == -1 {
-                    let base_latex = render_pow_base(arena, base);
-                    stack.push(LatexItem::Owned(format!("\\frac{{1}}{{{}}}", base_latex)));
+                    let mut out = vec![LatexItem::Lit(r"\frac{1}{")];
+                    bracketed(
+                        base,
+                        denominator_needs_brackets(arena, base, true),
+                        &mut out,
+                    );
+                    out.push(LatexItem::Lit("}"));
+                    push_in_order(out, stack);
                     return;
                 }
                 // exp = -n (negative integer, not -1) → \frac{1}{base^{n}}
                 if r.is_integer() && r.is_negative() {
                     let pos_n = -r.numer();
-                    let base_latex = render_pow_base(arena, base);
-                    stack.push(LatexItem::Owned(format!(
-                        "\\frac{{1}}{{{}^{{{}}}}}",
-                        base_latex, pos_n
-                    )));
+                    let mut out = vec![LatexItem::Lit(r"\frac{1}{")];
+                    pow_base(arena, base, &mut out);
+                    out.push(LatexItem::Owned(format!("^{{{pos_n}}}}}")));
+                    push_in_order(out, stack);
                     return;
                 }
             }
@@ -726,10 +717,12 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
             }
 
             // General case: base^{exp}
-            let base_latex = render_pow_base(arena, base);
-            stack.push(LatexItem::Lit("}"));
-            stack.push(LatexItem::Expr(exp));
-            stack.push(LatexItem::Owned(format!("{}^{{", base_latex)));
+            let mut out = Vec::new();
+            pow_base(arena, base, &mut out);
+            out.push(LatexItem::Lit("^{"));
+            out.push(LatexItem::Expr(exp));
+            out.push(LatexItem::Lit("}"));
+            push_in_order(out, stack);
         }
 
         // ── Neg ────────────────────────────────────────────────────
@@ -749,7 +742,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
 
         // ── Sum / Product ──────────────────────────────────────────
         ExprNode::Sum(body, var, lo, hi) => {
-            stack.push(LatexItem::Expr(body));
+            push_body(arena, body, stack);
             stack.push(LatexItem::Lit("} "));
             stack.push(LatexItem::Expr(hi));
             stack.push(LatexItem::Lit("}^{"));
@@ -759,7 +752,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
             stack.push(LatexItem::Lit(r"\sum_{"));
         }
         ExprNode::Product_(body, var, lo, hi) => {
-            stack.push(LatexItem::Expr(body));
+            push_body(arena, body, stack);
             stack.push(LatexItem::Lit("} "));
             stack.push(LatexItem::Expr(hi));
             stack.push(LatexItem::Lit("}^{"));
@@ -771,7 +764,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
 
         // ── Derivative: \frac{d}{dvar} body ───────────────────────
         ExprNode::Derivative(body, var) => {
-            stack.push(LatexItem::Expr(body));
+            push_body(arena, body, stack);
             stack.push(LatexItem::Lit("} "));
             stack.push(LatexItem::Expr(var));
             stack.push(LatexItem::Lit(r"\frac{d}{d"));
@@ -812,7 +805,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
                 || arena
                     .as_num(point)
                     .is_some_and(|q| q.is_integer() && !q.is_negative());
-            stack.push(LatexItem::Expr(body));
+            push_body(arena, body, stack);
             stack.push(LatexItem::Lit("} "));
             if let Some(mark) = mark {
                 stack.push(LatexItem::Lit(mark));
@@ -843,22 +836,32 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
         }
 
         // ── Laplace Transform: \mathcal{L}\left\{body\right\} ────
-        ExprNode::LaplaceTransform(body, _t, _s) => {
-            stack.push(LatexItem::Lit(r"\right\}"));
+        // with both variables, `\mathcal{L}_{t}\left\{f\right\}\left(s\right)`:
+        // up to 0.65 neither was written.
+        ExprNode::LaplaceTransform(body, t, s) => {
+            stack.push(LatexItem::Lit(r"\right)"));
+            stack.push(LatexItem::Expr(s));
+            stack.push(LatexItem::Lit(r"\right\}\left("));
             stack.push(LatexItem::Expr(body));
-            stack.push(LatexItem::Lit(r"\mathcal{L}\left\{"));
+            stack.push(LatexItem::Lit(r"}\left\{"));
+            stack.push(LatexItem::Expr(t));
+            stack.push(LatexItem::Lit(r"\mathcal{L}_{"));
         }
 
         // ── Inverse Laplace Transform ──────────────────────────────
-        ExprNode::InverseLaplaceTransform(body, _s, _t) => {
-            stack.push(LatexItem::Lit(r"\right\}"));
+        ExprNode::InverseLaplaceTransform(body, s, t) => {
+            stack.push(LatexItem::Lit(r"\right)"));
+            stack.push(LatexItem::Expr(t));
+            stack.push(LatexItem::Lit(r"\right\}\left("));
             stack.push(LatexItem::Expr(body));
-            stack.push(LatexItem::Lit(r"\mathcal{L}^{-1}\left\{"));
+            stack.push(LatexItem::Lit(r"}\left\{"));
+            stack.push(LatexItem::Expr(s));
+            stack.push(LatexItem::Lit(r"\mathcal{L}^{-1}_{"));
         }
 
         // ── Residue: \operatorname{Res}_{var=point} body ──────────
         ExprNode::Residue(body, var, point) => {
-            stack.push(LatexItem::Expr(body));
+            push_body(arena, body, stack);
             stack.push(LatexItem::Lit("} "));
             stack.push(LatexItem::Expr(point));
             stack.push(LatexItem::Lit("="));
@@ -934,7 +937,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
 
         // ── Apply (user-defined function) ──────────────────────────
         ExprNode::Apply(sym_id, ref args) => {
-            let name = arena.symbol_name(sym_id).to_owned();
+            let name = symbol_to_latex(arena.symbol_name(sym_id));
             let args = args.clone();
             stack.push(LatexItem::Lit(r"\right)"));
             for (i, &arg) in args.iter().enumerate().rev() {
@@ -948,20 +951,18 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
 
         // ── Piecewise ──────────────────────────────────────────────
         ExprNode::Piecewise(ref pieces) => {
-            let pieces = pieces.clone();
-            let mut result = String::from("\\begin{cases}\n");
+            let mut out = vec![LatexItem::Lit("\\begin{cases}\n")];
             for (i, &(val, cond)) in pieces.iter().enumerate() {
-                let val_latex = latex_to_string(arena, val);
-                let cond_latex = latex_to_string(arena, cond);
-                result.push_str(&format!("  {} & \\text{{if }} {}", val_latex, cond_latex));
-                if i + 1 < pieces.len() {
-                    result.push_str(" \\\\\n");
-                } else {
-                    result.push('\n');
+                if i > 0 {
+                    out.push(LatexItem::Lit(" \\\\\n"));
                 }
+                out.push(LatexItem::Lit("  "));
+                out.push(LatexItem::Expr(val));
+                out.push(LatexItem::Lit(r" & \text{if } "));
+                out.push(LatexItem::Expr(cond));
             }
-            result.push_str("\\end{cases}");
-            stack.push(LatexItem::Owned(result));
+            out.push(LatexItem::Lit("\n\\end{cases}"));
+            push_in_order(out, stack);
         }
 
         // ── Boolean atoms ──────────────────────────────────────────
@@ -994,7 +995,7 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
         ExprNode::And(ref children) => {
             let children = children.clone();
             for (i, &child) in children.iter().enumerate().rev() {
-                stack.push(LatexItem::Expr(child));
+                push_operand(arena, child, stack);
                 if i > 0 {
                     stack.push(LatexItem::Lit(r" \land "));
                 }
@@ -1003,31 +1004,34 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
         ExprNode::Or(ref children) => {
             let children = children.clone();
             for (i, &child) in children.iter().enumerate().rev() {
-                stack.push(LatexItem::Expr(child));
+                push_operand(arena, child, stack);
                 if i > 0 {
                     stack.push(LatexItem::Lit(r" \lor "));
                 }
             }
         }
         ExprNode::Not(x) => {
-            stack.push(LatexItem::Expr(x));
+            push_operand(arena, x, stack);
             stack.push(LatexItem::Lit(r"\lnot "));
         }
 
         // ── Set atoms ──────────────────────────────────────────────
         ExprNode::EmptySet => stack.push(LatexItem::Lit(r"\emptyset")),
-        ExprNode::UniversalSet => stack.push(LatexItem::Lit(r"\mathbb{R}")),
+        // Every value, real or not (up to 0.65 the \mathbb{R} of the real line).
+        ExprNode::UniversalSet => stack.push(LatexItem::Lit(r"\mathbb{U}")),
 
         // ── Set constructors — fallback to Display ─────────────────
         ExprNode::Interval(a, b, kind) => {
             let left = if kind.lower_open() { "(" } else { "[" };
             let right = if kind.upper_open() { ")" } else { "]" };
-            let a_latex = latex_to_string(arena, a);
-            let b_latex = latex_to_string(arena, b);
-            stack.push(LatexItem::Owned(format!(
-                "{}{}, {}{}",
-                left, a_latex, b_latex, right
-            )));
+            let out = vec![
+                LatexItem::Lit(left),
+                LatexItem::Expr(a),
+                LatexItem::Lit(", "),
+                LatexItem::Expr(b),
+                LatexItem::Lit(right),
+            ];
+            push_in_order(out, stack);
         }
 
         ExprNode::FiniteSet(ref elems) => {
@@ -1067,6 +1071,18 @@ fn expand_latex(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
             stack.push(LatexItem::Lit(r" \setminus "));
             push_latex_set_operand(arena, a, stack);
         }
+    }
+}
+
+/// Push an operand of `\land`, `\lor` or `\lnot`, in brackets when it is one
+/// of the first two: up to 0.65 `(a | b) & c` was `a \lor b \land c`.
+fn push_operand(arena: &Arena, id: ExprId, stack: &mut Vec<LatexItem>) {
+    if matches!(arena.node(id), ExprNode::And(_) | ExprNode::Or(_)) {
+        stack.push(LatexItem::Lit(r"\right)"));
+        stack.push(LatexItem::Expr(id));
+        stack.push(LatexItem::Lit(r"\left("));
+    } else {
+        stack.push(LatexItem::Expr(id));
     }
 }
 

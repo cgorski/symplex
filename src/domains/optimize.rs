@@ -2410,7 +2410,7 @@ fn compile_in(
     if let Some(extra) = expr.free_symbols().into_iter().find(|s| !vars.contains(&s)) {
         return Err(SymplexError::free_symbol(format!("{extra}")));
     }
-    let names: Vec<String> = vars.iter().map(|v| format!("{v}")).collect();
+    let names: Vec<String> = vars.iter().map(|v| v.bare_name()).collect();
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     expr.compile(&name_refs)
 }

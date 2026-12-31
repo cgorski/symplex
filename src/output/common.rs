@@ -192,6 +192,126 @@ pub(crate) fn is_neg_coeff_mul(arena: &Arena, id: ExprId) -> bool {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Brackets of the two-dimensional notations (LaTeX, MathML)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The notations that do not end by themselves: a sum, a limit, a derivative
+/// reaches over the whole product behind its sign, and the rows of a case
+/// distinction have a brace on the left only.
+fn is_open_form(node: &ExprNode) -> bool {
+    matches!(
+        node,
+        ExprNode::Sum(..)
+            | ExprNode::Product_(..)
+            | ExprNode::Limit(..)
+            | ExprNode::Derivative(..)
+            | ExprNode::Residue(..)
+            | ExprNode::Integral(..)
+            | ExprNode::DefiniteIntegral(..)
+            | ExprNode::Piecewise(_)
+    )
+}
+
+fn is_truth_valued(node: &ExprNode) -> bool {
+    matches!(
+        node,
+        ExprNode::Gt(..)
+            | ExprNode::Ge(..)
+            | ExprNode::Eq_(..)
+            | ExprNode::Ne(..)
+            | ExprNode::And(_)
+            | ExprNode::Or(_)
+            | ExprNode::Not(_)
+    )
+}
+
+/// Does the printed form of `id` begin with a minus sign?
+fn begins_with_minus(arena: &Arena, id: ExprId) -> bool {
+    match arena.node(id) {
+        ExprNode::Neg(_) | ExprNode::NegInfinity => true,
+        ExprNode::Num(n) => arena.num(*n).is_negative(),
+        ExprNode::Mul(_) => is_neg_one_mul(arena, id) || is_neg_coeff_mul(arena, id),
+        _ => false,
+    }
+}
+
+/// Does a factor of a product need brackets?  Sums do; what begins with a
+/// minus sign or with the `!` of a subfactorial does unless it is the first;
+/// what does not end by itself does unless it is the last: up to 0.65
+/// `Product(k, k=1..n)*x` was written `\prod_{k=1}^{n} k x`.
+pub(crate) fn factor_needs_brackets(arena: &Arena, id: ExprId, first: bool, last: bool) -> bool {
+    let node = arena.node(id);
+    matches!(node, ExprNode::Add(_))
+        || is_truth_valued(node)
+        || (!first
+            && (begins_with_minus(arena, id)
+                // `x f'(x)|_{x=5}`: the bar would reach over the `x` too.
+                || matches!(node, ExprNode::Subs(..))
+                || node.func_head() == Some(crate::base::func::Func::Subfactorial)))
+        || (!last && is_open_form(node))
+}
+
+/// Does the base of a power need brackets?  `\sum_{k} k^{2}` is the sum of
+/// the squares, not the square of the sum.
+pub(crate) fn base_needs_brackets(arena: &Arena, id: ExprId) -> bool {
+    use crate::base::func::Func;
+    let node = arena.node(id);
+    match node {
+        ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_) | ExprNode::Pow(_, _) => true,
+        ExprNode::Num(n) => {
+            let r = arena.num(*n);
+            r.is_negative() || !r.is_integer()
+        }
+        // An exponent behind `|_{x=5}` is an upper limit.
+        ExprNode::NegInfinity | ExprNode::Subs(..) => true,
+        _ => {
+            is_open_form(node)
+                || is_truth_valued(node)
+                || matches!(
+                    node.func_head(),
+                    // `!n^2`, `ln Γ(x)^2`, and `x^{(n)}`, which has an exponent.
+                    Some(Func::Subfactorial | Func::LogGamma | Func::RisingFactorial)
+                )
+        }
+    }
+}
+
+/// Does a denominator `b` (of `b^(-1)`) need brackets?  `alone`: nothing else
+/// stands under the bar, which then encloses what a power would not.
+pub(crate) fn denominator_needs_brackets(arena: &Arena, id: ExprId, alone: bool) -> bool {
+    match arena.node(id) {
+        ExprNode::Add(_)
+        | ExprNode::Mul(_)
+        | ExprNode::Neg(_)
+        | ExprNode::Pow(_, _)
+        | ExprNode::Num(_) => base_needs_brackets(arena, id),
+        _ => !alone && factor_needs_brackets(arena, id, false, false),
+    }
+}
+
+/// Does the body of `\sum`, `\lim`, `d/dx` need brackets?  A sum does (up to
+/// 0.65 `Sum(k + 1, k=1..n)` was `\sum_{k=1}^{n} k + 1`), and what begins
+/// with a minus sign.
+pub(crate) fn body_needs_brackets(arena: &Arena, id: ExprId) -> bool {
+    let node = arena.node(id);
+    matches!(node, ExprNode::Add(_)) || is_truth_valued(node) || begins_with_minus(arena, id)
+}
+
+/// Does the operand of a postfix `!` need brackets?
+pub(crate) fn postfix_needs_brackets(arena: &Arena, id: ExprId) -> bool {
+    let node = arena.node(id);
+    !node.is_atom()
+        || match node {
+            ExprNode::Num(n) => {
+                let r = arena.num(*n);
+                r.is_negative() || !r.is_integer()
+            }
+            ExprNode::NegInfinity => true,
+            _ => false,
+        }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Mul rendering helpers
 // ═══════════════════════════════════════════════════════════════════════════
 

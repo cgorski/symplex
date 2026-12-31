@@ -5,11 +5,41 @@
 //! as the `expr!` proc macro:
 //!
 //! - Operators: `+`, `-`, `*`, `/`, `^` (right-associative)
-//! - Unary: `-` (prefix negation)
-//! - Functions: `sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`, `abs`
+//! - Unary: `-`, `+`; postfix `!` and `!!` (the double factorial)
+//! - Functions: `sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`, `abs`; `|x|`;
+//!   `sin^2(x)` is `sin(x)^2`
 //! - Parentheses: `(`, `)`
-//! - Atoms: integer literals, symbol names
+//! - Atoms: numbers (`12`, `1.5`, `.5`, `1e-3`, all exact), symbol names
+//!   in letters of any script (`x_1`, `α`, `x₁`)
 //! - Constants: `pi`, `e`, `I`, `inf`, `nan`
+//! - The signs of print: `·` `×` `÷` `−` `²` `⁻¹` `√` `π` `∞` `≤` `≥` `≠` `∧` `∨` `¬`
+//!
+//! # Names in quotes
+//!
+//! `'x y'` is the symbol of exactly this name (a quote in it is doubled).  A symbol whose bare name
+//! would be read as something else prints in quotes: one named like a
+//! constant (`'i'`, `'e'`, `'pi'`), like a function (`'sin'`), like a keyword
+//! (`'and'`), or with characters no name has (`'a+b'`, `'50%'`).  (A name
+//! with a prime, `x'`, prints bare and is refused.)  So a text means the same in every
+//! context, also in one that never heard of the symbol.  Exceptions: a symbol
+//! declared with a dimension keeps its letter (`E` an energy, `I` a current),
+//! and in its context the text is read as that symbol.  Where a context has
+//! a symbol `E` without a dimension, a typed `E` is refused: `'E'` is the
+//! symbol, `exp(1)` the number.
+//!
+//! # SymPy's spellings
+//!
+//! `**`, `Rational(1, 2)`, `Symbol('x')`, `Sum(f, (k, 1, n))`, `Product`,
+//! `Integral(f, (x, a, b))`, `Derivative(f, x, 2)`, `Limit(f, x, a, '-')`,
+//! `Piecewise((x, x > 0), (0, True))`.  (`Limit(f, x, a)` is the two-sided
+//! limit here; in SymPy it is the one from the right.)
+//!
+//! # What is refused rather than guessed
+//!
+//! Two numbers side by side (`1 000`, `2 1/2`), a function without its
+//! argument (`sin + 1`; [`parse`] also refuses `sin x`), `sin^-1(x)` (the inverse or the
+//! reciprocal), words (`2 times x`, `derivative of x^2`), `1_000`, `0x10`,
+//! and names that are two functions (`Li(x)`, `si(x)`).
 //!
 //! # Undefined functions
 //!
@@ -80,6 +110,12 @@ impl std::fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+impl From<ParseError> for crate::base::errors::SymplexError {
+    fn from(e: ParseError) -> Self {
+        Self::syntax(e.position, e.message)
+    }
+}
 
 /// Parse a mathematical expression string into an `Ex`.
 ///
@@ -158,8 +194,10 @@ pub fn parse_bool(ctx: &Context, input: &str) -> Result<BoolEx, ParseError> {
 ///   `erf`, `erfc`, `factorial`) applied without parentheses to the
 ///   juxtaposed product that follows it, up to the next `+`, `-`,
 ///   comparison, closing parenthesis, or function name;
-/// - `x(x+1)`, `f(x) g(x)`: an identifier that is *not* a known function,
-///   followed by `(`, is a symbol times the parenthesised group.
+/// - `x(x+1)`, `f(x) g(x)`: a letter (with or without an index) or a Greek
+///   letter's name that is *not* a known function, followed by `(`, is a
+///   symbol times the parenthesised group.  A longer name that nobody
+///   declared is a function that is not known (`log3(x)`), an error.
 ///
 /// Ambiguities are resolved as follows:
 ///
@@ -172,6 +210,9 @@ pub fn parse_bool(ctx: &Context, input: &str) -> Result<BoolEx, ParseError> {
 /// | `sin x cos y` | `sin(x)*cos(y)` | the argument stops at the next function name (SymPy reads `sin(x*cos(y))`) |
 /// | `sin x + 1` | `sin(x) + 1` | `+` ends the argument |
 /// | `sin x/2` | `sin(x/2)` | `/` is part of the product |
+/// | `sin^2 x` | `sin(x)^2` | the power of the value; `sin^-1 x` is refused |
+/// | `1/2x` | `(1/2)*x` | `/` and juxtaposition have one level, left to right (as SymPy) |
+/// | `xy`, `sinx` | one name | letters that touch are one name |
 /// | `f(x)` | `f*x` | `f` is not a known function |
 ///
 /// Short names that double as common variables (`re`, `im`, `arg`, `li`,
@@ -208,11 +249,28 @@ pub fn parse_implicit(ctx: &Context, input: &str) -> Result<Ex, ParseError> {
 fn parse_with_mode(ctx: &Context, input: &str, mode: Mode) -> Result<ExprId, ParseError> {
     let mut parser = Parser::new(input, mode);
     ctx.with_arena_mut(|arena| {
+        if let Some(e) = parser.first_error.take() {
+            return Err(e);
+        }
         let result = parser.parse_expr(arena, 0)?;
         // After parsing the expression, ensure we consumed everything.
         if parser.current != Token::Eof {
+            let hint = match parser.current {
+                Token::Eq => {
+                    " (an equation is no expression: write its two sides apart, or a relation \
+                     with '==' for parse_bool)"
+                }
+                Token::Lt | Token::Le | Token::Gt | Token::Ge | Token::EqEq | Token::Ne => {
+                    " (relations are read by parse_bool)"
+                }
+                Token::Comma => " (write 1000 for '1,000', and one formula at a time)",
+                _ => "",
+            };
             return Err(ParseError {
-                message: format!("unexpected token {:?} after expression", parser.current),
+                message: format!(
+                    "unexpected token {:?} after expression{hint}",
+                    parser.current
+                ),
                 position: parser.lexer.pos,
             });
         }
@@ -239,8 +297,9 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::ComputationFailed`](crate::base::errors::SymplexError::ComputationFailed)
-    /// with the parser's message if the string is not a well-formed relation.
+    /// An error of kind [`Syntax`](crate::base::errors::ErrorKind::Syntax), with
+    /// its [`position`](crate::base::errors::SymplexError::position), if the
+    /// string is not a well-formed relation.
     ///
     /// # Examples
     ///
@@ -257,9 +316,7 @@ impl Context {
         &self,
         input: &str,
     ) -> Result<crate::api::expr::BoolEx, crate::base::errors::SymplexError> {
-        parse_bool(self, input).map_err(|e| {
-            crate::base::errors::SymplexError::computation_failed("parse_bool", e.to_string())
-        })
+        parse_bool(self, input).map_err(Into::into)
     }
 
     /// Parse with implicit multiplication and implicit function application
@@ -271,8 +328,9 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::ComputationFailed`](crate::base::errors::SymplexError::ComputationFailed)
-    /// with the parser's message if the string is not well formed.
+    /// An error of kind [`Syntax`](crate::base::errors::ErrorKind::Syntax), with
+    /// its [`position`](crate::base::errors::SymplexError::position), if the
+    /// string is not well formed.
     ///
     /// # Examples
     ///
@@ -288,9 +346,7 @@ impl Context {
         &self,
         input: &str,
     ) -> Result<crate::api::expr::Ex, crate::base::errors::SymplexError> {
-        parse_implicit(self, input).map_err(|e| {
-            crate::base::errors::SymplexError::computation_failed("parse_implicit", e.to_string())
-        })
+        parse_implicit(self, input).map_err(Into::into)
     }
 }
 
@@ -344,6 +400,8 @@ const OTHER_CALL_NAMES: &[&str] = &[
     // call_1
     "sqrt",
     "cbrt",
+    "log2",
+    "log10",
     "cot",
     "sec",
     "csc",
@@ -441,7 +499,7 @@ pub(crate) fn builtin_call(
     args: &[ExprId],
 ) -> Option<Result<ExprId, String>> {
     let name_lower = name.to_ascii_lowercase();
-    if !is_known_function(&name_lower) {
+    if !is_known_function(&name_lower) || Func::other_meaning(name).is_some() {
         return None;
     }
     let parser = Parser::new("", Mode::STRICT);
@@ -487,20 +545,239 @@ fn is_implicit_unary_function(name_lower: &str) -> bool {
                 | "asech"
                 | "acsch"
                 | "arccot"
+                | "arcsec"
+                | "arccsc"
+                | "arccoth"
+                | "arcsech"
+                | "arccsch"
                 | "sqrt"
                 | "cbrt"
+                | "log2"
+                | "log10"
         )
+}
+
+/// Is `name` the name of a textbook function and of nothing else, so that it
+/// needs an argument wherever it stands?  `sin x` was the product of a
+/// symbol `sin` and `x` up to 0.65, and `sin^2(x)` was `sin^2*x`.  (`gamma`
+/// and `sign` are names of variables too.)
+fn is_function_name_only(name: &str) -> bool {
+    let name_lower = name.to_ascii_lowercase();
+    is_implicit_unary_function(&name_lower)
+        && !matches!(Func::parsed(&name_lower, 1), Some(Func::Gamma | Func::Sign))
+}
+
+/// Words of a sentence (`derivative of x^2`, `2 times x`, `x squared`) and of
+/// other notations (`x > 0 AND y > 0`): beside another operand without a
+/// `*` they are refused, not multiplied.  With a `*` each is a name like any
+/// other.
+const WORDS: &[&str] = &[
+    "and",
+    "AND",
+    "base",
+    "by",
+    "choose",
+    "cubed",
+    "derivative",
+    "derive",
+    "diff",
+    "differentiate",
+    "divided",
+    "expand",
+    "factor",
+    "for",
+    "from",
+    "gcd",
+    "if",
+    "in",
+    "int",
+    "integral",
+    "integrate",
+    "is",
+    "lcm",
+    "lim",
+    "limit",
+    "minus",
+    "mod",
+    "not",
+    "NOT",
+    "of",
+    "or",
+    "OR",
+    "over",
+    "per",
+    "percent",
+    "plus",
+    "product",
+    "root",
+    "series",
+    "simplify",
+    "solve",
+    "square",
+    "squared",
+    "sum",
+    "the",
+    "times",
+    "to",
+    "twice",
+    "where",
+    "with",
+    "xor",
+];
+
+/// Is `name` one of [`WORDS`], or `min` or `max` (`max x y`)?
+fn is_word(name: &str) -> bool {
+    WORDS.contains(&name) || matches!(Func::parsed(name, 2), Some(Func::Min | Func::Max))
+}
+
+/// The words that a relation or a `Piecewise` reads as its own.
+fn is_keyword(name: &str) -> bool {
+    matches!(
+        name,
+        "True" | "true" | "False" | "false" | "and" | "or" | "not" | "AND" | "OR" | "NOT" | "if"
+    )
+}
+
+/// The names [`constant_of`] reads.
+const CONSTANT_NAMES: &[&str] = &[
+    "pi",
+    "Pi",
+    "PI",
+    "π",
+    "e",
+    "E",
+    "I",
+    "i",
+    "inf",
+    "oo",
+    "Inf",
+    "Infinity",
+    "infinity",
+    "zoo",
+    "nan",
+    "NaN",
+    "EulerGamma",
+    "euler_gamma",
+    "Catalan",
+    "GoldenRatio",
+    "golden_ratio",
+];
+
+/// Is `name`, written bare, one name of the grammar?
+fn is_plain_name(name: &str) -> bool {
+    name.chars().next().is_some_and(is_name_start) && name.chars().all(is_name_char)
+}
+
+/// `name` in quotes, a quote in it doubled.
+fn in_quotes(name: &str) -> std::borrow::Cow<'_, str> {
+    std::borrow::Cow::Owned(format!("'{}'", name.replace('\'', "''")))
+}
+
+/// Is `name` a name with primes, `x'`?  It is written bare; the parser
+/// refuses it, so it is never read as anything else.
+fn is_primed(name: &str) -> bool {
+    let stem = name.trim_end_matches('\'');
+    stem.len() < name.len() && is_plain_name(stem)
+}
+
+/// How the symbol `name` is written so that the parser reads it back:
+/// bare, or in quotes (`'i'`, `'x y'`) when the bare name is a constant, a
+/// function, a keyword or no name of the grammar.  A symbol that was
+/// declared with a dimension keeps its letter (`E` an energy): its text
+/// belongs to its context.  Up to 0.65 `ctx.symbol("i")^2 + 1` printed
+/// `i^2 + 1`, which is `0`.
+pub(crate) fn symbol_text(arena: &Arena, id: SymbolId) -> std::borrow::Cow<'_, str> {
+    let name = arena.symbol_name(id);
+    // Nearly every name of a formula is one letter.
+    let letter = |b: &u8| b.is_ascii_alphabetic() && !matches!(b, b'e' | b'E' | b'i' | b'I');
+    let bare = if let [b] = name.as_bytes()
+        && letter(b)
+    {
+        true
+    } else if is_plain_name(name) {
+        !((CONSTANT_NAMES.contains(&name) && arena.symbols.dimension(id).is_none())
+            || is_function_name_only(name)
+            || is_keyword(name))
+    } else {
+        is_primed(name)
+    };
+    if bare {
+        std::borrow::Cow::Borrowed(name)
+    } else {
+        in_quotes(name)
+    }
+}
+
+/// How the head of an undefined function is written: as [`symbol_text`], in
+/// quotes where the call would be a relation (`Lt(a, b)`).
+pub(crate) fn head_text(name: &str) -> std::borrow::Cow<'_, str> {
+    let bare = if is_plain_name(name) {
+        !matches!(
+            &*name.to_ascii_lowercase(),
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "and" | "or" | "not"
+        )
+    } else {
+        is_primed(name)
+    };
+    if bare {
+        std::borrow::Cow::Borrowed(name)
+    } else {
+        in_quotes(name)
+    }
+}
+
+/// A second form of the constant `name`, for a context that has a symbol of
+/// that name: a value of a function, which every context reads.
+fn written_otherwise(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "I" | "i" => "sqrt(-1)",
+        "E" | "e" => "exp(1)",
+        "pi" | "Pi" | "PI" | "π" => "acos(-1)",
+        _ => return None,
+    })
+}
+
+/// How the constant `name` is written: under its name, or in its second form
+/// where the context has a symbol of that name (`I` a current: the imaginary
+/// unit is `sqrt(-1)`).
+pub(crate) fn constant_text(arena: &Arena, name: &'static str) -> &'static str {
+    written_otherwise(name)
+        .filter(|_| has_symbol(arena, name))
+        .unwrap_or(name)
+}
+
+/// Does the context have a symbol `name`, as a variable (not only as the
+/// head of an undefined function)?
+fn has_symbol(arena: &Arena, name: &str) -> bool {
+    arena
+        .symbols
+        .get(name)
+        .is_some_and(|s| arena.symbol_bit(s).is_some())
+}
+
+/// The physical constant `name` (`c`, `hbar`) of a context that has one and
+/// no symbol of that name: it prints as its name, and up to 0.65 the name was
+/// read back as a symbol without a value.
+fn physical_constant(arena: &Arena, name: &str) -> Option<ExprId> {
+    let sid = arena.symbols.get(name)?;
+    if has_symbol(arena, name) {
+        return None;
+    }
+    (0..arena.node_count()).rev().find_map(|i| {
+        let id = ExprId::from_index(u32::try_from(i).ok()?);
+        matches!(arena.node(id), ExprNode::PhysicalConstant(s, _) if *s == sid).then_some(id)
+    })
 }
 
 /// The named constants (`pi`, `e`, `I`, `inf`, …), or `None` for a symbol.
 fn constant_of(arena: &Arena, name: &str) -> Option<ExprId> {
     Some(match name {
-        "pi" | "Pi" | "PI" => arena.pi,
+        "pi" | "Pi" | "PI" | "π" => arena.pi,
         "e" | "E" => arena.e_const,
         "I" | "i" => arena.i_unit,
-        "inf" | "oo" | "Inf" => arena.infinity,
+        "inf" | "oo" | "Inf" | "Infinity" | "infinity" => arena.infinity,
         "zoo" => arena.complex_infinity,
-        "nan" => arena.nan,
+        "nan" | "NaN" => arena.nan,
         "EulerGamma" | "euler_gamma" => arena.euler_gamma,
         "Catalan" => arena.catalan,
         "GoldenRatio" | "golden_ratio" => arena.golden_ratio,
@@ -517,6 +794,12 @@ enum Token {
     Int(Integer),
     Rational(Q),
     Ident(String),
+    /// `'x y'`: the symbol of exactly this name.
+    Quoted(String),
+    /// A raised whole number, `²` or `⁻¹`.
+    Raised(Integer),
+    /// `√`
+    Root,
     Plus,
     Minus,
     Star,
@@ -545,8 +828,10 @@ enum Token {
     Ne,
     /// `&` or `&&`
     Amp,
-    /// `|` or `||`
+    /// `|`
     Pipe,
+    /// `||`
+    PipePipe,
     /// `~` (prefix logical negation)
     Tilde,
     Eof,
@@ -563,9 +848,22 @@ impl<'a> Lexer<'a> {
     }
 
     fn skip_whitespace(&mut self) {
-        while self.pos < self.input.len() && self.input.as_bytes()[self.pos].is_ascii_whitespace() {
-            self.pos += 1;
+        while let Some(c) = self.peek_char().filter(|c| c.is_whitespace()) {
+            self.pos += c.len_utf8();
         }
+    }
+
+    /// The character at the current position.
+    fn peek_char(&self) -> Option<char> {
+        self.input.get(self.pos..)?.chars().next()
+    }
+
+    /// Does a name, a number or a closing bracket end right here?
+    fn is_glued(&self) -> bool {
+        self.input
+            .get(..self.pos)
+            .and_then(|s| s.chars().next_back())
+            .is_some_and(|c| is_name_char(c) || matches!(c, ')' | '.' | '\''))
     }
 
     /// Is the byte at the current position `b`?
@@ -666,8 +964,10 @@ impl<'a> Lexer<'a> {
                 self.pos += 1;
                 if self.peek_is(b'|') {
                     self.pos += 1;
+                    Ok(Token::PipePipe)
+                } else {
+                    Ok(Token::Pipe)
                 }
-                Ok(Token::Pipe)
             }
             b'~' => {
                 self.pos += 1;
@@ -679,69 +979,239 @@ impl<'a> Lexer<'a> {
                 self.pos += 2;
                 Ok(Token::DotDot)
             }
-            b'0'..=b'9' => {
-                let start = self.pos;
-                while self.pos < self.input.len()
-                    && self.input.as_bytes()[self.pos].is_ascii_digit()
-                {
-                    self.pos += 1;
-                }
-                // A decimal point followed by digits → Rational token.
-                let mut decimal_places = 0usize;
-                if self.pos < self.input.len()
-                    && self.input.as_bytes()[self.pos] == b'.'
-                    && self.pos + 1 < self.input.len()
-                    && self.input.as_bytes()[self.pos + 1].is_ascii_digit()
-                {
-                    self.pos += 1; // consume '.'
-                    let frac_start = self.pos;
-                    while self.pos < self.input.len()
-                        && self.input.as_bytes()[self.pos].is_ascii_digit()
-                    {
-                        self.pos += 1;
-                    }
-                    decimal_places = self.pos - frac_start;
-                }
-                let mantissa_end = self.pos;
-                let exponent = self.decimal_exponent(start)?;
-                let full_str = self.input[start..mantissa_end].replace('.', "");
-                let numer = full_str.parse::<Integer>().map_err(|e| ParseError {
-                    message: format!("invalid number '{}': {}", &self.input[start..self.pos], e),
-                    position: start,
-                })?;
-                if decimal_places == 0 && exponent.is_none() {
-                    return Ok(Token::Int(numer));
-                }
-                // value = numer · 10^(exponent − decimal_places), exactly.
-                let shift = exponent.unwrap_or(0) - decimal_places as i64;
-                let ten = Integer::from(10);
-                let power = ten.pow_u64(shift.unsigned_abs());
-                let ratio = if shift >= 0 {
-                    Rational::from(numer * power)
-                } else {
-                    Rational::from_parts(numer, power)
-                };
-                Ok(Token::Rational(ratio))
+            b'.' if !self.is_glued()
+                && self
+                    .input
+                    .as_bytes()
+                    .get(self.pos + 1)
+                    .is_some_and(u8::is_ascii_digit) =>
+            {
+                self.number()
             }
-            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
-                let start = self.pos;
-                while self.pos < self.input.len() {
-                    let c = self.input.as_bytes()[self.pos];
-                    if c.is_ascii_alphanumeric() || c == b'_' {
-                        self.pos += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let s = self.input[start..self.pos].to_string();
-                Ok(Token::Ident(s))
-            }
-            _ => Err(ParseError {
-                message: format!("unexpected character '{}'", b as char),
-                position: self.pos,
-            }),
+            b'0'..=b'9' => self.number(),
+            b'\'' => self.quoted_name(),
+            _ => self.name_or_sign(),
         }
     }
+
+    /// A decimal literal: `12`, `1.5`, `.5`, `5.`, `1.5e-3`, exactly.
+    fn number(&mut self) -> Result<Token, ParseError> {
+        let start = self.pos;
+        while self.pos < self.input.len() && self.input.as_bytes()[self.pos].is_ascii_digit() {
+            self.pos += 1;
+        }
+        // A decimal point followed by digits → Rational token.
+        let mut decimal_places = 0usize;
+        if self.pos < self.input.len()
+            && self.input.as_bytes()[self.pos] == b'.'
+            && self.pos + 1 < self.input.len()
+            && self.input.as_bytes()[self.pos + 1].is_ascii_digit()
+        {
+            self.pos += 1; // consume '.'
+            let frac_start = self.pos;
+            while self.pos < self.input.len() && self.input.as_bytes()[self.pos].is_ascii_digit() {
+                self.pos += 1;
+            }
+            decimal_places = self.pos - frac_start;
+        } else if self.peek_is(b'.') && self.input.as_bytes().get(self.pos + 1) != Some(&b'.') {
+            self.pos += 1; // `5.`
+        }
+        let mantissa_end = self.pos;
+        let exponent = self.decimal_exponent(start)?;
+        self.end_of_number(start)?;
+        let full_str = self.input[start..mantissa_end].replace('.', "");
+        let numer = full_str.parse::<Integer>().map_err(|e| ParseError {
+            message: format!("invalid number '{}': {}", &self.input[start..self.pos], e),
+            position: start,
+        })?;
+        if decimal_places == 0 && exponent.is_none() {
+            return Ok(Token::Int(numer));
+        }
+        // value = numer · 10^(exponent − decimal_places), exactly.
+        let shift = exponent.unwrap_or(0) - decimal_places as i64;
+        let ten = Integer::from(10);
+        let power = ten.pow_u64(shift.unsigned_abs());
+        let ratio = if shift >= 0 {
+            Rational::from(numer * power)
+        } else {
+            Rational::from_parts(numer, power)
+        };
+        Ok(Token::Rational(ratio))
+    }
+
+    /// `1_000` was `1` times a symbol `_000` and `0x10` was `0` up to 0.65.
+    fn end_of_number(&self, start: usize) -> Result<(), ParseError> {
+        let rest = self.input.get(self.pos..).unwrap_or("");
+        let literal = self.input.get(start..self.pos).unwrap_or("");
+        let mut next = rest.chars();
+        let (first, second) = (next.next(), next.next());
+        let radix = literal == "0"
+            && matches!(first, Some('x' | 'X' | 'b' | 'B' | 'o' | 'O'))
+            && second.is_some_and(|c| c.is_ascii_hexdigit());
+        let hint = if first == Some('_') {
+            "write the digits without '_'"
+        } else if radix {
+            "only decimal numbers are read"
+        } else {
+            return Ok(());
+        };
+        let word: String = rest.chars().take_while(|&c| is_name_char(c)).collect();
+        Err(ParseError {
+            message: format!("invalid number '{literal}{word}': {hint}"),
+            position: start,
+        })
+    }
+
+    /// `'x y'`: any name, for the symbols whose bare name reads as something
+    /// else.  A quote right after a name is a prime (`y'`), which is refused.
+    fn quoted_name(&mut self) -> Result<Token, ParseError> {
+        let start = self.pos;
+        let fail = |message: &str| ParseError {
+            message: message.into(),
+            position: start,
+        };
+        if self.is_glued() {
+            return Err(fail(
+                "unexpected character `'` (a derivative is written Derivative(y(x), x), \
+                 a name in quotes stands apart: 2*'x y')",
+            ));
+        }
+        let mut name = String::new();
+        let mut rest = self
+            .input
+            .get(start + 1..)
+            .unwrap_or("")
+            .char_indices()
+            .peekable();
+        while let Some((at, c)) = rest.next() {
+            if c != '\'' {
+                name.push(c);
+            } else if rest.next_if(|&(_, c)| c == '\'').is_some() {
+                name.push(c); // `''` in a name is one quote
+            } else if name.is_empty() {
+                break;
+            } else {
+                self.pos = start + 1 + at + 1;
+                return Ok(Token::Quoted(name));
+            }
+        }
+        Err(fail("a name in quotes needs a closing quote: 'x y'"))
+    }
+
+    /// A name, or one of the signs of print (`·`, `−`, `²`, `√`, `≤`, …),
+    /// each of which has one meaning.
+    fn name_or_sign(&mut self) -> Result<Token, ParseError> {
+        let start = self.pos;
+        let Some(c) = self.peek_char() else {
+            return Ok(Token::Eof);
+        };
+        if is_name_start(c) {
+            while let Some(c) = self.peek_char().filter(|&c| is_name_char(c)) {
+                self.pos += c.len_utf8();
+            }
+            return Ok(Token::Ident(self.input[start..self.pos].to_string()));
+        }
+        if raised_digit(c).is_some() || c == '⁻' {
+            return self.raised_number();
+        }
+        self.pos += c.len_utf8();
+        Ok(match c {
+            '·' | '⋅' | '×' | '∙' => Token::Star,
+            '÷' | '∕' => Token::Slash,
+            '−' | '–' => Token::Minus,
+            '√' => Token::Root,
+            '∞' => Token::Ident("oo".into()),
+            '≤' | '⩽' => Token::Le,
+            '≥' | '⩾' => Token::Ge,
+            '≠' => Token::Ne,
+            '∧' => Token::Ident("and".into()),
+            '∨' => Token::Ident("or".into()),
+            '¬' => Token::Tilde,
+            _ => {
+                self.pos = start;
+                let hint = match c {
+                    '[' | ']' | '{' | '}' => {
+                        " (round brackets group and enclose the arguments of a function: sin(x))"
+                    }
+                    '%' => " (write x/100 for a percentage)",
+                    '\\' => " (LaTeX is not read: write sqrt(x), a/b, x^2)",
+                    '∑' | '∫' => " (write Sum(f, k=1..n), Integral(f, x))",
+                    _ => "",
+                };
+                return Err(ParseError {
+                    message: format!("unexpected character '{c}'{hint}"),
+                    position: start,
+                });
+            }
+        })
+    }
+
+    /// `¹⁰`, `⁻¹`: the exponent of what stands before it.
+    fn raised_number(&mut self) -> Result<Token, ParseError> {
+        let start = self.pos;
+        let negative = self.peek_char() == Some('⁻');
+        if negative {
+            self.pos += '⁻'.len_utf8();
+        }
+        let mut digits = String::new();
+        while let Some((c, d)) = self.peek_char().and_then(|c| Some((c, raised_digit(c)?))) {
+            digits.push(d);
+            self.pos += c.len_utf8();
+        }
+        digits
+            .parse::<Integer>()
+            .map(|n| Token::Raised(if negative { -n } else { n }))
+            .map_err(|_| ParseError {
+                message: "unexpected character '⁻'".into(),
+                position: start,
+            })
+    }
+}
+
+/// Does `text`, which begins behind an opening parenthesis, have a comma of
+/// that parenthesis before it closes?
+fn comma_before_close(text: &str) -> bool {
+    let mut depth = 0usize;
+    let mut quoted = false;
+    for b in text.bytes() {
+        match b {
+            b'\'' => quoted = !quoted,
+            _ if quoted => {}
+            b'(' => depth += 1,
+            b')' if depth == 0 => return false,
+            b')' => depth -= 1,
+            b',' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The digit a raised digit stands for.
+fn raised_digit(c: char) -> Option<char> {
+    "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        .chars()
+        .zip('0'..='9')
+        .find_map(|(raised, d)| (raised == c).then_some(d))
+}
+
+/// May a name begin with `c`: a letter of any script, or `_`?  Not a raised
+/// or lowered letter (`2ⁿ` is no product), and not the letters of print for
+/// the constants (`ⅈ`, `ⅇ`).
+fn is_name_start(c: char) -> bool {
+    c.is_ascii_alphabetic()
+        || c == '_'
+        || (!c.is_ascii()
+            && c.is_alphabetic()
+            && !matches!(c, 'ª' | 'º' | 'ⅅ'..='ⅉ' | 'ℯ' | '\u{2b0}'..='\u{2ff}'
+                | '\u{1d2c}'..='\u{1d6a}' | '\u{1d78}' | '\u{1d9b}'..='\u{1dbf}'
+                | '\u{2070}'..='\u{209c}'))
+}
+
+/// May a name go on with `c`: a letter, a digit, `_`, or a lowered digit or
+/// letter (`x₁`, `vₘ`)?
+fn is_name_char(c: char) -> bool {
+    c.is_ascii_digit() || is_name_start(c) || matches!(c, '₀'..='₉' | '\u{2090}'..='\u{209c}')
 }
 
 /// The largest decimal exponent a literal may carry (`1e10000`): the
@@ -864,8 +1334,29 @@ impl RelOp {
 fn starts_operand(token: &Token) -> bool {
     matches!(
         token,
-        Token::Int(_) | Token::Rational(_) | Token::Ident(_) | Token::LParen
+        Token::Int(_)
+            | Token::Rational(_)
+            | Token::Ident(_)
+            | Token::Quoted(_)
+            | Token::Root
+            | Token::LParen
     )
+}
+
+/// Is `name` before a `(` a factor for [`parse_implicit`] (`x(x + 1)`,
+/// `k₁(x - a)`, `pi(r + 1)`)?  One letter with its index, a constant, the
+/// name of a Greek letter, or a name the context has as a symbol; any other
+/// name of several letters is a function that is not known here.
+fn is_factor_name(arena: &Arena, name: &str) -> bool {
+    let mut rest = name.chars();
+    rest.next();
+    let index = rest.as_str();
+    index.is_empty()
+        || index.starts_with('_')
+        || !index.chars().any(char::is_alphabetic)
+        || constant_of(arena, name).is_some()
+        || super::latex::is_greek_name(name)
+        || has_symbol(arena, name)
 }
 
 /// The factors of a product chain `a*b/c…`, built into one n-ary product.
@@ -881,6 +1372,12 @@ struct Parser<'a> {
     app_arg: bool,
     /// Inside the value of a `Piecewise` branch: the keyword `if` ends it.
     piecewise_value: u32,
+    /// Inside `|…|`: the next bar after a complete operand closes it.
+    in_bars: bool,
+    /// The token before the current one.
+    previous: Token,
+    /// The error of the first token, reported before anything is read.
+    first_error: Option<ParseError>,
     /// The product chain the last [`Parser::parse_expr`] call built, with
     /// its factors, if its whole result was one (read by the parenthesis
     /// rule right after the inner call returns).
@@ -893,10 +1390,16 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     fn new(input: &'a str, mode: Mode) -> Self {
         let mut lexer = Lexer::new(input);
-        let current = lexer.next_token().unwrap_or(Token::Eof);
+        let (current, first_error) = match lexer.next_token() {
+            Ok(token) => (token, None),
+            Err(e) => (Token::Eof, Some(e)),
+        };
         Parser {
             lexer,
             current,
+            in_bars: false,
+            previous: Token::Eof,
+            first_error,
             depth: 0,
             mode,
             app_arg: false,
@@ -913,15 +1416,166 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Run `f` outside any `sin x` argument (inside parentheses or a call).
+    /// Run `f` outside any `sin x` argument and any `|…|` (inside
+    /// parentheses or a call).
     fn outside_app_arg<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T, ParseError>,
     ) -> Result<T, ParseError> {
         let saved = std::mem::replace(&mut self.app_arg, false);
+        let bars = std::mem::replace(&mut self.in_bars, false);
         let result = f(self);
         self.app_arg = saved;
+        self.in_bars = bars;
         result
+    }
+
+    /// `|x|` after its opening bar, which is still the current token (for
+    /// `||` the first of the two).
+    fn parse_bars(&mut self, arena: &mut Arena) -> Result<ExprId, ParseError> {
+        if self.current == Token::PipePipe {
+            self.current = Token::Pipe;
+        } else {
+            self.advance()?;
+        }
+        let app = std::mem::replace(&mut self.app_arg, false);
+        let bars = std::mem::replace(&mut self.in_bars, true);
+        let inner = self.parse_expr(arena, 0);
+        self.app_arg = app;
+        self.in_bars = bars;
+        let inner = inner?;
+        match self.current {
+            Token::Pipe => {
+                self.advance()?;
+            }
+            Token::PipePipe => {
+                self.previous = Token::Pipe;
+                self.current = Token::Pipe;
+            }
+            _ => {
+                return Err(self.error(format!(
+                    "expected the closing '|' of an absolute value, got {:?}",
+                    self.current
+                )));
+            }
+        }
+        self.table_call(arena, Func::Abs, &[inner])
+    }
+
+    /// Two operands stand side by side and the second begins with the
+    /// current token: is that a product?
+    /// Refused where a person means something else: two numbers (`1 000`,
+    /// `2 1/2`), a word (`2 times x`), a derivative (`d/dx x^2`).
+    fn check_juxtaposition(&self) -> Result<(), ParseError> {
+        let previous = &self.previous;
+        let number = |t: &Token| matches!(t, Token::Int(_) | Token::Rational(_));
+        if number(previous) && number(&self.current) {
+            return Err(self.error(
+                "two numbers side by side: write 1000 for '1 000', 2 + 1/2 for '2 1/2', \
+                 and '*' for a product"
+                    .into(),
+            ));
+        }
+        for token in [previous, &self.current] {
+            if let Token::Ident(name) = token
+                && is_word(name)
+            {
+                return Err(self.error(format!(
+                    "'{name}' is a word, not a factor: a formula is written with signs and \
+                     calls, as 2*x, x^2, sqrt(x), Derivative(f, x), Integral(f, x), Sum(f, k=1..n) \
+                     (a symbol named '{name}' is multiplied with '*')"
+                )));
+            }
+        }
+        // `d/dx f`: the text before the current token ends with `d/dx`.
+        if let Token::Ident(name) = previous
+            && let Some(variable) = name.strip_prefix('d').filter(|v| !v.is_empty())
+            && let Some(end) = self.lexer.input.get(..self.lexer.pos)
+            && let Some(at) = end.rfind(name.as_str())
+            && let Some(over) = end.get(..at)
+            && let Some(top) = over.trim_end().strip_suffix('/')
+            && top
+                .trim_end()
+                .strip_suffix('d')
+                .is_some_and(|t| !t.chars().next_back().is_some_and(is_name_char))
+        {
+            return Err(self.error(format!("a derivative is written Derivative(f, {variable})")));
+        }
+        Ok(())
+    }
+
+    /// `sin^2 x`, `sin^2(x)`, `sin²(x)` after the name of the function: the
+    /// power of the value, as every textbook has it.  In the strict grammar
+    /// the argument stands in parentheses.  `sin^-1` is the inverse function
+    /// for one reader and the reciprocal for another, and is refused.
+    fn parse_function_power(
+        &mut self,
+        arena: &mut Arena,
+        name: &str,
+        name_lower: &str,
+    ) -> Result<ExprId, ParseError> {
+        let exponent = if let Token::Raised(n) = self.current.clone() {
+            self.advance()?;
+            arena.big_int(n)
+        } else {
+            self.advance()?;
+            self.outside_app_arg(|p| p.parse_expr(arena, BP_POW.1))?
+        };
+        if arena.as_num(exponent).is_some_and(Rational::is_negative) {
+            return Err(self.error(format!(
+                "'{name}^-1' has two readings: write the inverse function (asin, acos, atan, …) \
+                 or the reciprocal 1/{name}(x)"
+            )));
+        }
+        let value = if self.current == Token::LParen {
+            self.outside_app_arg(|p| p.parse_function_call(arena, name))?
+        } else if self.mode.implicit_app && starts_operand(&self.current) {
+            self.parse_bare_argument(arena, name, name_lower)?
+        } else {
+            return Err(self.error(format!(
+                "'{name}' is a function and needs its argument: write {name}(x)^2 \
+                 (a symbol of this name is written '{name}' with the quotes)"
+            )));
+        };
+        Ok(arena.pow(value, exponent))
+    }
+
+    /// `x`, `2x`, `x^2` after `sin`: the juxtaposed product that follows.
+    fn parse_bare_argument(
+        &mut self,
+        arena: &mut Arena,
+        name: &str,
+        name_lower: &str,
+    ) -> Result<ExprId, ParseError> {
+        if let Token::Ident(word) = &self.current
+            && is_word(word)
+        {
+            return Err(self.error(format!(
+                "'{word}' is a word: write the argument of the function in parentheses, {name}(x)"
+            )));
+        }
+        let saved = std::mem::replace(&mut self.app_arg, true);
+        let arg = self.parse_expr(arena, BP_MUL.0);
+        self.app_arg = saved;
+        self.call_with_args(arena, name, name_lower, &[arg?])
+    }
+
+    /// `√x`, `√2`, `√(x + 1)` after the sign: the root of the one operand
+    /// that follows (`√2x` is `√2·x`).
+    fn parse_root(&mut self, arena: &mut Arena) -> Result<ExprId, ParseError> {
+        let grouped = self.current == Token::LParen;
+        let operand = self.parse_prefix(arena)?;
+        if !grouped && matches!(self.current, Token::Caret | Token::Raised(_) | Token::Bang) {
+            return Err(
+                self.error("how far the root reaches is not clear: write √(x^2) or (√x)^2".into())
+            );
+        }
+        self.table_or_root(arena, operand)
+    }
+
+    fn table_or_root(&self, arena: &mut Arena, operand: ExprId) -> Result<ExprId, ParseError> {
+        self.numeric_operands(arena, "√", operand, operand)?;
+        Ok(arena.sqrt(operand))
     }
 
     /// The operand of `+`, `-`, `*`, `/`, `^` or a comparison must be numeric.
@@ -964,13 +1618,14 @@ impl<'a> Parser<'a> {
         rhs: ExprId,
     ) -> Result<ExprId, ParseError> {
         match op {
-            Infix::Add => {
+            // (Sums and products are collected by `parse_expr` and built once.)
+            Infix::Add | Infix::Sub => {
                 self.numeric_operands(arena, "+", lhs, rhs)?;
+                let rhs = match op {
+                    Infix::Sub => arena.neg(rhs),
+                    _ => rhs,
+                };
                 Ok(arena.add(&[lhs, rhs]))
-            }
-            Infix::Sub => {
-                self.numeric_operands(arena, "-", lhs, rhs)?;
-                Ok(arena.sub(lhs, rhs))
             }
             Infix::Mul => {
                 self.numeric_operands(arena, "*", lhs, rhs)?;
@@ -1024,10 +1679,10 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn advance(&mut self) -> Result<Token, ParseError> {
-        let old = std::mem::replace(&mut self.current, Token::Eof);
+    fn advance(&mut self) -> Result<(), ParseError> {
+        self.previous = std::mem::replace(&mut self.current, Token::Eof);
         self.current = self.lexer.next_token()?;
-        Ok(old)
+        Ok(())
     }
 
     fn expect(&mut self, expected: &Token) -> Result<(), ParseError> {
@@ -1067,7 +1722,12 @@ impl<'a> Parser<'a> {
         // than `*` and looser than `^` (`-x^2` is `-(x^2)`); a product that
         // follows it continues the chain it starts.
         let mut neg_operand: Option<ExprId> = None;
-        let mut lhs = if self.current == Token::Minus {
+        let mut lhs = if self.current == Token::Plus {
+            self.advance()?;
+            let operand = self.parse_expr(arena, BP_NEG)?;
+            self.numeric_operands(arena, "+", operand, operand)?;
+            operand
+        } else if self.current == Token::Minus {
             self.advance()?;
             let operand = self.parse_expr(arena, BP_NEG)?;
             if is_bool_node(arena, operand) {
@@ -1083,16 +1743,47 @@ impl<'a> Parser<'a> {
         };
         // The pending factors of a product chain (empty: `lhs` is complete).
         let mut chain: Factors = SmallVec::new();
+        // The pending terms of a sum (empty: `lhs` is complete).  A sum is
+        // built once, of all its terms: folded one by one, a text of 2,000
+        // terms took 1.6 s and one of 20,000 did not end (every partial sum
+        // is a node of its own).
+        let mut terms: Factors = SmallVec::new();
 
         // Infix loop
         loop {
             // Postfix factorial binds tighter than every infix operator:
             // `2^3!` is `2^(3!)` and `x!^2` is `(x!)^2`.
             if self.current == Token::Bang {
+                // `n!!`, the two signs together, is the double factorial, not
+                // `(n!)!` (up to 0.65 `5!!` was `120!`).
+                let rest = self.lexer.input.get(self.lexer.pos..).unwrap_or("");
+                let double = rest.starts_with('!') && !rest.starts_with("!=");
                 self.advance()?;
                 lhs = Self::fold_chain(arena, &mut chain, lhs);
                 neg_operand = None;
-                lhs = arena.intern(ExprNode::Factorial(lhs));
+                if double {
+                    if rest.starts_with("!!") {
+                        return Err(self.error(
+                            "'!!!' is not read: write factorial(…) for each factorial".into(),
+                        ));
+                    }
+                    self.advance()?;
+                    lhs = arena.lib_apply(LibFn::Factorial2, &[lhs]);
+                } else {
+                    lhs = arena.intern(ExprNode::Factorial(lhs));
+                }
+                continue;
+            }
+            // `x²` binds as `x^2` does.
+            if let Token::Raised(n) = &self.current
+                && BP_POW.0 >= min_bp
+            {
+                let n = n.clone();
+                self.advance()?;
+                lhs = Self::fold_chain(arena, &mut chain, lhs);
+                neg_operand = None;
+                let n = arena.big_int(n);
+                lhs = self.combine(arena, Infix::Pow, lhs, n)?;
                 continue;
             }
             let relations = self.mode.relations;
@@ -1111,9 +1802,14 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Token::Amp if relations => (Infix::And, BP_AND, false),
-                Token::Pipe if relations => (Infix::Or, BP_OR, false),
-                Token::Ident(name) if relations && name == "and" => (Infix::And, BP_AND, false),
-                Token::Ident(name) if relations && name == "or" => (Infix::Or, BP_OR, false),
+                Token::Pipe | Token::PipePipe if self.in_bars => break,
+                Token::Pipe | Token::PipePipe if relations => (Infix::Or, BP_OR, false),
+                Token::Ident(name) if relations && (name == "and" || name == "AND") => {
+                    (Infix::And, BP_AND, false)
+                }
+                Token::Ident(name) if relations && (name == "or" || name == "OR") => {
+                    (Infix::Or, BP_OR, false)
+                }
                 // `Piecewise(value if condition, …)`: `if` ends the value.
                 Token::Ident(name) if self.piecewise_value > 0 && name == "if" => break,
                 // `sin x cos y`: the argument of `sin` ends at the next
@@ -1125,8 +1821,28 @@ impl<'a> Parser<'a> {
                 }
                 // Implicit multiplication: number, identifier, or '(' immediately
                 // following a complete left-hand expression.
-                Token::Int(_) | Token::Rational(_) | Token::Ident(_) | Token::LParen => {
+                Token::Int(_)
+                | Token::Rational(_)
+                | Token::Ident(_)
+                | Token::Quoted(_)
+                | Token::Root
+                | Token::LParen => (Infix::Mul, BP_MUL, true),
+                // `2|x|`, `|x||y|`; after a name it is not clear which bars
+                // belong together (`|x|y|z|`).
+                Token::Pipe | Token::PipePipe
+                    if matches!(
+                        self.previous,
+                        Token::Int(_) | Token::Rational(_) | Token::Pipe | Token::RParen
+                    ) =>
+                {
                     (Infix::Mul, BP_MUL, true)
+                }
+                Token::Pipe | Token::PipePipe => {
+                    return Err(self.error(
+                        "which bars belong together is not clear: write '*' before an absolute \
+                         value, x*|y|, or abs(y)"
+                            .into(),
+                    ));
                 }
                 _ => break,
             };
@@ -1135,9 +1851,24 @@ impl<'a> Parser<'a> {
                 break;
             }
 
-            if !implicit {
+            if implicit {
+                self.check_juxtaposition()?;
+            } else {
                 self.advance()?;
             }
+            if let Infix::Add | Infix::Sub = op {
+                lhs = Self::fold_chain(arena, &mut chain, lhs);
+                neg_operand = None;
+                let rhs = self.parse_expr(arena, r_bp)?;
+                let minus = matches!(op, Infix::Sub);
+                self.numeric_operands(arena, if minus { "-" } else { "+" }, lhs, rhs)?;
+                if terms.is_empty() {
+                    terms.push(lhs);
+                }
+                terms.push(if minus { arena.neg(rhs) } else { rhs });
+                continue;
+            }
+            lhs = Self::fold_sum(arena, &mut terms, lhs);
             if matches!(op, Infix::Mul | Infix::Div) {
                 self.paren_chain = None;
                 let rhs = self.parse_expr(arena, r_bp)?;
@@ -1180,6 +1911,7 @@ impl<'a> Parser<'a> {
             lhs = self.combine(arena, op, lhs, rhs)?;
         }
 
+        lhs = Self::fold_sum(arena, &mut terms, lhs);
         self.last_chain = None;
         if !chain.is_empty() {
             let factors = chain.clone();
@@ -1188,6 +1920,17 @@ impl<'a> Parser<'a> {
         }
         self.depth -= 1;
         Ok(lhs)
+    }
+
+    /// The sum of the pending terms (emptied), or `lhs` if there are none.
+    fn fold_sum(arena: &mut Arena, terms: &mut Factors, lhs: ExprId) -> ExprId {
+        if terms.is_empty() {
+            lhs
+        } else {
+            let sum = arena.add(terms);
+            terms.clear();
+            sum
+        }
     }
 
     /// The product of the pending chain (emptied), or `lhs` if there is none.
@@ -1213,6 +1956,18 @@ impl<'a> Parser<'a> {
                 let nid = arena.intern_num(ratio);
                 Ok(arena.intern(ExprNode::Num(nid)))
             }
+            Token::Quoted(name) => {
+                self.advance()?;
+                if self.current == Token::LParen && !self.mode.implicit_app {
+                    return self.outside_app_arg(|p| p.parse_quoted_call(arena, &name));
+                }
+                Ok(arena.symbol(&name))
+            }
+            Token::Root => {
+                self.advance()?;
+                self.parse_root(arena)
+            }
+            Token::Pipe | Token::PipePipe => self.parse_bars(arena),
             Token::Ident(name) => {
                 self.advance()?;
                 let name_lower = name.to_ascii_lowercase();
@@ -1221,8 +1976,16 @@ impl<'a> Parser<'a> {
                 // function (`x(x+1)`, `f(x)`) is a symbol and the '(' starts
                 // an implicitly multiplied group; the one-letter display
                 // aliases `C`, `B`, `W` count as symbols there too.
+                // (Not a name of several letters that nobody declared: `log3(x)`
+                // was `log3*x` up to 0.65.)
                 let is_call = !self.mode.implicit_app
-                    || (is_known_function(&name_lower) && name_lower.len() > 1);
+                    || (is_known_function(&name_lower) && name_lower.len() > 1)
+                    || !is_factor_name(arena, &name)
+                    // `C(5, 2)`: a pair is no factor.
+                    || (self.current == Token::LParen
+                        && comma_before_close(
+                            self.lexer.input.get(self.lexer.pos..).unwrap_or(""),
+                        ));
                 if self.current == Token::LParen && is_call {
                     return self.outside_app_arg(|p| p.parse_function_call(arena, &name));
                 }
@@ -1230,11 +1993,35 @@ impl<'a> Parser<'a> {
                     match name.as_str() {
                         "True" | "true" => return Ok(arena.bool_true()),
                         "False" | "false" => return Ok(arena.bool_false()),
-                        "not" => return self.parse_not(arena),
+                        "not" | "NOT" => return self.parse_not(arena),
                         _ => {}
                     }
                 }
-                if self.mode.implicit_app && is_implicit_unary_function(&name_lower) {
+                let textbook = is_implicit_unary_function(&name_lower);
+                if textbook && !has_symbol(arena, &name) {
+                    // `sin^2(x)`, `sin² x`.
+                    if matches!(self.current, Token::Caret | Token::Raised(_))
+                        && is_function_name_only(&name)
+                    {
+                        return self.parse_function_power(arena, &name, &name_lower);
+                    }
+                    if !self.mode.implicit_app
+                        && (is_function_name_only(&name)
+                            || (Func::parsed(&name_lower, 1) != Some(Func::Gamma)
+                                && starts_operand(&self.current)))
+                    {
+                        return Err(self.error(format!(
+                            "'{name}' is a function and needs its argument in parentheses: \
+                             {name}(x) (parse_implicit reads '{name} x' too; a symbol of this \
+                             name is written '{name}' with the quotes)"
+                        )));
+                    }
+                }
+                if self.mode.implicit_app
+                    && textbook
+                    && (is_function_name_only(&name) || starts_operand(&self.current))
+                    && !has_symbol(arena, &name)
+                {
                     // `sin x`, `sin 2x`, `sin x^2`: the argument is the
                     // following juxtaposed product.
                     if !starts_operand(&self.current) {
@@ -1242,18 +2029,31 @@ impl<'a> Parser<'a> {
                             "function '{name}' needs an argument (write '{name}(x)' or '{name} x')"
                         )));
                     }
-                    let saved = std::mem::replace(&mut self.app_arg, true);
-                    let arg = self.parse_expr(arena, BP_MUL.0);
-                    self.app_arg = saved;
-                    return self.call_with_args(arena, &name, &name_lower, &[arg?]);
+                    return self.parse_bare_argument(arena, &name, &name_lower);
                 }
                 // A name declared with a dimension is that quantity: `E` an
                 // energy, `I` a current.
                 let symbols = &arena.symbols;
                 let quantity = symbols.get(&name).and_then(|s| symbols.dimension(s));
                 match constant_of(arena, &name) {
-                    Some(c) if quantity.is_none() => Ok(c),
-                    _ => Ok(arena.symbol(&name)),
+                    Some(c) if quantity.is_none() => {
+                        // Declared as a variable too: neither reading is
+                        // certain, and both have a form of their own.
+                        if let Some(constant) = written_otherwise(&name)
+                            && has_symbol(arena, &name)
+                        {
+                            return Err(self.error(format!(
+                                "'{name}' is a constant in a text, and this context has a \
+                                 symbol of that name: write '{name}' with the quotes for the \
+                                 symbol, {constant} for the constant"
+                            )));
+                        }
+                        Ok(c)
+                    }
+                    _ => Ok(match physical_constant(arena, &name) {
+                        Some(c) => c,
+                        None => arena.symbol(&name),
+                    }),
                 }
             }
             // (A prefix `-` is read by `parse_expr`: it starts a product chain.)
@@ -1287,6 +2087,25 @@ impl<'a> Parser<'a> {
     /// Largest number of arguments accepted by any function.
     const MAX_FN_ARGS: usize = 32;
 
+    /// `'f g'(x)`: the undefined function of exactly this name, which the
+    /// context has to know.
+    fn parse_quoted_call(&mut self, arena: &mut Arena, name: &str) -> Result<ExprId, ParseError> {
+        self.expect(&Token::LParen)?;
+        let mut args = vec![self.parse_expr(arena, 0)?];
+        while self.current == Token::Comma && args.len() < Self::MAX_FN_ARGS {
+            self.advance()?;
+            args.push(self.parse_expr(arena, 0)?);
+        }
+        self.expect(&Token::RParen)?;
+        let Some(sid) = declared_function(arena, name) else {
+            return Err(self.error(format!(
+                "unknown function '{name}' (an undefined function parses once this context knows \
+                 it: Context::apply(\"{name}\", …))"
+            )));
+        };
+        Ok(arena.intern(ExprNode::Apply(sid, args.iter().copied().collect())))
+    }
+
     fn parse_function_call(&mut self, arena: &mut Arena, name: &str) -> Result<ExprId, ParseError> {
         self.expect(&Token::LParen)?;
 
@@ -1309,7 +2128,27 @@ impl<'a> Parser<'a> {
         if name_lower == "rootsum" {
             return self.parse_root_sum(arena, name);
         }
+        // `Symbol('x')`, as `srepr` and SymPy write it.
+        if name == "Symbol"
+            && let Token::Quoted(symbol) = &self.current
+        {
+            let id = arena.symbol(&symbol.clone());
+            self.advance()?;
+            self.expect(&Token::RParen)?;
+            return Ok(id);
+        }
         let mut args: Vec<ExprId> = vec![self.parse_expr(arena, 0)?];
+
+        // SymPy's `Sum(f, (k, a, b))`, `Integral(f, (x, a, b))`,
+        // `Derivative(f, (x, n))`.
+        if matches!(
+            name_lower.as_str(),
+            "sum" | "product" | "integral" | "derivative"
+        ) && self.current == Token::Comma
+            && self.tuple_follows()
+        {
+            return self.parse_tuples(arena, name, &name_lower, args[0]);
+        }
 
         // `Sum(body, k=lo..hi)` / `Product(body, k=lo..hi)` — the display form.
         if matches!(name_lower.as_str(), "sum" | "product") && self.current == Token::Comma {
@@ -1352,6 +2191,61 @@ impl<'a> Parser<'a> {
         self.call_with_args(arena, name, &name_lower, &args)
     }
 
+    /// Is the next argument, behind the current comma, a tuple `(k, 1, n)`: a
+    /// parenthesis that holds a comma of its own?
+    fn tuple_follows(&self) -> bool {
+        let rest = self.lexer.input.get(self.lexer.pos..).unwrap_or("");
+        rest.trim_start()
+            .strip_prefix('(')
+            .is_some_and(comma_before_close)
+    }
+
+    /// The tuples behind the first argument, each one binder around what
+    /// stands before it (the first is the innermost, as in SymPy).
+    fn parse_tuples(
+        &mut self,
+        arena: &mut Arena,
+        name: &str,
+        name_lower: &str,
+        mut body: ExprId,
+    ) -> Result<ExprId, ParseError> {
+        let mut count = 0;
+        while self.current == Token::Comma {
+            count += 1;
+            if count > Self::MAX_FN_ARGS || !self.tuple_follows() {
+                return Err(self.error(format!(
+                    "'{name}' takes tuples (variable, …) behind its first argument, or its \
+                     arguments without them"
+                )));
+            }
+            self.advance()?;
+            self.expect(&Token::LParen)?;
+            let mut items: SmallVec<[ExprId; 4]> = SmallVec::new();
+            items.push(self.parse_expr(arena, 0)?);
+            while self.current == Token::Comma && items.len() < 4 {
+                self.advance()?;
+                items.push(self.parse_expr(arena, 0)?);
+            }
+            self.expect(&Token::RParen)?;
+            body = match (name_lower, items.as_slice()) {
+                ("derivative", &[var, order]) => {
+                    self.call_3(arena, name, name_lower, body, var, order)?
+                }
+                ("sum" | "product" | "integral", &[var, lo, hi]) => {
+                    self.call_4(arena, name, name_lower, body, var, lo, hi)?
+                }
+                _ => {
+                    return Err(self.error(format!(
+                        "'{name}' does not take a tuple of {} values",
+                        items.len()
+                    )));
+                }
+            };
+        }
+        self.expect(&Token::RParen)?;
+        Ok(body)
+    }
+
     /// The call `name(args)` of a function, its arguments parsed (`name_lower`
     /// is `name` in lower case): a function of the `funcs!` table, then the
     /// other forms by argument count (`call_1` … `call_4`), then the
@@ -1363,21 +2257,11 @@ impl<'a> Parser<'a> {
         name_lower: &str,
         args: &[ExprId],
     ) -> Result<ExprId, ParseError> {
-        // Variadic functions: the parser asks for two arguments, although
-        // the nodes hold any positive number.
-        if let Some(f) = [Func::Min, Func::Max]
-            .into_iter()
-            .find(|f| f.reads(name_lower))
-        {
-            if args.len() < 2 {
-                return Err(ParseError {
-                    message: format!("function '{}' requires at least 2 arguments", name),
-                    position: self.lexer.pos,
-                });
-            }
-            return self.table_call(arena, f, args);
+        if let Some(hint) = Func::other_meaning(name) {
+            return self.unread_call(arena, name, name_lower, args, || {
+                format!("unknown function '{name}': {hint}")
+            });
         }
-
         // A function of the `funcs!` table, by its name or one of its parse
         // names (`asin`/`arcsin`, `C`/`binomial`, `besselj`, …) at an
         // argument count it accepts.  Up to 0.59 `call_1` and `call_2` had an
@@ -1561,9 +2445,22 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         Err(self.error(format!(
-            "the variable of '{name}' must be a symbol, got '{}'",
-            arena.display(var)
+            "the variable of '{name}' must be a symbol, got '{}'{}",
+            arena.display(var),
+            Self::quote_hint(arena, var)
         )))
+    }
+
+    /// `i` and `e` in a text are constants: how a variable of that name is
+    /// written.
+    fn quote_hint(arena: &Arena, var: ExprId) -> &'static str {
+        match arena.node(var) {
+            ExprNode::ImaginaryUnit => {
+                " (the imaginary unit; a symbol named i is written in quotes, 'i')"
+            }
+            ExprNode::E => " (Euler's number; a symbol named e is written in quotes, 'e')",
+            _ => "",
+        }
     }
 
     /// Build `Sum`/`Product` after validating that the index is a symbol.
@@ -1581,9 +2478,10 @@ impl<'a> Parser<'a> {
         if !matches!(arena.node(var), ExprNode::Symbol(_)) {
             return Err(ParseError {
                 message: format!(
-                    "the index of '{}' must be a symbol, got '{}'",
+                    "the index of '{}' must be a symbol, got '{}'{}",
                     name,
-                    arena.display(var)
+                    arena.display(var),
+                    Self::quote_hint(arena, var)
                 ),
                 position: self.lexer.pos,
             });
@@ -1606,6 +2504,9 @@ impl<'a> Parser<'a> {
         arg3: ExprId,
         arg4: ExprId,
     ) -> Result<ExprId, ParseError> {
+        if matches!(name_lower, "series" | "limit" | "integral") {
+            self.bound_symbol(arena, name, arg2)?;
+        }
         match name_lower {
             "series" => Ok(arena.intern(ExprNode::Series(arg, arg2, arg3, arg4))),
             // `Limit(f, x, a, left)` / `Limit(f, x, a, right)` — the Display
@@ -1613,8 +2514,8 @@ impl<'a> Parser<'a> {
             "limit" => {
                 let side = match arena.node(arg4) {
                     ExprNode::Symbol(sid) => match arena.symbol_name(*sid) {
-                        "left" => Some(crate::calculus::limit::Direction::Left),
-                        "right" => Some(crate::calculus::limit::Direction::Right),
+                        "left" | "-" => Some(crate::calculus::limit::Direction::Left),
+                        "right" | "+" => Some(crate::calculus::limit::Direction::Right),
                         _ => None,
                     },
                     _ => None,
@@ -1661,11 +2562,22 @@ impl<'a> Parser<'a> {
         args: &[ExprId],
         unknown: impl FnOnce() -> String,
     ) -> Result<ExprId, ParseError> {
-        let lib = lib_fn_by_name(name_lower);
+        let lib = lib_fn_by_name(name_lower).filter(|_| !Func::other_meaning(name).is_some());
         if lib.is_none()
             && let Some(sid) = declared_function(arena, name)
         {
             return Ok(arena.intern(ExprNode::Apply(sid, args.iter().copied().collect())));
+        }
+        // SymPy's exact numbers.
+        match (name, args) {
+            ("Integer", &[n]) if arena.as_num(n).is_some_and(|n| n.is_integer()) => return Ok(n),
+            ("Rational", &[r]) if arena.as_num(r).is_some() => return Ok(r),
+            ("Rational", &[p, q])
+                if arena.as_num(p).is_some() && arena.as_num(q).is_some_and(|q| !q.is_zero()) =>
+            {
+                return Ok(arena.div(p, q));
+            }
+            _ => {}
         }
         let hint = if lib.is_none() && !crate::base::func::Func::is_internal_name(name) {
             format!(
@@ -1689,6 +2601,13 @@ impl<'a> Parser<'a> {
         arg2: ExprId,
         arg3: ExprId,
     ) -> Result<ExprId, ParseError> {
+        // The variable of each form that binds one is a symbol.
+        if matches!(
+            name_lower,
+            "limit" | "laplacetransform" | "inverselaplacetransform" | "residue"
+        ) {
+            self.bound_symbol(arena, name, arg2)?;
+        }
         match name_lower {
             "limit" => Ok(arena.intern(ExprNode::Limit(arg, arg2, arg3))),
             "laplacetransform" => Ok(arena.intern(ExprNode::LaplaceTransform(arg, arg2, arg3))),
@@ -1696,6 +2615,31 @@ impl<'a> Parser<'a> {
                 Ok(arena.intern(ExprNode::InverseLaplaceTransform(arg, arg2, arg3)))
             }
             "residue" => Ok(arena.intern(ExprNode::Residue(arg, arg2, arg3))),
+            // SymPy's `Derivative(f, x, 2)` and `Derivative(f, x, y)`: one
+            // formal derivative around the other.
+            "derivative" => {
+                /// More are no formula that somebody writes.
+                const MAX_ORDER: usize = 100;
+                self.bound_symbol(arena, name, arg2)?;
+                let order = arena.as_num(arg3).map(|n| n.trunc().to_usize());
+                if let Some(order) = order {
+                    let whole = arena.as_num(arg3).is_some_and(|n| n.is_integer());
+                    let Some(order) = order.filter(|&n| whole && (1..=MAX_ORDER).contains(&n))
+                    else {
+                        return Err(self.error(format!(
+                            "the order of '{name}' must be a whole number from 1 to {MAX_ORDER}, \
+                             got '{}'",
+                            arena.display(arg3)
+                        )));
+                    };
+                    return Ok(
+                        (0..order).fold(arg, |f, _| arena.intern(ExprNode::Derivative(f, arg2)))
+                    );
+                }
+                self.bound_symbol(arena, name, arg3)?;
+                let inner = arena.intern(ExprNode::Derivative(arg, arg2));
+                Ok(arena.intern(ExprNode::Derivative(inner, arg3)))
+            }
             "dsolve" => Ok(arena.intern(ExprNode::DSolve(arg, arg2, arg3))),
             // `RootOf(poly, var, index)`: the variable written out.
             "rootof" => {
@@ -1755,7 +2699,10 @@ impl<'a> Parser<'a> {
             }
             "conditionset" => Ok(arena.intern(ExprNode::ConditionSet(arg, arg2))),
             // `Integral(f, x)` — the Display form of an indefinite integral.
-            "integral" => Ok(arena.intern(ExprNode::Integral(arg, arg2))),
+            "integral" => {
+                self.bound_symbol(arena, name, arg2)?;
+                Ok(arena.intern(ExprNode::Integral(arg, arg2)))
+            }
             // `Derivative(f, x)` — the Display form of a formal derivative
             // (`f(x).diff(x)`, `formal_diff`), kept unevaluated as SymPy's
             // `sympify("Derivative(sin(x), x)")` is.
@@ -1788,6 +2735,12 @@ impl<'a> Parser<'a> {
     fn parse_piecewise(&mut self, arena: &mut Arena) -> Result<ExprId, ParseError> {
         let mut pairs: Vec<(ExprId, ExprId)> = Vec::new();
         loop {
+            // SymPy's `Piecewise((value, condition), …)`.
+            let rest = self.lexer.input.get(self.lexer.pos..).unwrap_or("");
+            let pair = self.current == Token::LParen && comma_before_close(rest);
+            if pair {
+                self.advance()?;
+            }
             self.piecewise_value += 1;
             let value = self.parse_expr(arena, 0);
             self.piecewise_value -= 1;
@@ -1798,7 +2751,12 @@ impl<'a> Parser<'a> {
                     arena.display(value)
                 )));
             }
-            if !matches!(&self.current, Token::Ident(k) if k == "if") {
+            let separated = match &self.current {
+                Token::Comma => pair,
+                Token::Ident(k) => !pair && k == "if",
+                _ => false,
+            };
+            if !separated {
                 return Err(self.error(format!(
                     "expected 'if' after the Piecewise value '{}', got {:?}",
                     arena.display(value),
@@ -1818,6 +2776,9 @@ impl<'a> Parser<'a> {
             let cond = cond?;
             self.boolean_operand(arena, "Piecewise", cond)?;
             pairs.push((value, cond));
+            if pair {
+                self.expect(&Token::RParen)?;
+            }
             if self.current == Token::Comma {
                 self.advance()?;
                 continue;
@@ -1844,6 +2805,11 @@ impl<'a> Parser<'a> {
         match name_lower {
             "sqrt" => Ok(arena.sqrt(arg)),
             "cbrt" => Ok(arena.cbrt(arg)),
+            "log2" | "log10" => {
+                let base = arena.int(if name_lower == "log2" { 2 } else { 10 });
+                let (ln_x, ln_base) = (arena.ln(arg), arena.ln(base));
+                Ok(arena.div(ln_x, ln_base))
+            }
             // Reciprocal trig / hyperbolic functions and their inverses (no
             // dedicated nodes; the same forms `Ex::cot` & co. build).
             "cot" | "sec" | "csc" | "coth" | "sech" | "csch" => {
@@ -2931,6 +3897,8 @@ mod tests {
             }
         }
         let ctx = Context::new();
+        // `w` is a name of the table that the parser reads as `W` only.
+        names.retain(|name| Func::other_meaning(name).is_none());
         for name in &names {
             assert!(is_known_function(name), "`{name}` is not known");
             let ok = [

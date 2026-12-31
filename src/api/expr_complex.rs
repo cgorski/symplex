@@ -459,14 +459,14 @@ impl Expr<Numeric> {
     /// use symplex::prelude::*;
     ///
     /// let ctx = Context::new();
-    /// let i = ctx.symbol("i");
-    /// let j = ctx.symbol("j");
-    /// assert_eq!(format!("{}", i.kronecker_delta(&i)), "1");
+    /// let m = ctx.symbol("m");
+    /// let n = ctx.symbol("n");
+    /// assert_eq!(format!("{}", m.kronecker_delta(&m)), "1");
     /// assert_eq!(format!("{}", ctx.int(2).kronecker_delta(&ctx.int(3))), "0");
-    /// let d = i.kronecker_delta(&j);
-    /// assert_eq!(format!("{d}"), "KroneckerDelta(i, j)");
-    /// assert_eq!(d, j.kronecker_delta(&i)); // symmetric
-    /// assert_eq!(format!("{}", (&i + 1).kronecker_delta(&i)), "0");
+    /// let d = m.kronecker_delta(&n);
+    /// assert_eq!(format!("{d}"), "KroneckerDelta(m, n)");
+    /// assert_eq!(d, n.kronecker_delta(&m)); // symmetric
+    /// assert_eq!(format!("{}", (&m + 1).kronecker_delta(&m)), "0");
     /// ```
     #[must_use]
     pub fn kronecker_delta(&self, other: &Ex) -> Ex {

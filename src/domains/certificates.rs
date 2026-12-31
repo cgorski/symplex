@@ -566,7 +566,7 @@ impl BoxCertificate {
                 ]
             })
         };
-        let names: Vec<String> = self.bounds.iter().map(|b| b.var.to_string()).collect();
+        let names: Vec<String> = self.bounds.iter().map(|b| b.var.bare_name()).collect();
         let hyp_names: Vec<String> = names.iter().flat_map(|v| bound_names(v).concat()).collect();
         let (vars, opts) =
             theorem_variables(self.goal.gens(), opts, |v| hyp_names.iter().any(|h| h == v))?;
@@ -1677,7 +1677,7 @@ impl HalfLineCertificate {
         let (vars, opts) = self.theorem_variable(opts)?;
         let (v, opts) = (&vars, &opts);
         let real = &opts.real_type;
-        let hyp_name = bound_name("h", &self.var.to_string(), &self.ray);
+        let hyp_name = bound_name("h", &self.var.bare_name(), &self.ray);
         let a = self.endpoint.to_lean_with(opts)?;
         let goal = self.goal.to_ex().to_lean_with(opts)?;
         let (hyp, k) = match self.ray {
@@ -2142,7 +2142,7 @@ impl RealLineCertificate {
         };
         let (v, opts) = self.upper.theorem_variable(opts)?;
         let opts = &opts;
-        let var = self.upper.var.to_string();
+        let var = self.upper.var.bare_name();
         let [lo_name, hi_name] =
             [Ray::AtLeast, Ray::AtMost].map(|side| bound_name("h", &var, &side));
         let a = self.upper.endpoint.to_lean_with(opts)?;

@@ -179,7 +179,8 @@ fn kronecker_delta_rules() {
     assert!((&i + &j).kronecker_delta(&(&j + &i)).is_one_structural());
     let d = i.kronecker_delta(&j);
     assert_eq!(d, j.kronecker_delta(&i), "symmetric");
-    assert_eq!(format!("{d}"), "KroneckerDelta(i, j)");
+    // `i` in a text is the imaginary unit: the symbol prints in quotes (0.66).
+    assert_eq!(format!("{d}"), "KroneckerDelta('i', j)");
     assert_eq!(d.to_latex(), r"\delta_{i j}");
     assert_eq!(d.is_integer(), Some(true));
     assert_eq!(d.is_negative(), Some(false));
@@ -246,7 +247,7 @@ fn display_latex_parse_tree() {
     }
     // Parsing is case-insensitive for function names and folds exact values.
     assert_eq!(format!("{}", ctx.parse("zeta(2)").unwrap()), "1/6*pi^2");
-    assert_eq!(format!("{}", ctx.parse("si(0)").unwrap()), "0");
+    assert_eq!(format!("{}", ctx.parse("SI(0)").unwrap()), "0");
     assert_eq!(ctx.parse("kronecker_delta(3, 3)").unwrap(), ctx.one());
     // Unicode pretty printer
     assert_eq!(x.zeta().pretty().trim(), "ζ(x)");

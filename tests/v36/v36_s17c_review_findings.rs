@@ -844,16 +844,15 @@ fn a_non_symbol_where_a_variable_belongs_is_refused() {
 // ── Review A: the surface (names and macros) ────────────────────────────────
 
 /// W06 (review A §4-2, finding M1; stable).  The printer writes a symbol by its name and the
-/// parser looks an identifier up among the constants first.  Today `ctx.symbol("i")` prints
-/// `i`, which `ctx.parse` reads as the imaginary unit: `i^2 + 1` (5 at `i = 2`) reads back
-/// as `0`.  The same for `e`, `I`, `E`, `pi`, `Pi`, `PI`, `oo`, `inf`, `Inf`, `nan`, `zoo`,
+/// parser looks an identifier up among the constants first.  Up to 0.65 `ctx.symbol("i")`
+/// printed `i`, which `ctx.parse` reads as the imaginary unit: `i^2 + 1` (5 at `i = 2`) read
+/// back as `0`.  Fixed in 0.66: such a symbol prints in quotes, `'i'^2 + 1`.  The same for `e`, `I`, `E`, `pi`, `Pi`, `PI`, `oo`, `inf`, `Inf`, `nan`, `zoo`,
 /// `EulerGamma`, `euler_gamma`, `Catalan`, `GoldenRatio`, `golden_ratio`.  Right:
 /// `parse(print(e)) == e`, or the name refused.  (`to_json`/`from_json` keeps the symbol:
 /// asserted first.)
 ///
 /// Oracle: `2² + 1 = 5`.
 #[test]
-#[ignore = "known bug: a symbol named i, e, pi, … prints as the constant of that name and reads back as it"]
 fn a_symbol_named_like_a_constant_survives_print_and_parse() {
     for name in ["i", "e", "I", "E", "pi", "oo", "nan", "zoo"] {
         let ctx = Context::new();

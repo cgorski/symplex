@@ -401,7 +401,7 @@ fn several_absolute_values() {
         assert_values(src, &real_roots(&ctx, &x, src), &want);
     }
     let i = ctx.symbol_with("i", &[Assumption::Imaginary]).unwrap();
-    assert!(parse(&ctx, "abs(i) - 3").solve(&i).is_err());
+    assert!(parse(&ctx, "abs('i') - 3").solve(&i).is_err());
 }
 
 /// Inversions that were missing: `erf`, `erfc` and their inverses,

@@ -4377,7 +4377,7 @@ impl Expr<Numeric> {
     ) -> Result<f64, SymplexError> {
         let _ = self.checked_id(var);
         let deriv = self.diff(var);
-        let name = format!("{var}");
+        let name = var.bare_name();
         let compiled_f = self.compile(&[name.as_str()]);
         let compiled_fp = deriv.compile(&[name.as_str()]);
 
@@ -6518,7 +6518,7 @@ impl Expr<Numeric> {
         if let Some(other) = self.free_symbols().into_iter().find(|s| s != var) {
             return Err(SymplexError::free_symbol(format!("{other}")));
         }
-        Ok(format!("{var}"))
+        Ok(var.bare_name())
     }
 
     /// Build a fast `f64 → f64` evaluator for `self` in `var`.

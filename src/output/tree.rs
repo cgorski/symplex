@@ -2880,6 +2880,11 @@ fn root_of_legacy_var(arena: &mut Arena, poly: ExprId) -> ExprId {
 // srepr and DOT (0.9.1)
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// A name between single quotes, as Python's `repr` writes it.
+fn quoted(name: &str) -> String {
+    name.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
 impl ExprTree {
     /// The constructor head and the ordered children of this node.
     ///
@@ -2911,7 +2916,7 @@ impl ExprTree {
                     atom(&format!("Rational({numer}, {denom})"))
                 }
             }
-            ExprTree::Symbol { name } => atom(&format!("Symbol('{name}')")),
+            ExprTree::Symbol { name } => atom(&format!("Symbol('{}')", quoted(name))),
             ExprTree::Pi => atom("pi"),
             ExprTree::E => atom("E"),
             ExprTree::ImaginaryUnit => atom("I"),
@@ -2919,7 +2924,7 @@ impl ExprTree {
             ExprTree::Catalan => atom("Catalan"),
             ExprTree::GoldenRatio => atom("GoldenRatio"),
             ExprTree::PhysicalConstant { name, value } => {
-                one(&format!("PhysicalConstant('{name}')"), value)
+                one(&format!("PhysicalConstant('{}')", quoted(name)), value)
             }
             ExprTree::Infinity => atom("oo"),
             ExprTree::NegInfinity => atom("-oo"),

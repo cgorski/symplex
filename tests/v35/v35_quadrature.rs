@@ -206,7 +206,7 @@ fn complex_valued_integrand() {
 #[test]
 fn special_function_integrand() {
     let ctx = Context::new();
-    let n = node(&ctx, "si(x)", "0", "1");
+    let n = node(&ctx, "Si(x)", "0", "1");
     assert_eq!(n.eval_decimal(25).unwrap(), "0.4863853762353227323422899");
     let v = n.eval_f64().unwrap();
     assert!((v - 0.486_385_376_235_322_7).abs() < 1e-15, "{v}");

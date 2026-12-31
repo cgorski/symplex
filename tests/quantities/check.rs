@@ -451,10 +451,12 @@ fn a_declared_name_is_that_symbol_in_a_text() -> Result<(), SymplexError> {
         .unwrap_err()
         .to_string();
     assert!(e.contains("the left side E is an energy (J)"), "{e}");
-    // Facts alone change nothing: Euler's number.
+    // Facts alone do not decide between the symbol and Euler's number: the
+    // text is refused and says how each is written (up to 0.65 the number).
     let other = Context::new();
     other.symbol_with("E", &[Assumption::Positive])?;
-    assert!(check_formulas(&other, &["E = 1"])[0].is_ok());
+    let e = check_formulas(&other, &["E = 1"]).remove(0).unwrap_err();
+    assert!(e.to_string().contains("exp(1) for the constant"), "{e}");
     // Where `ctx.parse` reads the constant, another formula would be checked:
     // U/i was a voltage.
     ctx.declare_dimension("i", Current::dimension())?;
@@ -464,8 +466,8 @@ fn a_declared_name_is_that_symbol_in_a_text() -> Result<(), SymplexError> {
     let e = dimension_of(&quotient).unwrap_err();
     assert_eq!(
         e.to_string(),
-        "dimension_of: invalid argument: the imaginary unit is in -U*I, and `I` is declared as an \
-         electric current (A), `i` as an electric current (A): if the symbol is meant, write \
+        "dimension_of: invalid argument: the imaginary unit is in -U*sqrt(-1), and `I` is declared \
+         as an electric current (A), `i` as an electric current (A): if the symbol is meant, write \
          `ctx.symbol(\"I\")` where `ctx.parse` read the constant, or give the text to \
          `check_formulas`; if the constant is meant, use another name for the symbol"
     );
@@ -505,11 +507,13 @@ fn the_parser_reads_a_declared_letter_as_the_symbol() -> Result<(), SymplexError
     let power = ctx.parse("R*i^2")?;
     assert_eq!(power, ctx.symbol("R") * current.si().powi(2));
     assert_eq!(dimension_of(&power)?, Power::dimension());
-    // Each letter for itself, and facts alone change nothing.
+    // Each letter for itself, and facts alone do not decide (up to 0.65 `E`
+    // was the constant there).
     assert_eq!(ctx.parse("I^2")?, ctx.int(-1));
     let other = Context::new();
-    other.symbol_with("E", &[Assumption::Positive])?;
-    assert_eq!(other.parse("E")?, other.e());
+    let e = other.symbol_with("E", &[Assumption::Positive])?;
+    assert!(other.parse("E").is_err());
+    assert_eq!(other.parse("'E'")?, e);
     Ok(())
 }
 
@@ -562,7 +566,7 @@ fn formulas_as_they_are_printed() -> Result<(), SymplexError> {
     // A charge `e` that nobody declared.
     assert_eq!(
         message("E = e·R·I"),
-        "`E = e·R·I`: the left side E is an energy (J), the right side I*R*E is a voltage (V): \
+        "`E = e·R·I`: the left side E is an energy (J), the right side I*R*exp(1) is a voltage (V): \
          left over right is in s·A; `e` is read as Euler's number, a symbol of that name has to \
          be declared"
     );
@@ -584,9 +588,13 @@ fn formulas_as_they_are_printed() -> Result<(), SymplexError> {
     assert!(message("λ = 2V2T/λ₀λ").contains("a product is written `V2*T`"));
     assert!(message("λ = λ₀λ/mix").contains("a product is written `λ₀*λ`"));
     assert!(message("λ = mix").contains("no dimension is declared for `mix`"));
-    assert_eq!(
-        message("n = cos phi"),
-        "`n = cos phi`: the argument of a function stands in parentheses: `cos(…)`"
+    let bare = message("n = cos phi");
+    assert!(
+        bare.starts_with(
+            "`n = cos phi` cannot be read at position 9: 'cos' is a function and needs its \
+             argument in parentheses: cos(x)"
+        ),
+        "{bare}"
     );
     // A bound variable needs no dimension, whatever its letters are.
     assert!(check_formulas(&ctx, &["E = Integral(k*rl, rl, 0, l)"])[0].is_ok());

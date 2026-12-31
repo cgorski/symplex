@@ -455,6 +455,10 @@ impl Context {
 
     /// Creates a symbolic variable.
     ///
+    /// Any name will do.  One that a text uses for something else, a
+    /// constant (`i`, `e`, `E`, `I`, `pi`) or a function (`exp`), prints in
+    /// quotes, `'i'^2 + 1`, and is typed so for [`parse`](Self::parse).
+    ///
     /// # Panics
     ///
     /// Panics if `name` is empty; [`try_symbol`](Self::try_symbol) returns
@@ -506,7 +510,15 @@ impl Context {
     ///
     /// All symbols created during parsing belong to this context,
     /// so the result can be freely combined with other expressions
-    /// from the same context.
+    /// from the same context.  The text of any expression reads back as that
+    /// expression, also in another context (an undefined function has to be
+    /// known there): a symbol whose name is a constant's prints in quotes.
+    /// The grammar is that of the [`parse`](crate::parse) module.
+    ///
+    /// # Errors
+    ///
+    /// An error of kind [`Syntax`](crate::base::errors::ErrorKind::Syntax), with
+    /// its [`position`](crate::base::errors::SymplexError::position) in `input`.
     ///
     /// # Examples
     ///
@@ -515,15 +527,21 @@ impl Context {
     ///
     /// let ctx = Context::new();
     /// let expr = ctx.parse("x^2 + 1").unwrap();
-    /// assert!(format!("{expr}").contains("x"));
+    /// assert_eq!(expr.to_string(), "x^2 + 1");
+    /// assert_eq!(ctx.parse("3 + 4i").unwrap(), 3 + 4 * ctx.i_unit());
+    ///
+    /// let i = ctx.symbol("i"); // a summation index, say
+    /// assert_eq!((&i + 1).to_string(), "'i' + 1");
+    /// assert_eq!(ctx.parse("'i' + 1").unwrap(), &i + 1);
+    ///
+    /// let e = ctx.parse("2 sin x").unwrap_err();
+    /// assert_eq!(e.position(), Some(7));
     /// ```
     pub fn parse(
         &self,
         input: &str,
     ) -> Result<crate::api::expr::Ex, crate::base::errors::SymplexError> {
-        crate::output::parse::parse(self, input).map_err(|e| {
-            crate::base::errors::SymplexError::computation_failed("parse", e.to_string())
-        })
+        crate::output::parse::parse(self, input).map_err(Into::into)
     }
 
     /// Create a symbol with mathematical assumptions.

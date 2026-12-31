@@ -863,7 +863,7 @@ impl Family for Transformed {
     }
 
     fn sampler(&self) -> Option<Result<Sampler, SymplexError>> {
-        let name = self.var.to_string();
+        let name = self.var.bare_name();
         let g = match self.map.compile(&[name.as_str()]) {
             Ok(g) => g,
             Err(e) => return Some(Err(e)),

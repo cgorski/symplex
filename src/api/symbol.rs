@@ -176,7 +176,10 @@ fn is_symbol_node(ex: &Ex) -> bool {
 impl Symbol {
     /// The symbol's name.
     ///
-    /// An owned `String`: the name lives behind the context's lock.
+    /// An owned `String`: the name lives behind the context's lock.  The
+    /// text of the symbol, `to_string()`, is the name too, but in quotes
+    /// where the bare name reads as something else (`'i'`, `'x y'`): a list
+    /// of argument names is made of names.
     ///
     /// ```
     /// use symplex::prelude::*;

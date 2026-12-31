@@ -1123,7 +1123,7 @@ impl PolyhedronCertificate {
         if let Some(p) = &self.param {
             // The binder list declares the plain identifier; every mention
             // uses the caller's rendering (`symbol_text`), e.g. `(j : ℝ)`.
-            let v = opts.symbol(&p.var.to_string());
+            let v = opts.symbol(&p.var.bare_name());
             let lo = p.lo.to_lean_with(opts)?;
             let hj_used = p.var_nonneg && mentions("hJ0");
             let hk_used = p.uses_shift() && mentions("hK0");
@@ -1234,7 +1234,7 @@ impl fmt::Display for PolyhedronCertificate {
             if let Some(p) = &self.param {
                 match t.var_power {
                     0 => {}
-                    1 => factors.push(p.var.to_string()),
+                    1 => factors.push(p.var.bare_name()),
                     a => factors.push(format!("{}^{a}", p.var)),
                 }
                 if let Some(s) = &shift {
@@ -1395,7 +1395,7 @@ impl PolyhedronProver {
                 if param.is_some_and(|p| p.var == s) {
                     continue;
                 }
-                let n = s.to_string();
+                let n = s.bare_name();
                 if !names.iter().any(|(m, _)| *m == n) {
                     names.push((n, s));
                 }

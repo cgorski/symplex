@@ -374,18 +374,48 @@ pub(crate) fn pretty_print(arena: &Arena, id: ExprId, mode: RenderMode) -> MathB
         let note = super::common::oversize_note(arena, id, size);
         return MathBox::text(&format!("<{note}>"));
     }
+    if deeper_than(arena, id, MAX_LAYOUT_DEPTH) {
+        return MathBox::text(&format!("{}", DisplayExpr(arena, id)));
+    }
     pretty_node(arena, id, mode, 0)
 }
 
-/// Recursive (bounded by expression depth) renderer.
+/// A formula with more levels is written on one line: a layout in two
+/// dimensions of so many levels is no help to a reader, and
+/// [`pretty_node`] calls itself once per level (up to 0.65 a formula of
+/// 10,000 levels overflowed the stack).
+const MAX_LAYOUT_DEPTH: u32 = 200;
+
+/// Does the tree of `id` have more than `limit` levels?
+fn deeper_than(arena: &Arena, id: ExprId, limit: u32) -> bool {
+    let mut levels: rustc_hash::FxHashMap<ExprId, u32> = rustc_hash::FxHashMap::default();
+    for node in crate::base::walk::post_order_ids(arena, id) {
+        let mut level = 0;
+        arena.node(node).for_each_child(|c| {
+            level = level.max(levels.get(&c).copied().unwrap_or(0));
+        });
+        if level >= limit {
+            return true;
+        }
+        levels.insert(node, level + 1);
+    }
+    false
+}
+
+/// Recursive renderer, at most [`MAX_LAYOUT_DEPTH`] levels deep.
 ///
 /// `depth` is the fraction nesting depth for bar-weight selection.
 fn pretty_node(arena: &Arena, id: ExprId, mode: RenderMode, depth: u8) -> MathBox {
     let node = arena.node(id).clone();
+    let infinity = if mode == RenderMode::Unicode {
+        "∞"
+    } else {
+        "oo"
+    };
     match node {
         // ── Atoms ──────────────────────────────────────────────────
         ExprNode::Num(nid) => pretty_num(arena, nid, mode, depth),
-        ExprNode::Symbol(sid) => MathBox::text(arena.symbol_name(sid)),
+        ExprNode::Symbol(sid) => MathBox::text(&super::parse::symbol_text(arena, sid)),
         ExprNode::Pi => MathBox::text(if mode == RenderMode::Unicode {
             "π"
         } else {
@@ -408,8 +438,8 @@ fn pretty_node(arena: &Arena, id: ExprId, mode: RenderMode, depth: u8) -> MathBo
         } else {
             "GoldenRatio"
         }),
-        ExprNode::Infinity => MathBox::text("∞"),
-        ExprNode::NegInfinity => MathBox::text("-∞"),
+        ExprNode::Infinity => MathBox::text(infinity),
+        ExprNode::NegInfinity => MathBox::text(&format!("-{infinity}")),
         ExprNode::ComplexInfinity => MathBox::text("zoo"),
         ExprNode::NaN => MathBox::text("NaN"),
         ExprNode::BoolTrue => MathBox::text("True"),
@@ -488,7 +518,11 @@ fn pretty_add(arena: &Arena, children: &[ExprId], mode: RenderMode, depth: u8) -
             if let ExprNode::Neg(inner) = arena.node(child).clone() {
                 parts.push(MathBox::text(" - "));
                 let inner_box = pretty_node(arena, inner, mode, depth);
-                parts.push(inner_box);
+                parts.push(if matches!(arena.node(inner), ExprNode::Add(_)) {
+                    MathBox::parens(inner_box, mode)
+                } else {
+                    inner_box
+                });
                 continue;
             }
             if is_neg_coeff(arena, child) {
@@ -500,13 +534,18 @@ fn pretty_add(arena: &Arena, children: &[ExprId], mode: RenderMode, depth: u8) -
             if let ExprNode::Num(nid) = arena.node(child) {
                 let r = arena.num(*nid);
                 if r.is_negative() {
-                    let pos = -r;
-                    if pos.is_integer() {
-                        parts.push(MathBox::text(" - "));
-                        parts.push(MathBox::text(&pos.numer().to_string()));
-                        continue;
-                    }
+                    parts.push(MathBox::text(" - "));
+                    parts.push(pretty_ratio(&-r, mode, depth));
+                    continue;
                 }
+            }
+            if matches!(arena.node(child), ExprNode::NegInfinity) {
+                parts.push(MathBox::text(if mode == RenderMode::Unicode {
+                    " - ∞"
+                } else {
+                    " - oo"
+                }));
+                continue;
             }
             parts.push(MathBox::text(" + "));
         }
@@ -546,7 +585,13 @@ fn pretty_negated_mul(arena: &Arena, id: ExprId, mode: RenderMode, depth: u8) ->
             if i > 1 {
                 parts.push(mul_dot(mode));
             }
-            parts.push(pretty_node(arena, factor, mode, depth));
+            // Up to 0.65 `x - y*(z + 1)` was written `x - y·z + 1`.
+            let factor_box = pretty_node(arena, factor, mode, depth);
+            parts.push(if matches!(arena.node(factor), ExprNode::Add(_)) {
+                MathBox::parens(factor_box, mode)
+            } else {
+                factor_box
+            });
         }
         return MathBox::hcat(&parts);
     }
@@ -701,10 +746,7 @@ fn denom_factor_box(
         return sqrt_box(arena, base, mode, depth);
     }
     let base_box = pretty_node(arena, base, mode, depth);
-    let compound = matches!(
-        arena.node(base),
-        ExprNode::Add(_) | ExprNode::Neg(_) | ExprNode::Mul(_) | ExprNode::Pow(_, _)
-    );
+    let compound = base_needs_parens(arena, base);
     if pos.is_one() {
         return if in_product && compound {
             MathBox::parens(base_box, mode)
@@ -748,6 +790,18 @@ fn mul_dot(mode: RenderMode) -> MathBox {
 // Pow rendering
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Does the base of a power need parentheses?  Negative numbers and fractions
+/// do: up to 0.65 `(-1)^n` was written as `-1` with the exponent `n`.
+fn base_needs_parens(arena: &Arena, base: ExprId) -> bool {
+    match arena.node(base) {
+        ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Pow(_, _) | ExprNode::Neg(_) => true,
+        ExprNode::NegInfinity => true,
+        _ => arena
+            .as_num(base)
+            .is_some_and(|r| r.is_negative() || !r.is_integer()),
+    }
+}
+
 fn pretty_pow(arena: &Arena, base: ExprId, exp: ExprId, mode: RenderMode, depth: u8) -> MathBox {
     // Special case: exp = 1/2 → sqrt
     if let Some(r) = arena.as_num(exp) {
@@ -780,10 +834,7 @@ fn pretty_pow(arena: &Arena, base: ExprId, exp: ExprId, mode: RenderMode, depth:
         // Only use Unicode superscripts for small non-negative integers
         // (avoid the EAW Ambiguous chars ¹²³⁴ for now — use 2D layout).
         if let Some(sup) = to_unicode_superscript_safe(n) {
-            let needs_parens = matches!(
-                arena.node(base),
-                ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_)
-            );
+            let needs_parens = base_needs_parens(arena, base);
             let base_box = if needs_parens {
                 MathBox::parens(base_box, mode)
             } else {
@@ -794,11 +845,7 @@ fn pretty_pow(arena: &Arena, base: ExprId, exp: ExprId, mode: RenderMode, depth:
     }
 
     // General case: 2D superscript layout.
-    let needs_parens = matches!(
-        arena.node(base),
-        ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Pow(_, _) | ExprNode::Neg(_)
-    );
-    let base_box = if needs_parens {
+    let base_box = if base_needs_parens(arena, base) {
         MathBox::parens(base_box, mode)
     } else {
         base_box
@@ -931,9 +978,7 @@ fn pretty_function(
             // Postfix `n!`.
             (Func::Factorial, &[inner]) => {
                 let inner_box = pretty_node(arena, inner, mode, depth);
-                let needs_parens =
-                    !matches!(arena.node(inner), ExprNode::Num(_) | ExprNode::Symbol(_));
-                if needs_parens {
+                if super::common::postfix_needs_brackets(arena, inner) {
                     MathBox::hcat(&[MathBox::parens(inner_box, mode), MathBox::text("!")])
                 } else {
                     MathBox::hcat(&[inner_box, MathBox::text("!")])

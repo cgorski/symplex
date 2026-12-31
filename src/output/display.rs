@@ -39,6 +39,7 @@ use crate::base::numeric::Q;
 use super::common::{
     beyond_print, display_sort_key, is_neg_coeff_mul, is_neg_one_mul, oversize_note,
 };
+use super::parse::{constant_text, head_text, symbol_text};
 use crate::num::{Integer, Rational};
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -276,13 +277,12 @@ fn expand_expr(
         }
 
         ExprNode::Symbol(sym_id) => {
-            let name = arena.symbol_name(sym_id).to_owned();
-            stack.push(WorkItem::Owned(name));
+            stack.push(WorkItem::Owned(symbol_text(arena, sym_id).into_owned()));
         }
 
-        ExprNode::Pi => stack.push(WorkItem::Lit("pi")),
-        ExprNode::E => stack.push(WorkItem::Lit("E")),
-        ExprNode::ImaginaryUnit => stack.push(WorkItem::Lit("I")),
+        ExprNode::Pi => stack.push(WorkItem::Lit(constant_text(arena, "pi"))),
+        ExprNode::E => stack.push(WorkItem::Lit(constant_text(arena, "E"))),
+        ExprNode::ImaginaryUnit => stack.push(WorkItem::Lit(constant_text(arena, "I"))),
         ExprNode::EulerGamma => stack.push(WorkItem::Lit("EulerGamma")),
         ExprNode::Catalan => stack.push(WorkItem::Lit("Catalan")),
         ExprNode::GoldenRatio => stack.push(WorkItem::Lit("GoldenRatio")),
@@ -545,7 +545,9 @@ fn expand_expr(
                 }
             }
             stack.push(WorkItem::Lit("("));
-            stack.push(WorkItem::Owned(arena.symbol_name(sym_id).to_owned()));
+            stack.push(WorkItem::Owned(
+                head_text(arena.symbol_name(sym_id)).into_owned(),
+            ));
         }
 
         // ── Calculus forms ─────────────────────────────────────────
@@ -1139,6 +1141,19 @@ impl Arena {
     /// ```
     pub fn display(&self, id: ExprId) -> impl fmt::Display + '_ {
         fmt::from_fn(move |f| fmt_expr(self, f, id, 0))
+    }
+}
+
+impl crate::api::expr::Ex {
+    /// The name of a symbol without the quotes that its text has where the
+    /// name reads as something else (`'i'`), for a list of argument names;
+    /// the text of any other expression.
+    pub(crate) fn bare_name(&self) -> String {
+        let inner = self.inner.read();
+        match inner.arena.node(self.raw_id()) {
+            ExprNode::Symbol(s) => inner.arena.symbol_name(*s).to_owned(),
+            _ => inner.arena.display(self.raw_id()).to_string(),
+        }
     }
 }
 

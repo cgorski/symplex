@@ -989,7 +989,7 @@ fn latex_of_formal_limit_and_residue_nodes() {
 }
 
 /// A Laplace transform with no table entry is kept as
-/// `\mathcal{L}\left\{f\right\}`; an integral with no closed form as
+/// `\mathcal{L}_{t}\left\{f\right\}\left(s\right)` (without the variables up to 0.65); an integral with no closed form as
 /// `\int f \, dx`.
 #[test]
 fn latex_of_formal_laplace_transform_and_integral_nodes() {
@@ -999,7 +999,7 @@ fn latex_of_formal_laplace_transform_and_integral_nodes() {
     assert!(lap.has_unevaluated());
     assert_eq!(
         lap.to_latex(),
-        r"\mathcal{L}\left\{\exp\left(\tan\left(t\right)\right)\right\}"
+        r"\mathcal{L}_{t}\left\{\exp\left(\tan\left(t\right)\right)\right\}\left(s\right)"
     );
     let int = (t.exp() * t.sin() * t.ln()).integrate(&t);
     assert!(int.has_unevaluated());
@@ -1263,7 +1263,7 @@ fn mathml_of_formal_laplace_transform_and_integral_nodes() {
     assert_eq!(
         mathml_body(&lap),
         format!(
-            "<mrow><mi mathvariant=\"script\">L</mi><mo>&#x2061;</mo><mrow><mo>{{</mo>{body}<mo>}}</mo></mrow></mrow>"
+            "<mrow><msub><mi mathvariant=\"script\">L</mi><mi>t</mi></msub><mo>&#x2061;</mo><mrow><mo>{{</mo>{body}<mo>}}</mo></mrow><mrow><mo>(</mo><mi>s</mi><mo>)</mo></mrow></mrow>"
         )
     );
     // `∫ exp(tan t) dt` has a closed form since 0.45 (`Ei` at `tan t ± i`);

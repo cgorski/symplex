@@ -846,7 +846,7 @@ fn newton_system(
         let _ = eqs[0].checked_id(e);
     }
 
-    let names: Vec<String> = vars.iter().map(|v| format!("{v}")).collect();
+    let names: Vec<String> = vars.iter().map(|v| v.bare_name()).collect();
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
 
     let f_refs: Vec<&Ex> = eqs.iter().collect();

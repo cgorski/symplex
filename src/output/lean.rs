@@ -267,7 +267,7 @@ pub(crate) fn theorem_variables(
     opts: &LeanOpts,
     taken: impl Fn(&str) -> bool,
 ) -> Result<(Vec<String>, LeanOpts), SymplexError> {
-    let names: Vec<String> = vars.iter().map(ToString::to_string).collect();
+    let names: Vec<String> = vars.iter().map(|v| v.bare_name()).collect();
     let mut opts = opts.clone();
     let mut binders: Vec<String> = Vec::with_capacity(names.len());
     for name in &names {

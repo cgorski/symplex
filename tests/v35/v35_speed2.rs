@@ -124,6 +124,8 @@ fn factorials_are_never_zero() {
         "v4!!!!!!!!!!!!!!!!!!!!!!!33**i!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!33**i/0a-9!v",
     ] {
         let ctx = Context::new();
+        // One factorial each: `!!` side by side is the double factorial (0.66).
+        let src = &src.replace('!', "! ");
         let e = assert_fast!(bound, symplex::parse::parse(&ctx, src), "parse {src}").unwrap();
         assert_eq!(e, ctx.parse("zoo").unwrap(), "{src}");
     }

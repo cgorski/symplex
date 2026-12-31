@@ -22,9 +22,8 @@
 //! without a DTD.  `RootOf` and `RootSum`, which `solve` and `integrate`
 //! return, are written as `to_latex` writes them, a call under their name:
 //! `RootOf(poly, index)` and `RootSum(poly, var ↦ expr)` (up to 0.60.0
-//! they were refused).  Nodes with no standard presentation (`Series`,
-//! `DSolve`) yield
-//! [`SymplexError::NotImplemented`] rather than a guess.
+//! they were refused), and so are `Series` and `DSolve` (refused up to
+//! 0.65).
 
 use rustc_hash::FxHashMap;
 
@@ -284,8 +283,12 @@ fn cache_reads(arena: &Arena, id: ExprId, out: &mut Vec<ExprId>) {
                 }
             }
         }
-        // `LaplaceTransform`/`InverseLaplaceTransform` read only the body,
-        // `PhysicalConstant` nothing; listing every child is a harmless
+        // A one-sided limit reads its point through the interval of approach.
+        ExprNode::Limit(_, _, point) => {
+            out.push(crate::calculus::limit::limit_approach(arena, *point).0);
+            arena.node(id).for_each_child(|c| out.push(c));
+        }
+        // `PhysicalConstant` reads nothing; listing every child is a harmless
         // over-approximation.
         other => other.for_each_child(|c| out.push(c)),
     }
@@ -298,46 +301,42 @@ fn is_plain_number(arena: &Arena, id: ExprId) -> bool {
         .is_some_and(|r| r.is_integer() && !r.is_negative())
 }
 
-/// A factor of a product: sums are parenthesised (as in `to_latex`).
-fn mul_factor(arena: &Arena, id: ExprId, cache: &Cache) -> Result<String, SymplexError> {
-    let xml = cached(cache, id)?;
-    Ok(if is_bool_or_add(arena, id) {
+/// The base of a power, in parentheses where the exponent would be read as
+/// that of a part (same rule as `to_latex`).
+fn pow_base(arena: &Arena, base: ExprId, cache: &Cache) -> Result<String, SymplexError> {
+    let xml = cached(cache, base)?;
+    Ok(if base_needs_brackets(arena, base) {
         paren(&xml)
     } else {
         xml
     })
 }
 
-fn is_bool_or_add(arena: &Arena, id: ExprId) -> bool {
-    matches!(
-        arena.node(id),
-        ExprNode::Add(_)
-            | ExprNode::Gt(_, _)
-            | ExprNode::Ge(_, _)
-            | ExprNode::Eq_(_, _)
-            | ExprNode::Ne(_, _)
-            | ExprNode::And(_)
-            | ExprNode::Or(_)
-            | ExprNode::Not(_)
-    )
+/// The body of `∑`, `lim`, `d/dx`, in parentheses where it would not be read
+/// as a whole (same rule as `to_latex`).
+fn body(arena: &Arena, id: ExprId, cache: &Cache) -> Result<String, SymplexError> {
+    let xml = cached(cache, id)?;
+    Ok(if body_needs_brackets(arena, id) {
+        paren(&xml)
+    } else {
+        xml
+    })
 }
 
-/// The base of a power: compound bases and negative or fractional numbers
-/// are parenthesised (same rule as `to_latex`).
-fn pow_base(arena: &Arena, base: ExprId, cache: &Cache) -> Result<String, SymplexError> {
-    let xml = cached(cache, base)?;
-    let wrap = match arena.node(base) {
-        ExprNode::Add(_) | ExprNode::Mul(_) | ExprNode::Neg(_) | ExprNode::Pow(_, _) => true,
-        ExprNode::Num(nid) => {
-            let r = arena.num(*nid);
-            r.is_negative() || !r.is_integer()
-        }
-        _ => is_bool_or_add(arena, base),
-    };
-    Ok(if wrap { paren(&xml) } else { xml })
+/// Does the markup show a digit first (`3` or `3^x`, but not a fraction)?
+fn shows_digit_first(xml: &str) -> bool {
+    let mut rest = xml;
+    while let Some(inner) = ["<mrow>", "<msup>", "<msub>"]
+        .iter()
+        .find_map(|tag| rest.strip_prefix(tag))
+    {
+        rest = inner;
+    }
+    rest.starts_with("<mn>")
 }
 
-/// Join factors with `InvisibleTimes`, or `⋅` between two plain numbers.
+/// Join factors with `InvisibleTimes`, or `⋅` before a factor that shows a
+/// digit first.
 fn join_factors(factors: &[(String, bool)]) -> String {
     if factors.len() == 1 {
         return factors[0].0.clone();
@@ -345,11 +344,14 @@ fn join_factors(factors: &[(String, bool)]) -> String {
     let mut out = String::new();
     for (i, (xml, numeric)) in factors.iter().enumerate() {
         if i > 0 {
-            out.push_str(if factors[i - 1].1 && *numeric {
-                CDOT
-            } else {
-                TIMES
-            });
+            // `2⋅3^x`: with an invisible sign the reader sees `23^x`.
+            out.push_str(
+                if (factors[i - 1].1 && *numeric) || shows_digit_first(xml) {
+                    CDOT
+                } else {
+                    TIMES
+                },
+            );
         }
         out.push_str(xml);
     }
@@ -395,19 +397,43 @@ fn render_mul_parts(
             denom.push((mn(&c.denom().to_string()), true));
         }
     }
-    for &f in factors {
+    let fraction = coeff.is_some_and(|c| !c.is_integer())
+        || factors.iter().any(|&f| negative_power(arena, f).is_some());
+    let alone = coeff.is_none_or(|c| c.is_integer())
+        && factors
+            .iter()
+            .filter(|&&f| negative_power(arena, f).is_some())
+            .count()
+            == 1;
+    let last = factors
+        .iter()
+        .rposition(|&f| negative_power(arena, f).is_none());
+    for (i, &f) in factors.iter().enumerate() {
         if let Some((base, pos_exp)) = negative_power(arena, f) {
-            let base_xml = pow_base(arena, base, cache)?;
             if pos_exp.is_one() {
-                denom.push((base_xml, is_plain_number(arena, base)));
+                let xml = cached(cache, base)?;
+                let xml = if denominator_needs_brackets(arena, base, alone) {
+                    paren(&xml)
+                } else {
+                    xml
+                };
+                denom.push((xml, is_plain_number(arena, base)));
             } else {
+                let base_xml = pow_base(arena, base, cache)?;
                 denom.push((
                     format!("<msup>{base_xml}{}</msup>", exponent_xml(&pos_exp)),
                     false,
                 ));
             }
         } else {
-            numer.push((mul_factor(arena, f, cache)?, is_plain_number(arena, f)));
+            let first = numer.is_empty() && (coeff.is_none() || fraction);
+            let xml = cached(cache, f)?;
+            let xml = if factor_needs_brackets(arena, f, first, Some(i) == last) {
+                paren(&xml)
+            } else {
+                xml
+            };
+            numer.push((xml, is_plain_number(arena, f)));
         }
     }
     let numer_xml = if numer.is_empty() {
@@ -448,6 +474,7 @@ fn signed_term(arena: &Arena, id: ExprId, cache: &Cache) -> Result<(bool, String
         ExprNode::Num(nid) if arena.num(*nid).is_negative() => {
             Ok((true, number(&-arena.num(*nid).clone())))
         }
+        ExprNode::NegInfinity => Ok((true, mi("&#x221E;"))),
         ExprNode::Neg(inner) => {
             let xml = cached(cache, *inner)?;
             Ok((
@@ -511,11 +538,16 @@ fn render_pow(
             ));
         }
         if r.is_integer() && r.is_negative() {
-            let base_xml = pow_base(arena, base, cache)?;
             let n = -r.numer();
             let denom = if n.is_one() {
-                base_xml
+                let xml = cached(cache, base)?;
+                if denominator_needs_brackets(arena, base, true) {
+                    paren(&xml)
+                } else {
+                    xml
+                }
             } else {
+                let base_xml = pow_base(arena, base, cache)?;
                 format!("<msup>{base_xml}{}</msup>", mn(&n.to_string()))
             };
             return Ok(format!("<mfrac>{}{denom}</mfrac>", mn("1")));
@@ -575,8 +607,10 @@ fn big_op(op: &str, var: &str, lo: &str, hi: &str, body: &str) -> String {
 }
 
 use crate::num::Integer;
-/// Describe a node kind for error messages.
-use crate::output::common::{check_printable, describe};
+use crate::output::common::{
+    base_needs_brackets, body_needs_brackets, check_printable, denominator_needs_brackets,
+    factor_needs_brackets, postfix_needs_brackets,
+};
 
 /// Render `expr` as MathML markup (no `<math>` wrapper).  Iterative
 /// post-order: every child is rendered before its parent, and a child's
@@ -621,7 +655,8 @@ pub(crate) fn render(arena: &Arena, expr: ExprId) -> Result<String, SymplexError
             ExprNode::BoolTrue => "<mtext>True</mtext>".to_string(),
             ExprNode::BoolFalse => "<mtext>False</mtext>".to_string(),
             ExprNode::EmptySet => mi("&#x2205;"),
-            ExprNode::UniversalSet => "<mi mathvariant=\"double-struck\">R</mi>".to_string(),
+            // Every value, real or not: 𝕌 (up to 0.65 the ℝ of the real line).
+            ExprNode::UniversalSet => "<mi mathvariant=\"double-struck\">U</mi>".to_string(),
 
             // ── Arithmetic ─────────────────────────────────────────────
             ExprNode::Add(children) => {
@@ -667,7 +702,7 @@ pub(crate) fn render(arena: &Arena, expr: ExprId) -> Result<String, SymplexError
             ExprNode::Apply(sid, args) => {
                 let rendered: Vec<String> = args.iter().map(child).collect::<Result<_, _>>()?;
                 let refs: Vec<&str> = rendered.iter().map(String::as_str).collect();
-                apply(&mi(&escape(arena.symbol_name(*sid))), &refs)
+                apply(&symbol(arena.symbol_name(*sid)), &refs)
             }
 
             // ── Calculus ───────────────────────────────────────────────
@@ -675,7 +710,7 @@ pub(crate) fn render(arena: &Arena, expr: ExprId) -> Result<String, SymplexError
                 "<mfrac>{}{}</mfrac>{}",
                 mi("d"),
                 mrow(&format!("{}{}", mi("d"), child(var)?)),
-                child(body)?
+                self::body(arena, *body, &cache)?
             )),
             ExprNode::Integral(body, var) => mrow(&format!(
                 "<mo>&#x222B;</mo>{}{}{}",
@@ -696,37 +731,59 @@ pub(crate) fn render(arena: &Arena, expr: ExprId) -> Result<String, SymplexError
                 &child(var)?,
                 &child(lo)?,
                 &child(hi)?,
-                &child(body)?,
+                &self::body(arena, *body, &cache)?,
             ),
             ExprNode::Product_(body, var, lo, hi) => big_op(
                 "&#x220F;",
                 &child(var)?,
                 &child(lo)?,
                 &child(hi)?,
-                &child(body)?,
+                &self::body(arena, *body, &cache)?,
             ),
-            ExprNode::Limit(body, var, point) => mrow(&format!(
-                "<munder><mo>lim</mo>{}</munder>{}",
+            // A one-sided limit: `x → a⁻`, `x → a⁺` (up to 0.65 the interval
+            // of approach was written for the point).
+            ExprNode::Limit(body, var, point) => {
+                let (at, side) = crate::calculus::limit::limit_approach(arena, *point);
+                let target = match side {
+                    crate::calculus::limit::Direction::Both => child(point)?,
+                    side => {
+                        let xml = child(&at)?;
+                        let left = matches!(side, crate::calculus::limit::Direction::Left);
+                        format!(
+                            "<msup>{}{}</msup>",
+                            if arena.node(at).is_atom() && !base_needs_brackets(arena, at) {
+                                xml
+                            } else {
+                                paren(&xml)
+                            },
+                            mo(if left { "-" } else { "+" })
+                        )
+                    }
+                };
                 mrow(&format!(
-                    "{}<mo>&#x2192;</mo>{}",
-                    child(var)?,
-                    child(point)?
-                )),
-                child(body)?
+                    "<munder><mo>lim</mo>{}</munder>{}",
+                    mrow(&format!("{}<mo>&#x2192;</mo>{target}", child(var)?)),
+                    self::body(arena, *body, &cache)?
+                ))
+            }
+            // Both variables are written: `ℒ_t{f}(s)`.
+            ExprNode::LaplaceTransform(body, t, s) => mrow(&format!(
+                "<msub><mi mathvariant=\"script\">L</mi>{}</msub>{APPLY}<mrow><mo>{{</mo>{}<mo>}}</mo></mrow>{}",
+                child(t)?,
+                child(body)?,
+                paren(&child(s)?)
             )),
-            ExprNode::LaplaceTransform(body, _, _) => mrow(&format!(
-                "<mi mathvariant=\"script\">L</mi>{APPLY}<mrow><mo>{{</mo>{}<mo>}}</mo></mrow>",
-                child(body)?
-            )),
-            ExprNode::InverseLaplaceTransform(body, _, _) => mrow(&format!(
-                "<msup><mi mathvariant=\"script\">L</mi>{}</msup>{APPLY}<mrow><mo>{{</mo>{}<mo>}}</mo></mrow>",
+            ExprNode::InverseLaplaceTransform(body, s, t) => mrow(&format!(
+                "<msubsup><mi mathvariant=\"script\">L</mi>{}{}</msubsup>{APPLY}<mrow><mo>{{</mo>{}<mo>}}</mo></mrow>{}",
+                child(s)?,
                 mrow(&format!("{}{}", mo("-"), mn("1"))),
-                child(body)?
+                child(body)?,
+                paren(&child(t)?)
             )),
             ExprNode::Residue(body, var, point) => mrow(&format!(
                 "<munder><mi>Res</mi>{}</munder>{}",
                 mrow(&format!("{}<mo>=</mo>{}", child(var)?, child(point)?)),
-                child(body)?
+                self::body(arena, *body, &cache)?
             )),
             // `body|_{var=point}`, the evaluation bar.
             ExprNode::Subs(body, var, point) => format!(
@@ -848,9 +905,12 @@ pub(crate) fn render(arena: &Arena, expr: ExprId) -> Result<String, SymplexError
                 apply(&mi("RootSum"), &[&child(poly)?, &map])
             }
 
-            // No standard presentation: internal CAS forms.
-            ExprNode::Series(..) | ExprNode::DSolve(..) => {
-                return Err(unsupported(&format!("`{}`", describe(node))));
+            ExprNode::Series(body, var, point, order) => apply(
+                &mi("Series"),
+                &[&child(body)?, &child(var)?, &child(point)?, &child(order)?],
+            ),
+            ExprNode::DSolve(expr, func, var) => {
+                apply(&mi("DSolve"), &[&child(expr)?, &child(func)?, &child(var)?])
             }
         };
         // Release the entries this node has just consumed.
@@ -908,11 +968,11 @@ fn render_function(arena: &Arena, node: &ExprNode, args: &[String]) -> String {
             (Func::Conjugate, &[a]) => format!("<mover>{a}<mo>&#xAF;</mo></mover>"),
             // Postfix `n!`.
             (Func::Factorial, &[a]) => {
-                let atom = node
+                let bare = node
                     .children()
                     .first()
-                    .is_some_and(|&c| arena.node(c).is_atom());
-                let body = if atom { a.to_owned() } else { paren(a) };
+                    .is_some_and(|&c| !postfix_needs_brackets(arena, c));
+                let body = if bare { a.to_owned() } else { paren(a) };
                 mrow(&format!("{body}{}", mo("!")))
             }
             (Func::Binomial, &[n, k]) => mrow(&format!(
@@ -967,10 +1027,8 @@ impl<S: Sort> Expr<S> {
     ///
     /// # Errors
     ///
-    /// [`SymplexError::NotImplemented`] for nodes without a standard
-    /// presentation (`Series`, `DSolve`).  `RootOf` and `RootSum` are
-    /// written as a call under their name, as in `to_latex` (up to 0.60.0
-    /// they were refused).  A size error
+    /// `RootOf`, `RootSum`, `Series` and `DSolve` are written as a call under
+    /// their name, as in `to_latex`.  A size error
     /// ([`limit`](SymplexError::limit)) for a formula of more than
     /// 10,000,000 nodes written out, a shared part counted at every
     /// occurrence.
@@ -1085,7 +1143,7 @@ mod tests {
         );
         assert_eq!(
             body("2*3^x"),
-            "<mrow><mn>2</mn><mo>&#x2062;</mo><msup><mn>3</mn><mi>x</mi></msup></mrow>"
+            "<mrow><mn>2</mn><mo>&#x22C5;</mo><msup><mn>3</mn><mi>x</mi></msup></mrow>"
         );
     }
 
@@ -1217,10 +1275,8 @@ mod tests {
         assert_balanced(&body("RootOf(x^5 - a*x - 1, x, 2) + 1"));
         assert_balanced(&body("RootSum(t^5 - t + 1, t -> t*ln(x - t))"));
         let r = ctx.parse("Series(sin(x), x, 0, 4)").unwrap();
-        assert!(matches!(
-            r.to_mathml(),
-            Err(SymplexError::NotImplemented(_))
-        ));
+        // Refused up to 0.65.
+        assert!(r.to_mathml().unwrap().contains("<mi>Series</mi>"));
         assert!(x.to_mathml().unwrap().contains("<mi>x</mi>"));
     }
 
