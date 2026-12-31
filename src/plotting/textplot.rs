@@ -11,11 +11,13 @@ use std::fmt::Write;
 /// `width` is the character width of the plot area (default 60).
 /// `height` is the character height of the plot area (default 21).
 /// `title` is an optional title printed above the plot.
+/// `axes` are the axes; without them they are chosen for a curve.
 pub(crate) fn textplot(
     points: &[(f64, f64)],
     width: usize,
     height: usize,
     title: Option<&str>,
+    axes: Option<TextAxes>,
 ) -> String {
     let width = if width < 10 { 10 } else { width };
     let height = if height < 5 { 5 } else { height };
@@ -31,26 +33,12 @@ pub(crate) fn textplot(
         return "[no valid data to plot]".to_string();
     }
 
-    // ── Step 2: Compute data bounds ────────────────────────────────
-    let x_min = valid.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
-    let x_max = valid.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
-    let y_min = valid.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-    let y_max = valid.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
-
-    // Handle degenerate ranges
-    let (x_min, x_max) = if (x_max - x_min).abs() < 1e-15 {
-        (x_min - 1.0, x_max + 1.0)
-    } else {
-        (x_min, x_max)
-    };
-    let (y_min, y_max) = if (y_max - y_min).abs() < 1e-15 {
-        (y_min - 1.0, y_max + 1.0)
-    } else {
-        (y_min, y_max)
-    };
-
-    let x_range = x_max - x_min;
+    let axes = axes.unwrap_or_else(|| TextAxes::of_curve(&valid));
+    let (x_min, y_min, y_max) = (axes.x.min, axes.y.min, axes.y.max);
+    let x_range = axes.x.max - x_min;
     let y_range = y_max - y_min;
+    let [y_low, y_middle, y_high] = &axes.y.labels;
+    let [x_left, x_mid, x_right] = &axes.x.labels;
 
     // ── Step 3: Create character grid ──────────────────────────────
     // grid[row][col] — row 0 is the top (y_max), row height-1 is bottom (y_min)
@@ -105,12 +93,13 @@ pub(crate) fn textplot(
     }
 
     // ── Step 7: Build output with y-axis labels on left margin ─────
-    let label_width = 10;
+    let longest = axes.y.labels.iter().map(|l| l.chars().count()).max();
+    let label_width = longest.unwrap_or(0).max(10);
     let mut output = String::with_capacity((width + label_width + 4) * (height + 4));
 
     // Title
     if let Some(t) = title {
-        let pad = (width + label_width + 3).saturating_sub(t.len()) / 2;
+        let pad = (width + label_width + 3).saturating_sub(t.chars().count()) / 2;
         let _ = writeln!(output, "{:>pad$}{}", "", t, pad = pad);
         output.push('\n');
     }
@@ -118,13 +107,13 @@ pub(crate) fn textplot(
     for (row_idx, row_data) in grid.iter().enumerate() {
         // Y-axis label: show at top, middle, and bottom rows
         let label = if row_idx == 0 {
-            format_num(y_max)
+            y_high
         } else if row_idx == height - 1 {
-            format_num(y_min)
+            y_low
         } else if row_idx == height / 2 {
-            format_num((y_min + y_max) / 2.0)
+            y_middle
         } else {
-            String::new()
+            ""
         };
 
         let _ = write!(output, "{:>width$} | ", label, width = label_width);
@@ -142,10 +131,6 @@ pub(crate) fn textplot(
     output.push('\n');
 
     // X-axis labels: left, center, right
-    let x_left = format_num(x_min);
-    let x_mid = format_num((x_min + x_max) / 2.0);
-    let x_right = format_num(x_max);
-
     let _ = write!(output, "{:>width$}   ", "", width = label_width);
     let _ = write!(output, "{}", x_left);
 
@@ -167,6 +152,49 @@ pub(crate) fn textplot(
     output.push('\n');
 
     output
+}
+
+/// The two axes of a plot in text.
+pub(crate) struct TextAxes {
+    pub x: TextAxis,
+    pub y: TextAxis,
+}
+
+/// The ends of an axis, and what is written at its lower end, its middle and
+/// its upper end.
+pub(crate) struct TextAxis {
+    pub min: f64,
+    pub max: f64,
+    pub labels: [String; 3],
+}
+
+impl TextAxes {
+    /// The axes around the finite points of a curve.
+    fn of_curve(valid: &[(f64, f64)]) -> Self {
+        // ── Step 2: Compute data bounds ────────────────────────────
+        let x_min = valid.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+        let x_max = valid.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+        let y_min = valid.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let y_max = valid.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+
+        // Handle degenerate ranges
+        let axis = |min: f64, max: f64| {
+            let (min, max) = if (max - min).abs() < 1e-15 {
+                (min - 1.0, max + 1.0)
+            } else {
+                (min, max)
+            };
+            TextAxis {
+                min,
+                max,
+                labels: [min, (min + max) / 2.0, max].map(format_num),
+            }
+        };
+        TextAxes {
+            x: axis(x_min, x_max),
+            y: axis(y_min, y_max),
+        }
+    }
 }
 
 /// Format a number compactly for axis labels.
@@ -198,7 +226,7 @@ mod tests {
                 (x, x.sin())
             })
             .collect();
-        let plot = textplot(&points, 60, 21, Some("sin(x)"));
+        let plot = textplot(&points, 60, 21, Some("sin(x)"), None);
         assert!(!plot.is_empty());
         assert!(plot.contains("sin(x)"));
         // Should have some plot characters
@@ -209,14 +237,14 @@ mod tests {
 
     #[test]
     fn textplot_empty_data() {
-        let plot = textplot(&[], 60, 21, None);
+        let plot = textplot(&[], 60, 21, None, None);
         assert!(plot.contains("no valid data"));
     }
 
     #[test]
     fn textplot_nan_filtered() {
         let points = vec![(0.0, 1.0), (1.0, f64::NAN), (2.0, 3.0)];
-        let plot = textplot(&points, 40, 11, None);
+        let plot = textplot(&points, 40, 11, None, None);
         assert!(!plot.is_empty());
         // Should still produce a plot with the 2 valid points
         assert!(plot.contains('|'));
@@ -225,14 +253,14 @@ mod tests {
     #[test]
     fn textplot_single_point() {
         let points = vec![(1.0, 1.0)];
-        let plot = textplot(&points, 30, 10, None);
+        let plot = textplot(&points, 30, 10, None, None);
         assert!(plot.contains('.'));
     }
 
     #[test]
     fn textplot_constant_function() {
         let points: Vec<(f64, f64)> = (0..50).map(|i| (i as f64, 5.0)).collect();
-        let plot = textplot(&points, 50, 15, Some("y=5"));
+        let plot = textplot(&points, 50, 15, Some("y=5"), None);
         assert!(plot.contains("y=5"));
         assert!(!plot.is_empty());
     }

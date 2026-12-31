@@ -121,7 +121,7 @@ fn to_f64(op: &'static str, q: &Q) -> Result<f64, SymplexError> {
 /// [`SymplexError::InvalidArgument`] for a negative `q`;
 /// [`SymplexError::ComputationFailed`] when the root itself overflows, or
 /// underflows to `0` while `q > 0`.
-pub(super) fn sqrt_to_f64(op: &'static str, q: &Q) -> Result<f64, SymplexError> {
+pub(crate) fn sqrt_to_f64(op: &'static str, q: &Q) -> Result<f64, SymplexError> {
     if q.is_negative() {
         return Err(invalid(
             op,

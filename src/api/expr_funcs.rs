@@ -6539,6 +6539,7 @@ impl Expr<Numeric> {
             60,
             21,
             None,
+            None,
         ))
     }
 
@@ -6600,6 +6601,7 @@ impl Expr<Numeric> {
             Some("y"),
             false,
             false,
+            None,
         ))
     }
 

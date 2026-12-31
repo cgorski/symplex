@@ -230,6 +230,18 @@ pub trait Opposite {}
 #[diagnostic::do_not_recommend]
 impl<K: QuantityKind> Opposite for K where K::Class: rule::HasOpposite {}
 
+/// The kinds that are zero at one place in every unit: all but the places on a
+/// scale.  0 °C and 0 K are two temperatures, so "the value at zero" says
+/// nothing over a temperature.
+#[diagnostic::on_unimplemented(
+    message = "a line over a `{Self}` has no intercept: each scale has its zero at another place",
+    label = "say where: `fit.at(0.0 * CELSIUS)`",
+    note = "`error_at(…)` gives the standard error there"
+)]
+pub trait OneZero {}
+#[diagnostic::do_not_recommend]
+impl<K: QuantityKind> OneZero for K where K::Class: rule::HasOpposite {}
+
 /// The rules, by the classes of the two sides.
 pub mod rule {
     use super::class::{Absolute, Bare, Plain, Twin};

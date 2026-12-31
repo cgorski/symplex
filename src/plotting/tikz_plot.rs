@@ -4,6 +4,8 @@
 //! PGFplots handles axes, ticks, and legends, so this module focuses on
 //! correctly formatting coordinate data and axis options.
 
+use super::svg_plot::SeriesStyle;
+
 /// Render plot data as a TikZ/PGFplots code string.
 ///
 /// Each entry in `series` is a `(points, label)` pair. NaN y-values trigger
@@ -11,6 +13,11 @@
 /// so that discontinuities appear as gaps rather than wild lines.
 ///
 /// `log_x` / `log_y` switch the corresponding axis to logarithmic mode.
+/// The labels of the axes are LaTeX already; the title and the names of the
+/// series are text.
+///
+/// `styles` are for columns of measurements: how each is drawn, and their
+/// numbers are written with all digits.  Without them every series is a line.
 pub(crate) fn tikz_plot(
     series: &[(&[(f64, f64)], &str)],
     title: Option<&str>,
@@ -18,6 +25,7 @@ pub(crate) fn tikz_plot(
     ylabel: Option<&str>,
     log_x: bool,
     log_y: bool,
+    styles: Option<&[SeriesStyle]>,
 ) -> String {
     let colors = [
         "blue",
@@ -39,10 +47,10 @@ pub(crate) fn tikz_plot(
         out.push_str(&format!("  title={{{}}},\n", latex_escape(t)));
     }
     if let Some(xl) = xlabel {
-        out.push_str(&format!("  xlabel={{{}}},\n", latex_escape(xl)));
+        out.push_str(&format!("  xlabel={{{}}},\n", xl));
     }
     if let Some(yl) = ylabel {
-        out.push_str(&format!("  ylabel={{{}}},\n", latex_escape(yl)));
+        out.push_str(&format!("  ylabel={{{}}},\n", yl));
     }
 
     out.push_str("  grid=major,\n");
@@ -66,7 +74,12 @@ pub(crate) fn tikz_plot(
 
     for (si, &(points, label)) in series.iter().enumerate() {
         let color = colors[si % colors.len()];
-        emit_series(&mut out, points, label, color, si == 0 || series.len() > 1);
+        let show_legend = si == 0 || series.len() > 1;
+        let style = match styles {
+            None => None,
+            Some(styles) => styles.get(si).copied().or(Some(SeriesStyle::Line)),
+        };
+        emit_series(&mut out, points, label, color, show_legend, style);
     }
 
     out.push_str("\\end{axis}\n");
@@ -81,7 +94,19 @@ fn emit_series(
     label: &str,
     color: &str,
     show_legend: bool,
+    style: Option<SeriesStyle>,
 ) {
+    let number = if style.is_some() {
+        all_digits
+    } else {
+        fmt_coord
+    };
+    let marks = match style {
+        None | Some(SeriesStyle::Line) => "no markers",
+        Some(SeriesStyle::LineAndDots) => "mark=*, mark size=1.5pt",
+        Some(SeriesStyle::Dots) => "only marks, mark=*, mark size=1.5pt",
+    };
+
     // Split points into contiguous segments (no NaN).
     let segments = split_on_nan(points);
 
@@ -91,12 +116,11 @@ fn emit_series(
         }
 
         out.push_str(&format!(
-            "\\addplot[{}, thick, no markers] coordinates {{\n",
-            color
+            "\\addplot[{color}, thick, {marks}] coordinates {{\n"
         ));
 
         for &(x, y) in seg {
-            out.push_str(&format!("  ({}, {})\n", fmt_coord(x), fmt_coord(y)));
+            out.push_str(&format!("  ({}, {})\n", number(x), number(y)));
         }
 
         out.push_str("};\n");
@@ -167,18 +191,29 @@ fn fmt_coord(v: f64) -> String {
     s.to_string()
 }
 
+/// A measured number, as it was measured.
+fn all_digits(v: f64) -> String {
+    let plain = format!("{v}");
+    if plain.len() <= 20 {
+        plain
+    } else {
+        format!("{v:e}")
+    }
+}
+
 /// Minimal LaTeX escaping for text content in titles/labels.
-fn latex_escape(s: &str) -> String {
-    s.replace('\\', "\\textbackslash{}")
-        .replace('{', "\\{")
-        .replace('}', "\\}")
-        .replace('&', "\\&")
-        .replace('%', "\\%")
-        .replace('$', "\\$")
-        .replace('#', "\\#")
-        .replace('_', "\\_")
-        .replace('^', "\\^{}")
-        .replace('~', "\\~{}")
+pub(crate) fn latex_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            // One after the other, the braces of this one were escaped again.
+            '\\' => out.push_str("\\textbackslash{}"),
+            '^' | '~' => out.extend(['\\', c, '{', '}']),
+            '{' | '}' | '&' | '%' | '$' | '#' | '_' => out.extend(['\\', c]),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -195,6 +230,7 @@ mod tests {
             Some("y"),
             false,
             false,
+            None,
         );
         assert!(output.contains("\\begin{tikzpicture}"));
         assert!(output.contains("\\end{tikzpicture}"));
@@ -216,7 +252,7 @@ mod tests {
             (3.0, 4.0),
             (4.0, 5.0),
         ];
-        let output = tikz_plot(&[(&pts, "f")], None, None, None, false, false);
+        let output = tikz_plot(&[(&pts, "f")], None, None, None, false, false, None);
         // Should have two \addplot commands (one per segment).
         let count = output.matches("\\addplot[").count();
         assert_eq!(
@@ -228,7 +264,7 @@ mod tests {
     #[test]
     fn log_axes() {
         let pts = vec![(1.0, 10.0), (10.0, 100.0), (100.0, 1000.0)];
-        let output = tikz_plot(&[(&pts, "log")], None, None, None, true, true);
+        let output = tikz_plot(&[(&pts, "log")], None, None, None, true, true, None);
         assert!(output.contains("xmode=log"));
         assert!(output.contains("ymode=log"));
     }
@@ -244,6 +280,7 @@ mod tests {
             None,
             false,
             false,
+            None,
         );
         assert!(output.contains("\\addlegendentry{linear}"));
         assert!(output.contains("\\addlegendentry{double}"));
@@ -304,7 +341,7 @@ mod tests {
     #[test]
     fn infinite_coordinates_break_segments() {
         let pts = vec![(0.0, 1.0), (1.0, f64::INFINITY), (2.0, 3.0), (3.0, 4.0)];
-        let output = tikz_plot(&[(&pts, "f")], None, None, None, false, false);
+        let output = tikz_plot(&[(&pts, "f")], None, None, None, false, false, None);
         assert_eq!(output.matches("\\addplot[").count(), 2);
         assert!(!output.contains("inf"));
     }
@@ -312,7 +349,7 @@ mod tests {
     #[test]
     fn empty_series() {
         let pts: Vec<(f64, f64)> = vec![];
-        let output = tikz_plot(&[(&pts, "empty")], None, None, None, false, false);
+        let output = tikz_plot(&[(&pts, "empty")], None, None, None, false, false, None);
         assert!(output.contains("\\begin{axis}"));
         assert!(output.contains("\\end{axis}"));
     }

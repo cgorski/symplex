@@ -225,6 +225,9 @@ pub struct Column<K> {
     ascii: bool,
     unit: Unit<K>,
     values: Vec<f64>,
+    /// Do the numbers lie on a curve, and were not measured?  A plot joins
+    /// them without dots.
+    computed: bool,
 }
 
 impl<K: QuantityKind> Column<K> {
@@ -236,7 +239,18 @@ impl<K: QuantityKind> Column<K> {
             ascii: true,
             unit,
             values,
+            computed: false,
         }
+    }
+
+    /// The same column, as points of a curve.
+    pub(super) fn computed(self) -> Self {
+        let computed = true;
+        Column { computed, ..self }
+    }
+
+    pub(super) fn is_computed(&self) -> bool {
+        self.computed
     }
 
     /// Quantities as a column in `unit`, to be written into a table.
@@ -319,12 +333,27 @@ impl<K: QuantityKind> Column<K> {
             ascii,
             unit,
             values: Vec::new(),
+            computed: false,
         })
     }
 
     /// The title, without the unit.
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// The same column under another title.
+    ///
+    /// ```
+    /// use symplex::quantities::{unit::METER, Column};
+    ///
+    /// let height = Column::new("h", METER, vec![1.5, 2.0]).with_title("height");
+    /// assert_eq!(height.header(), "height [m]");
+    /// ```
+    #[must_use]
+    pub fn with_title(self, title: impl Into<String>) -> Self {
+        let title = title.into();
+        Column { title, ..self }
     }
 
     /// The unit in which the numbers were measured.
@@ -336,14 +365,18 @@ impl<K: QuantityKind> Column<K> {
     /// which they were read, with `°C` or `degC` as it was there, and else as
     /// `distance [km]`, in ASCII.  It is read back.
     pub fn header(&self) -> String {
-        let title = &self.title;
         let unit = if self.ascii {
             format!("{:#}", self.unit)
         } else {
             self.unit.to_string()
         };
+        self.headed(&self.title, &unit)
+    }
+
+    /// A title and a unit in the form of this column.
+    pub(super) fn headed(&self, title: &str, unit: &str) -> String {
         let header = match self.form {
-            _ if unit.is_empty() => title.clone(),
+            _ if unit.is_empty() => title.to_owned(),
             Form::Square | Form::Bare => format!("{title} [{unit}]"),
             Form::Round => format!("{title} ({unit})"),
             Form::Stroke if unit.contains('/') => format!("{title} / ({unit})"),
@@ -417,6 +450,7 @@ impl<K> Clone for Column<K> {
             ascii: self.ascii,
             unit: self.unit,
             values: self.values.clone(),
+            computed: self.computed,
         }
     }
 }

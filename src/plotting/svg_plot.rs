@@ -6,6 +6,9 @@
 
 use std::fmt::Write;
 
+use super::textplot::TextAxis;
+use crate::base::cast::f64_to_i64;
+
 /// Options controlling the appearance of an SVG plot.
 pub struct SvgPlotOptions {
     /// SVG width in pixels (default 600).
@@ -24,7 +27,27 @@ pub struct SvgPlotOptions {
     pub grid: bool,
     /// Colors for each series (cycles if fewer than series count).
     pub colors: Vec<String>,
+    /// How each series is drawn; without one (the default) as a line.
+    pub styles: Vec<SeriesStyle>,
+    /// The axes; without them (the default) they are chosen for a curve.
+    pub axes: Option<Axes>,
 }
+
+/// How a series is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeriesStyle {
+    /// A line.
+    Line,
+    /// A line, and a dot at each point if there are at most [`MAX_DOTS`]; at a
+    /// point between two gaps, where there is no line, in any case.
+    LineAndDots,
+    /// Dots alone.
+    Dots,
+}
+
+/// With more points than this the dots, 5 pixels wide, touch on the 480 pixels
+/// of the default plot.
+const MAX_DOTS: usize = 60;
 
 impl Default for SvgPlotOptions {
     fn default() -> Self {
@@ -44,6 +67,8 @@ impl Default for SvgPlotOptions {
                 "#ccaa22".to_string(),
                 "#44aacc".to_string(),
             ],
+            styles: Vec::new(),
+            axes: None,
         }
     }
 }
@@ -120,6 +145,196 @@ fn nice_ticks(data_min: f64, data_max: f64, n_ticks: usize) -> (f64, f64, f64) {
     (graph_min, graph_max, d)
 }
 
+// ── Axes ───────────────────────────────────────────────────────────────
+
+/// The two axes of a plot.
+pub struct Axes {
+    pub x: Axis,
+    pub y: Axis,
+}
+
+/// One axis: its ends, and where it has a tick with which label.
+pub struct Axis {
+    min: f64,
+    max: f64,
+    ticks: Vec<Tick>,
+    /// The power of ten of the last digit that the ends and the middle between
+    /// them need; nothing if the ticks are not round.
+    last_digit: Option<i32>,
+}
+
+struct Tick {
+    at: f64,
+    label: String,
+}
+
+impl Axis {
+    /// The axis of a curve of [`svg_plot`].
+    fn of_curve(data_min: f64, data_max: f64, n_ticks: usize) -> Self {
+        let (min, max, step) = nice_ticks(data_min, data_max, n_ticks);
+        let mut ticks = Vec::new();
+        let mut at = min;
+        while at <= max + step * 0.001 && ticks.len() < 200 {
+            let label = fmt_tick(at);
+            ticks.push(Tick { at, label });
+            at += step;
+        }
+        Axis {
+            min,
+            max,
+            ticks,
+            last_digit: None,
+        }
+    }
+
+    /// The axis of measurements in some unit.  They may be of any size
+    /// (charges of 10⁻¹⁹ C, 101,325 Pa), so nothing here compares with a fixed
+    /// number, and the labels have the digits that tell two ticks apart.
+    /// `room` is the longest label that fits, as a function of the number of
+    /// ticks.
+    pub(crate) fn of_measurements(
+        values: impl Iterator<Item = f64> + Clone,
+        n_ticks: usize,
+        room: impl Fn(usize) -> usize,
+    ) -> Self {
+        let finite = values.filter(|v| v.is_finite());
+        let low = finite.clone().fold(f64::INFINITY, f64::min);
+        let high = finite.fold(f64::NEG_INFINITY, f64::max);
+        let (low, high) = if low <= high { (low, high) } else { (0.0, 1.0) };
+        let between = |low: f64, high: f64| {
+            let of = |n| Self::with_ticks(low, high, n);
+            let fits = |axis: &Axis| axis.longest_label() <= room(axis.ticks.len());
+            let mut all = [n_ticks, 5, 3].into_iter().filter_map(of);
+            all.find(fits).or_else(|| of(3))
+        };
+        // One number, or several that differ by their rounding: a tenth of it
+        // to each side.  What is too small for that is as good as zero.
+        let tenth = low.abs() / 10.0;
+        let around = || between(low - tenth, low + tenth).or_else(|| between(-1.0, 1.0));
+        let is_large = low.abs().max(high.abs()) > 1e300;
+        between(low, high)
+            .or_else(|| if is_large { None } else { around() })
+            // At the end of the range of an `f64`.
+            .unwrap_or_else(|| Self::of_curve(low.min(0.0), high.max(0.0), n_ticks))
+    }
+
+    /// Nothing if the ends are too close or too far apart for the arithmetic
+    /// of an `f64`.
+    fn with_ticks(low: f64, high: f64, n_ticks: usize) -> Option<Self> {
+        let intervals = n_ticks.max(2) as f64 - 1.0;
+        let step = Step::near((high - low) / intervals)?;
+        // A value that is a tick but for its rounding is one: 100.00000000000001
+        // km/h must not ask for an axis up to 120.
+        let slack = 1e-9;
+        let first = (low / step.times(1.0) + slack).floor();
+        let last = (high / step.times(1.0) - slack).ceil();
+        let (min, max) = (step.times(first), step.times(last));
+        // The ends as whole numbers of the last digit.  Beyond 10¹⁴ the rounding
+        // of a tick, a few units in the 16th digit, would come near to it.
+        let [from, to] = [first, last].map(|count| count * step.digit);
+        let is_exact = from.abs().max(to.abs()) < 1e14;
+        if !(is_exact && first < last && min.is_finite() && max.is_finite()) {
+            return None;
+        }
+        let mut places = Vec::new();
+        let mut count = first;
+        while count <= last {
+            places.push(step.times(count));
+            count += 1.0;
+        }
+        let labels = tick_labels(&places, step.power);
+        let ticks = places.iter().zip(labels);
+        // The middle may lie between two ticks, and then it needs a digit more.
+        let is_between = (from + to).rem_euclid(2.0) == 1.0;
+        Some(Axis {
+            min,
+            max,
+            ticks: ticks.map(|(&at, label)| Tick { at, label }).collect(),
+            last_digit: Some(step.power - i32::from(is_between)),
+        })
+    }
+
+    /// The same axis for a plot in text.
+    pub(crate) fn in_text(&self) -> TextAxis {
+        let places = [self.min, self.min / 2.0 + self.max / 2.0, self.max];
+        let labels = self.last_digit.map(|power| tick_labels(&places, power));
+        let labels = labels.and_then(|labels| <[String; 3]>::try_from(labels).ok());
+        TextAxis {
+            min: self.min,
+            max: self.max,
+            labels: labels.unwrap_or_else(|| places.map(fmt_tick)),
+        }
+    }
+
+    pub(crate) fn longest_label(&self) -> usize {
+        let lengths = self.ticks.iter().map(|t| t.label.chars().count());
+        lengths.max().unwrap_or(0)
+    }
+}
+
+/// The distance of two ticks, `digit · 10^power` with 1, 2 or 5.
+struct Step {
+    digit: f64,
+    power: i32,
+}
+
+impl Step {
+    /// The step nearest to `size`, by the limits of [`nice_num`]; nothing if
+    /// it is not positive, or so small that some hundred pixels over it are no
+    /// `f64`.
+    fn near(size: f64) -> Option<Self> {
+        let power = i32::try_from(f64_to_i64(size.log10().floor())?).ok()?;
+        if !(-304..=307).contains(&power) {
+            return None;
+        }
+        let (digit, power) = match size / 10_f64.powi(power) {
+            part if part < 1.5 => (1.0, power),
+            part if part < 3.0 => (2.0, power),
+            part if part < 7.0 => (5.0, power),
+            _ => (1.0, power + 1),
+        };
+        Some(Step { digit, power })
+    }
+
+    /// A multiple.  Divided by 10³ and not multiplied by 0.001, so that three
+    /// times 0.1 is 0.3; and with `powf`, because `powi` multiplies its way up
+    /// and is off in the 14th digit at 10³⁰⁰.
+    fn times(&self, count: f64) -> f64 {
+        let ten = 10_f64.powf(f64::from(self.power.abs()));
+        if self.power < 0 {
+            count * self.digit / ten
+        } else {
+            count * self.digit * ten
+        }
+    }
+}
+
+/// The labels of ticks that are multiples of a step of size `10^power`: in
+/// decimals or in powers of ten, whichever is shorter, and all in one form.
+fn tick_labels(places: &[f64], power: i32) -> Vec<String> {
+    let decimals = usize::try_from(-power).unwrap_or(0);
+    let plain = |at: &f64| format!("{at:.decimals$}");
+    let powers = |at: &f64| {
+        let own = format!("{at:.14e}");
+        let own = own.split_once('e').and_then(|(_, e)| e.parse::<i32>().ok());
+        let digits = own.and_then(|own| usize::try_from(own - power).ok());
+        format!("{at:.0$e}", digits.unwrap_or(0))
+    };
+    let zero = |label: String| {
+        let is_zero = label.chars().all(|c| matches!(c, '0' | '.' | '-' | 'e'));
+        if is_zero { "0".to_owned() } else { label }
+    };
+    let longest = |labels: &[String]| labels.iter().map(String::len).max().unwrap_or(0);
+    let plain: Vec<String> = places.iter().map(plain).map(zero).collect();
+    let powers: Vec<String> = places.iter().map(powers).map(zero).collect();
+    // Six characters fit beside every axis: `101200`, `0.0005`.
+    if longest(&plain) <= longest(&powers).max(6) {
+        plain
+    } else {
+        powers
+    }
+}
+
 // ── Formatting helpers ─────────────────────────────────────────────────
 
 /// Format a coordinate value to a compact string (1 decimal or integer).
@@ -150,9 +365,14 @@ fn fmt_tick(v: f64) -> String {
     s.to_string()
 }
 
-/// Escape text for safe embedding in SVG/XML.
+/// Escape text for safe embedding in SVG/XML.  A character that XML does not
+/// have, not even escaped, becomes a space: a title may come from a file.
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
+    let is_no_xml = |c: char| {
+        (c.is_control() && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')
+    };
+    s.replace(is_no_xml, " ")
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -171,12 +391,24 @@ pub(crate) fn svg_plot(series: &[(&[(f64, f64)], &str)], opts: &SvgPlotOptions) 
     let plot_w = opts.width - 2.0 * margin;
     let plot_h = opts.height - 2.0 * margin;
 
-    // ── 1. Compute data bounds across all series ───────────────────
-    let (x_min, x_max, y_min, y_max) = data_bounds(series);
-
-    // ── 2. Compute nice ticks ──────────────────────────────────────
-    let (gx_min, gx_max, dx) = nice_ticks(x_min, x_max, 8);
-    let (gy_min, gy_max, dy) = nice_ticks(y_min, y_max, 6);
+    // ── 1. and 2. Data bounds across all series, and nice ticks ────
+    let of_curves;
+    let Axes {
+        x: x_axis,
+        y: y_axis,
+    } = match &opts.axes {
+        Some(given) => given,
+        None => {
+            let (x_min, x_max, y_min, y_max) = data_bounds(series);
+            of_curves = Axes {
+                x: Axis::of_curve(x_min, x_max, 8),
+                y: Axis::of_curve(y_min, y_max, 6),
+            };
+            &of_curves
+        }
+    };
+    let (gx_min, gx_max) = (x_axis.min, x_axis.max);
+    let (gy_min, gy_max) = (y_axis.min, y_axis.max);
 
     // ── 3. Affine transform helpers ────────────────────────────
     // Differences of halves: `gx_max − gx_min` itself overflows for data
@@ -184,12 +416,12 @@ pub(crate) fn svg_plot(series: &[(&[(f64, f64)], &str)], opts: &SvgPlotOptions) 
     // `NaN` coordinates up to 0.45).
     let x_half_range = gx_max / 2.0 - gx_min / 2.0;
     let y_half_range = gy_max / 2.0 - gy_min / 2.0;
-    let sx = if x_half_range.abs() > 5e-19 {
+    let sx = if x_half_range > 0.0 {
         plot_w / x_half_range
     } else {
         2.0
     };
-    let sy = if y_half_range.abs() > 5e-19 {
+    let sy = if y_half_range > 0.0 {
         plot_h / y_half_range
     } else {
         2.0
@@ -226,12 +458,8 @@ pub(crate) fn svg_plot(series: &[(&[(f64, f64)], &str)], opts: &SvgPlotOptions) 
                 margin,
                 plot_w,
                 plot_h,
-                gx_min,
-                gx_max,
-                dx,
-                gy_min,
-                gy_max,
-                dy,
+                x_axis,
+                y_axis,
             },
         );
     }
@@ -272,8 +500,8 @@ pub(crate) fn svg_plot(series: &[(&[(f64, f64)], &str)], opts: &SvgPlotOptions) 
     }
 
     // ── 7. Tick marks and labels ───────────────────────────────────
-    emit_x_ticks(&mut svg, &to_svg_x, margin, plot_h, gx_min, gx_max, dx);
-    emit_y_ticks(&mut svg, &to_svg_y, margin, gy_min, gy_max, dy);
+    emit_x_ticks(&mut svg, &to_svg_x, margin, plot_h, x_axis);
+    emit_y_ticks(&mut svg, &to_svg_y, margin, y_axis);
 
     // ── 8. Series polylines ────────────────────────────────────────
     for (i, (points, label)) in series.iter().enumerate() {
@@ -282,12 +510,18 @@ pub(crate) fn svg_plot(series: &[(&[(f64, f64)], &str)], opts: &SvgPlotOptions) 
         } else {
             &opts.colors[i % opts.colors.len()]
         };
-        emit_series(&mut svg, points, color, label, &to_svg_x, &to_svg_y);
+        let style = opts.styles.get(i).copied().unwrap_or(SeriesStyle::Line);
+        if style != SeriesStyle::Dots {
+            emit_series(&mut svg, points, color, label, &to_svg_x, &to_svg_y);
+        }
+        if style != SeriesStyle::Line {
+            emit_dots(&mut svg, points, color, style, &to_svg_x, &to_svg_y);
+        }
     }
 
     // ── 9. Legend (if multiple series) ──────────────────────────────
     if series.len() > 1 {
-        emit_legend(&mut svg, series, opts, margin, plot_w);
+        emit_legend(&mut svg, series, opts, &to_svg_x, &to_svg_y);
     }
 
     // ── 10. Title, xlabel, ylabel ──────────────────────────────────
@@ -370,16 +604,12 @@ fn data_bounds(series: &[(&[(f64, f64)], &str)]) -> (f64, f64, f64, f64) {
 }
 
 /// Parameters for grid rendering, bundled to avoid too many function arguments.
-struct GridParams {
+struct GridParams<'a> {
     margin: f64,
     plot_w: f64,
     plot_h: f64,
-    gx_min: f64,
-    gx_max: f64,
-    dx: f64,
-    gy_min: f64,
-    gy_max: f64,
-    dy: f64,
+    x_axis: &'a Axis,
+    y_axis: &'a Axis,
 }
 
 /// Emit grid lines.
@@ -387,16 +617,13 @@ fn emit_grid(
     svg: &mut String,
     to_svg_x: &dyn Fn(f64) -> f64,
     to_svg_y: &dyn Fn(f64) -> f64,
-    g: &GridParams,
+    g: &GridParams<'_>,
 ) {
     svg.push_str("  <!-- grid -->\n");
 
     // Vertical grid lines
-    let mut x = g.gx_min;
-    let max_iter = 200;
-    let mut count = 0;
-    while x <= g.gx_max + g.dx * 0.001 && count < max_iter {
-        let sx = to_svg_x(x);
+    for tick in &g.x_axis.ticks {
+        let sx = to_svg_x(tick.at);
         if sx >= g.margin - 0.5 && sx <= g.margin + g.plot_w + 0.5 {
             let _ = writeln!(
                 svg,
@@ -407,15 +634,11 @@ fn emit_grid(
                 fmt_coord(g.margin + g.plot_h),
             );
         }
-        x += g.dx;
-        count += 1;
     }
 
     // Horizontal grid lines
-    let mut y = g.gy_min;
-    count = 0;
-    while y <= g.gy_max + g.dy * 0.001 && count < max_iter {
-        let sy = to_svg_y(y);
+    for tick in &g.y_axis.ticks {
+        let sy = to_svg_y(tick.at);
         if sy >= g.margin - 0.5 && sy <= g.margin + g.plot_h + 0.5 {
             let _ = writeln!(
                 svg,
@@ -426,8 +649,6 @@ fn emit_grid(
                 fmt_coord(sy),
             );
         }
-        y += g.dy;
-        count += 1;
     }
 }
 
@@ -437,17 +658,12 @@ fn emit_x_ticks(
     to_svg_x: &dyn Fn(f64) -> f64,
     margin: f64,
     plot_h: f64,
-    gx_min: f64,
-    gx_max: f64,
-    dx: f64,
+    axis: &Axis,
 ) {
     svg.push_str("  <!-- x ticks -->\n");
-    let mut x = gx_min;
     let bottom = margin + plot_h;
-    let max_iter = 200;
-    let mut count = 0;
-    while x <= gx_max + dx * 0.001 && count < max_iter {
-        let sx = to_svg_x(x);
+    for tick in &axis.ticks {
+        let sx = to_svg_x(tick.at);
         // Tick mark
         let _ = writeln!(
             svg,
@@ -463,28 +679,16 @@ fn emit_x_ticks(
             r##"  <text x="{}" y="{}" text-anchor="middle" font-size="10" font-family="sans-serif" fill="#333">{}</text>"##,
             fmt_coord(sx),
             fmt_coord(bottom + 16.0),
-            xml_escape(&fmt_tick(x)),
+            xml_escape(&tick.label),
         );
-        x += dx;
-        count += 1;
     }
 }
 
 /// Emit y-axis tick marks and labels.
-fn emit_y_ticks(
-    svg: &mut String,
-    to_svg_y: &dyn Fn(f64) -> f64,
-    margin: f64,
-    gy_min: f64,
-    gy_max: f64,
-    dy: f64,
-) {
+fn emit_y_ticks(svg: &mut String, to_svg_y: &dyn Fn(f64) -> f64, margin: f64, axis: &Axis) {
     svg.push_str("  <!-- y ticks -->\n");
-    let mut y = gy_min;
-    let max_iter = 200;
-    let mut count = 0;
-    while y <= gy_max + dy * 0.001 && count < max_iter {
-        let sy = to_svg_y(y);
+    for tick in &axis.ticks {
+        let sy = to_svg_y(tick.at);
         // Tick mark
         let _ = writeln!(
             svg,
@@ -500,10 +704,8 @@ fn emit_y_ticks(
             r##"  <text x="{}" y="{}" text-anchor="end" font-size="10" font-family="sans-serif" fill="#333">{}</text>"##,
             fmt_coord(margin - 8.0),
             fmt_coord(sy + 3.5),
-            xml_escape(&fmt_tick(y)),
+            xml_escape(&tick.label),
         );
-        y += dy;
-        count += 1;
     }
 }
 
@@ -522,7 +724,9 @@ fn emit_series(
         return;
     }
 
-    let _ = writeln!(svg, "  <!-- series: {} -->", xml_escape(label));
+    // Two hyphens end a comment.
+    let name = xml_escape(label).replace('-', "\u{2010}");
+    let _ = writeln!(svg, "  <!-- series: {name} -->");
 
     for seg in &segments {
         if seg.is_empty() {
@@ -549,6 +753,31 @@ fn emit_series(
     }
 }
 
+/// Emit the dots of a series; see [`SeriesStyle`].
+fn emit_dots(
+    svg: &mut String,
+    points: &[(f64, f64)],
+    color: &str,
+    style: SeriesStyle,
+    to_svg_x: &dyn Fn(f64) -> f64,
+    to_svg_y: &dyn Fn(f64) -> f64,
+) {
+    let segments = split_nan_segments(points);
+    let all =
+        style == SeriesStyle::Dots || segments.iter().map(Vec::len).sum::<usize>() <= MAX_DOTS;
+    for segment in segments.iter().filter(|s| all || s.len() == 1) {
+        for &(x, y) in segment {
+            let _ = writeln!(
+                svg,
+                r##"  <circle cx="{}" cy="{}" r="2.5" fill="{}"/>"##,
+                fmt_coord(to_svg_x(x)),
+                fmt_coord(to_svg_y(y)),
+                xml_escape(color),
+            );
+        }
+    }
+}
+
 /// Split a point list into segments separated by NaN y-values.
 fn split_nan_segments(points: &[(f64, f64)]) -> Vec<Vec<(f64, f64)>> {
     let mut segments: Vec<Vec<(f64, f64)>> = Vec::new();
@@ -567,19 +796,43 @@ fn split_nan_segments(points: &[(f64, f64)]) -> Vec<Vec<(f64, f64)>> {
     segments
 }
 
-/// Emit a legend box in the upper right corner.
+/// Emit a legend box in the corner where it hides the least; the upper right
+/// one if there is a choice.
 fn emit_legend(
     svg: &mut String,
     series: &[(&[(f64, f64)], &str)],
     opts: &SvgPlotOptions,
-    margin: f64,
-    plot_w: f64,
+    to_svg_x: &dyn Fn(f64) -> f64,
+    to_svg_y: &dyn Fn(f64) -> f64,
 ) {
     let line_h = 18.0;
-    let box_w = 120.0;
+    // Six pixels for a character of size 11, on average.
+    let longest = series.iter().map(|(_, label)| label.chars().count()).max();
+    let box_w = (42.0 + 6.0 * longest.unwrap_or(0) as f64).max(120.0);
     let box_h = series.len() as f64 * line_h + 10.0;
-    let bx = margin + plot_w - box_w - 10.0;
-    let by = margin + 10.0;
+    let near = opts.margin + 10.0;
+    let right = opts.width - near - box_w;
+    let low = opts.height - near - box_h;
+    // The points, and seven places on the way from each to the next: two far
+    // points can have a line through the box between them.
+    let hidden = |&(bx, by): &(f64, f64)| {
+        let covers = |x: f64, y: f64| {
+            (bx..=bx + box_w).contains(&to_svg_x(x)) && (by..=by + box_h).contains(&to_svg_y(y))
+        };
+        let pairs = series.iter().flat_map(|(points, _)| points.windows(2));
+        let covered = pairs.map(|pair| {
+            let [(x0, y0), (x1, y1)] = *pair else {
+                return 0;
+            };
+            let places = (0..=8).map(|k| f64::from(k) / 8.0);
+            let on_the_way = |t: &f64| covers(x0 + t * (x1 - x0), y0 + t * (y1 - y0));
+            places.filter(on_the_way).count()
+        });
+        covered.sum::<usize>()
+    };
+    let corners = [(right, near), (near, near), (right, low), (near, low)];
+    let best = corners.into_iter().min_by_key(hidden);
+    let (bx, by) = best.unwrap_or((right, near));
 
     let _ = writeln!(
         svg,
@@ -597,16 +850,26 @@ fn emit_legend(
             &opts.colors[i % opts.colors.len()]
         };
         let ly = by + 8.0 + (i as f64) * line_h + line_h * 0.5;
-        // Color swatch line
-        let _ = writeln!(
-            svg,
-            r##"  <line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{}" stroke-width="3"/>"##,
-            fmt_coord(bx + 8.0),
-            fmt_coord(ly),
-            fmt_coord(bx + 28.0),
-            fmt_coord(ly),
-            xml_escape(color),
-        );
+        // Color swatch: a line, or a dot
+        if opts.styles.get(i) == Some(&SeriesStyle::Dots) {
+            let _ = writeln!(
+                svg,
+                r##"  <circle cx="{}" cy="{}" r="2.5" fill="{}"/>"##,
+                fmt_coord(bx + 18.0),
+                fmt_coord(ly),
+                xml_escape(color),
+            );
+        } else {
+            let _ = writeln!(
+                svg,
+                r##"  <line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{}" stroke-width="3"/>"##,
+                fmt_coord(bx + 8.0),
+                fmt_coord(ly),
+                fmt_coord(bx + 28.0),
+                fmt_coord(ly),
+                xml_escape(color),
+            );
+        }
         // Label
         let _ = writeln!(
             svg,

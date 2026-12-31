@@ -264,7 +264,7 @@ mod dim {
 /// symbol would be a formula is a product and stands apart: as a part of its
 /// own, the square of a `rad/s` would read `rad/s²`.
 macro_rules! units {
-    (products { $($Product:ident $PK:ident = $product:expr;)* }
+    (products { $($(#[$about:meta])* $Product:ident $PK:ident = $product:expr;)* }
      $($(#[$more:meta])* $Name:ident $K:ident $(:: $Dim:ident)? $sym:literal $num:literal/$den:literal $(e $ten:literal)? $(pi $pi:literal)? $(+ $zero:literal/$zero_den:literal)? $(measured $value:literal)?;)*) => {
         /// The units: `x * KILOMETER` makes a quantity, `q.in_unit(KILOMETER)` reads one.
         ///
@@ -275,6 +275,7 @@ macro_rules! units {
             use super::*;
             $(
                 #[doc = concat!("A unit of [`", stringify!($PK), "`](crate::quantities::", stringify!($PK), "), as a product: `", stringify!($product), "`.")]
+                $(#[$about])*
                 pub const $Product: Unit<kind::$PK> = $product;
             )*
             $(
@@ -322,6 +323,9 @@ units! {
         SQUARE_METER Area = METER.pow::<2>().named();
         CUBIC_METER Volume = METER.pow::<3>().named();
         RADIAN_PER_SECOND AngularVelocity = RADIAN.per(SECOND).choose();
+        /// The unit of a pure number, where a unit is asked for:
+        /// `Column::new("count", ONE, numbers)`.  It is written as nothing.
+        ONE Ratio = METER.per(METER).named();
     }
     // Length
     METER Length "m" 1/1;
