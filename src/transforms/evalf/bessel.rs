@@ -1,4 +1,62 @@
 //! Hankel P/Q series for Bessel asymptotic expansion (part of [`evalf`](super)).
+//!
+//! # The error of `J_ν` ([`arb_bessel_j_classic`])
+//!
+//! A derivation a reader can check, not a machine-checked proof; what it
+//! assumes of astro-float is said in `expint.rs`.  `ν` and `x` have at most
+//! `prec` bits, the value lies in the normal exponent range, `u = 2^(−wp)`.
+//!
+//! **Hankel's expansion** (`x ≥ hankel_threshold`, so `x > 59` and `x > 1.03·abs(ν)`;
+//! [`bessel_jy_hankel`] at `wp = w + e`, `2^(e−1) ≤ x < 2^e`).  `t_k =
+//! abs(a_k(ν))/x^k`, `r_k = t_k/t_(k−1) = abs(4ν² − (2k−1)²)/(8kx)`.
+//!
+//! * *The terms.*  A term that grows after the second ends the attempt, so `r₃
+//!   ≤ 1` and `ν²/(2x) < 3.2`: `r_k ≤ max(3.2/k, k/(2x))`, `Σ t_k < 26` and `Σ k·t_k
+//!   < 82`, and at most `2x + 2` terms are taken.
+//! * *Left out.*  `a_k` depends on `ν²` only, and the expansion of `J_(−ν)` is that
+//!   of `J_ν` with the other phase, so `ν ≥ 0` in DLMF 10.17(iii): after `k ≥ ν −
+//!   ½` terms the remainders of `P` and `Q` are at most their first terms left
+//!   out.  The terms from the first negligible one up to there sum to less than
+//!   `e^3.2` times it.  Together below `30u·(abs(P) + abs(Q))`.
+//! * *Rounding.*  `4ν² − (2k−1)²` has an absolute error `u·4ν²` beside its own
+//!   rounding, so `t_k` is within `(6.2k + 1)·u·3.2^k/k!`; with the partial sums `P`
+//!   and `Q` are within `(600 + 52x)·u`.  The phase is within `13x·u + 4u`.
+//!   `abs(P) + abs(Q) > 0.99`, and all of it is below `85x·u·(abs(P) + abs(Q))`,
+//!   where the charge is at least `384x·u` of it.  The amplitude and the last
+//!   product add `5.1u` of the value.
+//!
+//! **The ascending series** (at `wp ≥ prec + 64 + x·log₂e`), `J_ν = (x/2)^ν·Σ t_k`,
+//! `t₀ = 1/Γ(ν + 1)`, `t_k = −t_(k−1)·(x²/4)/(k(ν + k))`.
+//!
+//! * *Rounding.*  `ν + 1` is exact, or `ν` is below 1 and `Γ` has a condition below
+//!   1 there; `ν + k` is rounded once; `t_k` is within `(5.1k + 2.2)·u` of itself:
+//!   the hypothesis of [`Summed`], whose charge leaves `26(n + 1)·u·Σ abs(t_k)`
+//!   for what follows.
+//! * *Left out.*  `n = ⌊½ − ν⌋` is the pole of `Γ` next to `ν` (`n ≤ 0`: none), `d =
+//!   ν + n`, `abs(d) ≤ ½`.  From `k ≥ n` on, once `(x²/4)/((k+1)(ν+k+1)) ≤ ½`, the
+//!   rest from `t_k` on is at most `2·abs(t_k)`.  Before the pole the terms fall,
+//!   and then *rise* again: `t_n` has the factor `1/d`.  With `abs(ν + j) ≥
+//!   abs(n − j)/2` for `j ≠ n` and `y = x²/2`,
+//!
+//!   ```text
+//!   Σ_(k≥n) abs(t_k/t₀) ≤ yⁿ·e^(√2·x)/(n!·(n−1)!·abs(d)),
+//!   abs(t_(n−1)/t₀) ≤ y^(n−1)/((n−1)!)²,
+//!   ```
+//!
+//!   and the ratios fall up to `k ≈ n/2` and rise after it, so a term between is
+//!   at most the larger of its ends.  The series may stop at a `k ≤ n/4` with
+//!   the next ratio below ½ if [`Behind`], the sum of the first bound and `n/2`
+//!   times the second, is negligible too; it leaves out at most `3.1·abs(t_k)`
+//!   and that.  Up to 0.63 it stopped at the first negligible term wherever
+//!   that was, and returned what it had when its terms ran out:
+//!   `besselj(−75 + 2^(−350), 6)` at 100 digits was wrong from the 41st.
+//! * *The factor* `(x/2)^ν` is within `1.01·abs(ν)·u`, or (`exp(ν·ln(x/2))`)
+//!   `(5.1·abs(ν·ln(x/2)) + 4)·u < 2^47·u` for `abs(ν) < 10⁴` and any exponent of
+//!   `x`: below `2^(−17−prec)`.
+//!
+//! **Together** the value is within `½ + 2⁻¹⁵` units in the last place and what is
+//! charged.  From `abs(ν) = 10⁴` on the factor `(x/2)^ν/Γ(ν + 1)` of the series is
+//! `bessel_order::power_over_gamma`, whose bound is an estimate.
 
 use super::*;
 
@@ -353,7 +411,89 @@ fn bessel_reflected(
     }
 }
 
+/// What the ascending series of `J_ν`, `I_ν` of a negative order has behind
+/// the pole of `Γ` next to `ν` (the module documentation, "Left out").
+struct Behind {
+    /// The pole: the integer nearest `−ν` (0 for `ν > −½`: none).
+    n: f64,
+    /// `log₂` of a bound of the terms from the pole on and of `n/2` times the
+    /// one before it, relative to the first term of the series (`+∞`: not
+    /// known to be small).
+    lg: f64,
+}
+
+impl Behind {
+    fn new(order: &BigFloat, x: &BigFloat) -> Result<Behind, SymplexError> {
+        if f64_of(order)? > -0.5 {
+            return Ok(Behind {
+                n: 0.0,
+                lg: f64::NEG_INFINITY,
+            });
+        }
+        let exact = exact_bits(order, 64);
+        let pole = BigFloat::from_f64(0.5, 64).sub(order, exact, RM).floor();
+        let d = order.add(&pole, exact, RM);
+        let n = f64_of(&pole)?;
+        // (Below 12 there is nothing to gain.)
+        if n < 12.0 || d.is_zero() {
+            return Ok(Behind {
+                n,
+                lg: f64::INFINITY,
+            });
+        }
+        // `k! ≥ (k/e)^k`; the slack is for the roundings in `f64`.
+        let lg_factorial = |k: f64| k * (k.log2() - std::f64::consts::LOG2_E);
+        let lg_y = 2.0 * accuracy::part_lg(x) - 1.0;
+        let x_f = f64_of(x)?.abs();
+        let before = (n / 2.0).log2() + (n - 1.0) * lg_y - 2.0 * lg_factorial(n - 1.0);
+        let after = n * lg_y + std::f64::consts::SQRT_2 * std::f64::consts::LOG2_E * x_f
+            - lg_factorial(n)
+            - lg_factorial(n - 1.0)
+            - accuracy::part_lg_low(&d);
+        let slack = 1e-12 * n * (lg_y.abs() + 2.0 * n.log2() + 4.0) + 2.0;
+        Ok(Behind {
+            n,
+            lg: before.max(after) + slack,
+        })
+    }
+
+    /// May the series stop at its `k`-th term, itself negligible next to `sum`
+    /// at `wp` bits?  `first` is `log₂` of its first term.
+    fn may_stop(
+        &self,
+        k: usize,
+        order: f64,
+        x: f64,
+        first: f64,
+        sum: &BigFloat,
+        wp: usize,
+    ) -> bool {
+        let next = k as f64 + 1.0;
+        let y = x * x / 4.0;
+        if k as f64 >= self.n {
+            return y <= 0.499 * next * (order + next);
+        }
+        4.0 * (k as f64) <= self.n
+            && y <= 0.499 * next * (self.n - next - 0.5)
+            && self.lg + first <= accuracy::part_lg_low(sum) - wp as f64
+    }
+
+    /// The terms the series may need beyond those of a positive order.
+    fn more_terms(&self) -> usize {
+        self.n.min(MAX_TERMS_TO_POLE) as usize
+    }
+}
+
+/// The most terms a series takes to reach the pole behind it: a refusal beyond
+/// (from there on [`Behind`] is negligible unless `ν` is within `2^(−10⁵)` of
+/// the integer: `x` is at most some thousands).
+const MAX_TERMS_TO_POLE: f64 = 50_000.0;
+
 /// [`arb_bessel_j`] by the ascending series and the Hankel expansion.
+///
+/// Bound: proved, `½ + 2⁻¹⁵` units in the last place and the charge, for the
+/// Hankel expansion and for the series of an order below `10⁴` (the module
+/// documentation).
 fn arb_bessel_j_classic(
     order: &BigFloat,
     x: &BigFloat,
@@ -506,10 +646,13 @@ fn arb_bessel_j_classic(
         // What enters the sum (`wp.rs`, "A route's own error").
         let mut seen = Summed::new();
         seen.term(&term);
+        let behind = Behind::new(order, x)?;
+        let first = accuracy::part_lg(&term);
 
         // The terms peak near k ≈ |x|/2 and then decay super-exponentially;
         // `|x| + wp` comfortably covers the tail down to 2^{-wp}.
-        let max_terms = (x_f64.abs() * 1.5) as usize + wp + 40;
+        let max_terms = (x_f64.abs() * 1.5) as usize + wp + 40 + behind.more_terms();
+        let mut converged = false;
         for k in 1..=max_terms {
             super::pace(k as u64, wp)?;
             // term *= (-x²/4) / (k · (ν + k))
@@ -519,17 +662,21 @@ fn arb_bessel_j_classic(
             term = term.mul(&neg_x_half_sq, wp, RM);
             term = term.div(&denom, wp, RM);
 
-            // Convergence check (only once past the peak of the terms).
-            if (k as f64) > x_f64.abs() / 2.0
-                && let (Some(t_exp), Some(s_exp)) = (term.exponent(), sum.exponent())
+            // Convergence check (only where the rest is below the term).
+            if let (Some(t_exp), Some(s_exp)) = (term.exponent(), sum.exponent())
                 && (s_exp as i64 - t_exp as i64) > wp as i64
+                && behind.may_stop(k, order_f64, x_f64, first, &sum, wp)
             {
                 tracing::trace!(k, "arb_bessel_j: series converged");
+                converged = true;
                 break;
             }
 
             sum = sum.add(&term, wp, RM);
             seen.term(&term);
+        }
+        if !converged {
+            return Err(series_did_not_converge("besselj", max_terms));
         }
 
         let r = prefix.mul(&sum, wp, RM);
@@ -961,7 +1108,13 @@ fn bessel_i_series(
     let mut sum = term.clone();
     let mut seen = Summed::new();
     seen.term(&term);
-    let max_terms = (x_f64 * 2.0) as usize + wp + 40;
+    // (The stopping rule of `J_ν`: up to 0.63 `besseli(−30 + 2^(−350), 1/8)` at
+    // 100 digits was wrong from the 31st, and `K_ν` with it.)
+    let behind = Behind::new(&eff_order, x)?;
+    let first = accuracy::part_lg(&term);
+    let eff_f64 = f64_of(&eff_order)?;
+    let max_terms = (x_f64 * 2.0) as usize + wp + 40 + behind.more_terms();
+    let mut converged = false;
     for k in 1..=max_terms {
         super::pace(k as u64, wp)?;
         let k_bf = BigFloat::from_i128(k as i128, wp);
@@ -972,9 +1125,14 @@ fn bessel_i_series(
         seen.term(&term);
         if let (Some(t_exp), Some(s_exp)) = (term.exponent(), sum.exponent())
             && (s_exp as i64 - t_exp as i64) > wp as i64
+            && behind.may_stop(k, eff_f64, x_f64, first, &sum, wp)
         {
+            converged = true;
             break;
         }
+    }
+    if !converged {
+        return Err(series_did_not_converge("besseli", max_terms));
     }
     let r = prefix.mul(&sum, wp, RM);
     if large && (r.is_zero() || r.is_inf()) {
@@ -1387,4 +1545,91 @@ fn arb_bessel_k_classic(
 
     let r = finite.add(&log_term, wp, RM).add(&series_term, wp, RM);
     Ok(round_to(r, prec))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `m + 2^(−k)` (exactly).
+    fn next_to(m: i32, k: i32) -> BigFloat {
+        let mut d = BigFloat::from_i32(1, 64);
+        d.set_exponent(1 - k);
+        BigFloat::from_i32(m, 64).add(&d, 256, RM)
+    }
+
+    /// `J_ν` next to a negative integer order is within half a unit in the last
+    /// place and its charge.  Up to 0.63 the series stopped before the pole of
+    /// `Γ`: at 128 bits `J_ν(17/2)`, `ν = −50 + 2^(−120)`, was wrong from its 95th
+    /// bit, far outside what it charged.
+    ///
+    /// Oracle: mpmath 1.3 at 1,200 bits, `besselj(-50 + mpf(2)**-120, 8.5)`.
+    #[test]
+    fn the_series_goes_past_the_pole_of_gamma() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (m, k, x, want) in [
+            (
+                -50,
+                120,
+                8.5,
+                "-0.000025221495059428883595636911226645048137092867590671370359731591042341405864202303",
+            ),
+            (
+                -20,
+                90,
+                1.0,
+                "-0.00010440262458619990718261338058145365926945726849674454240021722823829280002004277",
+            ),
+            (
+                -90,
+                120,
+                27.5,
+                "-0.038101084905042920430236324865745699715424924882329374647191690612907527454933925",
+            ),
+        ] {
+            let want = BigFloat::parse(want, astro_float::Radix::Dec, 320, RM, &mut cc);
+            let x = BigFloat::from_f64(x, 64);
+            for prec in [128usize, 160, 192] {
+                let mut w = Wp::new(prec, &mut cc);
+                let v = arb_bessel_j_classic(&next_to(m, k), &x, &mut w).unwrap();
+                let half = accuracy::part_mag(&want).unwrap() as f64 - prec as f64 - 1.0;
+                let bound = accuracy::lsum(w.take_own(), half + 0.001);
+                let d = accuracy::part_lg(&v.sub(&want, 320, RM));
+                assert!(
+                    d <= bound,
+                    "{m} + 2^-{k}, {x} at {prec}: 2^{d}, bound 2^{bound}"
+                );
+            }
+        }
+    }
+
+    /// The bound of the terms from the pole on and of the one before it, from
+    /// both sides: not below the true sums, and above them by no more than the
+    /// two bits a factor it gives away (`abs(ν + j) ≥ abs(n − j)/2`, `k! ≥
+    /// (k/e)^k`).
+    ///
+    /// Oracle: mpmath, the terms `(x²/4)^k/(k!·abs((ν + 1)_k))` summed; `log₂`.
+    #[test]
+    fn the_bound_of_the_terms_behind_the_pole() {
+        for (m, k, x, from_pole, before) in [
+            (20, 60, 3.0, -34.280, -87.960),
+            (50, 100, 8.5, -113.517, -207.913),
+            (90, 120, 27.5, -107.893, -226.437),
+        ] {
+            let b = Behind::new(&next_to(-m, k), &BigFloat::from_f64(x, 64)).unwrap();
+            assert_eq!(b.n, f64::from(m));
+            let truth = f64::max(from_pole, before);
+            assert!(b.lg >= truth, "{m}, {k}, {x}: {} below {truth}", b.lg);
+            assert!(
+                b.lg < truth + 2.0 * f64::from(m) + 10.0,
+                "{m}: {} {truth}",
+                b.lg
+            );
+        }
+        // No pole behind a positive order.
+        let b = Behind::new(&BigFloat::from_i32(3, 64), &BigFloat::from_i32(1, 64)).unwrap();
+        assert!(b.n == 0.0 && b.lg == f64::NEG_INFINITY);
+    }
 }

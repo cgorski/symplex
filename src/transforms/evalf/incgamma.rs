@@ -1,4 +1,67 @@
 //! Incomplete gamma / exponential integrals (part of [`evalf`](super)).
+//!
+//! # The error of Legendre's fraction ([`uppergamma_cf_fraction`])
+//!
+//! A derivation a reader can check, not a machine-checked proof.  It assumes
+//! of astro-float that `+ − · /` are correctly rounded (`u = 2^(−wp)`
+//! relative) and, for the prefactor, that `ln` and `exp` are within two units
+//! in the last place (`4u`), as `accuracy::ulp2` does.
+//!
+//! With `y = x − s` the fraction is `h = 1/(b₀ − 1·(1 − s)/(b₁ − 2·(2 −
+//! s)/(b₂ − …)))`, `b_i = y + 2i + 1` (DLMF 8.9.2, contracted).  The modified
+//! Lentz recurrence forms its convergents `h_n = h_(n−1)·C_n/D_n` from
+//!
+//! ```text
+//! D_i = b_i − i(i − s)/D_(i−1),  D₀ = b₀;     C_i = b_i − i(i − s)/C_(i−1),  C₁ = b₁
+//! ```
+//!
+//! **Nothing vanishes.**  For `x > 0` and `y > 0`, `D_i ≥ y + i + 1` and `C_i ≥
+//! y + i + 1`: where `i ≤ s` the subtracted quotient is not positive and
+//! `D_i ≥ b_i`; where `i > s` and `D_(i−1) ≥ y + i` it is at most `i(i − s)/(y +
+//! i) < i` (`−s < y` because `x > 0`).  So Lentz's replacement of a zero is
+//! not needed, and
+//!
+//! ```text
+//! r_i = i·abs(i − s)/(D_i·D_(i−1)) < 1
+//! ```
+//!
+//! for `D` and for `C`: `i/(y + i + 1)` at most where `i > s`; where `i < s`,
+//! `D_i·D_(i−1) = b_i·D_(i−1) + i(s − i)`.
+//!
+//! **The terms left out.**  `t_i = h_i − h_(i−1)` satisfies `t_i =
+//! t_(i−1)·i(i − s)/(D_i·D_(i−1))`.  Beyond `n ≥ ⌊s⌋` all `t_i` have one sign
+//! and `Σ_(i>n) abs(t_i) ≤ abs(t_n)·Σ_(k≥1) Π_(j≤k) (n + j)/(n + j + 1 + y) =
+//! abs(t_n)·(n + 1)/y` (Gauss's sum `₂F₁(n + 1, 1; n + 2 + y; 1)`, less its
+//! first term).  For `n < k = ⌊s⌋` the `t_i` up to `k` alternate and fall, so
+//! they sum to at most `abs(t_n)`; and `r_k ≤ 1/(3k + 1)` (`b_k·D_(k−1) ≥ (2k +
+//! 1)(2k − 1) ≥ 3k²`), so those after `k` add at most `abs(t_n)·(k + 1)/(y(3k
+//! + 1))`.  With `y ≥ ½` (the routine refuses less; every caller has `x ≥ s
+//! + 1`, or `s ≤ 0` and `x ≥ 1`, or `s < −256`) the tail is in both cases at
+//! most `2(n + 1)·abs(t_n)`, and `t_n = h_(n−1)·(C_n/D_n − 1)`.
+//!
+//! **The rounding.**  `s` and `x` are read with all their bits.  `b_i` takes
+//! two roundings, `i(i − s)` two.  Since `b_i/D_i ≤ 1 + r_i < 2`, the
+//! relative errors obey `ε(D_i) ≤ r_i·ε(D_(i−1)) + 9.1u` and `ε(C_i) ≤
+//! r_i·ε(C_(i−1)) + 8.1u`: with `r_i < 1` they are at most `9.1(i + 1)·u` and
+//! `8.1·i·u`.  The product of the `C_i/D_i`, three roundings each, is within
+//! `8.7(n + 2)²·u` of `h_n`.  The loop stops when the computed `C_n/D_n` is
+//! within `u` of 1: the true one is within `17.3(n + 1)·u` of it, and the tail
+//! below `34.7(n + 1)²·u`.  Together
+//!
+//! ```text
+//! abs(computed − h) < 43.4·(n + 2)²·2^(−wp)·h
+//! ```
+//!
+//! The errors of all steps can add up in principle: the bound grows as `n²`,
+//! and the guard is `2·log₂(budget) + 8` bits (`n ≤ budget`, at least 2,000):
+//! the fraction is within `0.17·2^(−w)` of itself for the `w` bits asked.  Up
+//! to 0.63 the guard was `log₂(budget) + 8`, which covers an error that grows
+//! as `n`; no value is known to have been wrong by it.
+//!
+//! **The prefactor** ([`uppergamma_cf`]): the exponent `s·ln x − x` has an
+//! absolute error below `6.1·2^(−8)·u` by its own guard bits, `exp` and the
+//! product add `5u`: `Γ(s, x)` is within `0.18·2^(−w)` relative, for `s` and
+//! `x` of at most the inner number of bits.
 
 use super::*;
 
@@ -111,8 +174,11 @@ fn gamma_prefactor(s: &BigFloat, x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloa
 /// `40·wp + 2000 + 64·s^{1/3}` (0.28's `40·wp + 2000` fell short near
 /// `s = 10⁸`), the last term at most `2·10⁶` (seconds; beyond, from
 /// `s ≈ 3·10¹⁷`, the fraction is refused rather than run for minutes); the
-/// fraction is evaluated with `log₂(budget) + 8` guard bits for the
+/// fraction is evaluated with `2·log₂(budget) + 8` guard bits for the
 /// roundings of its steps.
+///
+/// Bound: proved, `0.18·2^−w` relative at `w` bits (the module
+/// documentation).
 pub(super) fn uppergamma_cf(
     s: &BigFloat,
     x: &BigFloat,
@@ -125,50 +191,65 @@ pub(super) fn uppergamma_cf(
 }
 
 /// The fraction `1/(x + 1 − s − …)` of [`uppergamma_cf`] (without the
-/// prefactor `x^s e^{−x}`), and the precision it was evaluated at.
+/// prefactor `x^s e^{−x}`), and the precision it was evaluated at.  Needs
+/// `x > 0` and `x − s ≥ ½`.
+///
+/// Bound: proved, `0.17·2^−w` relative at `w` bits (the module
+/// documentation).
 fn uppergamma_cf_fraction(
     s: &BigFloat,
     x: &BigFloat,
     w: &mut Wp<'_>,
 ) -> Result<(BigFloat, usize), SymplexError> {
+    legendre_fraction(s, x, None, w)
+}
+
+/// [`uppergamma_cf_fraction`]; with `cut = Some(n)` the convergent `h_n`
+/// (`n ≥ 1`) whatever its last step was (for the test of the tail).
+fn legendre_fraction(
+    s: &BigFloat,
+    x: &BigFloat,
+    cut: Option<usize>,
+    w: &mut Wp<'_>,
+) -> Result<(BigFloat, usize), SymplexError> {
     let wp = w.bits();
     let s_f = f64_of(s)?;
     let max_iter = (40 * wp + 2000).saturating_add((64.0 * s_f.abs().cbrt()).min(2e6) as usize);
-    let wp = wp + magnitude_bits(max_iter as f64) + 8;
-    let (s, x) = (&at_precision(s, wp), &at_precision(x, wp));
+    let wp = wp + 2 * magnitude_bits(max_iter as f64) + 8;
     let one = BigFloat::from_i32(1, wp);
-    let two = BigFloat::from_i32(2, wp);
-    // "tiny" replaces exact zeros in Lentz's algorithm.
-    let mut tiny = BigFloat::from_i32(1, wp);
-    tiny.set_exponent(-(4 * wp as i32));
-    let mut b = x.add(&one, wp, RM).sub(s, wp, RM);
-    let mut c = one.div(&tiny, wp, RM);
-    let mut d = if b.is_zero() {
-        one.div(&tiny, wp, RM)
-    } else {
-        one.div(&b, wp, RM)
-    };
+    let y = x.sub(s, wp, RM);
+    // (No caller comes here; what follows rests on it.)
+    if !bf_strictly_positive(x) || bf_lt(&y, &BigFloat::from_f64(0.5, 64)) {
+        return Err(unevaluable(
+            "the continued fraction of the incomplete gamma function needs x > 0 and x ≥ s + 1/2",
+        ));
+    }
+    // b_i = y + 2i + 1, from `y` each time: one rounding, not `i`.
+    let partial = |i: usize| y.add(&BigFloat::from_u64(2 * i as u64 + 1, 64), wp, RM);
+    let mut c = one.clone();
+    let mut d = one.div(&partial(0), wp, RM);
     let mut h = d.clone();
     let mut converged = false;
     for i in 1..=max_iter {
         super::pace(i as u64, wp)?;
-        let i_bf = BigFloat::from_i128(i as i128, wp);
+        let i_bf = BigFloat::from_u64(i as u64, 64);
         // a_i = −i (i − s)
-        let an = i_bf.mul(&i_bf.sub(s, wp, RM), wp, RM).neg();
-        b = b.add(&two, wp, RM);
-        d = an.mul(&d, wp, RM).add(&b, wp, RM);
-        if d.is_zero() {
-            d = tiny.clone();
-        }
-        c = b.add(&an.div(&c, wp, RM), wp, RM);
-        if c.is_zero() {
-            c = tiny.clone();
-        }
-        d = one.div(&d, wp, RM);
+        let an = i_bf.sub(s, wp, RM).mul(&i_bf, wp, RM).neg();
+        let b = partial(i);
+        // (`D_i`, `C_i` are at least `y + i + 1`: neither is 0.)
+        d = one.div(&an.mul(&d, wp, RM).add(&b, wp, RM), wp, RM);
+        c = if i == 1 {
+            b
+        } else {
+            b.add(&an.div(&c, wp, RM), wp, RM)
+        };
         let del = d.mul(&c, wp, RM);
         h = h.mul(&del, wp, RM);
-        let dev = del.sub(&one, wp, RM);
-        if negligible(&dev, &one, wp) {
+        let done = match cut {
+            Some(n) => i >= n,
+            None => negligible(&del.sub(&one, wp, RM), &one, wp),
+        };
+        if done {
             converged = true;
             break;
         }
@@ -1087,4 +1168,102 @@ pub(super) fn arb_fresnel(
     };
     let r = if x.is_negative() { r.neg() } else { r };
     Ok(round_to(r, prec))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `e^x·x^(−s)·Γ(s, x)` for `(s, x)`; oracle: mpmath 1.3 at 80 digits,
+    /// `gammainc(s, x)*exp(x)*x**(-s)`.
+    const FRACTIONS: [(f64, f64, &str); 5] = [
+        (
+            0.0,
+            1.0,
+            "0.59634736232319407434107849936927937607417786015254878157348491048232721911487442",
+        ),
+        (
+            0.5,
+            1.5,
+            "0.54004630013130778670087475963987389280568760146468632995791687649979394800146740",
+        ),
+        (
+            7.0,
+            8.0,
+            "0.32071685791015625000000000000000000000000000000000000000000000000000000000000000",
+        ),
+        (
+            -300.25,
+            0.0625,
+            "0.0033298624089447110554298937984538554793498621087669840650784113173319007330007559",
+        ),
+        (
+            1000.5,
+            1001.5,
+            "0.038313767428454701242544031362529820621861093738072310277940433450620154579811829",
+        ),
+    ];
+
+    fn parsed(s: &str, cc: &mut Consts) -> BigFloat {
+        BigFloat::parse(s, astro_float::Radix::Dec, 320, RM, cc)
+    }
+
+    /// `log₂ abs(x/y − 1)`.
+    fn lg_relative(x: &BigFloat, y: &BigFloat) -> f64 {
+        accuracy::part_lg(&x.sub(y, 512, RM)) - accuracy::part_lg(y)
+    }
+
+    /// The fraction is within `0.17·2^(−w)` of itself, at the edge of its
+    /// domain (`x = s + 1`), at an integer `s` (where it ends), at `s = 0`, far
+    /// left of 0 and for a large shape.  Up to 0.63 the bound was an estimate
+    /// (a guard of `log₂` of the step budget for an error that is only known
+    /// to be below its square); no value was wrong.
+    ///
+    /// Oracle: mpmath (the table).
+    #[test]
+    fn the_fraction_is_within_its_bound() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (s, x, want) in FRACTIONS {
+            let (s, x) = (BigFloat::from_f64(s, 64), BigFloat::from_f64(x, 64));
+            let want = parsed(want, &mut cc);
+            for w in [64usize, 100, 128, 200] {
+                let (h, _) = uppergamma_cf_fraction(&s, &x, &mut Wp::new(w, &mut cc)).unwrap();
+                let lg = lg_relative(&h, &want);
+                // `log₂ 0.17 < −2.55`.
+                assert!(lg <= -2.55 - w as f64, "s = {s}, x = {x}, {w} bits: 2^{lg}");
+            }
+        }
+    }
+
+    /// What is left out after `n` steps is larger than the last step (so the
+    /// last step alone is no bound) and smaller than `2(n + 1)` times it, the
+    /// bound of the module documentation; and the fraction refuses `x < s + ½`,
+    /// where nothing is proved.
+    ///
+    /// Oracle: mpmath (the table), and the derivation.
+    #[test]
+    fn the_tail_of_the_fraction() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (s, x, want) in [FRACTIONS[0], FRACTIONS[1]] {
+            let (s, x) = (BigFloat::from_f64(s, 64), BigFloat::from_f64(x, 64));
+            let want = parsed(want, &mut cc);
+            for n in [40usize, 200] {
+                let mut at = |n| {
+                    let w = &mut Wp::new(200, &mut cc);
+                    legendre_fraction(&s, &x, Some(n), w).unwrap().0
+                };
+                let (before, h) = (at(n - 1), at(n));
+                let last = accuracy::part_lg(&h.sub(&before, 512, RM));
+                let left = accuracy::part_lg(&want.sub(&h, 512, RM));
+                assert!(left > last, "s = {s}, x = {x}, n = {n}: {left} {last}");
+                assert!(left < last + (2.0 * (n as f64 + 1.0)).log2());
+            }
+        }
+        let (s, x) = (BigFloat::from_i32(5, 64), BigFloat::from_i32(5, 64));
+        assert!(uppergamma_cf_fraction(&s, &x, &mut Wp::new(128, &mut cc)).is_err());
+    }
 }

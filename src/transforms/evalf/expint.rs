@@ -1,4 +1,52 @@
 //! Trigonometric / exponential / logarithmic integrals (part of [`evalf`](super)).
+//!
+//! # The error of `Si` and `Ci` ([`arb_si_ci`])
+//!
+//! A derivation a reader can check, not a machine-checked proof.  It assumes
+//! of astro-float that `+ − · /` are correctly rounded (`u = 2^(−wp)`
+//! relative) and `π`, `ln`, `sin`, `cos` within two units in the last place
+//! (`4u`), as `accuracy::ulp2` does; `γ` is within `1.3u` (`constants.rs`).
+//! `x > 0` has at most `prec` bits, `wp₀ = prec + 32`.
+//!
+//! **Far out** (`x > wp₀·ln 2 > 22`; `t_k = (2k)!/x^(2k)`).  `f = (1/x)·Σ (−1)^k
+//! t_k` and `g = (1/x²)·Σ (−1)^k (2k + 1)·t_k`, each ended before its `n`-th
+//! term, leave out at most that term (DLMF 6.12(ii), real `x > 0`).  The loop
+//! ends in one of two ways, always with `2n < x + 3`:
+//!
+//! * before the first term that grows: `N = 2n` lies in `(x, x + 3)`, and
+//!   Stirling's bound gives `t_n ≤ √(2πN)·e^(1/(12N) + 9/x)·e^(−x) <
+//!   1.6·√(2π(x + 3))·2^(−wp₀)`;
+//! * after a term below `u` of the sum: the next one is at most `1.25` times
+//!   it (`t_k ≤ t_(k−1)` means `2k(2k − 1) ≤ x²`).
+//!
+//! (The `2·wp₀ + 100` terms are never used up: beyond `x = 2·wp₀` the terms
+//! are below `u` before `k = wp₀`.)  With `T` the larger of the two bounds, `f`
+//! and `g` together miss at most `2.4·T/x`, below `2.1u`.  Each `t_k` is within
+//! `5.1k·u` of itself, each partial sum is at most 1, so `f` and `g` are
+//! within `(n + 4)·u` and `(n + 5)·u`.  Hence
+//!
+//! * `Si = π/2 − f·cos x − g·sin x` is within `13u` (`6.3u` of it from `π/2`);
+//!   from `x = 2^(wp₀+2)` on `±π/2` alone is, since `f + g < 1.01/x`;
+//! * `Ci = f·sin x − g·cos x` is within `(2·wp₀ + 114)·(f + g)·u + 2.4·T/x`: less
+//!   than the charge, `2⁷·(2·wp₀ + 103)·(f + g)·u`, by a factor above 100.
+//!
+//! **The power series** (at `wp ≥ wp₀ + x·log₂e + 32`; `N ≤ 1.5x + wp + 40`
+//! terms).  The `k`-th term is within `(3k + 1.1)·u` of itself.  The terms rise
+//! to one peak and fall after it; before the peak none is below the first, and
+//! the sum of all is at most `sinh x < 2^(wp−64)`, so the loop cannot end before
+//! the peak, and after it an alternating sum leaves out less than its last
+//! term, `u` of the sum.  (It ends: term `N` is below `2^(−2wp)` of the first.)
+//!
+//! * `Si`: the terms sum to `Shi x`, at most `1.12·Si x` up to `x = 1` and at most
+//!   `½·e^x` with `Si x > 0.94` beyond; the error is below `1.2·(4N +
+//!   2)·2^(−wp₀−32)` of the value.
+//! * `Ci = γ + ln x − Cin x`: the error of the sum is the first charge
+//!   ([`Summed`]: `3k + 1.1 < 100(k + 1)`), and that of the three summands and
+//!   the part left out the second.  (`Cin x = ∫₀ˣ (1 − cos t)/t dt` rises from
+//!   0: the sum the stopping rule compares with has no zero.)
+//!
+//! **Together** `Si` is within `½ + 2⁻⁸` units in the last place of `prec` bits
+//! up to `10⁶` bits, and `Ci` within half a unit and what is charged.
 
 use super::*;
 
@@ -107,6 +155,9 @@ fn si_ci_asymptotic_fg(x: &BigFloat, wp: usize) -> (BigFloat, BigFloat) {
 /// cancellation) and the Hankel-type asymptotic expansion when
 /// `|x| > wp·ln 2` (where its optimal-truncation error `~e^{−x}` is below
 /// the working precision).
+///
+/// Bound: proved, `½ + 2⁻⁸` units in the last place for `Si`, half a unit and
+/// the charge for `Ci` (the module documentation).
 pub(super) fn arb_si_ci(
     x: &BigFloat,
     want_si: bool,
@@ -193,6 +244,7 @@ pub(super) fn arb_si_ci(
     let mut xw = x.clone();
     let _ = xw.set_precision(wp, RM);
     let x2 = xw.mul(&xw, wp, RM);
+    // (Never used up: the module documentation.)
     let max_terms = (x_abs * 1.5) as usize + wp + 40;
 
     let si = if want_si {
@@ -409,4 +461,128 @@ pub(super) fn round_to(mut v: BigFloat, prec: usize) -> BigFloat {
 pub(super) fn bf_pow(b: &BigFloat, e: &BigFloat, w: &mut Wp<'_>) -> BigFloat {
     let wp = w.bits();
     crate::base::bigfloat::pow(b, e, wp, RM, w.cc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(s: &str, cc: &mut Consts) -> BigFloat {
+        BigFloat::parse(s, astro_float::Radix::Dec, 320, RM, cc)
+    }
+
+    /// `f`, `g` of the expansion against DLMF 6.12(ii) from both sides: cut at
+    /// the smallest term they are within the bound of the module
+    /// documentation, `1.6·√(2π(x + 3))·e^(−x)`, and not within a thousandth of
+    /// it (the smallest term is what is left out, not its square).
+    ///
+    /// Oracle: mpmath 1.3 at 80 digits, `f = ci(x)*sin(x) + (pi/2 -
+    /// si(x))*cos(x)`, `g = (pi/2 - si(x))*sin(x) - ci(x)*cos(x)`.
+    #[test]
+    fn the_expansion_is_within_its_first_term_left_out() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (x, f, g) in [
+            (
+                24.5,
+                "0.040682922814483833039941627867859841044867744334567655423228189754588794599403925",
+                "0.0016498397332897549177097850527235353897395840908924885465407033302353584318757129",
+            ),
+            (
+                40.25,
+                "0.024814272302840712239842705255836596809178299825760758804521651054840236591676804",
+                "0.00061500159683887227645186589906692840423078073416630053357106349915500998556491126",
+            ),
+            (
+                60.0,
+                "0.016657438018307677314350803576459747923267440144388341095543664690456069552906336",
+                "0.00027731735740696813558407344485353492284161112888783813876795822296321966069577315",
+            ),
+        ] {
+            let (want_f, want_g) = (parsed(f, &mut cc), parsed(g, &mut cc));
+            let (f, g) = si_ci_asymptotic_fg(&BigFloat::from_f64(x, 64), 256);
+            let t = (1.6 * (std::f64::consts::TAU * (x + 3.0)).sqrt()).log2()
+                - x * std::f64::consts::LOG2_E;
+            let df = accuracy::part_lg(&f.sub(&want_f, 320, RM));
+            let dg = accuracy::part_lg(&g.sub(&want_g, 320, RM));
+            let (bf, bg) = (t - x.log2(), t + (x + 4.0).log2() - 2.0 * x.log2());
+            assert!(df < bf && df > bf - 10.0, "f({x}): 2^{df}, bound 2^{bf}");
+            assert!(dg < bg && dg > bg - 10.0, "g({x}): 2^{dg}, bound 2^{bg}");
+        }
+    }
+
+    /// `Ci` on both sides of the switch and next to its first zero: the
+    /// error is within the charge and half a unit in the last place; `Si`
+    /// within its bound.
+    ///
+    /// Oracle: mpmath 1.3 at 80 digits, `ci(x)`, `si(x)`.
+    #[test]
+    fn si_and_ci_are_within_their_bounds() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (x, si, ci) in [
+            (
+                0.0078125,
+                "0.0078124735090952728267998943757859776857497446779443833213810439450704057213905481",
+                "-4.2748298577683417506712200395903029325032677373249132859372687048975785142739996",
+            ),
+            (
+                0.6165054856207162,
+                "0.60363514205673134737682515553319734061650213682770322733998351554779249564706859",
+                "-0.000000000000000091215127989372719094612327414419725150837872031027435086209630077077201608659472",
+            ),
+            (
+                3.5,
+                "1.8331253986659970479396064332855207015038760966193006902329048216989614864036650",
+                "-0.032128548512481115616694423404858529958686679977960862742068184965312883839221007",
+            ),
+            (
+                60.0,
+                "1.5867456162599474123264401323199104033175315038506427268611876285589681423501330",
+                "-0.0048132433774432152888723438524511960646650354148283894618615025750621327119372581",
+            ),
+            (
+                88.5,
+                "1.5610155032393949661863607811178491163322900451549977621484509610813209002784696",
+                "0.0056536626206176471244277634269317759397914061333783842245019206551103278830136673",
+            ),
+            (
+                89.0,
+                "1.5649569467662465401752333085937837838403076625562969343717913840084934245386793",
+                "0.0095969053551888333573438222453857967472364057514458278912334861358284477123078754",
+            ),
+            (
+                111.0,
+                "1.5753931537152929112555322442434605436783420891756379967313837554208086493575086",
+                "-0.0077467209185766788914991681575901150770993775167891338787309586455255912144175470",
+            ),
+            (
+                113.5,
+                "1.5626612745255099811288981379410911278553520765915593883480806789019207034861097",
+                "0.0033806888113993181113040213379771071728278652960131542023967029947468428834081554",
+            ),
+            (
+                1000000.0,
+                "1.5707953900431190814622082011421285567250413727301752883753090646046500285193417",
+                "-0.00000034999443892272049263759247416666463171021097818957702194045880241751088030963167",
+            ),
+        ] {
+            let (si, ci) = (parsed(si, &mut cc), parsed(ci, &mut cc));
+            let x = BigFloat::from_f64(x, 64);
+            for prec in [96usize, 128, 200] {
+                let mut w = Wp::new(prec, &mut cc);
+                let v = arb_si_ci(&x, true, &mut w).unwrap().0;
+                let half = |v: &BigFloat| accuracy::part_mag(v).unwrap() as f64 - prec as f64 - 1.0;
+                let d = accuracy::part_lg(&v.sub(&si, 320, RM));
+                assert!(d <= half(&si) + 0.01, "Si({x}) at {prec}: 2^{d}");
+                w.clear_own();
+                let v = arb_si_ci(&x, false, &mut w).unwrap().1;
+                let bound = accuracy::lsum(w.take_own(), half(&ci));
+                let d = accuracy::part_lg(&v.sub(&ci, 320, RM));
+                assert!(d <= bound, "Ci({x}) at {prec}: 2^{d}, bound 2^{bound}");
+            }
+        }
+    }
 }

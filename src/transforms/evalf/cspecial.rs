@@ -77,6 +77,27 @@
 //! the other Bessel bounds).  Where a real routine refuses or a part it
 //! gives is 0 (an underflow), `K_n` takes its general route.
 //!
+//! **What is proved of this** ([`on_cut`]) is the part each rule forms itself;
+//! a part taken from another routine is as good as that routine says.  With
+//! `p = prec + 16`, `u = 2^(−q)` for the `q` bits the factors are formed at,
+//! and astro-float as in `expint.rs` (`+ − · / √` correctly rounded, `π` within
+//! `4u`); the argument is read with all its bits:
+//!
+//! * `π·x^(n−1)/(n−1)!`: two roundings for each of `n − 1` factors, `(2n + 2.1)·u`;
+//!   `π/m!`: `(m + 4)·u`; `√x^(k−2)·Γ(1 − n)`: two for each of `abs(k − 2)` factors
+//!   (the root's and the product's), one for the quotient, one for `Γ` (within
+//!   `½ + 2⁻¹²` units, `gamma.rs`) and one for its product, `(2·abs(k − 2) +
+//!   3.1)·u`.  [`cexpint::guard`] of `N` is at least `2·log₂ N + 8` bits, and 8
+//!   are added: each is below `2^(−p−15)` relative before it is rounded to `p`
+//!   bits.  The products are monotone once they are small, so one that ends
+//!   in the normal exponent range never left it; one that does not is not
+//!   used (the general route is).
+//! * the `π` of `Chi`, `Ci`: `4·2^(−p)` relative; the real part of `Ci(−x)`: half
+//!   a unit in the last place of `p` bits and its charge (`expint.rs`).
+//!
+//! So each is below `2^(−prec−12)` of itself, by a factor of at least 4, which
+//! is what [`own_on_cut`] states.
+//!
 //! # `erfinv`, `erfcinv` next to the ends of their domains
 //!
 //! `erfinv(1 − u) = erfcinv(u)`: an argument `1 − 10⁻¹⁰⁰⁰` rounds onto 1 below
@@ -454,7 +475,13 @@ fn nonzero_part(x: Result<BigFloat, SymplexError>) -> Option<BigFloat> {
 /// The value of `f` at `vals` by `rule` (rounded to `prec + 16` bits, each
 /// part's error below `2^−(prec+12)` of that part, or of the modulus for a
 /// part of the general route), or `None` where `K_n`'s real routines
-/// refuse or give 0 (the general route then evaluates it).
+/// refuse or give 0, or a closed form leaves the exponent range (the general
+/// route then evaluates it).
+///
+/// Bound: proved, `2^−(prec+12)` relative, for the parts formed here: the closed
+/// forms, `π`, and `Ci(x)` with its charge.  The parts of the general route,
+/// `Chi`, `K_n` and `I_n` have the bounds of their routines (module
+/// documentation).
 fn on_cut(
     rule: CutRule,
     f: Fun,
@@ -467,6 +494,8 @@ fn on_cut(
         return Ok(None);
     };
     let x = z.0.neg();
+    // A closed form below the normal exponent range has lost bits.
+    let normal = |t: &BigFloat| !(t.is_zero() || t.is_nan() || t.is_inf() || t.is_subnormal());
     let value = match rule {
         CutRule::ExpInt(n) => {
             let v = general(f, vals, w)?;
@@ -475,6 +504,9 @@ fn on_cut(
             let mut t = w.cc.pi(q, RM).clone();
             for k in 1..n {
                 t = t.mul(&x, q, RM).div(&BigFloat::from_u64(k, 64), q, RM);
+            }
+            if !normal(&t) {
+                return Ok(None);
             }
             (v.0, super::round_to(t.neg(), p))
         }
@@ -505,6 +537,9 @@ fn on_cut(
             }
             let g = cexpint::gamma_of(&(half_of(2 - k), BigFloat::new(64)), &mut w.at(q))?;
             t = t.mul(&g.0, q, RM);
+            if !normal(&t) {
+                return Ok(None);
+            }
             if ((k - 3) / 2).rem_euclid(2) == 1 {
                 t = t.neg();
             }
@@ -1044,4 +1079,57 @@ pub(super) fn bound(
         return Bound::UNKNOWN;
     }
     finish(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The closed imaginary parts of `E_n(−x)` are within `2^(−prec−12)` of
+    /// themselves, by a factor of 4; one that leaves the exponent range is not
+    /// used (up to 0.63 it was taken as an exact 0).
+    ///
+    /// Oracle: mpmath 1.3 at 1,200 bits, `im(expint(-63/2, -20))`,
+    /// `-pi*x**39/factorial(39)` at `x = 3/8`.
+    #[test]
+    fn the_closed_forms_on_the_cut() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        let real = |v: f64| (BigFloat::from_f64(v, 64), BigFloat::new(64));
+        for (n, x, want) in [
+            (
+                -31.5,
+                -20.0,
+                "-0.000000024122677183878747091956735028004682150001511209047352926084771683751840410471356",
+            ),
+            (
+                40.0,
+                -0.375,
+                "-3.7565073009392127859805071794103914284855543653257346966804782695016776726184733e-63",
+            ),
+        ] {
+            let want = BigFloat::parse(want, astro_float::Radix::Dec, 320, RM, &mut cc);
+            let (n, x) = (real(n), real(x));
+            let rule = cut_rule(Fun::ExpInt, &[&n, &x]).unwrap();
+            for prec in [96usize, 128, 200] {
+                let mut w = Wp::new(prec, &mut cc);
+                let v = on_cut(rule, Fun::ExpInt, &[&n, &x], &mut w)
+                    .unwrap()
+                    .unwrap();
+                let d = accuracy::part_lg(&v.1.sub(&want, 320, RM)) - accuracy::part_lg(&want);
+                assert!(d <= -14.0 - prec as f64, "{n:?} at {prec}: 2^{d}");
+            }
+        }
+        // x^4999/4999! at x = 2^(−10⁶).
+        let (n, mut x) = (real(5000.0), real(-1.0));
+        x.0.set_exponent(-999_999);
+        let v = on_cut(
+            CutRule::ExpInt(5000),
+            Fun::ExpInt,
+            &[&n, &x],
+            &mut Wp::new(128, &mut cc),
+        );
+        assert!(matches!(v, Ok(None) | Err(_)));
+    }
 }

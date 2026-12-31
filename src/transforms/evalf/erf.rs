@@ -1,4 +1,40 @@
 //! Arbitrary-precision erf via Taylor series / asymptotic expansion (part of [`evalf`](super)).
+//!
+//! # The error of `erf` ([`arb_erf`])
+//!
+//! A derivation a reader can check, not a machine-checked proof; what it
+//! assumes of astro-float is said in `expint.rs` (`exp` and `π` within `4u`).
+//! `wp = prec + 32`, `x > 0`.
+//!
+//! **Taylor's series** (`x < √(0.35·wp) + 2`, at `wpt ≥ wp + x²·log₂e + 8` bits, `u =
+//! 2^(−wpt)`).  `S = Σ (−1)^n T_n = (√π/2)·erf x`, `T_n = x^(2n+1)/(n!(2n + 1))`.
+//!
+//! * *Left out.*  `T_n/T_(n−1) = x²(2n − 1)/(n(2n + 1))` falls with `n`: one peak.
+//!   Up to it no term is below `T₀ = x`, and `Σ T_n ≤ x·e^(x²) < 2^(wpt−40)·x`,
+//!   so the loop does not end before the peak; after it an alternating sum
+//!   leaves out less than the term it stops at, `u` of the sum.  A loop that
+//!   does not stop is refused.
+//! * *Rounding.*  `T_n` is within `(3n + 1.1)·u` of itself, each of the `N`
+//!   partial sums at most `Σ T_n = ∫₀ˣ e^(t²) dt`, which is below `1.34·e^(x²)·S`
+//!   (`S ≥ 0.746` and `∫₀ˣ e^(t²) dt ≤ e^(x²)/x` from `x = 1` on; the quotient is
+//!   below 1.97 before).  The factor `2/√π` and the product add `5u`.
+//!
+//! The value is within `(1.34·(4N + 2)/2⁸ + 1)·2^(−wp)` relative, `N ≤ 6x² + wpt +
+//! 60` (the 1 is the last rounding): 20 units at `wp = 160`, below `0.08·wp + 9`
+//! at any precision; so within `2^(−prec−15)` up to `10⁶` bits.
+//!
+//! **`1 − erfc x`** (`x ≥ √(0.35·wp) + 2`, so `x² > 29`).  `erfc x = e^(−x²)/(x√π)·Σ
+//! (−1)^n t_n`, `t_n = (2n − 1)!!/(2x²)^n`, leaves out at most the first term
+//! left out (DLMF 7.12(i), real `x > 0`).  The loop ends before the first term
+//! that grows, `x² + ½ < n ≤ x² + 3/2`, where `t_n ≤ √2·e^(1/(24n) + 2.25/x²)·e^(−x²)
+//! < 1.6·e^(−x²)`, or after a term below `2^(−wp)` of the sum.  (Not at its
+//! limit: for `x² > wp + 40` the `wp`-th term is below `2^(−1.4wp)`.)  In the first
+//! case `erfc x` misses `1.6·e^(−2x²)/(x√π) < 2^(−1.009wp − 50)`, in the second
+//! `2^(−wp)·erfc x`; its rounding is below `(x² + 6n + 20)·2^(−wp)·erfc x`, and `erfc
+//! x < e^(−29)`.  The value is within `(½ + 2⁻²⁰)·2^(−wp)`.
+//!
+//! Only `erf` is covered: `erfc` ([`arb_erfc`]) takes the same expansion where
+//! its *relative* error matters.
 
 use super::*;
 
@@ -73,6 +109,9 @@ pub(super) fn erfc_asymptotic_series(ax: &BigFloat, w: &mut Wp<'_>) -> (BigFloat
 ///
 /// For large |x| (`2x² ≳ wp·ln 2`), uses [`erfc_asymptotic`]:
 ///   erf(x) = sign(x) · (1 − erfc(|x|))
+///
+/// Bound: proved, `(0.08·wp + 9)·2^−wp` relative, `wp = prec + 32` (the module
+/// documentation).
 pub(super) fn arb_erf(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if x.is_zero() {
@@ -474,4 +513,109 @@ pub(super) fn arb_erfcinv(u: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, Symp
         return arb_erfinv(&y, w);
     }
     arb_erfcinv_small(u, w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(s: &str, cc: &mut Consts) -> BigFloat {
+        BigFloat::parse(s, astro_float::Radix::Dec, 320, RM, cc)
+    }
+
+    /// `erf` within `(0.08·wp + 9)·2^(−wp)` of itself for small arguments, at
+    /// the peak of the cancellation and on both sides of the switch to `1 −
+    /// erfc` (`√(0.35·wp) + 2`: 9.48 at 160 bits, 10.36 at 200).
+    ///
+    /// Oracle: mpmath 1.3 at 90 digits, `erf(x)`.
+    #[test]
+    fn erf_is_within_its_bound() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (x, want) in [
+            (
+                0.0009765625,
+                "0.00110193243007181470417125349611857369383654443045554975822688286233780905822811093902626683",
+            ),
+            (
+                0.5,
+                "0.520499877813046537682746653891964528736451575757963700058805725647193521716853570914788219",
+            ),
+            (
+                2.25,
+                "0.998537283413318848302089203627017046088483251333448168239133513080903318889876095395538987",
+            ),
+            (
+                6.0,
+                "0.999999999999999978480263287501086883406649600812615369522485938311457899472107948943662762",
+            ),
+            (
+                8.625,
+                "0.999999999999999999999999999999999679847793302936154108811458786566522404947716108478694241",
+            ),
+            (
+                8.75,
+                "0.999999999999999999999999999999999964028842713529279843446463936607900838407049947813135612",
+            ),
+            (
+                9.375,
+                "0.999999999999999999999999999999999999999595792957604236421632221156611786921345333107281287",
+            ),
+            (
+                9.5,
+                "0.999999999999999999999999999999999999999962307855143451200583229126789526780303791069165110",
+            ),
+            (
+                10.25,
+                "0.999999999999999999999999999999999999999999999987099861094957095962027907466140510376489494",
+            ),
+            (
+                10.5,
+                "0.999999999999999999999999999999999999999999999999929640719098224773132646850100161248082491",
+            ),
+        ] {
+            let (x, want) = (BigFloat::from_f64(x, 64), parsed(want, &mut cc));
+            for prec in [96usize, 128, 168] {
+                let wp = prec as f64 + 32.0;
+                let v = arb_erf(&x, &mut Wp::new(prec, &mut cc)).unwrap();
+                let d = accuracy::part_lg(&v.sub(&want, 320, RM)) - accuracy::part_lg(&want);
+                assert!(
+                    d <= (0.08 * wp + 9.0).log2() - wp,
+                    "erf({x}), {prec}: 2^{d}"
+                );
+            }
+        }
+    }
+
+    /// The expansion of `erfc` from both sides, at `x = 4` and 5 with more
+    /// bits than it can give: the relative error is below the bound of the
+    /// first term left out, `1.6·e^(−x²)`, and above a hundredth of it.
+    ///
+    /// Oracle: mpmath 1.3 at 90 digits, `erfc(x)`.
+    #[test]
+    fn the_expansion_of_erfc_leaves_out_its_smallest_term() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for (x, want) in [
+            (
+                4.0,
+                "0.0000000154172579002800188521596734868840485721452535891911683429049942130410268112540727650134562",
+            ),
+            (
+                5.0,
+                "0.00000000000153745979442803485018834348538337889011805031472337993068791405592039136455869146471814386",
+            ),
+        ] {
+            let want = parsed(want, &mut cc);
+            let v = erfc_asymptotic(&BigFloat::from_f64(x, 64), &mut Wp::new(256, &mut cc));
+            let d = accuracy::part_lg(&v.sub(&want, 320, RM)) - accuracy::part_lg(&want);
+            let bound = 1.6f64.log2() - x * x * std::f64::consts::LOG2_E;
+            assert!(
+                d < bound && d > bound - 7.0,
+                "erfc({x}): 2^{d}, bound 2^{bound}"
+            );
+        }
+    }
 }
