@@ -8,40 +8,63 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
-The library has its own number types in every signature: `symplex::num::Integer` and
-`Rational` in the place of `num_bigint::BigInt` and `num_rational::Ratio<BigInt>`.  A program
-needs no other crate for its numbers and no trait imports, compares a number with a
-literal, and is no longer bound to the version of a crate that symplex happens to use.
-No result changes; sums and products of small fractions take less than a twentieth of the time.
+## [0.66.0] - 2027-01-01
+
+Every number in the interface has a type of the library's own, `Integer`, `Rational` or `Complex64`,
+and a script rewrites the programs that used `num_bigint` and `num_rational`.  A first round of
+audits went through certificates and linear programs, compiled and generated code, the parser and
+the printers, and number theory, and what it found is repaired: `floor(x/49)` was 0 at 49 in compiled code, a
+symbol `i` was read back as the imaginary unit, and a certificate that had been altered could pass
+for a proof.  Definite integrals with a quadratic denominator or a root in a letter have values now.
+
+`symplex-macros` is still 0.5.0.
 
 ### Breaking
 
 - **`BigInt` is `Integer`, `Ratio<BigInt>` and `BigRational` are `Rational`, in every function,
   field and trait.**  `symplex::{num_bigint, num_rational, num_traits, num_integer,
   num_complex}` are gone.  What to do: `python3 scripts/codemod/codemod.py numbers DIR` shows
-  what it would rewrite in a program and lists what it leaves to you; `--apply` writes.  The
-  page [Numbers](book/src/guide/numbers.md) has the old and the new forms side by side, and
-  the way in and out for a program that uses `num-bigint` itself (bytes or text).
-- **A fraction with a zero denominator does not exist.**  `Rational::new(a, b)` is a `Result`;
-  before, `Ratio::new(1, 0)` panicked and `Ratio::new_raw(1, 0)` went into an expression as
-  `zoo`.  `q(1, 3)` is the short form for literals, now in `symplex::num` as well.
-- **`to_f64()` of a number is an `f64`, `recip()` an `Option`, `floor()`, `ceil()`, `round()`,
-  `trunc()` an `Integer`; `{:?}` prints `3/2`.**  Before: an `Option` that was never `None`, a
-  panic for zero, a fraction with denominator 1, `Ratio { numer: 3, denom: 2 }`.
-- **`Rational::pow` takes a `u32` and returns a `Rational`; `checked_pow` takes an `i32` and is
-  `None` for a negative power of zero.**  Before (`symplex::num`, since 0.61): `pow(i32)` was an
-  `Option`, so that `x.pow(2)` had to be unwrapped.
-- **One name for numbers into and out of an expression.**  `ctx.from_integer(n)` for
-  `from_bigint`, `from_u64` and `from_i128`, `ctx.from_rational(q)` for `from_ratio`,
-  `e.as_integer()` for `as_bigint`; they take a reference, too.  `e.as_ratio_parts()` is gone:
-  `e.as_rational()` has `numer()` and `denom()`.
-- **`Matrix::from_rational_rows`, `Matrix::from_integer_rows` and `to_integer_rows`** for
-  `from_ratio`, `from_bigint` and `to_bigint_rows`; `to_rational_rows` stays.
-- **`prelude::Complex64` is `symplex::num::Complex64`,** no longer `num_complex`'s.  It has the
-  elementary functions; `Complex64::i()` is the constant `Complex64::I`, `powu` is `powi`, `inv()`
-  is `1.0 / z`.
-- **`lll` and `lll_with_transform` take their parameter as `&Rational`** (was `Rational64`), and the constant
-  `LLL_DEFAULT_DELTA` is gone: `lll_default()`.
+  what it would rewrite in a program and lists what it leaves to you; with `--apply` it writes the files.
+  The page [Numbers](book/src/guide/numbers.md) has the way in and out for a program that uses
+  `num-bigint` itself.
+
+  | Before | Now |
+  |---|---|
+  | `BigInt`, `Ratio<BigInt>`, `BigRational` | `Integer`, `Rational`, `Rational` |
+  | `use num_traits::{Zero, One, Signed, ToPrimitive};` | nothing: `is_zero`, `abs`, `to_i64` … are methods |
+  | `Ratio::new(a, b)`, a panic for `b = 0` | `Rational::new(a, b)?`; `q(1, 3)` for literals |
+  | `q.to_f64().unwrap()` | `q.to_f64()` |
+  | `q.recip()`, `q.pow(-2)`, a panic for 0 | `q.recip()?`, `q.checked_pow(-2)?`; `q.pow(2)` takes a `u32` |
+  | `q.floor().to_integer()`, `q.to_integer()` | `q.floor()`, `q.trunc()`, each an `Integer` |
+  | `ctx.from_bigint(n)`, `from_u64`, `from_i128` | `ctx.from_integer(n)` |
+  | `ctx.from_ratio(q)` | `ctx.from_rational(q)` |
+  | `e.as_bigint()`, `e.as_ratio_parts()` | `e.as_integer()`, `e.as_rational()` |
+  | `Matrix::from_ratio`, `from_bigint`, `to_bigint_rows` | `Matrix::from_rational_rows`, `from_integer_rows`, `to_integer_rows` |
+  | `lll(m, Rational64::new(3, 4))`, `LLL_DEFAULT_DELTA` | `lll(m, &q(3, 4))`, `lll_default()` |
+  | `num_complex::Complex64`: `Complex64::i()`, `powu`, `inv()` | `symplex::num::Complex64`: `Complex64::I`, `powi`, `1.0 / z` |
+  | `poly.powmod_big(&BigUint, &m)` | `poly.powmod_big(&Integer, &m)?`, an error for a negative exponent |
+
+  `{:?}` of a fraction prints `3/2`, no longer `Ratio { numer: 3, denom: 2 }`.  A fraction with a zero
+  denominator does not exist; `Ratio::new_raw(1, 0)` went into an expression as `zoo`.
+- **`to_tree()` returns a `Result`:** write `e.to_tree()?`.  A formula that shares its parts many times over has no
+  tree of a size that fits in memory; the call did not return, and is an error above 10,000,000
+  nodes now.  An `ExprTree` of more than 1,000 levels is an error of `serde`; it could end the
+  program.  `to_json` writes a formula of any depth.
+- **A symbol whose name reads as something else prints in quotes,** `'i'^2 + 1`.  It concerns `i`, `e`, `E`, `I`, `pi`, the
+  names of functions, and names like `x y`.  A program that takes the name of a symbol from its text
+  writes `x.as_symbol()?.name()` in the place of `x.to_string()`, for example for the arguments of `compile`.  In a context
+  that has such a symbol a typed `i` is refused with both spellings; without one it is the constant, as before.
+- **The parser refuses texts with two readings** and says what to write: `sin x` (in `parse`), `sin^-1(x)`, `1 000`, `2 1/2`,
+  `1_000`, `0x10`, `!!!`, sentences.  `5!!` is the double factorial, 15; it was `120!`.  `w(x)`, `b(x, y)` and `c(n, k)`
+  are functions of your own; Lambert's function is `W(x)`, the beta function `B(x, y)`, the binomial coefficient `C(n, k)`.
+  `Li(x)`, `si(x)` and `chi(x)` are refused: `li(x) - li(2)`, `Si(x)`, `Chi(x)`.
+- **An error of the parser is of the kind `Syntax`,** no longer `ComputationFailed`, and has a `position()`.
+- **`to_rust_fn` and `to_c_fn` refuse a name that the language does not take:** `fn` in Rust, `double` in C, `a b`, a name
+  twice, `sin` as an argument of a C function that calls it.  The text did not compile.
+- **Bessel functions and orthogonal polynomials of an order beyond 10,000,000** are an error in compiled and generated
+  code, where one call took seconds.  `eval_f64` has them.
+- **`BoxCertificate::product(&term)` returns a `Result`.**  It left out a factor that it could not build, and did not return for a
+  large power.  `HalfLineUnknown` has one more field, `nonnegative`.
 
 ### Added
 
@@ -55,7 +78,178 @@ No result changes; sums and products of small fractions take less than a twentie
   hyperbolic functions and their inverses, with the values of `num-complex`.
 - `From<&Integer>` for `Integer` and `Rational`, `From<&Rational>` for `Rational`: a function
   that takes `impl Into<Integer>` takes `&n`.
-- A page of the book, [Numbers](book/src/guide/numbers.md).
+- **Definite integrals with a quadratic denominator** whose letters are declared positive: `1/(a*x^2 + b*(1 - x^2))` over
+  `[0, 1]` is `atan(sqrt(b*(a - b))/b)/sqrt(b*(a - b))` for `a > b`, the same with `atanh` for `b > a`, and `1/b` for `a = b`, in
+  one `Piecewise`.  `1/(x^2 + a*x + b)`, its square and numerators such as `x + 1` are found too.
+- **The area of a quarter circle with a letter for its radius:** `sqrt(a^2 - x^2)` over `[0, a]` is `1/4*a^2*pi`.
+- **Integrals of roots and logarithms that are not real on a part of the range:** `ln(x^2 - 1)` over `[0, 2]` is
+  `3*ln(3) + pi*I - 4`.  This and the two before were refused.
+- `is_integer`, `is_even`, `is_odd`, `is_prime`, `is_composite` answer for constants: `sqrt(2)` is no integer,
+  `(1 + sqrt(2))^2 - 2*sqrt(2)` is one (it is 3), `factorial(20)` is even.  `is_rational` answers for sums and products of
+  roots.  All were `None`.
+- **The parser reads the signs of print:** `|x|`, `x²`, `√x`, `2·π·r`, `2πr`, `x ≤ 1` (in `parse_bool`), letters of every script; `sin^2(x)`, `n!!`,
+  `log2`, `log10`; any name in quotes; and SymPy's `Sum(f, (k, 1, n))`, `Integral(f, (x, a, b))`, `Derivative(f, x, 2)`, `Piecewise((v, c), …)`,
+  `Rational(1, 2)`, `Symbol('x')`.
+- `to_mathml` writes `Series` and `DSolve` nodes.
+- `stirling1(n, k)` and `stirling2(n, k)` for a `k` within 512 of a huge `n`: `stirling2(2^40, 2^40 - 2)` was refused.
+- Two pages of the book are new or have a new part: [Numbers](book/src/guide/numbers.md), and names in quotes in
+  [Code generation and printing](book/src/guide/code-generation.md).
+
+### Fixed
+
+Compiled and generated code:
+
+- **A quotient that is whole was not whole.**  `floor(x/49)` at 49 was 0 everywhere, `floor(x/y)` at (49, 49) was 0 in Rust, and
+  `sqrt(x/y - 1)` at (3, 3) was NaN in Rust and C: a quotient was a product with the rounded reciprocal.
+  It is written as a division now, `x / y` for `x * y.powi(-1)`; the text of every such function changes, and its values
+  in the last digits.
+- **`sqrt(a*b - c*d)` was NaN in generated Rust and C where the products are equal,** or up to 5e-9, and the determinant of a singular
+  matrix was not 0: a fused multiply-add rounded one product and not the other.
+- **`atan2(-y, x)` was -π at `y = 0`, `x < 0`,** in all back ends; it is π.
+- **An argument called like a temporary of `cse`** gave wrong values: `3*__cse_0 + sin(__cse_0*x) + exp(__cse_0*x)` at (2, 0.5) was 1.0 compiled and
+  14.3 in Rust; it is 9.5598.
+- Lost digits: `loggamma(1.000000001)` was -5.772161639e-10, it is -5.772157118e-10; `x^3650` at 1.000137 lost
+  three digits, `atanh(-0.9999999)` six, `factorial(127.26)` three, `binomial(1e-9, 100000)` was off by 0.4 %; `12!` in C was
+  479001599.99999994.
+- NaN for ∞ beyond the range of `f64` in Chebyshev, Legendre, Hermite and Laguerre polynomials, `fibonacci`,
+  `lucas` and `bessely`: `chebyshev_t(5, 1e300)`.  `factorial2(1e15)` did not return.
+- Text that did not compile: `F32` with a special function inside an elementary one, `Libm` with `sign(…)`, C with
+  `checked_domain` and a shared logarithm.  A check of `checked_domain` fired for a branch that is not taken.
+- `to_rust_fn` of a formula with 5,000 levels could end the program.
+
+Certificates and linear programs:
+
+- **`verify`, `from_data` and `from_json` accepted certificates that prove something false** when they had been altered after the
+  proof: a square with imaginary coefficients (`-x^2 = (i*x)^2`, so `-x^2 >= 0`), bounds that are no real numbers, and, for
+  polyhedra with a parameter, powers of `j` where `j` can be negative.  They are refused.  The certificates that the
+  provers of the library return were right.
+- A certificate file with a very large power is refused at once; reading it did not end.
+- `prove_nonnegative_on_halfline` called `(x - 10)*(2*x - 21)` "non-negative by Sturm's theorem"; it is negative between 10 and
+  10.5, and is refuted with a point.
+- Degenerate linear programs could end with "pivot cap exceeded", as `prove_nonnegative_on_box` did for `1 - x*y` in degree 8
+  on the unit square.  The simplex method breaks ties lexicographically now; degree 6 takes 128 pivots
+  instead of 1,205.
+- `Polytope::irredundant` kept duplicates and half-spaces that only touch the polytope, and refused a polyhedron without a vertex.
+- `prove_sos` called `5*x^2*y/3 + 5*x^2*y^2` an invalid argument; it is "unknown, not a sum of squares".
+- Lean text: a variable named like a hypothesis of the proof (`h0`) was hidden by it, `λ` and some words of Lean were not quoted, and a
+  symbol with a `»` in its name could add a hypothesis to the theorem.
+
+Texts:
+
+- **A symbol called `i`, `e`, `sin` or `x y` was read back as something else:** `i^2 + 1` as `0`, `x y^2 + 1` as `x*y^2 + 1`.
+- **Typed texts that silently meant something else:** `sin x` was `sin*x`, `sin^2(x)` was `x*sin^2`, `1 000 000` was `0`, `2 1/2` was `1`, `0x10` was
+  `0`, `derivative of x^2` was a product of three symbols, `w(x, t)` Lambert's function, `Li(x)` was `li(x)`.
+- **LaTeX and MathML:** `2*3^x` was `23^{x}`; the sum of `k + 1` was `\sum_{k=1}^{n} k + 1`; the square of a sum was the sum of the
+  squares; `(a | b) & c` had no brackets; `(-1/2)!` was `-\frac{1}{2}!`; the universal set was the set of the reals.
+- **`pretty`:** `x - y*(z + 1)` was `x - y·1 + z`; `(-1)^n` was `-1` with the exponent `n`.
+- `to_latex`, `pretty` and `to_json` of a very deep formula ended the program with a stack overflow.
+
+Elsewhere:
+
+- `solve` gave the one root 0 for `sinh(x*stirling2(0, 8)) = 0`, where every `x` is one, and for `x*harmonic(-1) = 0`, which has none.  `zoo*stirling2(0, 8)` was
+  `zoo` and `0*harmonic(-1)` was 0; both are `nan`, because the constant is 0 or infinite.
+- `y' = sqrt(y)`, `y(0) = -1` had the solution `(x/2 + I)^2`, which solves the equation for `x >= 0` only.  Such problems are refused.
+- `(I + exp(-3*10^9))^(-1)` printed `-i`, without its real part of 10^-1302883446.  Such a number is refused, with the reason.
+- `eval` gives 1 for `sqrt(2)*sqrt(2*pi)/(2*sqrt(pi))`.
+- Number theory: `is_probable_prime(n, 0)` was true for some composites between 2^64 and 3.3e24, such as
+  590295961867981707253; `perfect_power(2^65537)` was `None`; `is_perfect_power` of 0, 1 and -1 was false; the
+  continued fraction `[1; 2, 0]` had no value, it is 1; `convolution_cyclic` with an empty list was empty and has `n` zeros.
+
+### Changed
+
+- `prove_nonnegative_on_halfline` with a Pólya power of 2,000 takes 2.5 s instead of 37 s; powers above 10,000 are not tried.
+- A sum of 2,000 terms is read in 5 ms instead of 1.6 s.
+- The oldest `serde_json` is 1.0.25; the tests of the library did not compile with 1.0.0.
+- LaTeX writes `\frac{7}{G}` for `7\frac{1}{G}`, `\frac{1}{6x}` for a fraction in a numerator, and the sign in front of the fraction.
+
+### Known issues
+
+Those of 0.65.0, 0.64.0, 0.63.0 and 0.62.0 below hold, except these, which are repaired: `to_tree` without a limit of size,
+the one-sided solutions of `y' = sqrt(y)`, and the stack overflow of `to_json`.
+
+New, or not listed before.  In compiled and generated code:
+
+- A formula whose value exists although a part of it has none is NaN: `1/Gamma(x)` at -1, which is 0.  A comparison with a
+  part that is not real is false: `Piecewise(1 if abs(ln(x)) > 1, 2 if True)` at -1 gives 2, it is 1.
+- A constant beyond the range of `f64` is ∞ or 0 without a word: `x*10^400` at 1e-200 is ∞.
+- `binomial`, `beta` and the factorials next to a pole have eleven to twelve digits.
+- `compile` simplifies the formula first and the generators do not: `exp(ln(x))` at -3 is -3 compiled and NaN in Rust and C.
+- `atan2(0, 0)` has no value in the library; compiled it is 0, π or -π, by the signs of the zeros.
+- Names are not checked in Python, NumPy and Julia: `lambda` as an argument gives a text that does not run.
+- Built with Rust 1.93.0, `acosh` next to 1 has eleven digits and `asinh(1e308)` is ∞, in generated Rust too; later
+  compilers are right.
+
+With certificates and polytopes:
+
+- No proof of this release has been compiled by Lean.  The statements were compared with what was asked.
+- `prove_nonnegative_on_box` cannot be stopped: degree 6 over `[-1, 1]^3` takes 17 s.  `Polytope::vertices` has no limit either.
+- An unbounded linear program comes without a ray that shows it.
+- `prove_nonnegative_on_reals` answers `None` for "false" and for "not found".
+
+With texts:
+
+- A symbol that was declared with a dimension prints its bare letter: the text `E*x` of an energy `E` is read as Euler's number times `x` in
+  another context.  A physical constant is a symbol without a value there.  `to_json` keeps both.
+- `sinx`, `sqrt2` and `xy` are names, and nobody is told; so is the `x10` in `1.6x10^-19`: write `1.6e-19`.
+- In `symplex-wasm` the first `eval("E*x")` after `Session.define("E", "210")` reads `E` as Euler's number; the calls after it are refused.
+  Give a constant's name to nothing that you define.
+- LaTeX writes a symbol `i` like the imaginary unit, and `bell(n)` like `bernoulli(n)`.
+- `from_json` refuses a formula of 127 levels or more, so that what `to_json` writes for a deep formula is not read back.
+- `to_mathml` of 100,000 levels takes more than 20 s.
+
+In number theory:
+
+- `frobenius_number` gives a wrong number when an element is near 2^64: for 5, 2^64 - 2 and 2^64 - 1 it is
+  55340232221128654838, right is 73786976294838206451.
+- `crt_i64` says "no solution" for a solution above `i64::MAX`; `crt` has it.
+- Outside their domain some functions answer with a stand-in: `mod_pow(2, -1, 4)`, which has no value, is 0, and `divisors(0)` is empty.
+- `primerange(0, 10^8)` takes 17 s, and the exact `convolution` of two lists of 65,536 numbers more than an hour.  Two primes of 20 digits are
+  found in their product in 4 s, two of 19 digits in 0.06 s.
+
+Elsewhere:
+
+- `0*lowergamma(-1, 1)` is 0, although the constant has no value.
+- Refused: `sqrt(r^2 - x^2)` over `[0, r]` for a real `r` of open sign, `1/(a*cos(x)^2 + b*sin(x)^2)` over `[0, pi/2]`, and
+  `1/((x^2 + a*x + 1)*(x^2 + b))` over `[0, 1]`, with two quadratic factors in letters.
+- Of 2,004 initial value problems with a root 141 are answered with a solution that holds on one side of the start only, or for some values
+  of a letter only; it was 414.
+
+### Measured
+
+16,320 tests and 1,743 documentation tests pass.  Of the 72,254 integrals of the Rubi collection
+31,417 are answered and verified, 0 wrong, as in 0.65.0.
+
+Of the 6.2 million printed results of the comparison corpus 15,719 differ from 0.65.0.  The new number types alone
+change none.
+
+- 7,511 LaTeX and 777 MathML texts.  Read back as values, 122 of the LaTeX texts had another value than their formula and 341
+  could not be read; now none has another value, and 38 cannot be read (all of them the inverse error function).
+- 6,967 values of compiled functions, because a quotient is a division.  3,354 are nearer to the true value and 2,765 are
+  farther from it, all but 43 of these by at most two units in the last place.  The mean error falls from 7.6 to 6.8 units
+  (of 2^-53, each error counted to 100 at most).
+- 464 results of `solve`, limits, antiderivatives and products in which a constant is 0 or infinite.
+
+Against known answers:
+
+| | cases | before | now |
+|---|---:|---:|---:|
+| altered certificates accepted that prove nothing | 282,536 | 8,890 | 0 |
+| whole quotients that are not whole, compiled | 8,454 | 414 | 0 |
+| the same in generated Rust | 8,454 | 523 | 0 |
+| the same in generated C | 8,454 | 503 | 0 |
+| typed texts read with another meaning | 1,092 | 177 | 0 |
+| formulas in names such as `i`, `e` and `x y`, read back with another value | 5,000 | 811 | 0 |
+| definite integrals with a root or a logarithm, refused | 2,548 | 1,152 | 830 |
+
+Exact linear programs were right before and are: 9,527 with a proof of each answer.  Certificates of the library
+itself were right before and are.
+
+With the new number types alone 30,000 cases of the comparison corpus take 3 % less processor time than with 0.65.0, and
+134 benchmarks of exact matrices and canonical forms 0.84 of the time in the mean; the slowest, a Hermite form of 10 by 10,
+takes 1.11.
+
+The 103 everyday calculations of the timing probe have the same values and take the
+same time (2.9 s together).
 
 ## [0.65.0] - 2026-12-31
 

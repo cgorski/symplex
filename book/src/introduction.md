@@ -70,7 +70,7 @@ These choices are deliberate and pervasive:
 
 ## How to Read This Book
 
-- **[What's New since 0.13](./whats-new-since-0.13.md)** summarises the releases 0.14 to 0.65, behaviour changes first; the older "What's New" pages ([0.2](./whats-new-0.2.md) … [0.13 / 0.14](./whats-new-0.13.md)) tour the features in the order they arrived.
+- **[What's New since 0.13](./whats-new-since-0.13.md)** summarises the releases 0.14 to 0.66, behaviour changes first; the older "What's New" pages ([0.2](./whats-new-0.2.md) … [0.13 / 0.14](./whats-new-0.13.md)) tour the features in the order they arrived.
 - **[Getting Started](./getting-started/installation.md)** covers installation, creating your first expressions, and the key concepts you need to be productive.
 - **[Guide](./guide/calculus.md)** chapters are tutorial-style introductions to each domain. Their Rust blocks are compiled and run with the test suite (`cargo test --doc`), so the calls shown exist and the values in the comments were produced by the code.
 - **[Cookbook](./cookbook/pid-controller.md)** entries are worked solutions to real engineering and science problems, backed by runnable examples in `examples/`.

@@ -1,6 +1,6 @@
 # Exact Linear Programming
 
-`symplex::linprog` solves linear programs over **ℚ**: a two-phase dense simplex whose data and answers are `Rational` and whose tableau is kept in integers (see [Performance](#performance)). Pivots follow Dantzig's rule; after twelve consecutive degenerate steps Bland's rule takes over until the next improving step, so it cannot cycle. Optima, shadow prices and infeasibility certificates are exact — there are no tolerances and no "numerically infeasible" verdicts. That is what makes it useful as the engine behind certificate searches (Farkas lemmas, Positivstellensatz-style combinations, Carathéodory decompositions), where a floating-point solver can only say "probably".
+`symplex::linprog` solves linear programs over **ℚ**: a two-phase dense simplex whose data and answers are `Rational` and whose tableau is kept in integers (see [Performance](#performance)). Pivots follow Dantzig's rule; after twelve consecutive degenerate steps the ties of the ratio test are broken lexicographically until the next improving step, so it cannot cycle. Optima, shadow prices and infeasibility certificates are exact — there are no tolerances and no "numerically infeasible" verdicts. That is what makes it useful as the engine behind certificate searches (Farkas lemmas, Positivstellensatz-style combinations, Carathéodory decompositions), where a floating-point solver can only say "probably".
 
 The module works on plain `Vec<Q>` data (`Q = Rational`), with two small constructors: `qi(n)` for an integer and `q(n, d)` for `n/d`. `LpSolution::x_ex(&ctx)` converts an optimum back into `Ex` rationals, and [`linprog_matrix`](#matrix-input-linprog_matrix) accepts `Matrix` data directly.
 
@@ -321,7 +321,7 @@ fn main() {
 
 ## Polytopes from half-spaces
 
-`symplex::polytope::Polytope` is a convex polyhedron `{x ∈ ℚⁿ : aᵢ·x + bᵢ ≥ 0}` with exact geometry built on the LP and on `QMatrix`: `is_empty` / `any_point` / `bounding_box` / `is_bounded` are LP calls; `vertices` solves every `n × n` sub-system exactly and keeps the points inside; `volume` (any dimension) is an exact facet decomposition around the vertex centroid; `irredundant` drops half-spaces that touch no vertex; `split` cuts by a hyperplane; `from_exprs` / `to_exprs` translate to and from affine `Ex` hypotheses, so a cell can go straight into `prove_nonnegative_on_polyhedron`.
+`symplex::polytope::Polytope` is a convex polyhedron `{x ∈ ℚⁿ : aᵢ·x + bᵢ ≥ 0}` with exact geometry built on the LP and on `QMatrix`: `is_empty` / `any_point` / `bounding_box` / `is_bounded` are LP calls; `vertices` solves every `n × n` sub-system exactly and keeps the points inside; `volume` (any dimension) is an exact facet decomposition around the vertex centroid; `irredundant` keeps one half-space per facet; `split` cuts by a hyperplane; `from_exprs` / `to_exprs` translate to and from affine `Ex` hypotheses, so a cell can go straight into `prove_nonnegative_on_polyhedron`.
 
 ```rust
 use symplex::prelude::*;
@@ -340,7 +340,7 @@ fn main() {
     let v: Vec<String> = cell.vertices().unwrap().iter().map(|p| format!("({}, {})", p[0], p[1])).collect();
     println!("{}", v.join(", "));                                 // (0, 0), (0, 1), (1/2, 1), (3/4, 3/4)
     println!("{}", cell.volume().unwrap());                       // 7/16
-    println!("{}", cell.irredundant().unwrap().num_halfspaces()); // 5  (1 - r is implied)
+    println!("{}", cell.irredundant().unwrap().num_halfspaces()); // 4  (1 - r and t are implied)
     let halves = cell.split(&[qi(-1), qi(0)], q(1, 2));           // cut at r = 1/2: `1/2 - r ≥ 0` is the left piece
     println!("{} {}", halves.nonnegative.volume().unwrap(), halves.nonpositive.volume().unwrap());   // 3/8 1/16
     println!("{}", cell.contains(&[q(1, 4), q(1, 2)]));            // true
@@ -353,7 +353,7 @@ Cut *scoring* — hundreds of candidate planes per tree node, each needing the v
 
 ## Performance
 
-The tableau uses **integer pivoting**: each constraint row is scaled once to clear its denominators, and every pivot then follows Bareiss's fraction-free rule, so all entries stay integers sharing one common denominator (the current pivot, `±det B`). Nothing in the inner loop computes a gcd; the ratio test and every sign test are integer comparisons. Results are identical to the rational tableau — same pivots, same optimum, same duals — because the same Dantzig/Bland choices are made on the same rational values, only represented differently. The integers live in `i64` cells first; the first value that does not fit restarts the solve on `i128`, then on 256-bit, then on `Integer` cells, with the same pivot path in every width.
+The tableau uses **integer pivoting**: each constraint row is scaled once to clear its denominators, and every pivot then follows Bareiss's fraction-free rule, so all entries stay integers sharing one common denominator (the current pivot, `±det B`). Nothing in the inner loop computes a gcd; the ratio test and every sign test are integer comparisons. Results are identical to the rational tableau — same pivots, same optimum, same duals — because the same choices are made on the same rational values, only represented differently. The integers live in `i64` cells first; the first value that does not fit restarts the solve on `i128`, then on 256-bit, then on `Integer` cells, with the same pivot path in every width.
 
 Each pivot is `O(m·n)` integer operations. For a sense of scale, the random dense instances of `benches/exact_matrix.rs` (`cargo bench --bench exact_matrix -- linprog`) took 0.08 ms for 10 rows × 25 variables, 2.8 ms for 20 × 50 and 73 ms for 40 × 100 in a release build on the x86-64 machine this page was last checked on; the growth is steep because the integers grow with the problem. Beyond a few hundred rows, or when the data are floating-point measurements to begin with, an exact solver is still the wrong tool — the numerical routines in [Numerical Optimisation](./numerical-optimization.md) or an external LP library are. The pivot count is capped at `10 000 + 50·(m + n)`; exceeding it is reported as `ComputationFailed`, though Bland's rule makes that a theoretical rather than a practical concern.
 

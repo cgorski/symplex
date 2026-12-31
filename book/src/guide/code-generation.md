@@ -35,7 +35,7 @@ fn main() {
 
 ## Rust source
 
-`to_rust_fn` emits a `pub fn name(args: f64…) -> f64` with `mul_add` for `a*b + c`, `powi` for integer powers, and `let tN = …;` temporaries from CSE. Special functions call into an embedded `mod symplex_rt { … }` runtime that contains only the helpers the expression uses.
+`to_rust_fn` emits a `pub fn name(args: f64…) -> f64` with `mul_add` for `a*b + c`, `powi` for integer powers, `/` for quotients, and `let tN = …;` temporaries from CSE. The arguments and the function keep the names you give them; a name that the language does not take (`fn` in Rust, `double` in C, `a b`) is an error. Special functions call into an embedded `mod symplex_rt { … }` runtime that contains only the helpers the expression uses.
 
 ```rust
 use symplex::prelude::*;
@@ -67,7 +67,7 @@ fn main() {
 | `math_backend` | `Std` | `Libm` → `libm::sin(x)`; `CfgGated` → `math::sin(x)` with a cfg-gated `mod math` that picks `std` or `libm` (for `no_std`) |
 | `inline` / `must_use` | `false` / `true` | attributes on the function |
 | `cse` | `true` | common subexpression elimination |
-| `use_mul_add` | `true` | fuse `a*b + c` into `mul_add`/`fma` (one rounding instead of two; disable for bit-exact unfused arithmetic) |
+| `use_mul_add` | `true` | fuse `a*b + c` into `mul_add`/`fma` (one rounding instead of two; disable for bit-exact unfused arithmetic); a sum that subtracts one product from another (`a*d - b*c`) is never fused, so that equal products leave 0 |
 | `checked_domain` | `false` | `debug_assert!` domain checks (`ln(x)` needs `x > 0`, `sqrt` needs `x ≥ 0`, `lambertw` needs `x ≥ −1/e`) |
 | `emit_runtime` | `true` | emit the `mod symplex_rt` preamble when needed |
 | `unit_annotation` | `Comments` | how the units of arguments and results are written, where they are known: `Comments`, `Symplex`, `Uom`, `None`; see [Functions for other programs](./quantities.md#functions-for-other-programs) |
@@ -180,7 +180,7 @@ The [`symplex-build`](https://github.com/cgorski/symplex/tree/main/symplex-build
 
 `to_latex()`, `pretty()`/`pretty_ascii()`, `to_json()`/`Context::from_json` (with the facts and dimensions declared about its symbols; the JSON of a certificate has them too), and plotting (`textplot`, `to_svg`, `to_tikz`, `plot_data`, `eval_table` — all `Result`). See `cargo run --example latex_output`.
 
-Who saves an expression in a format of their own takes `to_tree()` and, beside it, `declarations()`: the tree has only the names of the symbols, and `Context::declare` puts what was said about them into the other context. How physical quantities are saved is in [Files and tables](./quantities.md#files-and-tables).
+Who saves an expression in a format of their own takes `to_tree()` (a `Result`: a formula of more than 10,000,000 nodes written out has none) and, beside it, `declarations()`: the tree has only the names of the symbols, and `Context::declare` puts what was said about them into the other context. How physical quantities are saved is in [Files and tables](./quantities.md#files-and-tables).
 
 ## More targets and interchange
 
@@ -233,7 +233,7 @@ fn main() {
 
 ### `srepr` and DOT
 
-`to_srepr()` (SymPy: `srepr`) is the unambiguous constructor form of the exact tree — `Add(Integer(1), Mul(Integer(2), Symbol('x')))`, `Pow(sin(Symbol('x')), Integer(2))`, `StrictGreaterThan(Symbol('x'), Integer(0))`, `Interval(a, b, false, true)` — derived from `to_tree()`, so it is total (every node kind prints) and shows the arena's canonical child order rather than display order. `to_dot()` (SymPy: `dotprint`) is a Graphviz `digraph` with one node per tree position (labelled with the node kind, plus the value for atoms), one edge per child, and ids `n0`, `n1`, … assigned in pre-order, so the output is deterministic; render it with `dot -Tsvg`.
+`to_srepr()` (SymPy: `srepr`) is the unambiguous constructor form of the exact tree — `Add(Integer(1), Mul(Integer(2), Symbol('x')))`, `Pow(sin(Symbol('x')), Integer(2))`, `StrictGreaterThan(Symbol('x'), Integer(0))`, `Interval(a, b, false, true)` — derived from `to_tree()` (every node kind prints; of a formula too large to be written out only its size) and shows the arena's canonical child order rather than display order. `to_dot()` (SymPy: `dotprint`) is a Graphviz `digraph` with one node per tree position (labelled with the node kind, plus the value for atoms), one edge per child, and ids `n0`, `n1`, … assigned in pre-order, so the output is deterministic; render it with `dot -Tsvg`.
 
 ```rust
 use symplex::prelude::*;
@@ -259,9 +259,34 @@ fn main() {
 }
 ```
 
+### Names in quotes, and what is refused
+
+A text means the same in every context. A symbol whose name reads as something else prints in quotes, `'i'`, `'sin'`, `'x y'`, and the parser reads `'any name'` as the symbol of that name:
+
+```rust
+use symplex::prelude::*;
+
+fn main() {
+    let ctx = Context::new();
+    let i = ctx.symbol("i"); // an index, a current
+    let e = i.powi(2) + 1;
+    assert_eq!(e.to_string(), "'i'^2 + 1");
+    assert_eq!(Context::new().parse("'i'^2 + 1").unwrap().to_string(), "'i'^2 + 1");
+    assert_eq!(Context::new().parse("i^2 + 1").unwrap().to_string(), "0"); // the imaginary unit
+
+    // Where names are asked for, take the name and not the text.
+    let name = i.as_symbol().unwrap().name();
+    assert_eq!(e.compile(&[name.as_str()]).unwrap().call(&[3.0]), 10.0);
+}
+```
+
+In a context that has a symbol `i`, `e`, `E`, `I` or `pi`, the bare letter in a text is refused with both spellings; one that was declared with a dimension (`E` an energy) is that symbol.
+
+The signs of print are read: `|x|`, `x²`, `√x`, `2·π·r`, `2πr`, `x ≤ 1` (in `parse_bool`), letters of every script, and so are SymPy's `Sum(f, (k, 1, n))`, `Integral(f, (x, a, b))`, `Piecewise((v, c), …)` and `Rational(1, 2)`. What has two readings is refused with what to write: `1 000`, `2 1/2`, `sin^-1(x)`, `sin x` in `parse`, `Li(x)`, `derivative of x^2`. `position()` of the error says where, in bytes; its kind is `ErrorKind::Syntax`.
+
 ### Parsing relations and implicit application
 
-`Context::parse` already reads juxtaposition as multiplication (`2x`, `2 x`, `x y`, `2(x+1)`, `(x+1)(x-1)`, `2pi`) and is otherwise strict: no relations, and an identifier followed by `(` must be a known function. Two new entry points extend it without changing what `parse` accepts:
+`Context::parse` already reads juxtaposition as multiplication (`2x`, `2 x`, `x y`, `2(x+1)`, `(x+1)(x-1)`, `2pi`) and is otherwise strict: no relations, and an identifier followed by `(` must be a known function. Two more entry points extend it without changing what `parse` accepts:
 
 - `Context::parse_bool("x > 0 & x < 1") -> Result<BoolEx>` (SymPy: `sympify("x > 0")`) adds `<`, `<=`, `>`, `>=`, `==`, `!=`, the connectives `&`/`&&`/`and`, `|`/`||`/`or`, the prefix negation `~`/`!`/`not`, `True`/`False`, and SymPy's function forms `Eq(a, b)`, `Ne`, `Lt`, `Le`, `Gt`, `Ge`, `And(…)`, `Or(…)`, `Not(a)`. Precedence is mathematical, loosest first: `or` < `and` < comparisons < `+ -` < `* /` < `^`; `not` applies to the following relation; comparisons do not chain (`0 < x < 1` is an error — write `0 < x & x < 1`). Note that Python's `sympify("x > 0 & x < 1")` fails because `&` binds tighter than `>` there. A numeric expression (`x + 1`) or a sort error (`(x > 0) + 1`, `x & y`) is `Err`.
 - `Context::parse_implicit("2 sin x") -> Result<Ex>` (SymPy: `parse_expr(s, transformations=implicit_multiplication_application)`) additionally applies textbook function names without parentheses and treats an unknown `f(…)` as a product. The argument of `sin x` is the juxtaposed product that follows, up to the next `+`, `-`, comparison, closing parenthesis or function name: `2 sin x` is `2*sin(x)`, `sin 2x` is `sin(2*x)`, `sin x^2` is `sin(x^2)`, `sin x/2` is `sin(x/2)`, `sin x + 1` is `sin(x) + 1`, and `sin x cos y` is `sin(x)*cos(y)` (SymPy reads `sin(x*cos(y))`). Only the textbook names (trigonometric/hyperbolic and inverses, `exp`, `ln`/`log`, `sqrt`, `cbrt`, `abs`, `floor`, `ceil`, `sign`, `gamma`, `erf`, `erfc`, `factorial`) are applied implicitly; short names that double as variables (`re`, `im`, `arg`, `li`, `zeta`, …) need parentheses, and the one-letter display aliases `C`/`B`/`W` are ordinary symbols (write `binomial`, `beta`, `lambertw`). `x(x+1)` and `f(x)` are `x*(x+1)` and `f*x`.

@@ -6,7 +6,7 @@ Symbolic mathematics for Rust.
 [![docs.rs](https://docs.rs/symplex/badge.svg)](https://docs.rs/symplex)
 [![License](https://img.shields.io/crates/l/symplex.svg)](LICENSE-MIT)
 
-> **Pre-release (0.65).** The API is not frozen before 1.0: a minor release may break it,
+> **Pre-release (0.66).** The API is not frozen before 1.0: a minor release may break it,
 > and it may change what a call returns. Every breaking change is listed first, under
 > `### Breaking`, in the release's entry in [CHANGELOG.md](CHANGELOG.md), and the larger
 > ones have a one-line fix in the book's migration pages
@@ -21,7 +21,7 @@ Symbolic mathematics for Rust.
 > Contributing? See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture, the no-panic
 > policy (enforced by a ratchet test), and conventions. The user guide is
 > [The Symplex Book](book/src/SUMMARY.md); its "What's New" pages cover the releases
-> up to 0.14, one page summarises [0.14 to 0.65](book/src/whats-new-since-0.13.md), and every
+> up to 0.14, one page summarises [0.14 to 0.66](book/src/whats-new-since-0.13.md), and every
 > release is described in full in [CHANGELOG.md](CHANGELOG.md).
 
 ---
@@ -89,7 +89,7 @@ cargo add symplex
 - You need a mature CAS with decades of community validation — use [SymPy](https://www.sympy.org/). It has broader coverage, more special functions, and a much larger test corpus.
 - You need geometry, tensor algebra, quantum mechanics, or PDE solving — these are not available (geometry is the first item planned after 1.0). Hypergeometric `pFq` and Meijer G functions are missing too, and with them the integrals, sums and transforms that need them; systems of nonlinear equations are solved symbolically only when they are polynomial with finitely many solutions (`solve_numeric_system` is a Newton iteration from a starting point). See [Known limitations](book/src/reference/known-limitations.md).
 - You need interactive notebook-style exploration — symplex is a library, not an application. (Though see `cargo run --example repl` for a basic REPL.)
-- You need results verified against extensive known-answer databases — symplex has about 16,200 tests including SymPy cross-validation fixtures, and the test suites written since 0.9 name the oracle behind their expected values (SymPy, mpmath, SciPy, exact arithmetic), but SymPy has had far more users and far more years of testing.
+- You need results verified against extensive known-answer databases — symplex has about 16,300 tests including SymPy cross-validation fixtures, and the test suites written since 0.9 name the oracle behind their expected values (SymPy, mpmath, SciPy, exact arithmetic), but SymPy has had far more users and far more years of testing.
 - You need large-scale or sparse numerical optimisation — the exact simplex is dense (`O(m·n)` integer operations per pivot, in `i64`/`i128`/256-bit/`Integer` as the numbers grow; hundreds of rows, not hundreds of thousands), and the `f64` routines are the classic derivative-free methods, not a replacement for a dedicated optimisation library.
 
 ---
@@ -483,7 +483,7 @@ Also: LU, LDLᵀ, Gram–Schmidt, Jordan form, `matrix_log`, Kronecker product, 
 
 ### Exact Optimization and Integer Lattices
 
-Linear programs are solved over ℚ by a two-phase simplex: optima, shadow prices and Farkas infeasibility certificates are exact rationals; there is no tolerance, so no "infeasible to within tolerance". The tableau is fraction-free (integers with a common denominator) and runs on `i64`, then `i128`, then 256-bit, then `Integer` cells as the numbers grow — the same pivot path in every width, so results are identical, and the fixed-width runs allocate nothing per arithmetic operation. Dantzig's rule is used until twelve consecutive degenerate pivots, then Bland's until the next improving step (finite, and not condemned to Bland's slow walk on the degenerate certificate LPs). A `Budget` (deadline and/or pivot cap, checked at every pivot) turns a runaway solve into `LpStatus::BudgetExhausted`. Integer matrices get Hermite and Smith normal forms with unimodular transforms, ℤ-bases of integer kernels, and exact LLL reduction.
+Linear programs are solved over ℚ by a two-phase simplex: optima, shadow prices and Farkas infeasibility certificates are exact rationals; there is no tolerance, so no "infeasible to within tolerance". The tableau is fraction-free (integers with a common denominator) and runs on `i64`, then `i128`, then 256-bit, then `Integer` cells as the numbers grow — the same pivot path in every width, so results are identical, and the fixed-width runs allocate nothing per arithmetic operation. Dantzig's rule is used until twelve consecutive degenerate pivots, then the ties of the ratio test are broken lexicographically until the next improving step (finite, and short on the degenerate certificate LPs). A `Budget` (deadline and/or pivot cap, checked at every pivot) turns a runaway solve into `LpStatus::BudgetExhausted`. Integer matrices get Hermite and Smith normal forms with unimodular transforms, ℤ-bases of integer kernels, and exact LLL reduction.
 
 ```rust
 # use symplex::prelude::*;
@@ -873,7 +873,7 @@ Operations that always succeed (`simplify`, `expand`, `eval`, `factor`, `subs`, 
 
 ## Comparison with SymPy
 
-| Feature | symplex 0.65 | SymPy 1.14 |
+| Feature | symplex 0.66 | SymPy 1.14 |
 |---------|--------------|------------|
 | Arithmetic | Exact `Rational` | Exact (similar) |
 | Differentiation | Complete, incl. Bessel/Airy/orthogonal/polygamma/erf family | Complete |
@@ -930,7 +930,7 @@ The larger breaking changes up to 0.12 have a one-line fix in the book; from 0.1
 
 | From → to | Page | The gist |
 |---|---|---|
-| 0.12 → 0.65 | [What's New since 0.13](book/src/whats-new-since-0.13.md), [CHANGELOG](CHANGELOG.md) | behaviour changes first, release by release; breaking changes listed per release under `### Breaking`; the transitional `stats` re-exports (`aggregation::proportion_interval*`, `hypothesis::{anova_one_way, confidence_interval_mean}`, `reliability::{kappa*, somers_d}`) were removed in 0.22 in favour of `stats::{estimation, anova, agreement, data}` |
+| 0.12 → 0.66 | [What's New since 0.13](book/src/whats-new-since-0.13.md), [CHANGELOG](CHANGELOG.md) | behaviour changes first, release by release; breaking changes listed per release under `### Breaking`; the transitional `stats` re-exports (`aggregation::proportion_interval*`, `hypothesis::{anova_one_way, confidence_interval_mean}`, `reliability::{kappa*, somers_d}`) were removed in 0.22 in favour of `stats::{estimation, anova, agreement, data}` |
 | 0.11 → 0.12 | [migrating-0.12](book/src/reference/migrating-0.12.md) | `Distribution` is a struct wrapping a `Family` trait (`downcast_ref::<Normal>()` instead of matching enum variants), `Support` is a typed region (`Support::interval`/`integers`/`points`), `Distribution::try_finite` takes `&ctx` |
 | 0.6 → 0.7 | [migrating-0.7](book/src/reference/migrating-0.7.md) | one `Outcome<C, U>` for every prover (patterns need `..`; `Unknown(u)`), the Handelman struct is `BoxCertificate` and `Certificate` is the trait, `LeanOpts`/`PolyhedronOpts`/`SosOpts` are `#[non_exhaustive]` (builders instead of literals), `control`/`robotics`/`dynamics` shape failures return `Result` |
 | 0.9 → 0.10 | [CHANGELOG](CHANGELOG.md) | `LpStatus::BudgetExhausted`, `Tactic::Apply`, `Decl.preamble` (use `Decl::new` + builders) |
@@ -1035,16 +1035,16 @@ The repository holds four crates:
 
 | Crate | Version | What it is |
 |---|---|---|
-| `symplex` | 0.65 | the library (this README) |
+| `symplex` | 0.66 | the library (this README) |
 | `symplex-macros` | 0.5.0 | the proc macros `expr!`, `eq!`, `matrix!`, `dim!`, `rule!`; a dependency of `symplex`, re-exported by it — not meant to be used directly |
-| [`symplex-build`](symplex-build/README.md) | 0.65 | build-time code generation for `no_std` firmware (`build.rs`); released with the same version as `symplex` |
+| [`symplex-build`](symplex-build/README.md) | 0.66 | build-time code generation for `no_std` firmware (`build.rs`); released with the same version as `symplex` |
 | [`symplex-wasm`](symplex-wasm/README.md) | not published | browser bindings through `wasm-bindgen`; build it from the repository |
 
 ## Requirements
 
 Rust 1.93+ (Edition 2024; CI checks all four crates on 1.93.0). No Cargo features by design. Pure Rust without `unsafe`, so it is expected to build wherever Rust does. CI builds and tests on **Linux x86-64** for every change, runs the test suite on **Windows x86-64 and macOS arm64** once a week and before a release, and type-checks `symplex-wasm` for `wasm32-unknown-unknown`; 32-bit and big-endian targets are untested.
 
-How it is tested: about 16,200 tests (`cargo nextest run`) and about 1,700 doctests — the Rust blocks of this README and of the book are compiled and run as doctests too (`cargo test --doc -- doctests::`; the before/after fragments of the migration pages are marked `ignore`). The Lean text of the polyhedron and sum-of-squares certificates is pinned to fixtures that compiled against Mathlib (Lean 4.30.0) when they were recorded; CI does not run Lean. `integrate` is also run on the 72,254 integrands of the [Rubi](https://rulebasedintegration.org/) test suite and every answer is checked by differentiation at sample points ([`rubi-harness/`](rubi-harness/README.md): 31,417 verified, 0 wrong at 0.65, with a per-file ratchet; most of the rest is left unevaluated); `fuzz/` checks properties nightly (13 targets, including the symbolic distributions), and a nightly statistics oracle ([`scripts/stats_oracle/`](scripts/stats_oracle/README.md)) compares the distributions, hypothesis tests and least-squares fits with scipy, statsmodels and mpmath.
+How it is tested: about 16,300 tests (`cargo nextest run`) and about 1,700 doctests — the Rust blocks of this README and of the book are compiled and run as doctests too (`cargo test --doc -- doctests::`; the before/after fragments of the migration pages are marked `ignore`). The Lean text of the polyhedron and sum-of-squares certificates is pinned to fixtures that compiled against Mathlib (Lean 4.30.0) when they were recorded; CI does not run Lean. `integrate` is also run on the 72,254 integrands of the [Rubi](https://rulebasedintegration.org/) test suite and every answer is checked by differentiation at sample points ([`rubi-harness/`](rubi-harness/README.md): 31,417 verified, 0 wrong at 0.66, with a per-file ratchet; most of the rest is left unevaluated); `fuzz/` checks properties nightly (13 targets, including the symbolic distributions), and a nightly statistics oracle ([`scripts/stats_oracle/`](scripts/stats_oracle/README.md)) compares the distributions, hypothesis tests and least-squares fits with scipy, statsmodels and mpmath.
 
 ## Security
 

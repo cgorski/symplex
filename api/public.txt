@@ -653,7 +653,7 @@ method   symplex::certificates::BoxCertificate::from_data(ctx: &Context, data: &
 method   symplex::certificates::BoxCertificate::from_json(ctx: &Context, json: &str) -> Result<Self, SymplexError>
 method   symplex::certificates::BoxCertificate::goal(&self) -> &symplex::poly_ex::Poly
 method   symplex::certificates::BoxCertificate::identity(&self) -> Equation
-method   symplex::certificates::BoxCertificate::product(&self, term: &HandelmanTerm) -> symplex::poly_ex::Poly
+method   symplex::certificates::BoxCertificate::product(&self, term: &HandelmanTerm) -> Result<symplex::poly_ex::Poly, SymplexError>
 method   symplex::certificates::BoxCertificate::product_expr(&self, term: &HandelmanTerm) -> Ex
 method   symplex::certificates::BoxCertificate::square(&self) -> Option<&symplex::poly_ex::Poly>
 method   symplex::certificates::BoxCertificate::terms(&self) -> &[HandelmanTerm]
@@ -722,6 +722,7 @@ impls    symplex::certificates::HalfLineCertificateData: Clone + Debug + Partial
 type     symplex::certificates::HalfLineOutcome = Outcome<HalfLineCertificate, HalfLineUnknown>
 struct   symplex::certificates::HalfLineUnknown  #[non_exhaustive]
 field    symplex::certificates::HalfLineUnknown::max_polya_power: u32
+field    symplex::certificates::HalfLineUnknown::nonnegative: Option<bool>
 impls    symplex::certificates::HalfLineUnknown: Clone + Debug + Display + Eq + PartialEq + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe
 struct   symplex::certificates::HandelmanTerm
 field    symplex::certificates::HandelmanTerm::lower_powers: Vec<u32>
@@ -1506,6 +1507,7 @@ method   symplex::errors::SymplexError::symbol(&self) -> Option<&str>  #[must_us
 method   symplex::errors::SymplexError::undetermined(operation: &'static str, reason: impl Into<String>) -> Self
 method   symplex::errors::SymplexError::unsupported(what: impl Into<String>) -> Self
 method   symplex::errors::SymplexError::with_source(self, source: impl core::error::Error + Send + Sync + 'static) -> Self
+impl     From<ParseError> for symplex::errors::SymplexError
 impls    symplex::errors::SymplexError: Clone + Debug + Display + RefUnwindSafe + Send + Sync + Unpin + UnwindSafe + core::error::Error
 mod      symplex::expr
 use      symplex::expr! = ::symplex_macros::expr!  [extern macro]
@@ -2341,7 +2343,7 @@ method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::neg
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::one(ring: R) -> Self
 method   symplex::factor_zassenhaus::modpoly::DensePoly<Fp64>::over_prime(p: u64, coeffs: Vec<u64>) -> Self
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::powmod(&self, exp: u64, m: &Self) -> Self  #[must_use]
-method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::powmod_big(&self, exp: &symplex::num::Integer, m: &Self) -> Self  #[must_use]
+method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::powmod_big(&self, exp: &symplex::num::Integer, m: &Self) -> Result<Self, SymplexError>
 method   symplex::factor_zassenhaus::modpoly::DensePoly<Fp64>::pth_root(&self) -> Self  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::rem(&self, b: &Self) -> Self  #[must_use]
 method   <R: CoeffDomain> symplex::factor_zassenhaus::modpoly::DensePoly<R>::resultant(&self, other: &Self) -> Option<<R as CoeffDomain>::El>

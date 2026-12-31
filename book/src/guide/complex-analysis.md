@@ -134,7 +134,7 @@ fn main() {
 }
 ```
 
-The parser accepts all of these by name (`re`, `im`, `conjugate`/`conj`, `arg`, `si`, `ci`, `ei`, `li`, `zeta`, `polygamma`, `zoo`), and `compile()` / `to_rust_fn` / `to_c_fn` support Γ, lnΓ, ψ, erf/erfc, W, B, Bessel, `Si`/`Ci`/`Ei`/`li` and the classical orthogonal polynomials (`zeta` and `polygamma` are not compiled: `Err(NotImplemented)`).
+The parser accepts all of these by name (`re`, `im`, `conjugate`/`conj`, `arg`, `Si`, `Ci`, `Ei`, `li`, `zeta`, `polygamma`, `zoo`), and `compile()` / `to_rust_fn` / `to_c_fn` support Γ, lnΓ, ψ, erf/erfc, W, B, Bessel, `Si`/`Ci`/`Ei`/`li` and the classical orthogonal polynomials (`zeta` and `polygamma` are not compiled: `Err(NotImplemented)`).
 
 See `cargo run --example complex_analysis` for the full tour.
 

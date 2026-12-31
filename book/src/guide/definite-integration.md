@@ -90,6 +90,30 @@ fn main() {
 }
 ```
 
+The same is asked of a quadratic denominator. Its integral is written with `atan` or `atanh`, by the sign of the discriminant, and where that is open the answer has a branch for each case:
+
+```rust
+use symplex::prelude::*;
+
+fn main() {
+    let ctx = Context::new();
+    let a = ctx.symbol_with("a", &[Assumption::Positive]).unwrap();
+    let b = ctx.symbol_with("b", &[Assumption::Positive]).unwrap();
+    let x = ctx.symbol("x");
+
+    let f = 1 / (&a * &x.powi(2) + &b * (1 - &x.powi(2)));
+    let value = f.integrate_definite(&x, &ctx.int(0), &ctx.int(1));
+    assert_eq!(
+        value.to_string(),
+        "Piecewise(atan(sqrt(b*(a - b))/b)/sqrt(b*(a - b)) if a > b, \
+         atanh(sqrt(b*(-a + b))/b)/sqrt(b*(-a + b)) if b > a, 1/b if True)"
+    );
+    // The area of a quarter circle.
+    let quarter = (&a.powi(2) - &x.powi(2)).sqrt().integrate_definite(&x, &ctx.int(0), &a);
+    assert_eq!(quarter.to_string(), "1/4*a^2*pi");
+}
+```
+
 Without the declarations the integral stays unevaluated: for `a = 1`, `b = −1` it diverges. Where a formula needs `a ≠ b`, as `ln(a/b)/(a − b)` does for the first power, the result is a `Piecewise` with a case for `a = b`.
 
 ## Divergence is an error, not a number

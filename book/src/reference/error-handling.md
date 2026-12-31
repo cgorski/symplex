@@ -138,22 +138,31 @@ fn main() {
 }
 ```
 
-`BudgetExhausted` is not in the block above.  The quickest call that returns it is an integral under a small budget of your own: `Budget::work(10).run(|| f.try_integrate(&x))` (`kind: Work`; see [A budget for a call](../getting-started/key-concepts.md#a-budget-for-a-call)).  A call that exhausts a budget of the library itself (found by trying; it takes about 7 s in a debug build, so the block is compiled but not run):
+`BudgetExhausted` is not in the block above: the budgets of the library itself take seconds to exhaust.  A small budget of your own shows it (see [A budget for a call](../getting-started/key-concepts.md#a-budget-for-a-call)):
 
-```rust,no_run
+```rust
 use symplex::prelude::*;
-use symplex::BudgetKind;
+use symplex::{Budget, BudgetKind};
 
 fn main() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    // No closed form: stays `Integral(sin(x^4), x, 0, 200)`.
-    let f = ctx.parse("sin(x^4)").unwrap().integrate_definite(&x, &ctx.int(0), &ctx.int(200));
-    // The quadrature stops after 30,000 evaluations of the integrand.
-    assert!(matches!(
-        f.eval_decimal(15),
-        Err(SymplexError::BudgetExhausted { operation: "evalf", kind: BudgetKind::QuadratureEvaluations })
-    ));
+    let f = x.powi(2) * x.sin();
+    let stopped = Budget::work(10).run(|| f.integrate(&x)).into_result();
+    assert!(matches!(stopped, Err(SymplexError::BudgetExhausted { kind: BudgetKind::Work, .. })));
+}
+```
+
+A text that is no formula is an error of the kind `Syntax`, and `position()` says where it stopped, in bytes from the start:
+
+```rust
+use symplex::errors::ErrorKind;
+use symplex::prelude::*;
+
+fn main() {
+    let err = Context::new().parse("x + * y").unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Syntax);
+    assert_eq!(err.position(), Some(5));
 }
 ```
 

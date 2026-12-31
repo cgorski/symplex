@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.65.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.66.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -12,7 +12,30 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.65 (this release)
+## 0.66 (this release)
+
+- **Breaking — the library's own number types.**  `BigInt` is `Integer`, `Ratio<BigInt>` is `Rational`, and `Complex64` is
+  symplex's own, in every signature; no trait has to be imported.  [Numbers](./guide/numbers.md) has the old and the new
+  forms side by side, and `python3 scripts/codemod/codemod.py numbers DIR --apply` rewrites a program.
+- **Breaking — a symbol named like a constant or a function prints in quotes,** `'i'^2 + 1`, and is read back as that
+  symbol; it was read back as the imaginary unit.  For a list of arguments take `Symbol::name()`, not the text.
+- **Breaking — the parser refuses what has two readings:** `sin x`, `1 000`, `2 1/2`, `Li(x)`, sentences.  `5!!` is 15, no longer
+  `120!`, and `w(x)`, `b(x, y)`, `c(n, k)` are functions of your own.
+- **Breaking — `to_tree()` and `BoxCertificate::product` return a `Result`,** and `to_rust_fn` and `to_c_fn` refuse a name that
+  the language does not take.
+- **Behaviour — generated code divides.**  A quotient is `x / y` and no product with a reciprocal: `floor(x/49)` at 49 is 1,
+  it was 0.  Generated text changes, and values change in the last digits.
+- **Fixed — compiled and generated code.**  `sqrt(a*b - c*d)` of equal products was NaN in Rust and C, and `atan2(-y, x)` was -π
+  for π at `y = 0`; `loggamma`, `binomial`, `atanh` and large powers lost digits.
+- **Fixed — certificates.**  `verify` accepted some certificates that had been altered after the proof.  Those that the
+  library itself returned were right.
+- **Fixed — LaTeX, MathML and `pretty`.**  `2*3^x` was `23^{x}`, and brackets were missing around sums.
+- **New — the parser reads what people write:** `|x|`, `x²`, `2πr`, `√x`, `sin^2(x)`, and SymPy's `Sum(f, (k, 1, n))`.  A parse
+  error has a `position()`.
+- **New — definite integrals with a quadratic denominator in letters,** as `1/(a*x^2 + b*(1 - x^2))` from 0 to 1, and the area of
+  a quarter circle of radius `a`.
+
+## 0.65
 
 - **Breaking — the module `symplex::units` is gone.**  [`symplex::quantities`](./guide/quantities.md) takes its place, and
   there are no aliases.  [From `units` to `quantities`](./guide/units.md) has the old and the new names side by side, and

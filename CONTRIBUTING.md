@@ -585,8 +585,14 @@ place in the code: it is written by `SavedDocument` and read by `read_document`
 or `read_data` (`src/output/tree.rs`), and a new saved form uses them.
 
 A certificate is about real variables: a new prover calls
-`serial::require_real`, and its `verify` asks `serial::not_real`
-(`src/domains/certificates.rs`).
+`serial::require_real`, and its `verify` asks `serial::over_the_reals` for every
+polynomial it uses: coefficients that are rational, variables that are real
+(`src/domains/certificates.rs`).  `verify` stands on the certificate alone: a file has not seen
+the prover, so that what only the prover checks does not count.  It checks that
+every factor is non-negative where the theorem speaks (a power of `j` needs
+`j0 >= 0`), refuses a field that it does not use, and has a limit for powers.  A new
+`to_lean` takes its variables from `lean::theorem_variables`, with the names its proof
+uses.
 
 ---
 
@@ -835,7 +841,8 @@ at a time, as every call site does (up to 0.60.0 a mask was false only when
 all its properties were, so `query(POSITIVE | NEGATIVE)` of a positive
 symbol was `None`; nothing in the crate depended on it).  One question has
 one implementation: `Context::query` is `Ex::query`, and a new entry point
-for an existing question calls the existing one (up to 0.60.0
+for an existing question calls the existing one ("is this constant an
+integer?" is `Ex::query`, and `stats::support::is_lattice_point` calls it; up to 0.60.0
 `Context::query` stopped at the structural rules and was `None` for
 `cos(pi/16)`, which `Ex::query` knew to be positive).
 
@@ -2185,8 +2192,11 @@ not hold for: a denominator not proved nonzero belongs in a `Piecewise`
 branch with its condition.  For a linear factor of the integrand the signs
 of its two end values settle that it has no zero between them, also where
 the sign of its slope is open (`definite/linear_factors.rs`, since 0.61);
-`has_open_denominator` finds a value that is divided by something that may
-be 0.
+a quadratic denominator is in `definite/quadratic_factor.rs` (since 0.66): the polar
+form of the end values excludes a zero, and the value is written by the sign of
+the discriminant.  `has_open_denominator` finds a value that is divided by
+something that may be 0.  A piece that fails is tried again with its roots and
+logarithms written over positive arguments (`with_real_roots_on`).
 
 **A quadrature is told where to look.**  Two rules that agree prove nothing
 about a place neither has a node in.  `evalf/mass.rs` finds where each term
@@ -2931,6 +2941,25 @@ root or an absolute value of the unknown is checked beside the point too
 `beyond_print` or `check_printable` before the text is formed, since a shared part
 is written at every occurrence.  An error message quotes an expression between
 backticks, and the constructors of `SymplexError` cut it.
+
+**A text is read as what was printed, or refused** (`src/output/parse.rs`; since 0.66).  A name goes
+into a text by `parse::symbol_text` (`head_text` for a function), never by
+`symbol_name`; a name for a list of arguments, a theorem or a message about a
+variable comes from `Symbol::name` or `Ex::bare_name`, never from `to_string()`, which has
+quotes for a symbol `i`.  A word or a sign that the parser starts to read goes
+into `CONSTANT_NAMES`, `is_keyword` or the table, so that a symbol of that name is
+quoted.  The brackets of LaTeX and MathML are decided in `output/common.rs`
+(`factor_`, `base_`, `body_`, `denominator_`, `postfix_needs_brackets`); a new node or layout
+that does not end by itself goes into `is_open_form`.
+
+**Compiled and generated code** (`src/output/{cse,codegen,lambdify}.rs`; since 0.66).  Temporaries come
+from `cse_for_args` or `cse_multi_for_args`, with the arguments of the function: a
+name that is there already is never given again.  A quotient is a division in
+every back end (`codegen::quotient`): never multiply by a rounded reciprocal,
+`49*(1/49)` is below 1.  A kernel in `numeric_rt.rs` and its port in `codegen_c.rs`
+change together; a recurrence says what it does when a term leaves the range
+(`∞ - ∞` is NaN), a loop over an argument has an end that does not depend on it,
+and a sum `a + b` inside Γ is corrected with `sum_error`.
 
 **Logging is lazy.**  A debug line formats an expression through the macro
 (`tracing::debug!(e = %arena.display(e))`), never by building a string
