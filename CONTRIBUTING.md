@@ -266,8 +266,7 @@ src/
 │                 survival, cox, markov, information, sequential, multivariate, plus common.rs
 │                 (shared level checks and exact tails) and numdist.rs (f64 reference
 │                 distributions: TOMS 708 incomplete beta, Temme incomplete gamma))
-├── units/        Compile-time dimensional analysis, quantity types, conversions, constants
-├── quantities/   Typed physical quantities: kinds, units, exact and f64 storage; replaces units/
+├── quantities/   Typed physical quantities: kinds, units, exact and f64 storage
 └── api/          context.rs, expr.rs (Expr<S>), expr_funcs.rs (most methods), expr_ops.rs
                   (operators, Scalar/ToEx, Context ingestion), eq.rs (Equation), macros.rs,
                   expr_view.rs, expr_algebraic_ext.rs (0.9: minimal polynomials, multivariate
@@ -314,12 +313,12 @@ the algorithm layers are ordered, and `output` sits *below* `domains`
         ▼
   api::*_ext, api::poly_ex   the method surface; re-exports; `poly_ex` is used by
         ▼                    certificates/polytope/stats (an upward edge, allowlisted)
-  units, quantities          dimensional analysis over the api; neither names the other
+  quantities                 dimensional analysis over the api
 ```
 
 A file may depend on its own layer and anything below it in this order
 (`base → poly → transforms → simplify → calculus → output → plotting →
-domains → api → units, quantities`).  The upward edges that exist — the `Arena`
+domains → api → quantities`).  The upward edges that exist — the `Arena`
 façade, `eval` folding `Sum`/`Integral` through the summation and Risch
 engines, `polysys` falling back to the general solver, the certificate
 modules working on the public `Poly` view, … — are enumerated with their
@@ -515,9 +514,9 @@ runtime.
 
 ### Units and contexts
 
-The `units` module has no context of its own: a quantity wraps an expression
-of the caller's context (`Length::symbol(&ctx, "x")`), and the library has no
-hidden static context.  See `src/units/si.rs` for details.
+The module `quantities` has no context of its own: an exact quantity wraps an
+expression of the caller's context (`Length::symbol(&ctx, "x")`), and the
+library has no hidden static context.
 
 ### Kinds, units and the dimension of a symbol
 
@@ -555,8 +554,11 @@ unless the node says otherwise in `Pass::bind`.
 
 The symbol table keeps the dimension of a symbol beside its facts, under the
 same rule: `ContextInner::declare_with_dimension` adds and never changes, and
-another dimension is an error.  It keeps the dimension, not the kind: `f` in
-hertz and `f` in radians per second are one symbol.  Code that copies symbols
+another dimension is an error.  It keeps the kind too (`Measure`,
+`ContextInner::declare_measured`; since 0.65): another named kind of the same
+dimension is an error, and a declaration without a kind says nothing about it.
+In a JSON document the kinds stand in the root (`kinds`), because the readers
+of 0.63 and 0.64 refuse an unknown field in an entry of `declarations`.  Code that copies symbols
 into another arena goes through `compact::transfer_subtree`, which takes facts
 and dimension along.  The words in the field `declarations` of the JSON of an
 expression are a format: a word keeps its meaning, and a new flag of `Props`
@@ -617,9 +619,9 @@ matrices of mismatched shapes (`&a + &b`; `add`/`sub`/`matmul` return a
 `Result`), `Polytope::with_halfspace` with the wrong number of coefficients
 (`try_with_halfspace` returns a `Result`), the operators of
 `quantities::Unit` with more than eight different units in a product or a
-factor that is not positive (`try_mul`, `try_div`, `try_pow`, `try_scaled`
-return a `Result`; in a `const`, where units are written, it is a compile
-error) and the compile-time `const_assert_dim!` macro.  Every other operation that can fail returns
+factor that is not positive (`try_mul`, `try_div`, `try_pow`,
+`try_with_factor` return a `Result`; in a `const`, where units are written, it
+is a compile error).  Every other operation that can fail returns
 `Result`, `Option`, or an unevaluated form.  Tests are free to unwrap;
 `debug_assert!` is acceptable for internal invariants, and only for what
 cannot fail: up to 0.60.1 one asserted that a determinant is never refused,
@@ -2214,6 +2216,13 @@ back, and where that factor changes at a zero, a constant that keeps `F`
 continuous.  Read the constant from the form that is returned: `ln(c·x)` of an
 undeclared `c` has `iπ` where `ln|c·x|` has 0.
 
+**Antiderivatives that pass infinity** (`integrate/mobius.rs`; since 0.65).  An
+antiderivative in `t = sqrt(A)/sqrt(B)` passes `t = ∞` in the middle of the
+line.  `atan(N/sqrt(D))` steps by `π` where `D = 0`, `asin(N/sqrt(N^2 + D))` does
+not; `ln(s − r)` for `s = sqrt(g)` crosses its cut at a regular point,
+`ln(1 − s/r)` only beyond a pole.  A root found by a formula may be 0 without
+saying so: divide the factor out before the formula.
+
 **Cut crossings of antiderivatives.**  A Newton–Leibniz difference is
 taken across a crossing of a branch cut only at an exactly located
 crossing: a linear argument `u = αx + β` meets the real axis at `c = −im
@@ -2411,6 +2420,11 @@ was `Some(false)`; `Equation::new(x, 3).is_identity()` was `None`.
 `equals`' `Some(false)` means "equal nowhere"; do not read it as "not an
 identity", and do not read `None` as either.
 
+**Half planes of a parameter** (since 0.65).  A closed form of an integral or
+a series that converges on a half plane of its parameter (`Γ(s, 0) = Γ(s)`,
+`Li_s(1) = ζ(s)`) is taken only where `sign_of_re` (`eval/lib_values.rs`) knows
+the half plane; else the function stays.
+
 **Piecewise parameters.**  The generic convention covers analytic
 functions of the symbols.  `0^y`, `δ`, `KroneckerDelta`, `H`, `⌊·⌋`, `⌈·⌉`,
 and `min`/`max`/`Piecewise` with a vanishing value do vanish on regions:
@@ -2579,13 +2593,23 @@ with `ContextInner::declare`; a contradiction is
 A dummy that must carry exactly some facts comes from `Context::stand_in` or
 `Arena::fresh_internal_symbol`, never from `symbol_with` on a fixed name.
 
-**`dim!` never unwraps** (`units::dim_ops`; since 0.62).  No arm of
-`generate_dim_expr` may take the inner `Ex` of an operand and wrap the
-result in a type itself: `sin(length)` was a pure number that way.  What is
-not `+ - * /` is a function of `units::dim_ops`, whose signature states the
-dimension of the result.  A new function in `dim!` needs a rule there, a
-value test and a `tests/ui/dim_*.rs` case.  The entries of the tables in
-`units/calculus.rs` are checked by the compiler.
+**`dim!` has no rules of its own** (`symplex-macros`,
+`src/quantities/formula.rs`; since 0.65).  Each node of a formula becomes the
+ordinary operator or method of `Quantity`, and `T: …` becomes `T::of(…)`; so
+nothing compiles in `dim!` that the operators refuse.  A number beside `*` goes
+through `scaled`, which keeps the kind.  A new function is a method of
+`Quantity` first, then a name in `Formula::function`, a line in
+`formulas::every_function` and, if it can be misused, a program
+`tests/ui_quantities/dim_*.rs`.  Generated tokens carry the place of the operator
+or the name they stand for (`quote_spanned!`); one token without it, and the
+compiler marks the whole macro.  The numbers and identifiers of `quote!` count too.
+
+**Several quantities at once** (`src/quantities/tuple.rs`; since 0.65).  A public
+function that takes several quantities takes `impl Quantities<Fast = In>` (or
+`Exact = T`) with `In` as a type parameter of its own.  With `A: Quantities` and
+`A::Fast` in the result the compiler reports each mistake twice.  A new kind of
+entry implements `Entries`, `Entry` and `Quantities` for its reference, `Numbers`
+and `Slot` for its fast form; `Vector3` in `vector.rs` is the pattern.
 
 **`Symbol` is transparent** (`src/api/symbol.rs`; since 0.62).  `Symbol`
 dereferences to `Ex`, and two rules keep `x.f()` and `g(&x)` the same for
@@ -3321,8 +3345,8 @@ before). Follow these rules:
 
 The five proc macros (`expr!`, `matrix!`, `eq!`, `dim!`, `rule!`) live in
 `symplex-macros/`, beside the doc-hidden `#[derive(NodeShape)]` that
-generates `ExprNode`'s shape methods (see "Expression Nodes"); the declarative macros (`syms!`, `sym!`, `vars!`,
-`const_assert_dim!`) live in `src/api/macros.rs` and `src/units/assert_macros.rs`.
+generates `ExprNode`'s shape methods (see "Expression Nodes"); the declarative macros (`syms!`, `sym!`, `vars!`)
+live in `src/api/macros.rs`, `quantities!` in `src/quantities/exact.rs`.
 They all take an explicit first argument:
 
 | Macro | Syntax | First arg |
@@ -3330,7 +3354,7 @@ They all take an explicit first argument:
 | `expr!` | `expr!(ctx, x^2 + 1)` | Context variable |
 | `matrix!` | `matrix![ctx, [1,2], [3,4]]` | Context variable |
 | `eq!` | `eq!(ctx, x^2 = 1)` | Context variable |
-| `dim!` | `dim!(ctx, Force: m * a)` | Context variable |
+| `dim!` | `dim!(ctx, Force: m * a)`; `dim!(Force: m * a)` for `f64` | Context variable, or none |
 | `rule!` | `rule!(arena, "name", LHS => RHS)` | Arena variable (inside `ctx.with_arena_mut`; wrap with `RuleSet::from_macro_rules`) |
 | `syms!` / `vars!` | `syms!(ctx; x, y, z)` | Context (semicolon separator) |
 | `sym!` | `sym!(ctx; t, Positive)` | Context (semicolon separator) |
@@ -3338,7 +3362,7 @@ They all take an explicit first argument:
 Every identifier in `expr!`, `eq!`, `matrix!` and `dim!` is the caller's
 variable of that name; there are no reserved names, so a constant is bound
 first (`let pi = ctx.pi();`, for `dim!` `let pi =
-Dimensionless::from_ex(ctx.pi());`).  Only `rule!`, which has no variables
+Ratio::from_si(ctx.pi());`).  Only `rule!`, which has no variables
 besides its wildcards, knows constants.  `matrix!` checks its shape at compile time (non-empty,
 rectangular) and expands to an infallible construction; the `trybuild`
 snapshots in `tests/ui/` pin the error messages.  `symplex-macros` depends
