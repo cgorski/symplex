@@ -2616,6 +2616,11 @@ with `ContextInner::declare`; a contradiction is
 A dummy that must carry exactly some facts comes from `Context::stand_in` or
 `Arena::fresh_internal_symbol`, never from `symbol_with` on a fixed name.
 
+**An iteration proves a root, not the root** (since 0.65).  A route that iterates says
+which root is wanted and tests the one it found: for Lambert W that is
+`w + ln w = ln z + 2*pi*i*k` with the `k` that was asked for.  A helper named "exact"
+that may round says so in its result, not in its comment.
+
 **`dim!` has no rules of its own** (`symplex-macros`,
 `src/quantities/formula.rs`; since 0.65).  Each node of a formula becomes the
 ordinary operator or method of `Quantity`, and `T: …` becomes `T::of(…)`; so

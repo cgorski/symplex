@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.64.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.65.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -12,7 +12,39 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.64 (this release)
+## 0.65 (this release)
+
+- **Breaking — the module `symplex::units` is gone.**  [`symplex::quantities`](./guide/quantities.md) takes its place, and
+  there are no aliases.  [From `units` to `quantities`](./guide/units.md) has the old and the new names side by side, and
+  `python3 scripts/units_to_quantities.py src` moves a program and lists what it leaves to you.
+- **Breaking — `dim!`** makes quantities of `symplex::quantities`, exact with the context and `f64` without it.
+  `2x` in `dim!`, `expr!` and `eq!` is an error; it was the number 2, without a word.
+- **Breaking — one name is one kind.**  An energy `E` and a torque `E` were the same symbol, and `E/E` was 1.  The second
+  declaration is an error now that names the first.
+- **Breaking — renamed methods of quantities.**  `integrate_over` is `try_integrate_definite`, `solve_eq` is
+  `v.solve(&equation)`, `name` is `kind_name`, `from_number` is `from_si`; the type of a compiled function is
+  `Compiled<(Mass<f64>, Acceleration<f64>), Force<f64>>`.
+- **New — equations, systems and differential equations with units.**  `u.equation(&(&r * &i))` compiles only if both sides
+  are of one kind; `solve`, `root_near`, `solve_system` and `solve_ode` give answers that know theirs.
+- **New — several results from one compiled function,** `compile((&weight, &energy), (&m, &g, &h))`, with the kinds of
+  all arguments and results checked by the compiler.
+- **New — vectors and matrices with units.**  `Vector3::<Torque<f64>>::of(arm.cross(&load))`, and `QuantityMatrix` with a
+  dimension for each row and each column, for Jacobians and systems of mixed equations.
+- **New — measurements.**  `fit_line` gives slope and intercept as quantities with their standard errors; `plot_svg`,
+  `plot_text` and `plot_tikz` write the unit on each axis.
+- **New — C and Rust functions with their units,** `to_c_fn` and `to_rust_fn`.  In `CodegenOptions` a unit is a unit now and
+  no text: `.with_units(UnitAnnotation::Uom)`, `.param_unit("V", VOLT)`.
+- **Fixed — generated code with an argument named `t0`** computed wrong values, in Rust, Python, NumPy and Julia.
+- **Breaking — functions at the edge of their domain.**  `uppergamma(y, 0)`, `polylog(y, 1)` and `betainc(y, b, 0, 1)` were
+  `Gamma(y)`, `zeta(y)` and `B(y, b)` for every `y`, although the integral or the series diverges for some.  They keep
+  their form unless `y` is declared so that the value is right.
+- **Behaviour — definite integrals with a condition.**  `1/(x^2 + a^2)` from 0 to 1 for a real `a` is
+  `Piecewise(atan(1/a)/a if a != 0, …)`; it was refused.  Declare `a` positive to get `atan(1/a)/a` alone.
+- **Fixed — `solve`.**  Poles, and `ln(0)` written with a square root, are no longer among the roots; `c^x = c^d` gives `d`
+  for a negative `c` too; `x^(3/2) = c^(3/2)` gives every root or an error with the conditions.
+- **Fixed — antiderivatives.**  That of `sqrt(1 - x)*sqrt(1 + x)` fell by `pi` at `x = 1`.
+
+## 0.64
 
 - **New — quantities from text, files and tables.**  `"90 km/h".parse::<Velocity<f64>>()` reads a quantity and checks
   its kind; a settings file may say `timeout = "5 min"`; a `Table` takes the units from its headers, `distance [km]`.

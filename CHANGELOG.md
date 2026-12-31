@@ -8,6 +8,303 @@ Until 1.0, minor releases may contain breaking changes; they are listed first.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-31
+
+One module for physical quantities.  `symplex::quantities` is connected to the rest of
+the library: equations, integrals, differential equations and compiled
+functions take and give quantities, and so do vectors, matrices, a line through
+measurements, plots, and functions written in C or Rust.  The older module
+`symplex::units` is gone; a page of the book and a script move a program from one to the
+other.
+
+A symbol keeps its kind, so that an energy `E` and a torque `E` are no longer one
+unknown.  `solve`, `integrate` and a few functions at the edge of their domain gave
+answers that hold for some values only; these are repaired, and some calls are
+refused that gave such an answer.  The entries under "Breaking" say what a program may
+have to change.
+
+`symplex-macros` is 0.5.0.
+
+### Breaking
+
+- **The module `symplex::units` is gone; `symplex::quantities` takes its place.**  There are
+  no aliases: a program that says `use symplex::units::*;` gets an error at that line.
+  What to do: read [From units to quantities](book/src/guide/units.md), which has the old and
+  the new names side by side, and let the script do the work.
+  `python3 scripts/units_to_quantities.py src` shows what it would change and lists every
+  line that it leaves to you, with the reason, also those that would compile and print
+  something else; `--apply` writes.  The macros `assert_dim!` and `const_assert_dim!` went with
+  the module: write `let _: &Force = &e;`, and a unit in a `const` is checked by the compiler.
+- **`dim!` makes quantities of `symplex::quantities`.**  `dim!(ctx, Energy: m * v^2 / 2)` is
+  exact, and `dim!(Energy: m * v^2 / 2)`, without the context, computes with `f64`.  It
+  is another way of writing the ordinary operators and refuses what they refuse.
+  Two things differ from before.  One over a time does not say what it counts:
+  write `AngularVelocity::radians(1 / &t)` or `Frequency::cycles(1 / &t)`.  A dimension
+  counts in half steps, so the third root of a volume does not compile; a pure
+  number has every power.
+- **`2x` in `expr!`, `eq!`, `matrix!`, `rule!` and `dim!` is an error.**  Before: it was the
+  number 2, without a word, because the compiler reads `2x` as one number with a suffix.
+  What to do: write `2*x`.
+- **One name in a context is one kind of quantity.**  Before: an energy `E` and a torque
+  `E` were the same symbol and `E/E` was 1; so were an `f` in hertz and an `f` in radians per
+  second.  After: the second declaration is an error, "`E` is already declared as an
+  Energy in this context; use another name".  What to do: use two names; where a law
+  needs the absolute temperature, take `t.absolute()` of the temperature `t`.
+- **Methods of quantities and units have the names that `Ex` has for the same thing:**
+
+  | Before | Now |
+  |---|---|
+  | `q.integrate_over(&x, &a, &b)` | `q.try_integrate_definite(&x, &a, &b)` |
+  | `kinetic.solve_eq(&potential, &v)` | `v.solve(&kinetic.equation(&potential))` |
+  | `q.name()` | `q.kind_name()` |
+  | `Ratio::from_number(v)` | `Ratio::from_si(v)` |
+  | `unit.symbol()` | `unit.to_string()` |
+  | `Unit::scaled(…)`, `Unit::try_scaled(…)` with a new symbol | `Unit::with_factor(…)`, `Unit::try_with_factor(…)` |
+
+- **The type of a compiled function is `Compiled<In, Out>`.**  Before:
+  `CompiledQuantity<(Mass<f64>, Acceleration<f64>), kind::Force>`.  What to do: write
+  `Compiled<(Mass<f64>, Acceleration<f64>), Force<f64>>`.  `f.compile((&m, &a))` and
+  `call` are as before.
+- **Generated code: units of `quantities` in the place of texts.**
+
+  | Before | Now |
+  |---|---|
+  | `CodegenOptions::with_uom()` | `.with_units(UnitAnnotation::Uom)` |
+  | `.param_unit("V", "ElectricPotential")` | `.param_unit("V", VOLT)` |
+  | `.return_unit_type("Torque")` | `.return_unit((NEWTON * METER).named::<kind::Torque>())` |
+
+  A name that the generator did not know gave `use uom::si::unknown::todo;`, without an
+  error.  `UnitAnnotation::Comments` is the default, and changes nothing where no unit is
+  given.  A `match` over `UnitAnnotation` needs a `_`.  The code for `uom` has full paths and
+  no `use` lines; the types in its signature are the same.
+- **A constant that no `f32` holds is an error in generated `f32` code.**  Before: it became ∞ or 0,
+  without a word.  What to do: `Precision::F64`.
+- **`bisect` and `brent_root` refuse a pole and a jump.**  Before: `1/x^3` on `[-0.0001, 1]` with
+  `xtol = 1e-3` had the "root" 0.000876, and a step function the place of its step.  After: the
+  error "sign change without a zero (a pole or a jump)".  What to do: to find where a
+  condition switches, use `partition_point_by` on a grid.
+- **`lu` of a singular matrix is `Ok`.**  Before: an error.  After: `P*A = L*U` with `U` in row
+  echelon form.  What to do: if the error was the test for a singular matrix, ask
+  `rank()` or `det()`.
+- **`nelder_mead` says `converged` only if a second search finds nothing lower.**
+  `iterations` and `evaluations` count that search, `max_iter: 0` means `600*n` (it was `200*n`), and
+  a run with a small `max_iter` of your own may say `converged == false` now.
+- **`robotics::DhParams` takes `quantities::{Angle, Length}`, and `robotics::fk_position_typed`
+  returns a `Vector3<Length>`.**  Before: a tuple.  What to do: `tip.x`, or
+  `let [x, y, z] = tip.into();`.
+- **`uppergamma(y, 0)`, `polylog(y, 1)` and `betainc(y, b, 0, 1)` keep their form where the sign
+  of the order is not known.**  Before: they were `Gamma(y)`, `zeta(y)` and `B(y, b)` for every
+  `y`, although the integral or the series diverges for `y <= 0` (for `polylog`: `y <= 1`).
+  After: that value where the declarations allow no other case, else the
+  function stays, and `compile` refuses it.  What to do: declare `y` positive; write the order
+  of `polylog` as `p + 1` with a positive `p`.
+- **`integrate_definite` returns a value that holds only for a nonzero parameter with that
+  condition.**  Before: `1/(x^2 + a^2)` from 0 to 1 for a real `a` was refused.  After:
+  `Piecewise(atan(1/a)/a if a != 0, Integral(…) if True)`.  `has_unevaluated()` is true for it,
+  and `try_integrate_definite` still gives an error.  What to do: declare `a` positive to
+  get `atan(1/a)/a` alone.
+- **`solve` refuses two more kinds of lists that were right for some values only.**
+  `x^(3/2) = c^(3/2)` had one root, which is wrong for a part of the complex plane; the error
+  for a `c` without a declaration names `c` and the conditions of the other two.
+  `arg(y)/x + y = 0` had `-arg(y)/y`, which is the pole 0 for every positive `y`.  What to
+  do: declare the parameter, or call `solve_as_set`.
+
+### Added
+
+- **Vectors with a unit.**  `Vector3<Force<f64>>`, or `Vector3<Force>` for formulas:
+  `[3.0, 4.0, 0.0] * NEWTON`, `force.dot(&way)`, `Vector3::<Torque<f64>>::of(arm.cross(&load))`,
+  `norm`, `angle_to`, sums, multiples, `r.diff(&t)`, serde.  A force plus a length does not
+  compile, and neither does `a * b` for two vectors.  `quantities!`, `compile` and
+  `solve_system` take vectors.
+- **Matrices with a dimension for each row and each column.**  `QuantityMatrix::new` names the
+  entry that does not fit.  `jacobian(&tip, (&q, &s))`, `try_mul`, `try_apply`, `solve`, `inv`,
+  `det` and `eigenvals` give results with their dimensions; eigenvalues are refused where
+  the units give them no meaning.
+- **A line through measurements.**  `fit_line(&x, &y)?` takes two columns; `slope()`,
+  `intercept()` and their standard errors are quantities, and `at(x)` reads the line.
+  Temperatures may stand on both axes.  The sums are exact, for 100,000 rows too, and a
+  sensor that always reads the same has a line, with the slope 0.
+- **Plots with units.**  `plot_svg(&x, &[&y])`, `plot_text` and `plot_tikz` write the title and the
+  unit on each axis, with round ticks in that unit.  `h.sample(&t, a..=b, (SECOND, METER), 200)`
+  makes two columns of a formula.
+- **Functions in C and Rust with their units.**  `Force::of(&m * &a).to_c_fn("force", (&m, &a))?`
+  gives `double force(double m /* kg */, double a /* m/s^2 */) /* N */`.  `to_rust_fn` writes
+  Rust with comments, with the types of symplex or with those of the crate `uom`.
+  `QuantityFn` writes several formulas as one function, `with_unit(&v, KMH)?` counts an
+  argument or a result in a unit of your choice, and `symplex-build` has
+  `CodeGen::add_quantity_fn`.
+- **Integrals that are 0 by symmetry** are found without an antiderivative: `sin(x)*ln(x^2)`
+  from -2 to 2 was refused.  Convergence is proved first, so `1/x` from -1 to 1 still
+  diverges.
+- `proportion_interval_exact` (Clopper and Pearson) takes more than 120 trials, which was an
+  error.  The ends are then fractions of 30 digits, rounded outward.  Some calls with 10^12
+  trials are still refused.
+- `Distribution::transformed` gives the laws of `exp(c*X)`, `ln(X + c)`, `X^3 + X` and other chains of
+  increasing or decreasing steps, with parameters too.
+- **Compiled functions with several results.**
+
+  ```rust
+  let f = compile((&weight, &energy), (&m, &g, &h))?;
+  let earth = Acceleration::of(9.81 * (METER / SECOND.pow::<2>()));
+  let (w, e) = f.call((2.0 * KILOGRAM, earth, 3.0 * METER));
+  ```
+
+  The compiler checks the kinds of arguments and results, and a call costs what the
+  bare `compile_many` costs.  One argument needs no tuple: `f.compile(&x)`.
+- **Equations between quantities.**  `u.equation(&(&r * &i))` compiles only if both sides are
+  of one kind.  `i.solve(&eq)` gives formulas, `u.root_near(&eq, 0.7 * VOLT)` a number,
+  and `solve_system(&[eq1, eq2], (&i, &v))?.unique()?` a current and a voltage.
+- **Differential equations with units.**  With `let x = Length::function(&ctx, "x", &t)?`,
+  `x.solve_ode(&newton, &t, &[Initial::value(&t0, &x0), Initial::slope(&t0, &v0)])?` is a
+  `Length`; a length in the place of a slope does not compile.  The slope of an angle is
+  given as `&w.unnamed()`.
+- **What the older module could and `quantities` could not.**  `Quantity::from_si` takes a number or
+  an expression that counts SI units, on trust; `rewrite(|e| e.expand())` reaches every
+  other form of a formula, and `eval_f64` gives the fast quantity.  `integrate`,
+  `try_integrate`, `try_limit` and `try_series` give the result its dimension.  `sinh`,
+  `cosh`, `tanh`, their inverses, and `powf` for any power of a pure number (`re.powf(&0.8)`).
+  `DimValue::checked_mul`, `checked_div`, `checked_pow` and `checked_sqrt`.  Nine units of the
+  older module:
+  `NANOFARAD`, `MILLIOHM`, `MICROHENRY`, `MILLIAMPERE_HOUR`, `RANKINE`, `BPM`, `US_PINT`,
+  `US_QUART` and `US_TABLESPOON`.  Seven more: `MILLIWATT`, `MILLIJOULE`, `GIGAPASCAL`,
+  `MILLIPASCAL`, `MILLIBAR`, `MILLIRADIAN` and `MILLIELECTRONVOLT`.
+- **A constant of nature under its name.**  `SPEED_OF_LIGHT.constant(&ctx)` prints `c` and
+  computes with 299792458, so that `m*c^2` is no longer `89875517873681764*m`.
+  `dimension_of` knows these names; before, it refused those with a π in the value,
+  such as ħ.
+- **`scripts/units_to_quantities.py`** moves a program from `symplex::units` to
+  `symplex::quantities`.  The eight examples of the repository are its output and print
+  the same numbers as before.
+- **In `dim!`:** decimals as exact fractions (`9.81` is 981/100), half powers of any
+  quantity (`h^(3/2)`), any power of a pure number (`re^0.8`) and `atan2(y, x)`.
+
+### Fixed
+
+- `solve` gave `ln(0)`, written with a square root, as a second root of
+  `exp(2*x) + (c + 1)*exp(x) = 0`; now `ln(-c - 1)` alone.  `x^2 + (c + 1)*x = 0` gives `0` and
+  `-c - 1`, not two forms with `sqrt(c^2 + 2*c + 1)`.
+- `solve` gave a pole as a root: `(x^2 - (1/a)^2)/(x - 1/a) = 0` for a real `a` had `1/abs(a)` and
+  `-1/abs(a)`, one of which is the pole; now `-1/a`.
+- `c^x = c^d` gives `d`; it was `ln(c^d)/ln(c)`, another number for a negative `c` and `d`.
+  `x^(3/2) = c^(3/2)` for a negative `c` gives both roots; it was one, and not `c`.
+- `2*ln(x) + ln((a^2 + 1)*x) = 0` for a real `x` is answered again, and so are equations such as
+  `x*sin(x)/(x - b) = 0`, where the error was "cannot decide whether 0 is a pole".
+- The antiderivative of `sqrt(1 - x)*sqrt(1 + x)` fell by `pi` at `x = 1`; it is
+  `x*sqrt(1 - x^2)/2 + asin(x)/2`.  Those of `sqrt(x + c)/(1 + x^2)` and `sqrt(c*x)/(1 + x^2)`
+  stepped where a logarithm crossed its cut.
+- `polylog(0, 1)` was `-1/2`, `polylog(1/2, 1)` was `zeta(1/2)` and `polylog(-1, 1)` was `-1/12`.
+  The series diverges, and they are `zoo`.  `uppergamma(-sqrt(2), 0)` was `Gamma(-sqrt(2))`;
+  it stays, and `eval_f64` says that it diverges.  SymPy and mpmath continue these
+  functions and give the old numbers.
+- `0*E1(0)`, `0*polylog(1/2, 1)` and `uppergamma(-1, 0) - uppergamma(-1, 0)` were 0 and are `nan`, as
+  `0*zeta(1)` was.
+- Symbols of another context in `compile` of a quantity are an error; they were taken
+  for those of the same name.
+- **Generated `f32` code with constants of nature gave ∞ and 0.**  h/√(2 m_e e U) at 100 V was
+  ∞, right is 1.226e-10 m, and the Bohr radius was 0.  The constants of a formula are one
+  number now, computed in `f64` when the code is written.
+- **Generated code with an argument named `t0`, `t1`, … computed wrong values.**  The first
+  temporary had the same name: `3*t0 + sin(t0*x) + exp(t0*x)` at `t0 = 2`, `x = 0.5` gave 6.5598 in
+  Rust, Python, NumPy and Julia; it is 9.5598.  In Rust an argument `_p2` had the same fault:
+  `(_p2 + y)^5` at (1, 1) was 80 and is 32.
+- `nelder_mead` reported `converged` at points that are no minimum: `|x - 1| + |y + 2| + |z - 3| +
+  |w + 4|` from the origin ended at 3.139; the minimum is 0.
+- `q.subs(&number, &value)` of a quantity replaced every 2 of the formula if the number was
+  2 m, in exponents too: `Area::of(x^2)` became `x^5` with 5 m.  A number in the place of a symbol
+  leaves the formula as it is.
+- `diff`, `integrate` and `try_integrate` of a quantity by a variable that counts in another unit,
+  `x.diff(&(&tau * MINUTE))`, use the chain rule.  They gave a formal derivative or integral.
+- `lambertw(z, -1)` for a `z` just below the negative axis, with an imaginary part under 10^-308,
+  had the value of another branch: `lambertw(-1/2 - I/10^350, -1)` was `-0.794 + 0.770*i`, right
+  is `-2.772 - 7.500*i`.
+- `binomial(n, k)` of a huge `n` was wrong: `binomial(2^1000, 1/3)` was 1.1198, right is
+  2.4688e100.  `rising_factorial(-10^60 + sqrt(2), 1/2)` was 0, right is 3.6202e30.  Both, and
+  `falling_factorial`, answer for arguments such as `10^400` too, which were refused.
+
+### Changed
+
+- The JSON of formulas and certificates keeps the kind of a symbol in a new field
+  `kinds`, which 0.63 and 0.64 skip.  A list of `Declarations` that is saved by itself has the
+  kind in its entries, and 0.64 refuses it.
+- A constant or symbol named `hbar` is `\hbar` in LaTeX; it was the product of four letters.
+  `{:#}` of ε₀ is `epsilon_0`; a text with `eps_0` is still read.
+- A generated C function of a quantity cannot be called `exp`, `round`, `log` and so on: `<math.h>`
+  has these names, and the C compiler refused it.
+- The error bounds of five more routes of the evaluator are derived and no longer estimated:
+  Lambert W, the Bessel function `I` below order 10^4, quotients of gamma functions, the complete
+  elliptic integrals, and two factors of the zeta function.  `is_positive`, `is_zero` and their
+  like rest on them.
+
+### Known issues
+
+Those of 0.64.0, 0.63.0 and 0.62.0 below hold, except these, which are repaired: in `solve`, the root `ln(0)`
+of `exp(2*x) + (c + 1)*exp(x) = 0`, the pole of `(x^2 - (1/a)^2)/(x - 1/a) = 0`, the missing roots of
+`x^(3/2) = c^(3/2)` and `c^x = c^d` for a negative `c`, and `2*ln(x) + ln((a^2 + 1)*x) = 0`; in `integrate`,
+the step of `sqrt(1 - x)*sqrt(1 + x)`.
+
+New, or not listed before.  With units:
+
+- A damped oscillator with open numbers has `sqrt(c^2 - 4*k*m)` in its motion, and compiled it
+  is NaN where the damping is weak: put the numbers in before solving.  The motion at
+  resonance has `I` in it; `motion.rewrite(|e| e.expand_complex().simplify())` with every symbol
+  declared real is the real form.
+- `m*v' = m*g - k*v^2` with letters is refused if an initial value is given, because the
+  solution is known only as an equation; with numbers it is solved.
+- The types have no third roots: Manning's coefficient, in s/m^(1/3), has no kind.
+- A constant of nature under its name does not cancel against its number:
+  `c.equals(&ctx.int(299792458))` is undecided, while `<` and `eval_f64` use the value.
+- `f32` code: an intermediate result that depends on the arguments can still leave the
+  range of `f32`; only constants are checked.
+- `to_svg` of a bare expression writes some ticks badly on axes of very large or very
+  small numbers (`1.0e5` several times); the plots of quantities do not.
+
+Elsewhere:
+
+- `0*uppergamma(n, 0)` of a symbol `n` declared negative is 0, and so is `0*elliptic_pi(3, 1)`; both
+  have no value.  With numbers in the place of `n` the answer is `nan`.
+- `Distribution::uniform(-2, -1).transformed(&x, &x.ln())` gives a law, although `ln` is not
+  real there; it should be refused.
+- `polylog(p, 1)` stays for a `p` declared positive, since the assumptions cannot say "greater
+  than 1".
+- 40 of 541 antiderivatives with two roots or a root and a denominator still step where
+  a logarithm crosses its cut, 208 before; for example `sqrt(x + 2)/(x^3 + 2)`.  All are old.
+- `(x^4 - (1/(a + 1))^4)/(x^2 - (1/(a + 1))^2) = 0` for a real `x` and a negative `a` is refused; it was
+  answered with "no solution", which is right.
+
+### Measured
+
+16,227 tests and 1,707 documentation tests pass.  Of the 72,254 integrals of the Rubi collection
+31,417 are answered and verified, 0 wrong; 0.64.0 answered 31,383.
+
+Of the 6.2 million printed results of the comparison corpus 882 differ from 0.64.0:
+
+- 727, in 57 expressions, are functions at the edge of the domain of their order and what
+  follows from them: a value of the continued function became `zoo` or `nan`, or the function
+  keeps its form;
+- 154 are answers of `solve` and `solve_as_set`, and one is a shorter antiderivative: 59 that were
+  refused have a value now, 12 whose only root is a pole for some parameters are refused, and
+  nearly all others are the same roots, written shorter or in another order.
+
+Against known answers:
+
+| | cases | before | now |
+|---|---:|---:|---:|
+| `nelder_mead` says `converged` where there is no minimum | 10,000 | 738 | 0 |
+| `nelder_mead` finds the minimum | 10,000 | 8,246 | 9,101 |
+| `brent_root` returns a pole as a root | 20,000 | 191 | 0 |
+| `bisect` returns a pole as a root | 20,000 | 192 | 0 |
+| wrong numbers from generated `f32` code in Rust | 600 | 98 | 0 |
+| wrong numbers from generated `f32` code in C | 600 | 93 | 0 |
+
+`fit_line` agrees with exact rational arithmetic within 4e-16 for 310 tables with values from
+1e-160 to 1e150, and `solve_ode` with a Runge-Kutta method within 1e-8 for 160 oscillators.
+
+Of the 175,153 yes or no answers of the comparison corpus (`is_positive`, `is_real`, `is_zero`)
+8,779 rest on an error bound that is estimated and not derived, 5.0 %; it was 10.5 %.
+
+The 103 everyday calculations of the timing probe have the same values and take the
+same time (2.9 s together).
+
 ## [0.64.0] - 2026-12-31
 
 A release of repairs, and of quantities that come from files and texts.

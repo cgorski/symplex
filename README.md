@@ -6,7 +6,7 @@ Symbolic mathematics for Rust.
 [![docs.rs](https://docs.rs/symplex/badge.svg)](https://docs.rs/symplex)
 [![License](https://img.shields.io/crates/l/symplex.svg)](LICENSE-MIT)
 
-> **Pre-release (0.64).** The API is not frozen before 1.0: a minor release may break it,
+> **Pre-release (0.65).** The API is not frozen before 1.0: a minor release may break it,
 > and it may change what a call returns. Every breaking change is listed first, under
 > `### Breaking`, in the release's entry in [CHANGELOG.md](CHANGELOG.md), and the larger
 > ones have a one-line fix in the book's migration pages
@@ -21,7 +21,7 @@ Symbolic mathematics for Rust.
 > Contributing? See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture, the no-panic
 > policy (enforced by a ratchet test), and conventions. The user guide is
 > [The Symplex Book](book/src/SUMMARY.md); its "What's New" pages cover the releases
-> up to 0.14, one page summarises [0.14 to 0.64](book/src/whats-new-since-0.13.md), and every
+> up to 0.14, one page summarises [0.14 to 0.65](book/src/whats-new-since-0.13.md), and every
 > release is described in full in [CHANGELOG.md](CHANGELOG.md).
 
 ---
@@ -777,7 +777,7 @@ The book chapters [Statistics](book/src/guide/statistics.md) and [Response analy
 
 ### Physical Quantities
 
-With `symplex::quantities` a number says what it measures. Adding a length to a time does not compile, a product knows its dimension, and a result is read in any unit that fits. There are 73 kinds of quantities and 156 units with exact factors, and `quantity!` declares more. A quantity is an `f64` with a label that only the compiler sees (`Force<f64>`), or an exact formula with symbols, derivatives, integrals and equations (`Force`).
+With `symplex::quantities` a number says what it measures. Adding a length to a time does not compile, a product knows its dimension, and a result is read in any unit that fits. There are 73 kinds of quantities and 163 units with exact factors, and `quantity!` declares more. A quantity is an `f64` with a label that only the compiler sees (`Force<f64>`), or an exact formula with symbols, derivatives, integrals and equations (`Force`).
 
 ```rust
 use symplex::quantities::{unit::*, *};
@@ -873,7 +873,7 @@ Operations that always succeed (`simplify`, `expand`, `eval`, `factor`, `subs`, 
 
 ## Comparison with SymPy
 
-| Feature | symplex 0.64 | SymPy 1.14 |
+| Feature | symplex 0.65 | SymPy 1.14 |
 |---------|--------------|------------|
 | Arithmetic | Exact `Ratio<BigInt>` | Exact (similar) |
 | Differentiation | Complete, incl. Bessel/Airy/orthogonal/polygamma/erf family | Complete |
@@ -930,7 +930,7 @@ The larger breaking changes up to 0.12 have a one-line fix in the book; from 0.1
 
 | From → to | Page | The gist |
 |---|---|---|
-| 0.12 → 0.64 | [What's New since 0.13](book/src/whats-new-since-0.13.md), [CHANGELOG](CHANGELOG.md) | behaviour changes first, release by release; breaking changes listed per release under `### Breaking`; the transitional `stats` re-exports (`aggregation::proportion_interval*`, `hypothesis::{anova_one_way, confidence_interval_mean}`, `reliability::{kappa*, somers_d}`) were removed in 0.22 in favour of `stats::{estimation, anova, agreement, data}` |
+| 0.12 → 0.65 | [What's New since 0.13](book/src/whats-new-since-0.13.md), [CHANGELOG](CHANGELOG.md) | behaviour changes first, release by release; breaking changes listed per release under `### Breaking`; the transitional `stats` re-exports (`aggregation::proportion_interval*`, `hypothesis::{anova_one_way, confidence_interval_mean}`, `reliability::{kappa*, somers_d}`) were removed in 0.22 in favour of `stats::{estimation, anova, agreement, data}` |
 | 0.11 → 0.12 | [migrating-0.12](book/src/reference/migrating-0.12.md) | `Distribution` is a struct wrapping a `Family` trait (`downcast_ref::<Normal>()` instead of matching enum variants), `Support` is a typed region (`Support::interval`/`integers`/`points`), `Distribution::try_finite` takes `&ctx` |
 | 0.6 → 0.7 | [migrating-0.7](book/src/reference/migrating-0.7.md) | one `Outcome<C, U>` for every prover (patterns need `..`; `Unknown(u)`), the Handelman struct is `BoxCertificate` and `Certificate` is the trait, `LeanOpts`/`PolyhedronOpts`/`SosOpts` are `#[non_exhaustive]` (builders instead of literals), `control`/`robotics`/`dynamics` shape failures return `Result` |
 | 0.9 → 0.10 | [CHANGELOG](CHANGELOG.md) | `LpStatus::BudgetExhausted`, `Tactic::Apply`, `Decl.preamble` (use `Decl::new` + builders) |
@@ -1035,16 +1035,16 @@ The repository holds four crates:
 
 | Crate | Version | What it is |
 |---|---|---|
-| `symplex` | 0.64 | the library (this README) |
+| `symplex` | 0.65 | the library (this README) |
 | `symplex-macros` | 0.5.0 | the proc macros `expr!`, `eq!`, `matrix!`, `dim!`, `rule!`; a dependency of `symplex`, re-exported by it — not meant to be used directly |
-| [`symplex-build`](symplex-build/README.md) | 0.64 | build-time code generation for `no_std` firmware (`build.rs`); released with the same version as `symplex` |
+| [`symplex-build`](symplex-build/README.md) | 0.65 | build-time code generation for `no_std` firmware (`build.rs`); released with the same version as `symplex` |
 | [`symplex-wasm`](symplex-wasm/README.md) | not published | browser bindings through `wasm-bindgen`; build it from the repository |
 
 ## Requirements
 
 Rust 1.93+ (Edition 2024; CI checks all four crates on 1.93.0). No Cargo features by design. Pure Rust without `unsafe`, so it is expected to build wherever Rust does. CI builds and tests on **Linux x86-64** for every change, runs the test suite on **Windows x86-64 and macOS arm64** once a week and before a release, and type-checks `symplex-wasm` for `wasm32-unknown-unknown`; 32-bit and big-endian targets are untested.
 
-How it is tested: about 16,200 tests (`cargo nextest run`) and about 1,600 doctests — the Rust blocks of this README and of the book are compiled and run as doctests too (`cargo test --doc -- doctests::`; the before/after fragments of the migration pages are marked `ignore`). The Lean text of the polyhedron and sum-of-squares certificates is pinned to fixtures that compiled against Mathlib (Lean 4.30.0) when they were recorded; CI does not run Lean. `integrate` is also run on the 72,254 integrands of the [Rubi](https://rulebasedintegration.org/) test suite and every answer is checked by differentiation at sample points ([`rubi-harness/`](rubi-harness/README.md): 31,383 verified, 0 wrong at 0.64, with a per-file ratchet; most of the rest is left unevaluated); `fuzz/` checks properties nightly (13 targets, including the symbolic distributions), and a nightly statistics oracle ([`scripts/stats_oracle/`](scripts/stats_oracle/README.md)) compares the distributions, hypothesis tests and least-squares fits with scipy, statsmodels and mpmath.
+How it is tested: about 16,200 tests (`cargo nextest run`) and about 1,700 doctests — the Rust blocks of this README and of the book are compiled and run as doctests too (`cargo test --doc -- doctests::`; the before/after fragments of the migration pages are marked `ignore`). The Lean text of the polyhedron and sum-of-squares certificates is pinned to fixtures that compiled against Mathlib (Lean 4.30.0) when they were recorded; CI does not run Lean. `integrate` is also run on the 72,254 integrands of the [Rubi](https://rulebasedintegration.org/) test suite and every answer is checked by differentiation at sample points ([`rubi-harness/`](rubi-harness/README.md): 31,417 verified, 0 wrong at 0.65, with a per-file ratchet; most of the rest is left unevaluated); `fuzz/` checks properties nightly (13 targets, including the symbolic distributions), and a nightly statistics oracle ([`scripts/stats_oracle/`](scripts/stats_oracle/README.md)) compares the distributions, hypothesis tests and least-squares fits with scipy, statsmodels and mpmath.
 
 ## Security
 
