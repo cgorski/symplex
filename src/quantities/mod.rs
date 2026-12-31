@@ -345,6 +345,72 @@
 //! as a formula, and [`is_less_than`](Quantity::is_less_than) a
 //! [`Truth`](crate::Truth): true, false or unknown.
 //!
+//! # Checking formulas
+//!
+//! The compiler checks what is written in Rust.  A formula that comes as text,
+//! from a paper or a file, is checked while the program runs, by the
+//! dimensions its symbols were declared with.  [`check_formulas`] takes a
+//! whole list and answers for each:
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::*;
+//!
+//! let ctx = Context::new();
+//! quantities!(ctx; m: Mass, v: Velocity, g: Acceleration, h: Length, E: Energy);
+//! let formulas = ["E = m*g*h + m*v^2/2", "E = m*g*h + v^2/2", "v = sqrt(2*g*h)"];
+//! for (formula, answer) in formulas.iter().zip(check_formulas(&ctx, &formulas)) {
+//!     if let Err(e) = answer {
+//!         assert_eq!(*formula, "E = m*g*h + v^2/2");
+//!         assert!(e.to_string().contains(
+//!             "the term 1/2*v^2 is a quantity in m²/s², the term g*h*m is an energy (J)"
+//!         ));
+//!     }
+//! }
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! | | |
+//! |---|---|
+//! | [`dimension_of`] | the dimension of an expression, or the two terms that do not fit |
+//! | [`check_equation`], [`check_formulas`] | have both sides one dimension? |
+//! | [`Quantity::try_from_ex`] | an expression as a quantity, if it is one |
+//! | [`find_exponents`] | `F = m*v^a*r^b`: a is 2, b is −1 |
+//! | [`dimensionless_groups`] | what a pendulum depends on: `g*T^2/l` |
+//! | [`Context::declare_dimension`](crate::prelude::Context::declare_dimension) | the dimension of a name that is known only at run time, or of a function `x(t)` |
+//!
+//! A symbol without a dimension is an error, never a pure number: that is
+//! declared too, as a [`Ratio`].  In the text of [`check_formulas`] the `E`
+//! above is the energy, and `E = ½·m·v²` is read as it is printed.  In
+//! [`ctx.parse`](crate::prelude::Context::parse) `E` and `e` are always
+//! Euler's number, `I` and `i` the imaginary unit: use the symbols there,
+//! `E.si()`.  Where such a letter is declared, [`dimension_of`] refuses an
+//! expression with the constant; but `R*i^2` has become `-R` by then.
+//!
+//! **Two doors lead from an expression to a quantity.**  `x * METER` is for an
+//! `x` that is a number: it counts metres, and nothing is checked.
+//! `Length::try_from_ex(&x)` is for an `x` that is a length already, because
+//! its symbols are: a parsed formula, the result of a solver, anything that
+//! went through [`si`](Quantity::si).
+//!
+//! ```
+//! use symplex::prelude::*;
+//! use symplex::quantities::{unit::*, *};
+//!
+//! let ctx = Context::new();
+//! quantities!(ctx; v: Velocity, g: Acceleration);
+//! let height = Length::try_from_ex(&ctx.parse("v^2/(2*g)")?)?;
+//! let height = height.subs(&v, &(ctx.int(10) * (METER / SECOND)));
+//! assert_eq!(height.subs(&g, &(ctx.int(1) * STANDARD_GRAVITY)).show(METER, 3)?, "5.1 m");
+//! assert!(Length::try_from_ex(&ctx.parse("v/(2*g)")?).is_err());
+//! # Ok::<(), SymplexError>(())
+//! ```
+//!
+//! What agrees in its dimension can still be wrong: a factor 2, a sign, an
+//! energy for a torque, radians for turns.  And terms that cancel when an
+//! expression is built are gone before the check: in `x + t - t` there is no
+//! `t` any more.
+//!
 //! # Text
 //!
 //! | written as | gives |
@@ -595,9 +661,10 @@
 //!   names ([`Quantity::symbol`]).
 //! * **A logarithm takes a ratio**: write `(m0 / m1).ln()`; the difference of
 //!   two logarithms of masses does not compile, although it is the same.
-//! * **A bare expression is not checked.**  `x * METER` takes any [`Ex`](crate::prelude::Ex) `x`
-//!   for a number; a quantity times a bare expression or times another
-//!   storage does not compile.
+//! * **A bare expression is not checked by `*`.**  `x * METER` takes any
+//!   [`Ex`](crate::prelude::Ex) `x` for a number; [`Quantity::try_from_ex`]
+//!   checks.  A quantity times a bare expression or times another storage does
+//!   not compile.
 //! * **Logarithmic units** (dB, pH), **uncertainties** (10 ± 0.1 mm),
 //!   Gaussian and natural **unit systems**, and base dimensions of one's own
 //!   (money, bits) are not here.  Money or bits can be declared as kinds with
@@ -644,6 +711,11 @@ pub use self::units::Unit;
 pub use crate::base::dimension::DimValue;
 #[doc(inline)]
 pub use crate::{quantities, quantity};
+
+// Checking formulas.
+pub use self::check::{
+    Exponents, check_equation, check_formulas, dimension_of, dimensionless_groups, find_exponents,
+};
 
 /// What the macros and the tests of the library name.  Not public: it
 /// changes without notice.
