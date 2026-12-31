@@ -206,7 +206,7 @@ src/
 │                 heuristic gcd/lcm, content, denominators), polybridge.rs (Ex ↔ polynomial,
 │                 incl. symbolic-coefficient term collection)
 ├── transforms/   diff, expand, subs, inequalities, pattern.rs (AC matcher), realness.rs (realness
-│                 of constants); integrate.rs + integrate/ (12 files, one family of rules each)
+│                 of constants); integrate.rs + integrate/ (13 files, one family of rules each)
 │                 + heurisch, trig_integ, apart; eval.rs + eval/ (9 files: exact values and zero
 │                 tests); evalf.rs + evalf/ (49 files: the numeric kernels); solve.rs + solve/
 │                 (9 files: context.rs with SolveCx and Domain, outcome.rs with Solutions, and
@@ -364,7 +364,8 @@ with a glob, so a path such as `canon::at_infinity` or
   `products` (by parts, product-to-sum), `piecewise` (`|g|`, `sign`, `H`,
   `Piecewise`), `special` (the special-function table), `biquadratic`,
   `verify` (the check of a candidate antiderivative; nested powers over
-  the reals).
+  the reals), `nested_powers` (powers of powers with their locally constant
+  factor; the last stage).
 - **`transforms/eval.rs`** keeps the dispatcher `eval`.  `eval/`:
   `trig_radicals` (trigonometric values in radicals; `eval_exp`, `eval_ln`,
   `eval_abs`, `eval_sign`, the inverse and the hyperbolic functions),
@@ -1754,8 +1755,15 @@ found" is an error, never "real": up to 0.60.1 only a literal `i` was looked
 for, and `t + acos 2 > 2t + acos 2` held on `(−∞, 0)`.  Every decider of a
 relation asks `logic::order_side_not_real` first (since 0.62): with a side
 proved not real an order is false.  Its negation is true and is not the
-opposite order, so a negated atom goes through `logic::negated_rel`, never
-through a mask complement alone.  An order read off a difference needs
+opposite order.  The masks of `logic.rs` have five states (since 0.64): `<`,
+`=`, `>`, and "a side is not real" with the two sides different or equal;
+`pair_states` says which of them a pair can take.  A complement within the
+five is the negation; `fold_pair` writes a mask as one relation, as the `Not`
+of one, or refuses (`None`: keep the literals).  A new decider asks
+`may_be_nonreal`: a symbol declared `Complex`, or a function that leaves the
+real line; a symbol without a declaration is taken for real.  A truth question
+goes through `sets::where_true`, a solution set, which keeps the domain,
+through `reduce_inequalities`.  An order read off a difference needs
 `logic::ordered_by_difference`: `(1 + i) − i = 1` orders nothing.  In the sign chart
 `±∞` is a value with a sign (`ValueSign::Infinite`) but no real number: it
 satisfies a relation and is no endpoint; only `ValueSign::Undefined`
@@ -2166,6 +2174,15 @@ release before it — no value may become a refusal — and measured again
 whenever `MAX_LEVEL`, `MAX_EVALS` or the precision ladder changes: the level
 is an estimate calibrated on them.
 
+**Antiderivatives off the real line** (`integrate/verify.rs`,
+`integrate/nested_powers.rs`; since 0.64).  `F′ = f` holds on every interval
+where `f` is continuous, also where `f` is not real; the one difference
+allowed there is `ln|u|` for `ln u`.  A rewriting that is right "for `x > 0`"
+(`(x^p)^q = x^(pq)`, `x = c^(−1/n)·e^(w/n)`) needs its locally constant factor
+back, and where that factor changes at a zero, a constant that keeps `F`
+continuous.  Read the constant from the form that is returned: `ln(c·x)` of an
+undeclared `c` has `iπ` where `ln|c·x|` has 0.
+
 **Cut crossings of antiderivatives.**  A Newton–Leibniz difference is
 taken across a crossing of a branch cut only at an exactly located
 crossing: a linear argument `u = αx + β` meets the real axis at `c = −im
@@ -2381,6 +2398,9 @@ where `c` is the conjunction of one condition per such factor
 `δ(a)`, `a ≥ 0` for `H(a)`, and `|f| > 0` for anything else — never `f ≠
 0`, which `eval` decides true at a `nan` (`Ne(nan, 0)`); `|nan| > 0` has no
 truth value, and a `Piecewise` that reaches such a condition is `nan`.
+`canon::infinite_on_a_region` is asked before fractions are combined
+(`combine_fraction_sum`, since 0.64): `1/(0^y + 1) + x` over one denominator
+has no value for `y < 0`, where the sum is `x`.
 **Powers of the base 0** have one form, `0^e` (`canon_pow` folds `(0^e)^q`
 to `0^(q·e)`), and their exponents add only within one exponent term and
 one sign of its coefficient (`canon::push_zero_power_factors`: `0^y·0^(2y)`
@@ -2704,7 +2724,12 @@ merge branches with `union`, which decides once that a refused branch next
 to an empty one is a refusal, not a proof.  There is no `is_empty` and no
 conversion that collapses "no solution", "every value" and "refused" into an
 empty list; callers pick a named policy (`points_if_complete()`,
-`known_real_roots()`).  An inversion that takes a principal branch (`f^(p/q)
+`known_real_roots()`).  A strategy that only implies the equation (logarithms
+joined, both sides raised to a power, an inverse applied) says for which
+parameters its candidates are roots (`parametric::RootFor`,
+`Reason::Conditional`; since 0.64).  The final check finds a false root only at
+the values it tries, and a trial of values never justifies leaving a root
+out.  An inversion that takes a principal branch (`f^(p/q)
 = c → f = c^(q/p)`, a root `t₀` of `t = x^(1/L)`, `ln`, `asin`, `acos`,
 `atan`, the inverse hyperbolics, `W₀`) claims the root only when `c` (or
 `t₀`) lies in that branch's range: for a value with parameters the
@@ -2790,6 +2815,19 @@ degree of an irreducible factor, as "this factor's roots are missing".  The
 ratchet counts per file the four ways a possibly incomplete list is still
 read (`known_real_roots`, `Solutions::claimed_points`, `solve_or_empty`,
 `Spectrum::Partial`); the counts are exact and may only shrink.
+
+**The unknown of a differential equation** (`calculus/ode/unknown.rs`; since
+0.64).  A public method that takes it calls `Ex::pose_ode` (or
+`ode::Unknown::read`) first and works on what that returns; the answer goes back
+through `Ex::written`.  An engine sees the unknown as a symbol, and names its
+constants `C1`, `C2`, … freely.  An initial-value problem whose equation has a
+root or an absolute value of the unknown is checked beside the point too
+(`ode_holds_at`): at the point a factor 0 hides the wrong branch.
+
+**A printer asks for the size first** (since 0.64).  `output/common.rs`:
+`beyond_print` or `check_printable` before the text is formed, since a shared part
+is written at every occurrence.  An error message quotes an expression between
+backticks, and the constructors of `SymplexError` cut it.
 
 **Logging is lazy.**  A debug line formats an expression through the macro
 (`tracing::debug!(e = %arena.display(e))`), never by building a string
@@ -2949,6 +2987,14 @@ mass, return that point.  `Distribution::density` answers 0 at a number
 outside the support; inside a family, `density` is the formula on the
 support.
 
+**A law with impossible parameters gives no number** (since 0.64).  Each family
+has one predicate, `check`, whose error means "proved to be those of no law";
+`Distribution::try_*` returns it and `Distribution` remembers it.  A new family
+gets a `check` and a line in `family::check_parameters`.  A new function of a
+`Distribution` begins with `no_law()` (an expression) or `require_law()?` (a
+`Result`); one that reads `dist.family()` directly asks first.  Laws formed
+from laws are built with `from_law`.
+
 **Finite sums for every integer bound.**  Reversed limits follow Karr's
 convention (`Σ_{a}^{b} = −Σ_{b+1}^{a−1}` for `b < a − 1`; the empty sum for
 `b = a − 1`) in `summation`, `eval` and `evalf` alike.  A closed form for a
@@ -2963,7 +3009,10 @@ proved (`gosper_holds`, `certificate_from`), and below the lower limit term
 by term (`gosper_closed`, `zero_below`).  A closed form undefined as a whole
 is never returned for symbolic limits.  A symbolic lower limit has its own
 condition (`summation::Lower`, since 0.61): a rule that returns
-`T(hi) − T(lo − 1)` says where `T(lo − 1)` is finite.  Where both ends are at
+`T(hi) − T(lo − 1)` says where `T(lo − 1)` is finite.  A free parameter in a
+pole is no generic number: `Lower::shifted` carries the first and last value of
+the linear term, and `no_integer_below_one` writes the condition.  A term with a
+factor `0^g(k)` goes to `few_terms_sum` before every other rule.  Where both ends are at
 a pole the form is undefined and the sum need not be (the empty sum).  Test a
 new rule at every pair of bounds from −6 to 6 against the terms added one by
 one.  `convergence` decides a symbolic geometric
@@ -3055,6 +3104,12 @@ its terms, the first term left out for the tail), and a caller that takes
 `exp` of it asks `gamma::log_gamma_abs(x, bits, w)`, which reads that charge
 from a sub-`Wp` (`take_own`) and repeats with the missing bits — the first
 precision comes from an `f64` estimate, the guarantee from the charge.
+**A series may stop at a negligible term** only where the terms after it are
+known to be smaller: a parameter next to a pole of a later coefficient makes
+them rise again (`J_ν` for `ν` next to a negative integer, wrong up to 0.63).
+Say in the stopping rule what bounds the rest, and refuse when the loop runs
+out of terms.
+
 **The absolute error of a logarithm is the relative error of its
 exponential**: a route that forms `exp(L)` states the absolute error of `L`
 (not "`wp` bits of `L`"), with the bits of `abs(L)` on top of its precision.

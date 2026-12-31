@@ -1,6 +1,6 @@
 # What's New since 0.13
 
-One page for the releases 0.14 to 0.63.  For each release it names the two or three changes a user
+One page for the releases 0.14 to 0.64.  For each release it names the two or three changes a user
 must know, changes of behaviour first, in the words of that release's entry in the
 [CHANGELOG](https://github.com/cgorski/symplex/blob/main/CHANGELOG.md).  The CHANGELOG has the rest:
 every breaking change under `### Breaking`, every fix with the oracle that confirmed it, and the
@@ -12,7 +12,26 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 `ConditionSet`).  A program that upgrades across several releases should read the parts marked
 **Behaviour** or **Breaking**.
 
-## 0.63 (this release)
+## 0.64 (this release)
+
+@@UNITS_BOOK@@
+- **Breaking — `solve` with a parameter.**  Only roots that hold for every value the declarations allow are returned:
+  `ln(a*x) + ln(x) = 1` for a positive `a` had a second root at which the left side is `1 + 2*pi*I`.  Without a
+  declaration of `a` the call is an error that names the roots and their conditions.  Declare the parameters, or
+  call `solve_as_set`.  Real roots through the second branch of Lambert W are no longer lost.
+- **Breaking — impossible laws.**  `Distribution::normal(0, -1)` gives `nan` and errors, no numbers.
+- **Breaking — conditions.**  The closed form of the sum of `1/(k + a)` carries the condition `a > 0`, and
+  `sqrt(x) + 1 > sqrt(x)` is undecided unless `x` is known to be nonnegative.  Declare such symbols positive.
+- **Behaviour — antiderivatives for negative `x`.**  `integrate` of `sqrt(x^3)` is `2/5*x*sqrt(x^3)`; `2/5*x^(5/2)` has the
+  wrong sign for `x < 0`.  For a variable declared positive the short form stays.
+- **Behaviour — printing always ends.**  A formula of more than 10,000,000 nodes written out is described, not printed,
+  and `to_json` refuses it.
+- **New — differential equations as in a textbook.**  The unknown may be written `y(x)`, and a parameter named `C1` is no
+  longer taken for the integration constant.
+- **Fixed.**  `besselj(0, x)` over `[0, oo)` has its value, 1; Bessel functions of an order next to a negative integer print
+  right digits; very small numeric integrals are no longer 0.
+
+## 0.63
 
 - **New — typed physical quantities.**  With `symplex::quantities` a length plus a time does not compile, a
   product knows its dimension, and a result is read in the unit you want.  It works for `f64` (`Force<f64>`) and

@@ -10,7 +10,7 @@ reporting.
 - **Hypergeometric and Meijer G functions.** There is no `pFq`, no Meijer G, no Tricomi `U`, no public
   Hurwitz zeta, no inverse incomplete gamma or beta; elliptic `E` and `Π` are the complete integrals
   only. The integrals, sums and transforms whose answers need them stay unevaluated: of the 72,254
-  integrands of the Rubi suite, 41,237 are left as an `Integral` (30,768 are answered and verified).
+  integrands of the Rubi suite, 40,738 are left as an `Integral` (31,283 are answered and verified).
 - **Systems of nonlinear equations.** `polysys::solve_system_ex` solves polynomial systems with
   finitely many solutions. A system with infinitely many is `Err(InfiniteSolutions)` (no parametric
   description), and a non-polynomial system has no symbolic solver; `solve_numeric_system` is a
@@ -49,8 +49,8 @@ reporting.
   estimate decides no question: `is_zero`, `equals` and the comparisons of an expression that holds an
   unevaluated integral are undecided.
 - A numeric integral is refused where its mass cannot be reached or where it cannot be shown to have been
-  sampled, and some refused integrals have a value: `1 - exp(-exp(-(x - 50)^2))` over the real line,
-  `ln(cosh(x/30)) - x/30 + ln(2)` over `[0, ∞)`, `li(x)^2` over `[0, 1]`. A refusal can take some
+  sampled, and some refused integrals have a value: `besselj(0, x)/(1 + x)` over `[0, ∞)`,
+  `li(x)^2` over `[0, 1]`. A refusal can take some
   seconds; integrals of sums of 20 and more narrow terms can take more than 10 s.
 - `eval_decimal(n)` prints digits inside a tracked error bound or returns an error. The bound is
   proved for the elementary functions and most special-function kernels; for some kernels — among

@@ -117,7 +117,12 @@ The nightly run is two jobs, each with its own corpus, chosen by
 | `experimental` | `fuzz_stats_experimental` | order statistics, mixtures and transformed laws: the checks "order" and "transformed", and the other checks on a law so wrapped | does not fail it (`-ignore_timeouts=1`, which libFuzzer heeds in fork mode only) |
 | not set | a replay by hand | all | |
 
-A failed check, a crash and an input out of memory fail both jobs.  An
+A failed check, a crash and an input out of memory fail both jobs.  In fork
+mode libFuzzer goes on after a slow input, but its exit code is that of its last
+batch, so a slow input in the last seconds failed the job of the experimental
+tier.  The job now looks at what was saved: slow inputs alone (`timeout-*`,
+`slow-unit-*`) are uploaded and reported as a warning, and the job stays green;
+anything else that was saved, or a failure with nothing saved, fails it.  An
 input of the other tier is left as soon as it is known to be one, and is
 not added to the corpus.  The tier changes nothing in what an input decodes
 to, so a saved input is replayed without the variable.
