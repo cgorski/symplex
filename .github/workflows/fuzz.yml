@@ -104,15 +104,30 @@ jobs:
       - name: Fuzz for ${{ env.SECONDS_PER_TARGET }} s
         run: |
           mkdir -p fuzz/corpus/${{ matrix.target }}
+          status=0
           cargo fuzz run --target "$FUZZ_TARGET_TRIPLE" ${{ matrix.target }} -- \
             -max_total_time=${SECONDS_PER_TARGET} -timeout=30 -rss_limit_mb=4096 \
-            -print_final_stats=1 ${{ matrix.flags }}
+            -print_final_stats=1 ${{ matrix.flags }} || status=$?
+          # With `-fork=1 -ignore_timeouts=1` libFuzzer goes on after a slow
+          # input, but its exit code is that of the last batch: a slow input
+          # in the last seconds failed the job (run 52950093513).  In the
+          # experimental tier a failure counts unless slow inputs are all
+          # that was saved; no saved input at all is a failure of its own.
+          if [ "$status" -ne 0 ] && [ "$FUZZ_STATS_TIER" = experimental ]; then
+            saved=$(find fuzz/artifacts/${{ matrix.target }} -type f 2>/dev/null)
+            other=$(printf '%s\n' "$saved" | grep -v '/\(timeout\|slow-unit\)-' || true)
+            if [ -n "$saved" ] && [ -z "$other" ]; then
+              echo "::warning::slow inputs only, not a failure in this tier: $saved"
+              status=0
+            fi
+          fi
+          exit "$status"
       # The input is saved before anything replays it: a replay of an input
       # that hangs has no limit of its own, and up to 0.57 the decoding step
       # ran first, was cancelled with the job after 30 minutes, and the
       # input was never uploaded (runs 38871441556 and 38928437298).
       - name: Upload the failing input
-        if: failure()
+        if: always() && hashFiles('fuzz/artifacts/**') != ''
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ matrix.name || matrix.target }}
