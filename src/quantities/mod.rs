@@ -724,25 +724,33 @@
 
 mod any;
 mod check;
+mod code;
 mod columns;
 mod compiled;
 mod declare;
 mod dim;
+mod equations;
 mod exact;
 mod fast;
+mod fit;
+mod formula;
 mod kinds;
 // Public, because the compiler shortens only names that a user can reach:
 // `Dim<P1, P1, N2, …>` in its messages would be seven paths otherwise.  Not
 // named `num`: `use symplex::quantities::*` would hide the crate `num`.
 #[doc(hidden)]
 pub mod exponent;
+mod matrix;
 mod parse;
+mod plot;
 mod quantity;
 mod refused;
 mod storage;
 mod tables;
 mod text;
+mod tuple;
 mod units;
+mod vector;
 
 pub use self::any::{AnyQuantity, AnyUnit};
 pub use self::columns::{Column, Table};

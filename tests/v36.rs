@@ -222,6 +222,10 @@ mod v36_s22f_numint;
 mod v36_s22g_laws;
 #[path = "v36/v36_s22p_proofs.rs"]
 mod v36_s22p_proofs;
+#[path = "v36/v36_s23a_symbols.rs"]
+mod v36_s23a_symbols;
+#[path = "v36/v36_s23b_calculus.rs"]
+mod v36_s23b_calculus;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]
