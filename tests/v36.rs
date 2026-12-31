@@ -208,6 +208,20 @@ mod v36_s21c_dimensions;
 mod v36_s21i_table;
 #[path = "v36/v36_s21t_triage.rs"]
 mod v36_s21t_triage;
+#[path = "v36/v36_s22a_solve.rs"]
+mod v36_s22a_solve;
+#[path = "v36/v36_s22b_integrate.rs"]
+mod v36_s22b_integrate;
+#[path = "v36/v36_s22d_ode.rs"]
+mod v36_s22d_ode;
+#[path = "v36/v36_s22e_sound.rs"]
+mod v36_s22e_sound;
+#[path = "v36/v36_s22f_numint.rs"]
+mod v36_s22f_numint;
+#[path = "v36/v36_s22g_laws.rs"]
+mod v36_s22g_laws;
+#[path = "v36/v36_s22p_proofs.rs"]
+mod v36_s22p_proofs;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]

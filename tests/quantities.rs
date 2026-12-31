@@ -5,8 +5,14 @@
 //! with pint through `tests/quantities/pint_factors.tsv`, which
 //! `scripts/gen_pint_factors.py` writes.
 
+#[path = "quantities/any.rs"]
+mod any;
+#[path = "quantities/check.rs"]
+mod check;
 #[path = "quantities/conveniences.rs"]
 mod conveniences;
+#[path = "quantities/files.rs"]
+mod files;
 #[path = "quantities/first_programs.rs"]
 mod first_programs;
 #[path = "quantities/own_kinds.rs"]

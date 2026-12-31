@@ -410,6 +410,9 @@
 //! * There is no `f32` storage: with two float types `5.0 * METER` would no
 //!   longer say which one it is.
 
+mod any;
+mod check;
+mod columns;
 mod compiled;
 mod declare;
 mod dim;
@@ -421,6 +424,7 @@ mod kinds;
 // named `num`: `use symplex::quantities::*` would hide the crate `num`.
 #[doc(hidden)]
 pub mod exponent;
+mod parse;
 mod quantity;
 mod refused;
 mod storage;
