@@ -489,7 +489,6 @@ fn math_failures_are_computation_failed() {
     let ctx = Context::new();
     let singular = matrix![ctx, [1, 2], [2, 4]];
     assert!(is_cf(singular.inv()));
-    assert!(is_cf(singular.lu()));
     assert!(is_cf(singular.solve(&matrix![ctx, [1], [1]])));
     // 0.9: the pseudo-inverse is defined for every matrix; a rank-deficient
     // one goes through the full-rank factorisation (SymPy: `(1/25)*[[1,2],[2,4]]`).

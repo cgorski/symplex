@@ -3774,12 +3774,19 @@ impl Matrix {
     /// [`rref`](Self::rref) (for an entry with symbols: not identically
     /// zero, the generic reading).
     ///
+    /// A singular matrix has the decomposition too: a column without a pivot
+    /// is passed over, so `U` is in row echelon form, its nonzero rows are
+    /// as many as the rank, and the columns of `L` after these are those of
+    /// the identity (SymPy: `LUdecomposition(rankcheck=False)`).  For an
+    /// invertible matrix `L` and `U` are the only ones with this `perm`; for
+    /// a singular one others may exist (`[[0, 1], [0, 2]]` is also `I·A`).
+    ///
     /// # Errors
     ///
     /// - [`SymplexError::InvalidArgument`] if the matrix is not square.
-    /// - [`SymplexError::ComputationFailed`] if the matrix is singular, or
-    ///   if a column has no entry proved nonzero and one that is not proved
-    ///   zero either (the message names it).
+    /// - [`SymplexError::ComputationFailed`] if a column has no entry proved
+    ///   nonzero and one that is not proved zero either (the message names
+    ///   it).
     ///
     /// # Examples
     ///
@@ -3792,7 +3799,9 @@ impl Matrix {
     /// // Rebuild P·A from perm and compare with L·U
     /// let pa = Matrix::new(perm.iter().map(|&i| a.row(i).to_vec()).collect()).unwrap();
     /// assert_eq!((&l * &u).eval(), pa);
-    /// assert!(matrix![ctx, [1, 2], [2, 4]].lu().is_err());
+    /// // Singular, of rank 1: one nonzero row of U.
+    /// let Lu { l, u, .. } = matrix![ctx, [1, 2], [2, 4]].lu().unwrap();
+    /// assert_eq!((l, u), (matrix![ctx, [1, 0], [2, 1]], matrix![ctx, [1, 2], [0, 0]]));
     /// ```
     pub fn lu(&self) -> Result<Lu<Matrix>, SymplexError> {
         self.require_square("lu")?;
@@ -3824,14 +3833,15 @@ impl Matrix {
         // Pivots are decided by the test of `rref` (before 0.31
         // structurally: the zero `1/(√2 − 1) − √2 − 1` was a pivot and `L`
         // had the entry `5/0`): the first entry of the column proved
-        // nonzero.  A column whose entries are proved zero is singular; one
+        // nonzero.  A column whose entries are proved zero has no pivot; one
         // with an undecided entry and none proved nonzero is refused (up to
         // 0.60.0 the undecided entry was the pivot).
-        for k in 0..n {
+        let mut k = 0;
+        for c in 0..n {
             let mut pivot_row = None;
             let mut open = None;
             for i in k..n {
-                match pivot_truth(&u[i][k]) {
+                match pivot_truth(&u[i][c]) {
                     Truth::False => {
                         pivot_row = Some(i);
                         break;
@@ -3841,14 +3851,14 @@ impl Matrix {
                             open = Some(i);
                         }
                     }
-                    Truth::True => u[i][k] = zero.clone(),
+                    Truth::True => u[i][c] = zero.clone(),
                 }
             }
             let Some(pivot_row) = pivot_row else {
-                return Err(match open {
-                    Some(i) => undecided_pivot("lu", &u[i][k]),
-                    None => failed("lu", "matrix is singular (zero pivot column)"),
-                });
+                match open {
+                    Some(i) => return Err(undecided_pivot("lu", &u[i][c])),
+                    None => continue,
+                }
             };
 
             if pivot_row != k {
@@ -3862,18 +3872,19 @@ impl Matrix {
             }
 
             for i in (k + 1)..n {
-                if proved_zero(&u[i][k]) {
-                    u[i][k] = zero.clone();
+                if proved_zero(&u[i][c]) {
+                    u[i][c] = zero.clone();
                     continue;
                 }
-                let factor = &u[i][k] / &u[k][k];
+                let factor = &u[i][c] / &u[k][c];
                 l[i][k] = factor.clone();
-                u[i][k] = zero.clone();
-                for j in (k + 1)..n {
+                u[i][c] = zero.clone();
+                for j in (c + 1)..n {
                     let term = &factor * &u[k][j];
                     u[i][j] = &u[i][j] - &term;
                 }
             }
+            k += 1;
         }
 
         Ok(Lu {
@@ -6471,12 +6482,9 @@ mod tests {
         assert_zero_matrix(&(&(&l * &u) - &pa), "L·U = P·A");
         assert!(l.get(0, 1).is_zero_structural());
         assert!(u.get(1, 0).is_zero_structural());
-        assert!(
-            Matrix::from_i64(&ctx, &[&[1, 2], &[2, 4]])
-                .unwrap()
-                .lu()
-                .is_err()
-        );
+        let singular = Matrix::from_i64(&ctx, &[&[1, 2], &[2, 4]]).unwrap();
+        let Lu { l, u, .. } = singular.lu().unwrap();
+        assert_zero_matrix(&(&(&l * &u) - &singular), "L·U = A of rank 1");
         assert!(Matrix::from_i64(&ctx, &[&[1, 2, 3]]).unwrap().lu().is_err());
     }
 

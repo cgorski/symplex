@@ -1186,7 +1186,9 @@ pub(crate) fn bareiss_det<C: Cell>(a: Vec<C>, n: usize) -> Result<C, KernelError
 /// `U[k][·] = row k / pivot[k − 1]` come out with one exact division per
 /// entry instead of a normalised fraction per operation.  The pivot of a
 /// column is its first non-zero entry at or below the diagonal — the rule
-/// of the symbolic `Matrix::lu`, so the same factors.
+/// of the symbolic `Matrix::lu`, so the same factors.  A column without
+/// one (a singular matrix) has no step: the next column takes its pivot from
+/// the same rows, and `U` ends in row echelon form.
 #[derive(Clone, Debug)]
 pub(crate) struct FractionFreeLu<C: Cell> {
     a: Vec<C>,
@@ -1198,16 +1200,17 @@ pub(crate) struct FractionFreeLu<C: Cell> {
     pivots: Vec<C>,
     perm: Vec<usize>,
     /// Next elimination column.
-    k: usize,
-    singular: bool,
+    column: usize,
 }
 
-/// The finished elimination (non-singular): see [`FractionFreeLu`].
+/// The finished elimination: see [`FractionFreeLu`].
 pub(crate) struct LuParts<C> {
     /// Row `k` is `pivot[k − 1]` times row `k` of `U` (`pivot[−1] = 1`).
     pub(crate) rows: Vec<C>,
     /// `col[i · n + k]` is `pivot[k]` times `L[i][k]` for `i > k`.
     pub(crate) col: Vec<C>,
+    /// One for each step, as many as the rank; the rows of `U` after them
+    /// are 0.
     pub(crate) pivots: Vec<C>,
     pub(crate) perm: Vec<usize>,
 }
@@ -1221,22 +1224,20 @@ impl<C: Cell> FractionFreeLu<C> {
             n,
             pivots: Vec::with_capacity(n),
             perm: (0..n).collect(),
-            k: 0,
-            singular: false,
+            column: 0,
         }
     }
 
-    /// Eliminate the next column.  `Ok(true)` when finished — every column
-    /// pivoted, or one had no non-zero candidate (singular).
+    /// Eliminate the next column.  `Ok(true)` when finished.
     pub(crate) fn step(&mut self) -> Result<bool, KernelError> {
         let n = self.n;
-        if self.singular || self.k >= n {
+        let (k, c) = (self.pivots.len(), self.column);
+        if c >= n {
             return Ok(true);
         }
-        let k = self.k;
-        let Some(p) = (k..n).find(|&i| !self.a[i * n + k].is_zero()) else {
-            self.singular = true;
-            return Ok(true);
+        let Some(p) = (k..n).find(|&i| !self.a[i * n + c].is_zero()) else {
+            self.column += 1;
+            return Ok(self.column >= n);
         };
         if p != k {
             swap_rows(&mut self.a, n, k, p);
@@ -1245,7 +1246,7 @@ impl<C: Cell> FractionFreeLu<C> {
             swap_rows(&mut self.col, n, k, p);
             self.perm.swap(k, p);
         }
-        let pivot = self.a[k * n + k].clone();
+        let pivot = self.a[k * n + c].clone();
         if k + 1 < n {
             let prev = self.pivots.last().cloned().unwrap_or_else(C::cell_one);
             let d = C::divisor(&prev);
@@ -1253,13 +1254,13 @@ impl<C: Cell> FractionFreeLu<C> {
             let prow = &head[k * n..(k + 1) * n];
             for (below, row) in tail.chunks_exact_mut(n).enumerate() {
                 let i = k + 1 + below;
-                self.col[i * n + k] = row[k].clone();
-                pivot_row_update(row, prow, k, &pivot, &d).ok_or_else(KernelError::of::<C>)?;
+                self.col[i * n + k] = row[c].clone();
+                pivot_row_update(row, prow, c, &pivot, &d).ok_or_else(KernelError::of::<C>)?;
             }
         }
         self.pivots.push(pivot);
-        self.k += 1;
-        Ok(self.k >= n)
+        self.column += 1;
+        Ok(self.column >= n)
     }
 
     pub(crate) fn run(&mut self) -> Result<(), KernelError> {
@@ -1274,23 +1275,18 @@ impl<C: Cell> FractionFreeLu<C> {
             col: self.col.into_iter().map(&mut f).collect(),
             pivots: self.pivots.into_iter().map(&mut f).collect(),
             perm: self.perm,
-            k: self.k,
-            singular: self.singular,
+            column: self.column,
         }
     }
 
-    /// The factors' integer parts (after [`run`](Self::run)); `None` if the
-    /// matrix is singular.
-    pub(crate) fn finish(self) -> Option<LuParts<C>> {
-        if self.singular {
-            return None;
-        }
-        Some(LuParts {
+    /// The factors' integer parts (after [`run`](Self::run)).
+    pub(crate) fn finish(self) -> LuParts<C> {
+        LuParts {
             rows: self.a,
             col: self.col,
             pivots: self.pivots,
             perm: self.perm,
-        })
+        }
     }
 }
 
@@ -1709,9 +1705,9 @@ fn lu_fixed(a: &[BigInt], n: usize) -> Staged<FractionFreeLu<BigInt>> {
 }
 
 /// Fraction-free LU of a square row-major integer buffer with width
-/// escalation (see [`try_scaled_rref`]): `Ok(None)` for a singular matrix,
-/// `Err(Inexact)` only for a violated exactness invariant.
-pub(crate) fn try_lu(a: Vec<BigInt>, n: usize) -> Result<Option<LuParts<BigInt>>, KernelError> {
+/// escalation (see [`try_scaled_rref`]): `Err(Inexact)` only for a violated
+/// exactness invariant.
+pub(crate) fn try_lu(a: Vec<BigInt>, n: usize) -> Result<LuParts<BigInt>, KernelError> {
     let mut b = match lu_fixed(&a, n) {
         Staged::Done(done) => return Ok(done.finish()),
         Staged::Resume(b) => b,

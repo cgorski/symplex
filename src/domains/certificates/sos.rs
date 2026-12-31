@@ -1847,7 +1847,7 @@ fn refute_by_descent(goal: &Poly, best: Option<(Vec<Q>, Q)>) -> Option<(Vec<Q>, 
     };
     let x0: Vec<f64> = start.iter().map(q_to_f64).collect();
     let Ok(res) = crate::base::budget::aside(|| {
-        crate::domains::optimize::nelder_mead(
+        crate::domains::optimize::nelder_mead_once(
             f,
             &x0,
             &crate::domains::optimize::MinimizeOpts::default(),

@@ -5,9 +5,14 @@
 
 use symplex::certificates::{BoxBound, BoxCertificate, prove_nonnegative_on_box};
 use symplex::errors::ErrorKind;
+use symplex::optimize::{
+    MinimizeOpts, RootOpts, bisect, brent_root, differential_evolution, nelder_mead,
+};
 use symplex::prelude::*;
 use symplex::quantities::__private::KINDS;
 use symplex::quantities::*;
+use symplex::stats::Distribution;
+use symplex::stats::estimation::{IntervalMethod, proportion_interval_exact};
 use symplex::tree::{Declarations, ExprTree};
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -555,4 +560,375 @@ fn zero_times_a_divergent_value_is_undefined() {
         assert_eq!(eval(&ctx, &format!("0*{f}")), "0", "{f}");
         assert_eq!(eval(&ctx, &format!("{f} - {f}")), "0", "{f}");
     }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 3. Lane S3: rows that waited for nobody
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// "Before" is 0.64.0, release build.
+
+/// B-C12-01.  Before: `converged` at `f = 3.139` from the origin (`x = (3.16, -2, 2.02, -4)`),
+/// where the minimum is 0 at `(1, -2, 3, -4)`, and at `f = 0.00078` for `(1, 2, 3)`; of 10,000
+/// random problems 738 were such false claims, now none.  Oracle: a sum of absolute values is
+/// 0 at its centre and positive elsewhere (SciPy 1.18 `minimize(method="Nelder-Mead")` stops
+/// at such points too).
+#[test]
+fn nelder_mead_says_converged_only_at_a_minimum() {
+    for centre in [
+        &[1.0, -2.0, 3.0, -4.0][..],
+        &[1.0, 2.0, 3.0],
+        &[2.0, -1.0, 3.0],
+        &[3.0, 1.0],
+    ] {
+        let f = |x: &[f64]| {
+            x.iter()
+                .zip(centre)
+                .map(|(a, b)| (a - b).abs())
+                .sum::<f64>()
+        };
+        let start = vec![0.0; centre.len()];
+        let r = nelder_mead(f, &start, &MinimizeOpts::default()).unwrap();
+        assert!(r.converged, "{centre:?}");
+        assert!(r.fun < 1e-9, "{centre:?}: f = {}", r.fun);
+        // Too few iterations for the final check: the point is given, the claim is not made.
+        let short = MinimizeOpts {
+            max_iter: r.iterations / 2,
+            ..MinimizeOpts::default()
+        };
+        let s = nelder_mead(f, &start, &short).unwrap();
+        assert!(!s.converged && s.iterations <= short.max_iter, "{centre:?}");
+    }
+}
+
+/// B-C12-01, what must not change: the evaluations of the check are counted, and differential
+/// evolution, whose polish is one search, takes the same path as before (oracle: the counts
+/// of 0.64.0).
+#[test]
+fn the_check_of_nelder_mead_is_counted_and_not_part_of_a_polish() {
+    let bowl = |x: &[f64]| (x[0] - 1.0).powi(2) + 3.0 * (x[1] + 2.0).powi(2);
+    let count = std::cell::Cell::new(0);
+    let r = nelder_mead(
+        |x: &[f64]| {
+            count.set(count.get() + 1);
+            bowl(x)
+        },
+        &[0.0, 0.0],
+        &MinimizeOpts::default(),
+    )
+    .unwrap();
+    assert!(r.converged && r.evaluations == count.get());
+    let bounds = [Interval::closed(-5.0, 5.0), Interval::closed(-5.0, 5.0)];
+    let d = differential_evolution(bowl, &bounds, &Default::default()).unwrap();
+    assert_eq!((d.iterations, d.evaluations), (55, 1780));
+}
+
+/// B-C12-02.  Before, with `xtol = 1e-3`: `brent_root` gave `0.000876` for `1/x^3` on
+/// `[-0.0001, 1]`, `3.14105` for `1/sin x` on `[3, 3.1416]`, `1.57044` for `tan x` on
+/// `[1, 1.571]` (`bisect`: `0.000388`, `3.14132`, `1.57072`), all beside a pole.  With the
+/// default tolerances a pole passed when a large value at an end of the bracket hid it
+/// (`x^3 + 1/(x - 1)` on `[0.5, 1e10]`: 1), and the step of `floor(x) - 1/2` was the root 1.
+/// Oracle: none of these functions has a zero in its bracket.
+// (3.1416 is an end of a bracket, beside π on purpose.)
+#[test]
+#[allow(clippy::approx_constant)]
+fn a_pole_or_a_jump_is_not_a_root() {
+    let coarse = RootOpts {
+        xtol: 1e-3,
+        ..RootOpts::default()
+    };
+    let fine = RootOpts {
+        max_iter: 400,
+        ..RootOpts::default()
+    };
+    type Case = (&'static str, fn(f64) -> f64, f64, f64);
+    let cases: [Case; 6] = [
+        ("1/x^3", |x| 1.0 / (x * x * x), -1e-4, 1.0),
+        ("1/sin x", |x| 1.0 / x.sin(), 3.0, 3.1416),
+        ("tan x", f64::tan, 1.0, 1.571),
+        ("x^3 + 1/(x-1)", |x| x * x * x + 1.0 / (x - 1.0), 0.75, 1e10),
+        ("floor", |x| x.floor() - 0.5, 0.0, 3.0),
+        ("sign", |x| (x - 0.3).signum(), 0.0, 1.0),
+    ];
+    for (name, f, a, b) in cases {
+        for opts in [&coarse, &fine] {
+            for r in [brent_root(f, a, b, opts), bisect(f, a, b, opts)] {
+                let Err(SymplexError::ComputationFailed { reason, .. }) = &r else {
+                    panic!("{name}: {r:?}");
+                };
+                let said = reason.contains("sign change without a zero") || reason.contains("pole");
+                assert!(said, "{name}: {reason}");
+            }
+        }
+    }
+}
+
+/// B-C12-02, what must not change: roots of every slope are still found, a root of high
+/// multiplicity multiplied out (rounding noise around the zero) and a vertical tangent too,
+/// and an ordinary call costs no evaluation more (`x^2 - 2` on `[0, 2]`: 9, as before).
+#[test]
+fn the_check_of_a_root_keeps_the_roots() {
+    let nine = [
+        -1.0, 9.0, -36.0, 84.0, -126.0, 126.0, -84.0, 36.0, -9.0, 1.0,
+    ];
+    let ninth = |x: f64| nine.iter().rev().fold(0.0, |s, c| s * x + c);
+    let coarse = RootOpts {
+        xtol: 1e-3,
+        ..RootOpts::default()
+    };
+    for opts in [&coarse, &RootOpts::default()] {
+        for find in [
+            |f: &dyn Fn(f64) -> f64, a, b, o: &RootOpts| brent_root(f, a, b, o),
+            |f: &dyn Fn(f64) -> f64, a, b, o: &RootOpts| bisect(f, a, b, o),
+        ] {
+            assert!((find(&|x| (x - 0.3).cbrt(), 0.0, 1.0, opts).unwrap() - 0.3).abs() < 1e-3);
+            assert!(
+                (find(&|x: f64| x.exp() - 5.0, 0.0, 3.0, opts).unwrap() - 5f64.ln()).abs() < 1e-3
+            );
+            // (x - 1)^9 is below its rounding for |x - 1| < 0.04
+            assert!((find(&ninth, 0.0, 2.1, opts).unwrap() - 1.0).abs() < 0.04);
+        }
+    }
+    let count = std::cell::Cell::new(0);
+    let f = |x: f64| {
+        count.set(count.get() + 1);
+        x * x - 2.0
+    };
+    brent_root(f, 0.0, 2.0, &RootOpts::default()).unwrap();
+    assert_eq!(count.get(), 9);
+}
+
+fn integral(ctx: &Context, f: &str, a: &str, b: &str) -> Result<String, SymplexError> {
+    let x = ctx.symbol("x");
+    let (a, b) = (ctx.parse(a)?, ctx.parse(b)?);
+    Ok(ctx
+        .parse(f)?
+        .try_integrate_definite(&x, &a, &b)?
+        .to_string())
+}
+
+/// B-C07-47.  Before: each was refused ("no antiderivative in closed form and no matching known
+/// integral").  Oracle: mpmath 1.3 `quad` of the principal values between the singular points
+/// is 0 to 1e-6 of `quad(abs)`, which is finite.
+#[test]
+fn an_odd_integrand_over_a_symmetric_range_is_zero() {
+    let ctx = Context::new();
+    for (f, a, b) in [
+        ("x*sqrt(x^4 - 1)", "-1", "1"),
+        ("x/sqrt(x^4 - 1/16)", "-1", "1"),
+        ("sin(x)*sqrt(cos(2*x))", "-pi", "pi"),
+        ("tan(x/2)*sqrt(x^6 + 1)", "-1", "1"),
+        ("sin(x)*ln(x^2)", "-2", "2"),
+        ("abs(x)*cosh(x)^(-1)*sinh(x)^(-1)", "-oo", "oo"),
+        // about another middle, and even about one but odd about the middle of the half
+        ("cos(3*x)*sqrt(cos(x)^2)", "0", "pi"),
+        ("cos(3*x)*sqrt(cos(x)^2)", "0", "2*pi"),
+        ("cos(3*x)*sqrt(cos(x)^2)", "-pi", "pi"),
+        ("(x - 1)*sqrt((x - 1)^4 - 1)", "0", "2"),
+        // the same symmetry multiplied out: 3 + 2*(x - 2)^2 + (x - 2)^4
+        ("(x - 2)*sqrt(x^4 - 8*x^3 + 26*x^2 - 40*x + 27)", "1", "3"),
+    ] {
+        assert_eq!(integral(&ctx, f, a, b).unwrap(), "0", "{f} over [{a}, {b}]");
+    }
+}
+
+/// B-C07-47, the other side: symmetry is no proof of convergence, and a root of an odd function
+/// is not odd.  Oracle: `1/x`, `1/x^3`, `x/(x^4 - 1)`, `1/sin(x)` are not integrable at their
+/// poles, `x*(x^4 - 1/16)^(-5/4)` not at 1/2 (exponent 5/4), `sin(x)` not at infinity; by hand
+/// `∫ sqrt(x^3)` over `[-1, 1]` is `2/5 + 2/5*I`.
+#[test]
+fn symmetry_alone_is_not_zero() {
+    let ctx = Context::new();
+    for (f, a, b) in [
+        ("1/x", "-1", "1"),
+        ("1/x^3", "-1", "1"),
+        ("x/(x^4 - 1)", "-2", "2"),
+        ("1/sin(x)", "-1", "1"),
+        ("x*(x^4 - 1/16)^(-5/4)", "-1/2", "1/2"),
+        ("sin(x)", "-oo", "oo"),
+    ] {
+        assert!(integral(&ctx, f, a, b).is_err(), "{f} over [{a}, {b}]");
+    }
+    for f in ["sqrt(x^3)", "x^(1/3)"] {
+        if let Ok(v) = integral(&ctx, f, "-1", "1") {
+            assert_ne!(v, "0", "{f}");
+        }
+    }
+}
+
+/// `(k, n, lower end, upper end)` at the level 95 %, by scipy.
+const SCIPY_ENDS: [(usize, usize, f64, f64); 5] = [
+    (7, 300, 0.009431502061794628, 0.04748256502978186),
+    (60, 121, 0.4037357161697358, 0.5882068082869167),
+    (299, 300, 0.9815687479519322, 0.9999156108676822),
+    (41_220, 435_511, 0.09377960323933182, 0.09552066823611101),
+    (500_000, 1_000_000, 0.49901951919531184, 0.5009804808046882),
+];
+
+/// B-C16-05.  Before: "more than 120 trials are not attempted".  Oracle: scipy 1.18
+/// `beta.ppf(0.025, k, n - k + 1)`, `beta.isf(0.025, k + 1, n - k)`; that the ends are
+/// outside the exact ones by less than one unit of the 30th digit is checked with the
+/// certified tail itself.
+#[test]
+fn the_exact_proportion_interval_has_no_largest_number_of_trials() {
+    let ctx = Context::new();
+    let (zero, one) = (ctx.zero(), ctx.one());
+    let half_alpha = ctx.rational(1, 40);
+    for (k, n, lower, upper) in SCIPY_ENDS {
+        let ci = proportion_interval_exact(
+            &ctx,
+            k,
+            n,
+            &symplex::linprog::q(95, 100),
+            IntervalMethod::ClopperPearson,
+        )
+        .unwrap();
+        let (l, u) = (ci.lower.eval_f64().unwrap(), ci.upper.eval_f64().unwrap());
+        assert!((l / lower - 1.0).abs() < 1e-10, "{k} of {n}: {l}");
+        assert!((u / upper - 1.0).abs() < 1e-10, "{k} of {n}: {u}");
+        let int = |v: usize| ctx.int(i64::try_from(v).unwrap());
+        let nearer = ctx.one() + ctx.int(10).powi(-28);
+        let below = |p: &Ex| p.betainc_regularized(&int(k), &int(n - k + 1), &zero) - &half_alpha;
+        assert_eq!(below(&ci.lower).is_positive(), Some(false), "{k} of {n}");
+        assert_eq!(
+            below(&(&ci.lower * &nearer)).is_positive(),
+            Some(true),
+            "{k} of {n}"
+        );
+        let above =
+            |p: &Ex| (&one - p).betainc_regularized(&int(n - k), &int(k + 1), &zero) - &half_alpha;
+        assert_eq!(above(&ci.upper).is_positive(), Some(false), "{k} of {n}");
+        assert_eq!(
+            above(&(&ci.upper / &nearer)).is_positive(),
+            Some(true),
+            "{k} of {n}"
+        );
+    }
+}
+
+/// `(law, g, y, P(g(X) <= y), density at y)`, by scipy.
+const SCIPY_LAWS: [(usize, &str, f64, f64, f64); 16] = [
+    (0, "exp(c*x)", 2.0, 0.6897370432283044, 0.12604421829416415),
+    (0, "exp(-c*x)", 2.0, 0.6897370432283045, 0.12604421829416415),
+    (
+        0,
+        "sinh(x + c)^3",
+        0.5,
+        0.2507096142654458,
+        0.1319019735998355,
+    ),
+    (
+        0,
+        "exp((x - c)^3)",
+        0.25,
+        0.6121678139960084,
+        0.4108128138996276,
+    ),
+    (0, "x^3 + x", -3.0, 0.1124862347601705, 0.03527136815848677),
+    (
+        0,
+        "-x^3 - c*x",
+        0.5,
+        0.6297510036962868,
+        0.21841334116311195,
+    ),
+    (
+        0,
+        "atan(x + 5)^3",
+        2.0,
+        0.029541526018845635,
+        0.15075904615696642,
+    ),
+    (
+        0,
+        "atan(x - c)^3",
+        -0.5,
+        0.6492349734228181,
+        0.3989158843474701,
+    ),
+    (1, "sqrt(x)", 1.0, 0.7692307692307694, 1.5384615384615383),
+    (1, "x^(1/3)", 0.75, 0.3245192307692308, 1.2980769230769231),
+    (1, "ln(x + c)", 0.75, 0.5515384743174421, 1.628461551240519),
+    (1, "x^2 + x", 1.5, 0.6329812734863809, 0.29074190231479013),
+    (2, "ln(x)", 0.5, 0.2682471313077909, 1.2682471313077908),
+    (3, "abs(x - 1/10)", 1.5, 0.3999999999999999, 1.0),
+    (3, "x^3 + x", -5.0, 0.4840197723071795, 0.1266690523574527),
+    (4, "ln(x)^3", 0.125, 0.9005608897056373, 0.30603510239271553),
+];
+
+/// `(P(g(X) <= y), density)` at `y`, with the parameters `c = 7/5`, `a = 13/10`.
+fn law_at(ctx: &Context, d: &Distribution, g: &str, y: f64) -> (f64, f64) {
+    let x = ctx.symbol("x");
+    let t = d
+        .transformed(&x, &ctx.parse(g).unwrap())
+        .unwrap_or_else(|e| panic!("{g}: {e}"));
+    let y = ctx.from_f64(y).unwrap();
+    let at = |e: Ex| {
+        e.subs(&ctx.symbol("c"), &ctx.rational(7, 5))
+            .subs(&ctx.symbol("a"), &ctx.rational(13, 10))
+            .eval_f64()
+            .unwrap()
+    };
+    (at(t.cdf(&y)), at(t.density(&y)))
+}
+
+/// B-C15-11, B-C15-12.  Before: each was refused, the first ones as "not known to be strictly
+/// monotone", the others as "no inverse found".  Oracle: scipy 1.18, the cdf and the density of
+/// `X` at the `x` with `g(x) = y` found by `brentq`, the density divided by `|g'(x)|`.
+#[test]
+fn a_chain_of_monotone_steps_has_a_law() {
+    let ctx = Context::new();
+    let c = ctx.symbol_with("c", &[Assumption::Positive]).unwrap();
+    let a = ctx.symbol_with("a", &[Assumption::Positive]).unwrap();
+    let z = Distribution::normal(ctx.int(0), ctx.int(1));
+    let u = Distribution::uniform(ctx.int(0), a.clone());
+    let v = Distribution::uniform(a.clone(), 2 * &a);
+    let w = Distribution::uniform(ctx.int(-2), ctx.int(-1));
+    let e = Distribution::exponential(c);
+    let laws = [&z, &u, &v, &w, &e];
+    for (which, g, y, cdf, density) in SCIPY_LAWS {
+        let (p, f) = law_at(&ctx, laws[which], g, y);
+        assert!((p / cdf - 1.0).abs() < 1e-9, "{g} at {y}: {p}");
+        assert!((f / density - 1.0).abs() < 1e-6, "{g} at {y}: {f}");
+    }
+    // Not monotone on the support, or no closed inverse: still refused.
+    let x = ctx.symbol("x");
+    for (d, g) in [(&z, "x^3 - x"), (&z, "x^5 + x"), (&u, "abs(x - 1/10)")] {
+        assert!(d.transformed(&x, &ctx.parse(g).unwrap()).is_err(), "{g}");
+    }
+}
+
+/// B-C11-03.  Before: "matrix is singular (zero pivot column)".  Oracle: SymPy 1.14
+/// `LUdecomposition(rankcheck=False)` gives these factors and the permutation (and the same
+/// ones as here for 816 random singular matrices).
+#[test]
+fn a_singular_matrix_has_an_lu() {
+    let ctx = Context::new();
+    let a = matrix![ctx, [0, 0, 1, 2], [0, 0, 2, 4], [0, 3, 1, 1], [0, 3, 2, 3]];
+    let Lu { l, u, perm } = a.lu().unwrap();
+    assert_eq!(perm, vec![2, 1, 0, 3]);
+    assert_eq!(
+        l,
+        matrix![
+            ctx,
+            [1, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 1 / 2, 1, 0],
+            [1, 1 / 2, 0, 1]
+        ]
+    );
+    assert_eq!(
+        u,
+        matrix![ctx, [0, 3, 1, 1], [0, 0, 2, 4], [0, 0, 0, 0], [0, 0, 0, 0]]
+    );
+    // With a symbol, by the other route.
+    let y = ctx.symbol("y");
+    let one = ctx.one();
+    let m = Matrix::new(vec![vec![y.clone(), one.clone()], vec![&y * &y, y.clone()]]).unwrap();
+    let Lu { l, u, .. } = m.lu().unwrap();
+    assert_eq!(
+        l.map(Ex::simplify),
+        Matrix::new(vec![vec![one.clone(), ctx.zero()], vec![y.clone(), one]]).unwrap()
+    );
+    assert!((0..2).all(|j| u.get(1, j).simplify().is_zero_structural()));
 }

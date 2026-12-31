@@ -949,14 +949,16 @@ fn matrix_lu_3x3() {
 }
 
 #[test]
-fn matrix_lu_singular_returns_none() {
+fn matrix_lu_singular_rebuilds_the_matrix() {
     let ctx = Context::new();
     let m = Matrix::new(vec![
         vec![ctx.int(1), ctx.int(2)],
         vec![ctx.int(2), ctx.int(4)],
     ])
     .unwrap();
-    assert!(m.lu().is_err(), "LU of singular matrix should return Err");
+    let Lu { l, u, perm } = m.lu().expect("a singular matrix has an LU too");
+    assert_eq!(perm, vec![0, 1]);
+    assert_eq!((&l * &u).eval(), m);
 }
 
 // ---------------------------------------------------------------------------

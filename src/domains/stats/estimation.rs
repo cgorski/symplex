@@ -53,8 +53,10 @@ use num_traits::{One, Signed, Zero};
 
 use crate::api::context::Context;
 use crate::api::expr::Ex;
+use crate::base::budget;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
+use crate::transforms::evalf::const_value;
 
 use super::common::{
     check_confidence, check_sample, ex_usize, invalid, q_to_f64, qu, standard_normal, z_two_sided,
@@ -1495,10 +1497,109 @@ fn binomial_tail_root(
 }
 
 /// The most trials [`proportion_interval_exact`] names Clopper–Pearson
-/// ends for when `0 < k < n`: each end is a root of a degree-`n` integer
-/// polynomial whose isolation and factorisation take about 2 s at `n = 90`,
-/// 20 s at `n = 120` and 36 s at `n = 150` (release build) and grow steeply.
+/// ends for as algebraic numbers when `0 < k < n`: each end is a root of a
+/// degree-`n` integer polynomial whose isolation and factorisation take about
+/// 2 s at `n = 90`, 20 s at `n = 120` and 36 s at `n = 150` (release build)
+/// and grow steeply.  For more trials the ends are decimal fractions, rounded
+/// outward.
 pub const CLOPPER_PEARSON_EXACT_MAX_TRIALS: usize = 120;
+
+/// Significant digits of a Clopper–Pearson end beyond
+/// [`CLOPPER_PEARSON_EXACT_MAX_TRIALS`].
+const OUTWARD_DIGITS: u32 = 30;
+
+/// The `p` of [`binomial_tail_root`] as a decimal fraction of
+/// [`OUTWARD_DIGITS`] significant digits, rounded down for the lower end
+/// (`upper_tail`) and up for the upper one.  `start` is its `f64` value.
+///
+/// The tail `P(X ≥ k)` is `I_p(k, n − k + 1)` and increasing in `p`,
+/// `P(X ≤ k) = I_{1−p}(n − k, k + 1)` is decreasing.  Newton's method finds
+/// the decimal fraction; what it rests on is the last test: the tail is at
+/// most `α/2` at the result and more than that one unit of the last digit
+/// further inside, each by a certified value.
+fn binomial_tail_root_outward(
+    ctx: &Context,
+    n: usize,
+    k: usize,
+    upper_tail: bool,
+    half_alpha: &Q,
+    start: f64,
+) -> Result<Ex, SymplexError> {
+    let failed =
+        |reason: String| SymplexError::computation_failed("proportion_interval_exact", reason);
+    // Digits of the tail beyond those of `p`: the slope loses none (`p·f(p)`
+    // is at least of the size of the tail), 15 are slack.
+    const TAIL_DIGITS: u32 = OUTWARD_DIGITS + 15;
+    // An f64 start has 10 digits or more: three steps double them to 80.
+    const NEWTON_STEPS: usize = 3;
+    // Units of the last digit the rounded point is moved at most.
+    const MOVES: usize = 8;
+    let (a, b) = if upper_tail {
+        (ex_usize(ctx, k), ex_usize(ctx, n - k + 1))
+    } else {
+        (ex_usize(ctx, n - k), ex_usize(ctx, k + 1))
+    };
+    // Beyond this decimal exponent no power of ten is formed.
+    const MOST_EXPONENT: u64 = 100_000;
+    let decimal = |e: Ex| -> Result<Q, SymplexError> {
+        let e = e.eval();
+        let inner = e.inner.read();
+        let v = budget::numeric("proportion_interval_exact", || {
+            budget::evaluating(|| const_value(&inner.arena, e.raw_id(), TAIL_DIGITS))
+        })?;
+        v.re_decimal()
+            .and_then(|d| d.to_ratio(MOST_EXPONENT))
+            .ok_or_else(|| failed(format!("no decimal value of a binomial tail at n = {n}")))
+    };
+    // The distance of the tail from α/2 at `p`, as a fraction of α/2.
+    let excess = |p: &Q| -> Result<Q, SymplexError> {
+        let t = if upper_tail { p.clone() } else { Q::one() - p };
+        let tail = ctx.from_ratio(t).betainc_regularized(&a, &b, &ctx.zero());
+        Ok(decimal(tail)? / half_alpha - Q::one())
+    };
+    let mut p = crate::base::numeric::f64_to_ratio_exact(start)
+        .filter(|p| p.is_positive() && *p < Q::one())
+        .ok_or_else(|| failed(format!("no f64 value of an end at n = {n}, k = {k}")))?;
+    // One unit of the last digit of `p`.
+    let exponent = crate::base::cast::f64_to_i64(start.log10().floor())
+        .and_then(|e| i32::try_from(e - i64::from(OUTWARD_DIGITS) + 1).ok())
+        .ok_or_else(|| failed(format!("no f64 value of an end at n = {n}, k = {k}")))?;
+    let unit = qu(10).pow(exponent);
+    // d(tail)/dp = ± n!/(j!·(n−1−j)!)·pʲ·(1 − p)^(n−1−j), j = k − 1 or k
+    let j = if upper_tail { k - 1 } else { k };
+    let ln_factor = ex_usize(ctx, n + 1).log_gamma()
+        - ex_usize(ctx, j + 1).log_gamma()
+        - ex_usize(ctx, n - j).log_gamma();
+    for _ in 0..NEWTON_STEPS {
+        let (pe, qe) = (ctx.from_ratio(p.clone()), ctx.from_ratio(Q::one() - &p));
+        let ln_slope = &ln_factor + ex_usize(ctx, j) * pe.ln() + ex_usize(ctx, n - 1 - j) * qe.ln();
+        let slope = decimal(ln_slope.exp())? / half_alpha;
+        let step = excess(&p)? / slope;
+        p = if upper_tail { p - step } else { p + step };
+        // (kept short: a few digits more than the result has)
+        let fine = &unit / qu(1_000_000);
+        p = (p / &fine).round() * &fine;
+    }
+    let mut at = if upper_tail {
+        (&p / &unit).floor()
+    } else {
+        (&p / &unit).ceil()
+    };
+    let inward = if upper_tail { Q::one() } else { -Q::one() };
+    for _ in 0..MOVES {
+        if excess(&(&at * &unit))?.is_positive() {
+            at -= &inward;
+        } else if !excess(&((&at + &inward) * &unit))?.is_positive() {
+            at += &inward;
+        } else {
+            return Ok(ctx.from_ratio(at * unit));
+        }
+    }
+    Err(failed(format!(
+        "the Clopper–Pearson end near {start} for n = {n}, k = {k} was not located to \
+         {OUTWARD_DIGITS} digits"
+    )))
+}
 
 /// A two-sided confidence interval for the success probability behind
 /// `successes` out of `trials` at the rational level `confidence`, with
@@ -1518,13 +1619,13 @@ pub const CLOPPER_PEARSON_EXACT_MAX_TRIALS: usize = 120;
 ///   to any precision with [`Ex::eval_decimal`].
 ///
 /// The Clopper–Pearson endpoints cost a Sturm isolation and a
-/// factorisation over ℤ of a degree-`n` polynomial: exact, but `O(n)`
-/// degree root isolation with coefficients around `C(n, n/2) 2ⁿ`, so
-/// tens of trials are the practical range: about 2 s at `n = 90` (release
-/// build), and more than [`CLOPPER_PEARSON_EXACT_MAX_TRIALS`] trials are
-/// refused at once with [`SymplexError::ComputationFailed`] (before 0.57
-/// `n = 435 511` built the polynomial and hung).  For large `n` use the
-/// `f64` function, whose ends come from the Beta quantiles.  At `k = 0` and
+/// factorisation over ℤ of a degree-`n` polynomial, about 2 s at `n = 90`
+/// (release build).  For more than [`CLOPPER_PEARSON_EXACT_MAX_TRIALS`]
+/// trials with `0 < k < n` the ends are therefore **not** the algebraic
+/// numbers but decimal fractions of 30 significant digits, **rounded
+/// outward**: each is proved to lie less than one unit of the last digit
+/// outside the exact end, so the interval holds the exact one and its level
+/// (milliseconds at any `n`; refused up to 0.64).  At `k = 0` and
 /// `k = n` the tail is a single power and the free end has the closed form
 /// `1 − (α/2)^{1/n}` / `(α/2)^{1/n}` for any `n` (a `RootOf` before 0.57).
 ///
@@ -1543,6 +1644,11 @@ pub const CLOPPER_PEARSON_EXACT_MAX_TRIALS: usize = 120;
 /// // mpmath (50 dps): 0.066739511177734467114648056291648899
 /// assert!(ci.lower.eval_decimal(30)?.starts_with("0.06673951117773446711464805629"));
 ///
+/// // 7 of 300: a decimal fraction just below the exact end
+/// // (scipy: beta.ppf(0.025, 7, 294) = 0.009431...).
+/// let ci = proportion_interval_exact(&ctx, 7, 300, &q(95, 100), IntervalMethod::ClopperPearson)?;
+/// assert!(ci.lower.as_rational().is_some());
+///
 /// // n = 1: the tail is linear and the endpoint is a rational.
 /// let ci = proportion_interval_exact(&ctx, 1, 1, &q(9, 10), IntervalMethod::ClopperPearson)?;
 /// assert_eq!(ci.lower, ctx.rational(1, 20));
@@ -1557,7 +1663,7 @@ pub const CLOPPER_PEARSON_EXACT_MAX_TRIALS: usize = 120;
 /// `method = Jeffreys` (its ends are Beta quantiles at half-integer
 /// shapes, which are not algebraic numbers);
 /// [`SymplexError::ComputationFailed`] if a Clopper–Pearson root cannot be
-/// named or `trials > CLOPPER_PEARSON_EXACT_MAX_TRIALS` (see above).
+/// named or located.
 pub fn proportion_interval_exact(
     ctx: &Context,
     successes: usize,
@@ -1594,14 +1700,14 @@ pub fn proportion_interval_exact(
         return Ok(Interval::closed(boundary, ctx.one()));
     }
     if trials > CLOPPER_PEARSON_EXACT_MAX_TRIALS {
-        return Err(SymplexError::computation_failed(
-            OP,
-            format!(
-                "the exact Clopper–Pearson ends are roots of degree-{trials} polynomials; \
-                 more than {CLOPPER_PEARSON_EXACT_MAX_TRIALS} trials are not attempted \
-                 (use proportion_interval)"
-            ),
-        ));
+        let (k, fails) = (successes as f64, (trials - successes) as f64);
+        let tail = q_to_f64(&half_alpha);
+        let lower = numdist::beta::ppf(tail, k, fails + 1.0).map_err(renamed(OP))?;
+        let upper = numdist::beta::isf(tail, k + 1.0, fails).map_err(renamed(OP))?;
+        let end = |upper_tail, start| {
+            binomial_tail_root_outward(ctx, trials, successes, upper_tail, &half_alpha, start)
+        };
+        return Ok(Interval::closed(end(true, lower)?, end(false, upper)?));
     }
     let lower = if successes == 0 {
         ctx.zero()

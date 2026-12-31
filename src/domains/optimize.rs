@@ -225,6 +225,162 @@ fn singular_sign_change(op: &'static str, x: f64, fx: f64, f_ends: f64) -> Sympl
     )
 }
 
+/// What a bracketing method ends with: the answer `x`, the final bracket
+/// around the sign change with the values at its ends, the starting bracket
+/// and the larger `|f|` at the two ends of that.
+struct SignChange {
+    x: f64,
+    ends: [(f64, f64); 2],
+    start: (f64, f64),
+    f_start: f64,
+    /// Did `|f|` fall, on each side, when that end of the bracket was moved
+    /// for the last time ([`Falls`])?
+    fell: bool,
+}
+
+/// Whether the last move of each end of a bracket (the end where `f < 0`,
+/// the one where `f > 0`) took `|f|` to three quarters or less of its value
+/// at the end before.  A bisection step at a simple root halves it at least;
+/// towards a pole it grows, along a step function it stays.
+struct Falls([bool; 2]);
+
+impl Falls {
+    fn new() -> Self {
+        Self([true; 2])
+    }
+
+    /// An end with the value `old` was replaced by one with the value `new`
+    /// of the same sign.
+    fn moved(&mut self, old: f64, new: f64) {
+        self.0[usize::from(new > 0.0)] = new.abs() <= 0.75 * old.abs();
+    }
+
+    fn both(&self) -> bool {
+        self.0 == [true; 2]
+    }
+}
+
+impl SignChange {
+    /// A point where `f` is exactly zero.
+    fn exact(x: f64) -> Self {
+        Self {
+            x,
+            ends: [(x, 0.0); 2],
+            start: (x, x),
+            f_start: 0.0,
+            fell: true,
+        }
+    }
+
+    /// The answer, when `f` has a zero at the sign change: `|f|` must fall
+    /// towards it.  Towards a pole both sides grow, at a jump they stay.
+    ///
+    /// No evaluation is spent when `|f|` fell with the last moves of both
+    /// ends and is at most `2⁻²⁶` (half the digits of an `f64`) of its size
+    /// at the starting ends.  Else the final bracket is bisected on until the
+    /// larger `|f|` is a sixteenth of what it was (four or five steps at a
+    /// simple root), or no float is left between the ends and
+    /// [`rises_from`](Self::rises_from) decides.
+    fn confirm(self, op: &'static str, f: impl Fn(f64) -> f64) -> Result<f64, SymplexError> {
+        const HALF_THE_DIGITS: f64 = 1.0 / (1u64 << 26) as f64;
+        // Steps that halve the width; after them the floats are halved, which
+        // ends within 64 steps for any bracket.
+        const WIDTH_STEPS: usize = 8;
+        let [(mut lo, mut flo), (mut hi, mut fhi)] = self.ends;
+        let size = flo.abs().max(fhi.abs());
+        if self.fell && size <= HALF_THE_DIGITS * self.f_start {
+            return Ok(self.x);
+        }
+        for step in 0..WIDTH_STEPS + 64 {
+            if adjacent_floats(lo, hi) {
+                break;
+            }
+            budget::check_call(1, op)?;
+            let mid = if step < WIDTH_STEPS {
+                arithmetic_midpoint(lo, hi)
+            } else {
+                float_midpoint(lo, hi)
+            };
+            let fm = f(mid);
+            if vanishes(fm) {
+                return Ok(self.x);
+            }
+            if !fm.is_finite() {
+                return Err(no_zero(op, mid, flo, fhi));
+            }
+            if (fm > 0.0) == (flo > 0.0) {
+                (lo, flo) = (mid, fm);
+            } else {
+                (hi, fhi) = (mid, fm);
+            }
+            if flo.abs().max(fhi.abs()) <= size / 16.0 {
+                return Ok(self.x);
+            }
+        }
+        if self.rises_from([(lo, flo), (hi, fhi)], &f) {
+            return Ok(self.x);
+        }
+        Err(no_zero(op, lo, flo, fhi))
+    }
+
+    /// Does `|f|` rise with the distance from two adjacent floats `ends`?
+    /// It is read `2, 2⁴, …, 2²⁰` floats away on both sides, inside the
+    /// starting bracket.  Yes, when it doubles somewhere (`|x|^(1/9)` still
+    /// grows by 4.7 on that way), or when a value has the sign of the other
+    /// side: then `f` is rounding noise around a zero, as `(x − 1)⁹`
+    /// multiplied out is.  Where all these values are equal on a side (a
+    /// step function, or a slope below the rounding of `f`), one more is
+    /// read `2⁴⁰` floats away, a relative distance of `2⁻¹²`.
+    fn rises_from(&self, ends: [(f64, f64); 2], f: &impl Fn(f64) -> f64) -> bool {
+        const NEAR: [i64; 6] = [1 << 1, 1 << 4, 1 << 8, 1 << 12, 1 << 16, 1 << 20];
+        const FAR: i64 = 1 << 40;
+        let size = ends[0].1.abs().max(ends[1].1.abs());
+        let (first, last) = (
+            float_position(self.start.0.min(self.start.1)),
+            float_position(self.start.0.max(self.start.1)),
+        );
+        let outward = if ends[0].0 < ends[1].0 {
+            [-1, 1]
+        } else {
+            [1, -1]
+        };
+        for ((x, fx), direction) in ends.into_iter().zip(outward) {
+            let at = |floats: i64| {
+                let k = float_position(x).saturating_add(direction * floats);
+                f(float_at_position(k.clamp(first, last)))
+            };
+            let mut level = true;
+            for v in NEAR.map(at) {
+                if v.is_finite() && ((v > 0.0) != (fx > 0.0) || v.abs() >= 2.0 * size) {
+                    return true;
+                }
+                level &= v == fx;
+            }
+            if level && at(FAR).abs() >= 2.0 * size {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The error for a sign change at which `|f|` does not fall.
+fn no_zero(op: &'static str, x: f64, f_one: f64, f_other: f64) -> SymplexError {
+    failed(
+        op,
+        format!(
+            "sign change without a zero (a pole or a jump) at x = {x:?}: |f| does not fall \
+             towards the point, f = {f_one:.3e} and {f_other:.3e} on its two sides"
+        ),
+    )
+}
+
+/// Is a point with the value `v` a zero of the f64 function?  (That function
+/// is what the caller gave: no value stands behind it.)
+fn vanishes(v: f64) -> bool {
+    v == 0.0
+}
+
 /// Validate a root bracket.  `Ok(Some(x))` when an endpoint is an exact
 /// zero, `Ok(None)` for a proper sign change.
 fn check_bracket(
@@ -266,10 +422,15 @@ fn check_bracket(
 /// `f(a)·f(b) < 0`; an exact zero at an endpoint is returned immediately.
 /// The result is within `xtol + rtol·|x|` of a sign change of `f` (or one
 /// of two adjacent floats enclosing it, when the tolerance is finer than
-/// the float spacing, e.g. `xtol = rtol = 0`), and `|f|` there is no larger
-/// than at `a` or `b` — a sign change where `|f|` grows is a pole, not a
-/// root (only a pole closer to `a` or `b` than the tolerance passes for
-/// one).
+/// the float spacing, e.g. `xtol = rtol = 0`) at which `|f|` falls to a
+/// zero.  A sign change where `|f|` grows is a pole and one where it stays
+/// is a jump; neither is a root, and both are an error.  This last check
+/// costs nothing when `|f|` has dropped to `2⁻²⁶` of its size at `a` and
+/// `b`, as it has at a simple root with the default tolerances, and
+/// otherwise four or five evaluations at a simple root and about fifteen at
+/// a cube root (up to 86 before an error).  An `f` whose rounding makes it a
+/// staircase with steps wider than `2⁻¹²·|x|` counts as a step function.  To
+/// find where a step function switches, use [`partition_point_by`] on a grid.
 ///
 /// When the remaining iterations would only just suffice for bisection —
 /// a multiple root such as `(x − r)³`, on which interpolation creeps —
@@ -285,9 +446,9 @@ fn check_bracket(
 ///   there is not finite, if `f(a)` and `f(b)` have the same sign, or if the
 ///   tolerances are negative.
 /// * [`SymplexError::ComputationFailed`] if `f` returns a non-finite value
-///   inside the bracket, if the sign change is a pole or another
-///   discontinuity (`|f|` grows towards it: `tan x` on `[1, 2]`), or if the
-///   tolerance is not met within [`RootOpts::max_iter`] iterations.
+///   inside the bracket, if the sign change is a pole or a jump (`|f|` does
+///   not fall towards it: `tan x` on `[1, 2]`), or if the tolerance is not
+///   met within [`RootOpts::max_iter`] iterations.
 ///
 /// # Examples
 ///
@@ -310,24 +471,38 @@ pub fn brent_root(
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
     budget::numeric("brent_root", || {
-        brent_root_steps(|x| budget::of_user(|| f(x)), a, b, opts)
+        let f = |x: f64| budget::of_user(|| f(x));
+        brent_sign_change(f, a, b, opts)?.confirm("brent_root", f)
     })
 }
 
-/// The steps of [`brent_root`], each counted for the caller's budget.
+/// The steps of [`brent_root`], each counted for the caller's budget, for a
+/// place where `f` changes sign: a jump is an answer here (the quantile of
+/// a law with an atom).
 pub(crate) fn brent_root_steps(
     f: impl Fn(f64) -> f64,
     a: f64,
     b: f64,
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
+    Ok(brent_sign_change(f, a, b, opts)?.x)
+}
+
+fn brent_sign_change(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    opts: &RootOpts,
+) -> Result<SignChange, SymplexError> {
     const OP: &str = "brent_root";
     check_root_opts(OP, opts)?;
     check_endpoints(OP, a, b)?;
+    let start = (a, b);
+    let mut falls = Falls::new();
     let (mut a, mut b) = (a, b);
     let (mut fa, mut fb) = (f(a), f(b));
     if let Some(root) = check_bracket(OP, a, b, fa, fb)? {
-        return Ok(root);
+        return Ok(SignChange::exact(root));
     }
     let f_ends = fa.abs().max(fb.abs());
     // Invariant: `b` is the best iterate, `c` brackets the root with `b`,
@@ -363,7 +538,13 @@ pub(crate) fn brent_root_steps(
             if fb.abs() > f_ends {
                 return Err(singular_sign_change(OP, b, fb, f_ends));
             }
-            return Ok(b);
+            return Ok(SignChange {
+                x: b,
+                ends: [(b, fb), (c, fc)],
+                start,
+                f_start: f_ends,
+                fell: falls.both(),
+            });
         }
         if iteration == opts.max_iter {
             break;
@@ -436,6 +617,7 @@ pub(crate) fn brent_root_steps(
         if !fb.is_finite() {
             return Err(failed(OP, format!("f({b}) = {fb} is not finite")));
         }
+        falls.moved(if (fb > 0.0) == (fa > 0.0) { fa } else { fc }, fb);
     }
     Err(failed(
         OP,
@@ -483,23 +665,34 @@ pub fn bisect(
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
     budget::numeric("bisect", || {
-        bisect_steps(|x| budget::of_user(|| f(x)), a, b, opts)
+        let f = |x: f64| budget::of_user(|| f(x));
+        bisect_sign_change(f, a, b, opts)?.confirm("bisect", f)
     })
 }
 
-/// The steps of [`bisect`], each counted for the caller's budget.
-fn bisect_steps(
+/// The steps of [`bisect`], each counted for the caller's budget, for a
+/// place where `f` changes sign (see [`brent_root_steps`]).
+pub(crate) fn bisect_steps(
     f: impl Fn(f64) -> f64,
     a: f64,
     b: f64,
     opts: &RootOpts,
 ) -> Result<f64, SymplexError> {
+    Ok(bisect_sign_change(f, a, b, opts)?.x)
+}
+
+fn bisect_sign_change(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    opts: &RootOpts,
+) -> Result<SignChange, SymplexError> {
     const OP: &str = "bisect";
     check_root_opts(OP, opts)?;
     check_endpoints(OP, a, b)?;
     let (fa, fb) = (f(a), f(b));
     if let Some(root) = check_bracket(OP, a, b, fa, fb)? {
-        return Ok(root);
+        return Ok(SignChange::exact(root));
     }
     let f_ends = fa.abs().max(fb.abs());
     let (mut lo, mut hi, mut flo, mut fhi) = (a, b, fa, fb);
@@ -509,6 +702,7 @@ fn bisect_steps(
     // halving can resolve is halved throughout); after it, halving must
     // succeed with a step to spare even at the smaller end's tolerance.
     let mut splitting_floats = false;
+    let mut falls = Falls::new();
     for iteration in 0..opts.max_iter {
         budget::check_call(1, OP)?;
         let remaining = opts.max_iter - iteration;
@@ -533,13 +727,15 @@ fn bisect_steps(
         }
         // Float evidence: bisection on the f64 signs (a midpoint root, the halving
         // side, the tolerance of the caller's `RootOpts`).
-        if fm == 0.0 {
-            return Ok(mid);
+        if vanishes(fm) {
+            return Ok(SignChange::exact(mid));
         }
         if (fm > 0.0) == (flo > 0.0) {
+            falls.moved(flo, fm);
             lo = mid;
             flo = fm;
         } else {
+            falls.moved(fhi, fm);
             hi = mid;
             fhi = fm;
         }
@@ -554,12 +750,19 @@ fn bisect_steps(
                     f_ends,
                 ));
             }
-            return Ok(if within_tol {
+            let x = if within_tol {
                 mid
             } else if flo.abs() <= fhi.abs() {
                 lo
             } else {
                 hi
+            };
+            return Ok(SignChange {
+                x,
+                ends: [(lo, flo), (hi, fhi)],
+                start: (a, b),
+                f_start: f_ends,
+                fell: falls.both(),
             });
         }
     }
@@ -873,7 +1076,7 @@ pub fn partition_point_by(lo: usize, hi: usize, mut pred: impl FnMut(usize) -> b
 /// let opts = MinimizeOpts::default();
 /// assert_eq!(opts.xtol, 1e-8);
 /// assert_eq!(opts.ftol, 1e-12);
-/// assert_eq!(opts.max_iter, 0);       // automatic: 200·n
+/// assert_eq!(opts.max_iter, 0);       // automatic: 600·n
 /// assert_eq!(opts.initial_step, 0.0); // automatic: 5 % of |x₀ᵢ|, or 0.00025
 /// ```
 #[derive(Clone, Debug, PartialEq)]
@@ -891,8 +1094,10 @@ pub struct MinimizeOpts {
     /// Nelder–Mead requires every vertex value to be within `ftol` of the
     /// best one.  Not used by the bracketed scalar minimisers.
     pub ftol: f64,
-    /// Maximum number of iterations.  `0` (the default) selects `200·n`,
-    /// where `n` is the number of variables.
+    /// Maximum number of iterations.  `0` (the default) selects `600·n` for
+    /// [`nelder_mead`], where `n` is the number of variables, and `200` for
+    /// the scalar minimisers.  The final check of [`nelder_mead`] counts:
+    /// it takes about half to once the iterations of the search before it.
     ///
     /// Reaching the budget is not an error for [`nelder_mead`] — the result
     /// carries [`MinimizeResult::converged`]` == false` — but it is for the
@@ -918,9 +1123,9 @@ impl Default for MinimizeOpts {
 }
 
 impl MinimizeOpts {
-    fn effective_max_iter(&self, n: usize) -> usize {
+    fn effective_max_iter(&self, per_variable: usize, n: usize) -> usize {
         if self.max_iter == 0 {
-            200usize.saturating_mul(n)
+            per_variable.saturating_mul(n)
         } else {
             self.max_iter
         }
@@ -955,7 +1160,8 @@ pub struct MinimizeResult {
     /// Total number of objective evaluations (including any polishing).
     pub evaluations: usize,
     /// `true` if the stopping criterion was met before the iteration budget
-    /// ran out.  When `false`, `x` is still the best point seen.
+    /// ran out; for [`nelder_mead`] also that a second search from `x` found
+    /// nothing lower.  When `false`, `x` is still the best point seen.
     pub converged: bool,
 }
 
@@ -965,10 +1171,18 @@ pub struct MinimizeResult {
 /// the classic coefficients `(1, 2, ½, ½)` are used; for `n > 2` the
 /// dimension-adaptive coefficients `(1, 1 + 2/n, ¾ − 1/(2n), 1 − 1/n)`
 /// are used, which markedly improve behaviour in higher dimensions.  The
-/// iteration stops when all vertices are within [`MinimizeOpts::xtol`] of
+/// search stops when all vertices are within [`MinimizeOpts::xtol`] of
 /// the best vertex and all objective values within [`MinimizeOpts::ftol`]
 /// of the best value.  `NaN` objective values are treated as `+∞`, so the
 /// simplex simply moves away from regions where `f` is undefined.
+///
+/// A simplex can collapse at a point that is no minimum, mostly on
+/// objectives with kinks (sums of absolute values, a maximum).  So the
+/// search starts once more from its answer with a simplex of fresh size:
+/// [`MinimizeResult::converged`] says that this second search found nothing
+/// lower (by more than `ftol` and the rounding of `f`).  When it does find a
+/// lower point, that point is checked in the same way.  On a smooth
+/// objective the check adds a half to four fifths to the evaluations.
 ///
 /// Exhausting [`MinimizeOpts::max_iter`] is **not** an error: the best
 /// vertex is returned with [`MinimizeResult::converged`]` == false`.
@@ -1000,15 +1214,74 @@ pub fn nelder_mead(
     opts: &MinimizeOpts,
 ) -> Result<MinimizeResult, SymplexError> {
     budget::numeric("nelder_mead", || {
-        nelder_mead_steps(|x: &[f64]| budget::of_user(|| f(x)), x0, opts)
+        let mut f = |x: &[f64]| budget::of_user(|| f(x));
+        let max_iter = opts.effective_max_iter(600, x0.len());
+        let mut best = simplex_search(&mut f, x0, None, opts, max_iter)?;
+        while best.converged {
+            let steps: Vec<f64> = best
+                .x
+                .iter()
+                .zip(x0)
+                .map(|(x, start)| fresh_step(*x, *start))
+                .collect();
+            let left = max_iter - best.iterations;
+            let again = simplex_search(&mut f, &best.x, Some(&steps), opts, left)?;
+            // Float evidence: "lower" beyond `ftol` and 64 units of the
+            // rounding of `f`, which a sum of many terms can reach.
+            let lower = again.fun < best.fun - opts.ftol - 64.0 * f64::EPSILON * best.fun.abs();
+            let better = again.fun < best.fun;
+            best = MinimizeResult {
+                iterations: best.iterations + again.iterations,
+                evaluations: best.evaluations + again.evaluations,
+                converged: again.converged,
+                x: if better { again.x } else { best.x },
+                fun: if better { again.fun } else { best.fun },
+            };
+            if !lower {
+                break;
+            }
+        }
+        Ok(best)
     })
 }
 
-/// The steps of [`nelder_mead`], each counted for the caller's budget.
-fn nelder_mead_steps(
+/// The edge of the second simplex of [`nelder_mead`] along one coordinate:
+/// the size of SciPy's first simplex (5 % of the coordinate, `0.00025` at
+/// 0) or a tenth of the way come from the start, whichever is largest, and
+/// on the other side than the first simplex has it.
+fn fresh_step(x: f64, start: f64) -> f64 {
+    let size = (0.05 * x.abs()).max(0.1 * (x - start).abs()).max(0.000_25);
+    if x > 0.0 { -size } else { size }
+}
+
+/// One search of [`nelder_mead`] without its final check, with the budget
+/// `200·n` for an automatic `max_iter`: for a caller that checks the point
+/// itself.
+pub(crate) fn nelder_mead_once(
     mut f: impl FnMut(&[f64]) -> f64,
     x0: &[f64],
     opts: &MinimizeOpts,
+) -> Result<MinimizeResult, SymplexError> {
+    budget::numeric("nelder_mead", || {
+        let mut f = |x: &[f64]| budget::of_user(|| f(x));
+        simplex_search(
+            &mut f,
+            x0,
+            None,
+            opts,
+            opts.effective_max_iter(200, x0.len()),
+        )
+    })
+}
+
+/// The steps of one search of [`nelder_mead`], each counted for the caller's
+/// budget: from `x0` with the edges `steps`, or those of `opts`.
+fn simplex_search(
+    f: &mut impl FnMut(&[f64]) -> f64,
+    x0: &[f64],
+    steps: Option<&[f64]>,
+    opts: &MinimizeOpts,
+    max_iter: usize,
 ) -> Result<MinimizeResult, SymplexError> {
     const OP: &str = "nelder_mead";
     let n = x0.len();
@@ -1022,7 +1295,6 @@ fn nelder_mead_steps(
         ));
     }
     check_minimize_opts(OP, opts)?;
-    let max_iter = opts.effective_max_iter(n);
 
     let mut evaluations = 0usize;
     let mut eval = |x: &[f64]| -> f64 {
@@ -1044,7 +1316,9 @@ fn nelder_mead_steps(
     for i in 0..n {
         let mut p = x0.to_vec();
         // Float evidence: the size of the initial simplex (scipy's rule).
-        p[i] = if opts.initial_step > 0.0 {
+        p[i] = if let Some(steps) = steps {
+            p[i] + steps[i]
+        } else if opts.initial_step > 0.0 {
             p[i] + opts.initial_step
         } else if p[i] != 0.0 {
             p[i] * 1.05
@@ -1250,7 +1524,7 @@ fn minimize_scalar_steps(
     const OP: &str = "minimize_scalar";
     let (mut a, mut b) = check_interval(OP, a, b)?;
     check_minimize_opts(OP, opts)?;
-    let max_iter = opts.effective_max_iter(1);
+    let max_iter = opts.effective_max_iter(200, 1);
     let cgold = 0.5 * (3.0 - 5.0_f64.sqrt());
     let sqrt_eps = f64::EPSILON.sqrt();
 
@@ -1381,7 +1655,7 @@ fn golden_section_steps(
     const OP: &str = "golden_section";
     let (mut a, mut b) = check_interval(OP, a, b)?;
     check_minimize_opts(OP, opts)?;
-    let max_iter = opts.effective_max_iter(1);
+    let max_iter = opts.effective_max_iter(200, 1);
     let inv_phi = 0.5 * (5.0_f64.sqrt() - 1.0);
     let sqrt_eps = f64::EPSILON.sqrt();
 
@@ -1676,7 +1950,7 @@ fn differential_evolution_steps(
 
     // Local polish, evaluating only inside the box.
     let mut clipped = vec![0.0; n];
-    let polish = nelder_mead(
+    let polish = nelder_mead_once(
         |x: &[f64]| {
             for ((c, &xi), iv) in clipped.iter_mut().zip(x).zip(bounds) {
                 *c = xi.clamp(iv.lower, iv.upper);

@@ -123,6 +123,7 @@ pub mod hypothesis;
 pub mod information;
 mod joint;
 pub mod markov;
+mod monotone_steps;
 pub mod multivariate;
 pub mod numdist;
 pub mod order;

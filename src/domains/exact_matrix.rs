@@ -2375,7 +2375,6 @@ impl QMatrix {
     /// # Errors
     ///
     /// - [`SymplexError::InvalidArgument`] if the matrix is not square.
-    /// - [`SymplexError::ComputationFailed`] if the matrix is singular.
     ///
     /// # Examples
     ///
@@ -2390,7 +2389,10 @@ impl QMatrix {
     /// assert_eq!(l[(1, 0)], q(3, 2));
     /// assert_eq!(u.row(1), &[qi(0), q(-3, 2)]);
     /// assert_eq!(&l * &u, a);
-    /// assert!(QMatrix::from_i64(&[&[1, 2], &[2, 4]]).unwrap().lu().is_err());
+    /// // Singular, of rank 1: one nonzero row of U.
+    /// let Lu { l, u, .. } = QMatrix::from_i64(&[&[1, 2], &[2, 4]]).unwrap().lu().unwrap();
+    /// assert_eq!(l, QMatrix::from_i64(&[&[1, 0], &[2, 1]]).unwrap());
+    /// assert_eq!(u, QMatrix::from_i64(&[&[1, 2], &[0, 0]]).unwrap());
     /// ```
     pub fn lu(&self) -> Result<Lu<QMatrix>, SymplexError> {
         self.require_square("lu")?;
@@ -2404,12 +2406,10 @@ impl QMatrix {
             col,
             pivots,
             perm,
-        } = try_lu(z.into_flat(), n)
-            .map_err(|e| kernel_failed("lu", e))?
-            .ok_or_else(|| failed("lu", "matrix is singular (zero pivot column)"))?;
+        } = try_lu(z.into_flat(), n).map_err(|e| kernel_failed("lu", e))?;
         let mut l = QMatrix::identity(n)?;
         let mut u = QMatrix::zeros(n, n)?;
-        for k in 0..n {
+        for k in 0..pivots.len() {
             // Row k of the buffer is pivot[k−1] · (row k of U_Z).
             let denom = match k {
                 0 => s.clone(),

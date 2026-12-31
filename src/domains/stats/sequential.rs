@@ -54,7 +54,7 @@ use crate::api::context::Context;
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
 use crate::base::interval::Interval;
-use crate::domains::optimize::{RootOpts, bisect};
+use crate::domains::optimize::{RootOpts, bisect_steps};
 
 use super::common::{check_alpha, check_unit_open, ex_usize, invalid, q_to_f64};
 use super::data::Q;
@@ -609,7 +609,7 @@ fn wald_h(
         max_iter: 200,
         ..RootOpts::default()
     };
-    crate::base::budget::aside(|| bisect(phi, lo, hi, &tight))
+    crate::base::budget::aside(|| bisect_steps(phi, lo, hi, &tight))
         .map_err(|e| SymplexError::computation_failed(op, e.to_string()))
 }
 

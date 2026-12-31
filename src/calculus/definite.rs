@@ -60,6 +60,9 @@
 //!    without an antiderivative, comparison with `1/(x − c)` is attempted
 //!    at the finite singular ends; if nothing can be decided the
 //!    integral is returned unevaluated.
+//! 7. **Symmetry.** Where the steps above give no value, an integrand that
+//!    is odd about the middle of the range has the integral 0, when it is
+//!    proved integrable at each of its singular points (`symmetry`).
 //!
 //! The same file also provides the adaptive Gauss–Kronrod (G7/K15)
 //! quadrature used by `Ex::integrate_numeric` ([`quadrature`], [`QuadOpts`],
@@ -94,6 +97,7 @@ mod gauss_kronrod;
 mod known_values;
 mod linear_factors;
 mod special_integrands;
+mod symmetry;
 use branch_cuts::*;
 use endpoints::*;
 pub use gauss_kronrod::*;
@@ -101,6 +105,7 @@ pub(crate) use known_values::nonnegative_for_positive;
 use known_values::*;
 use linear_factors::*;
 use special_integrands::*;
+use symmetry::zero_by_symmetry;
 
 /// Maximum nesting of interval splits before giving up.
 const MAX_DEPTH: usize = 8;
@@ -255,6 +260,23 @@ pub fn integrate_definite(
         }
         return Ok(result);
     }
+    match integrate_checked(arena, f, x, a, b) {
+        Err(SymplexError::ComputationFailed { .. }) if zero_by_symmetry(arena, f, x, a, b) => {
+            Ok(arena.zero())
+        }
+        result => result,
+    }
+}
+
+/// [`integrate_definite`] of an evaluated integrand between evaluated bounds
+/// free of `x`: a closed form that no check contradicts.
+fn integrate_checked(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    a: ExprId,
+    b: ExprId,
+) -> Result<ExprId, SymplexError> {
     let result = match integrate_range(arena, f, x, a, b, 0) {
         Ok(v) => v,
         Err(e @ SymplexError::Divergent { .. }) => return Err(e),

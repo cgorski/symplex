@@ -216,14 +216,17 @@ fn lu_2x2_verify_pa_eq_lu() {
 }
 
 #[test]
-fn lu_singular_returns_none() {
+fn lu_singular_has_a_zero_row() {
     let ctx = Context::new();
     let m = Matrix::new(vec![
         vec![ctx.int(1), ctx.int(2)],
         vec![ctx.int(2), ctx.int(4)],
     ])
     .unwrap();
-    assert!(m.lu().is_err(), "singular matrix should return Err");
+    let Lu { l, u, perm } = m.lu().expect("a singular matrix has an LU too");
+    assert_eq!(perm, vec![0, 1]);
+    assert_eq!((&l * &u).eval(), m);
+    assert!((0..2).all(|j| u.get(1, j).is_zero_structural()));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

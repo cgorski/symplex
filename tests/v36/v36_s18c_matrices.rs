@@ -94,7 +94,9 @@ fn a_zero_form_is_not_a_pivot() {
         assert_eq!(single.rank(), 0, "[[{zero}]]");
         assert_eq!(single.nullspace().len(), 1, "[[{zero}]]");
         assert!(singular(&single.inv()), "[[{zero}]].inv()");
-        assert!(singular(&single.lu()), "[[{zero}]].lu()");
+        // (an error up to 0.64: a singular matrix has an LU since 0.65)
+        let u = single.lu().unwrap().u;
+        assert!(u.get(0, 0).is_zero_structural(), "[[{zero}]].lu()");
         let one = ctx.int(1);
         let two = Matrix::new(vec![
             vec![one.clone(), one.clone()],
@@ -142,7 +144,8 @@ fn elimination_does_not_divide_by_a_zero_form() {
     let (r, pivots) = m.rref();
     assert_eq!(pivots, vec![0]);
     assert_eq!(r, mat(&ctx, &[&["1", "1"], &["0", "0"]]));
-    assert!(singular(&m.lu()));
+    // (an error up to 0.64: a singular matrix has an LU since 0.65)
+    assert_eq!(m.lu().unwrap().u, r);
     assert!(singular(&m.inv()));
     assert!(singular(&m.solve(&mat(&ctx, &[&["1"], &["2"]]))));
     assert_eq!(m.columnspace().len(), 1);

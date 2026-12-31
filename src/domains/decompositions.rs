@@ -48,7 +48,8 @@ pub struct Ldl<M> {
 
 /// LU decomposition with partial pivoting `P·A = L·U`: `L` unit lower
 /// triangular, `U` upper triangular, and `perm` the row permutation —
-/// row `i` of `P·A` is row `perm[i]` of `A`.
+/// row `i` of `P·A` is row `perm[i]` of `A`.  Of a singular matrix `U` is in
+/// row echelon form, with as many nonzero rows as the rank.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lu<M> {
     /// `L`, unit lower triangular.

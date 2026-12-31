@@ -143,14 +143,18 @@ fn sample_size_two_proportions_beyond_two_to_the_forty() {
 
 /// The exact Clopper–Pearson interval names its ends as roots of degree-`n`
 /// polynomials; at `n = 435 511` it built that polynomial and hung (60 s
-/// timeout of the hunter) before 0.57.  Now more than
-/// `CLOPPER_PEARSON_EXACT_MAX_TRIALS` trials are refused at once when
-/// `0 < k < n`, the boundary cases have closed forms (oracle: the Beta
+/// timeout of the hunter) before 0.57, and more than
+/// `CLOPPER_PEARSON_EXACT_MAX_TRIALS` trials with `0 < k < n` were refused
+/// up to 0.64.  Now their ends are decimal fractions, given promptly (scipy
+/// 1.18.1 `beta.ppf(0.05, 41220, 394292) = 0.09391867159333311`,
+/// `beta.isf(0.05, 41221, 394291) = 0.0953801887015907`; for 3 of 121 the
+/// roots of the binomial sums at 60 digits, mpmath), the
+/// boundary cases have closed forms (oracle: the Beta
 /// quantile `1 − (α/2)^{1/n}` written with `expm1`), and small
 /// `n` still agree with scipy 1.18.1 `beta.ppf(0.025, 3, 8) =
 /// 0.06673951117773447`, `beta.ppf(0.975, 4, 7) = 0.6524528500599973`.
 #[test]
-fn clopper_pearson_exact_refuses_large_n_at_once() {
+fn clopper_pearson_exact_answers_large_n_at_once() {
     let ctx = Context::new();
     let start = CpuTimer::start();
     let r = proportion_interval_exact(
@@ -160,7 +164,17 @@ fn clopper_pearson_exact_refuses_large_n_at_once() {
         &q(9, 10),
         IntervalMethod::ClopperPearson,
     );
-    assert!(is_computation_failed(&r));
+    let ci = r.unwrap();
+    assert!(rel_close(
+        ci.lower.eval_f64().unwrap(),
+        0.093_918_671_593_333_11,
+        1e-12
+    ));
+    assert!(rel_close(
+        ci.upper.eval_f64().unwrap(),
+        0.095_380_188_701_590_7,
+        1e-12
+    ));
     let r = proportion_interval_exact(
         &ctx,
         3,
@@ -168,8 +182,18 @@ fn clopper_pearson_exact_refuses_large_n_at_once() {
         &q(95, 100),
         IntervalMethod::ClopperPearson,
     );
-    assert!(is_computation_failed(&r));
-    start.assert_within(Duration::from_secs(5), "two refusals");
+    let ci = r.unwrap();
+    assert!(rel_close(
+        ci.lower.eval_f64().unwrap(),
+        0.005_142_470_822_601_078,
+        1e-14
+    ));
+    assert!(rel_close(
+        ci.upper.eval_f64().unwrap(),
+        0.070_747_839_372_632_27,
+        1e-14
+    ));
+    start.assert_within(Duration::from_secs(5), "two large tables");
     // k = 0 / k = n at any n: the closed forms 1 − (α/2)^{1/n} / (α/2)^{1/n}
     // (RootOf nodes before 0.57, which at n = 183 took more than a minute).
     let ci = proportion_interval_exact(
@@ -189,7 +213,10 @@ fn clopper_pearson_exact_refuses_large_n_at_once() {
         (0.025_f64.ln() / 200.0).exp(),
         1e-14
     ));
-    start.assert_within(Duration::from_secs(10), "two refusals and two closed forms");
+    start.assert_within(
+        Duration::from_secs(10),
+        "two large tables and two closed forms",
+    );
     let ci = proportion_interval_exact(&ctx, 3, 10, &q(95, 100), IntervalMethod::ClopperPearson)
         .unwrap();
     assert!(rel_close(

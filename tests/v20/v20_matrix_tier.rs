@@ -208,7 +208,7 @@ fn ref_trace(m: &Matrix) -> Ex {
 
 /// `Matrix::lu` as it was: first structurally non-zero pivot, `Ex`
 /// division and subtraction.  `None` when singular.
-fn ref_lu(m: &Matrix) -> Option<Lu<Matrix>> {
+fn ref_lu(m: &Matrix) -> Lu<Matrix> {
     let ctx = m.context();
     let n = m.nrows();
     let mut perm: Vec<usize> = (0..n).collect();
@@ -220,8 +220,11 @@ fn ref_lu(m: &Matrix) -> Option<Lu<Matrix>> {
                 .collect()
         })
         .collect();
-    for k in 0..n {
-        let pivot_row = (k..n).find(|&i| !u[i][k].is_zero_structural())?;
+    let mut k = 0;
+    for c in 0..n {
+        let Some(pivot_row) = (k..n).find(|&i| !u[i][c].is_zero_structural()) else {
+            continue;
+        };
         if pivot_row != k {
             u.swap(k, pivot_row);
             perm.swap(k, pivot_row);
@@ -232,23 +235,24 @@ fn ref_lu(m: &Matrix) -> Option<Lu<Matrix>> {
             }
         }
         for i in (k + 1)..n {
-            if u[i][k].is_zero_structural() {
+            if u[i][c].is_zero_structural() {
                 continue;
             }
-            let factor = &u[i][k] / &u[k][k];
+            let factor = &u[i][c] / &u[k][c];
             l[i][k] = factor.clone();
-            u[i][k] = ctx.zero();
-            for j in (k + 1)..n {
+            u[i][c] = ctx.zero();
+            for j in (c + 1)..n {
                 let term = &factor * &u[k][j];
                 u[i][j] = &u[i][j] - &term;
             }
         }
+        k += 1;
     }
-    Some(Lu {
+    Lu {
         l: Matrix::new(l).unwrap(),
         u: Matrix::new(u).unwrap(),
         perm,
-    })
+    }
 }
 
 /// Berkowitz over `Q` (plain `Ratio` arithmetic), ascending `det(A − λI)`
@@ -540,13 +544,7 @@ fn lu_rational_fast_path_is_the_symbolic_result() {
             sparse_matrix(&ctx, n, seed + 300),
             sparse_matrix(&ctx, n, seed + 400),
         ] {
-            let Some(reference) = ref_lu(&m) else {
-                assert!(
-                    m.lu().is_err(),
-                    "{n}×{n} seed {seed}: singular in both routes"
-                );
-                continue;
-            };
+            let reference = ref_lu(&m);
             let fast = m.lu().unwrap();
             assert_eq!(
                 fast.perm, reference.perm,
@@ -580,7 +578,9 @@ fn lu_rational_fast_path_is_the_symbolic_result() {
     assert_eq!(perm, vec![0, 1]);
     assert_eq!(l.to_string(), "[\n  [  1, 0],\n  [3/2, 1]\n]");
     assert_eq!(u.to_string(), "[\n  [4,    3],\n  [0, -3/2]\n]");
-    assert!(matrix![ctx, [1, 2], [2, 4]].lu().is_err());
+    let Lu { l, u, .. } = matrix![ctx, [1, 2], [2, 4]].lu().unwrap();
+    assert_eq!(l, matrix![ctx, [1, 0], [2, 1]]);
+    assert_eq!(u, matrix![ctx, [1, 2], [0, 0]]);
     assert!(matrix![ctx, [1, 2, 3]].lu().is_err());
 }
 
@@ -613,32 +613,28 @@ fn lu_rational_matches_the_forced_symbolic_route_without_pivoting() {
 fn qmatrix_lu_factors_exactly() {
     for (n, seed) in [(1usize, 1u64), (3, 2), (5, 3), (7, 4), (12, 5)] {
         let a = ratio_qmatrix(n, n, seed);
-        match a.lu() {
-            Ok(Lu { l, u, perm }) => {
-                let pa = QMatrix::new(perm.iter().map(|&i| a.row(i).to_vec()).collect()).unwrap();
-                assert_eq!(l.matmul(&u).unwrap(), pa, "{n}×{n}: P·A = L·U");
-                for i in 0..n {
-                    assert_eq!(l[(i, i)], Q::one());
-                    for j in 0..i {
-                        assert!(u[(i, j)].is_zero(), "U upper triangular");
-                    }
-                    for j in i + 1..n {
-                        assert!(l[(i, j)].is_zero(), "L lower triangular");
-                    }
-                }
-                let mut sorted = perm.clone();
-                sorted.sort_unstable();
-                assert_eq!(sorted, (0..n).collect::<Vec<_>>());
+        let Lu { l, u, perm } = a.lu().unwrap();
+        let pa = QMatrix::new(perm.iter().map(|&i| a.row(i).to_vec()).collect()).unwrap();
+        assert_eq!(l.matmul(&u).unwrap(), pa, "{n}×{n}: P·A = L·U");
+        for i in 0..n {
+            assert_eq!(l[(i, i)], Q::one());
+            for j in 0..i {
+                assert!(u[(i, j)].is_zero(), "U upper triangular");
             }
-            Err(_) => assert!(a.det().unwrap().is_zero(), "{n}×{n}: only singular fails"),
+            for j in i + 1..n {
+                assert!(l[(i, j)].is_zero(), "L lower triangular");
+            }
         }
+        let mut sorted = perm.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..n).collect::<Vec<_>>());
     }
-    assert!(
-        QMatrix::from_i64(&[&[1, 2], &[2, 4]])
-            .unwrap()
-            .lu()
-            .is_err()
-    );
+    let Lu { l, u, .. } = QMatrix::from_i64(&[&[1, 2], &[2, 4]])
+        .unwrap()
+        .lu()
+        .unwrap();
+    assert_eq!(l, QMatrix::from_i64(&[&[1, 0], &[2, 1]]).unwrap());
+    assert_eq!(u, QMatrix::from_i64(&[&[1, 2], &[0, 0]]).unwrap());
     assert!(QMatrix::from_i64(&[&[1, 2, 3]]).unwrap().lu().is_err());
 }
 
@@ -830,7 +826,7 @@ fn rational_paths_are_fast_enough() {
 
     let a15 = int_matrix(&ctx, 15, 15, 4);
     let lu = assert_fast!(budget, a15.lu(), "lu 15×15").unwrap();
-    let reference = ref_lu(&a15).unwrap();
+    let reference = ref_lu(&a15);
     assert_eq!(lu.perm, reference.perm);
     assert_eq!(lu.l, reference.l);
     assert_eq!(lu.u, reference.u);

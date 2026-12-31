@@ -200,6 +200,13 @@ fn matrix(ctx: &Context, rows: &[&[&str]]) -> Matrix {
     .unwrap()
 }
 
+/// The nonzero rows of a `U` in echelon form.
+fn nonzero_rows(u: &Matrix) -> usize {
+    (0..u.nrows())
+        .filter(|&i| u.row(i).iter().any(|e| !e.is_zero_structural()))
+        .count()
+}
+
 /// `∛(−2) − ∛2·(1/2 + √3·i/2)` is exactly 0 (`(−2)^(1/3) = 2^(1/3)·e^(iπ/3)`),
 /// but the pivot test of `rref` only tried the exact test for rational
 /// functions over `ℚ(radicals of rationals, i)`, which does not take a
@@ -219,7 +226,7 @@ fn pivot_that_is_a_hidden_zero_from_a_cube_root() {
     assert_eq!(pivots, vec![1]);
     assert!(r.get(0, 0).is_zero_structural());
     assert_eq!(m.nullspace().len(), 1);
-    assert!(m.lu().is_err());
+    assert_eq!(nonzero_rows(&m.lu().unwrap().u), m.rank());
     assert!(m.inv().is_err());
 }
 
@@ -244,10 +251,10 @@ fn pivots_that_are_hidden_zeros_from_nested_radicals() {
     let m = matrix(&ctx, &[&["1", "2"], &["2", &four_plus_h3]]);
     assert_eq!(m.rank(), 1);
     assert_eq!(m.nullspace().len(), 1);
-    assert!(m.lu().is_err());
+    assert_eq!(nonzero_rows(&m.lu().unwrap().u), m.rank());
     assert!(m.inv().is_err());
     let m = matrix(&ctx, &[&[h4, "1", "2"], &["0", h1, "3"], &["0", "0", "1"]]);
     assert_eq!(m.rank(), 2);
     assert_eq!(m.nullspace().len(), 1);
-    assert!(m.lu().is_err());
+    assert_eq!(nonzero_rows(&m.lu().unwrap().u), m.rank());
 }

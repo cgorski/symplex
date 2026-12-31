@@ -18,6 +18,7 @@ use crate::base::truth::{SignSet, Truth};
 
 use super::discrete::Finite;
 use super::family::{Distribution, Family, Sampler, TailOrders, family_boilerplate};
+use super::monotone_steps::{Inverted, invert_steps};
 use super::sample::Rng;
 use super::support::{Kind, Piece, Support, is_lattice_point, is_neg_inf, is_pos_inf};
 
@@ -734,9 +735,27 @@ impl Transformed {
         Some((lower, upper))
     }
 
-    /// `POSITIVE` when `dh > 0` on the image, `NEGATIVE` when `dh < 0`,
-    /// `UNKNOWN` when its sign cannot be decided at a sample interior point.
+    /// `POSITIVE` when `dh > 0` on the image, `NEGATIVE` when `dh < 0`: read
+    /// at a point inside the image, or for the one branch of a map taken
+    /// apart into steps ([`invert_steps`]) from their directions.  `UNKNOWN`
+    /// when neither decides.
     fn branch_derivative_sign(&self, dh: &Ex) -> SignSet {
+        let sampled = self.sampled_derivative_sign(dh);
+        if sampled != SignSet::UNKNOWN || self.branches.len() != 1 {
+            return sampled;
+        }
+        let support = self.inner.support();
+        let steps = support.as_interval().and_then(|iv| {
+            invert_steps(&self.map, &self.var, &self.image_var, &iv.lower, &iv.upper)
+        });
+        match steps {
+            Some(s) if s.increasing => SignSet::POSITIVE,
+            Some(_) => SignSet::NEGATIVE,
+            None => SignSet::UNKNOWN,
+        }
+    }
+
+    fn sampled_derivative_sign(&self, dh: &Ex) -> SignSet {
         let ctx = self.context();
         let Some(iv) = self.image.as_interval() else {
             return SignSet::UNKNOWN;
@@ -2062,6 +2081,10 @@ impl Distribution {
     /// image and to invert `g` at one point (otherwise refused); the real
     /// root replaces a principal odd root where that is complex (`x³`,
     /// `a(x + s)ⁿ + b` with an odd `n`, `sinh(x + 5)³`, `e^((x − 1/10)³)`);
+    /// a chain of steps that are each strictly monotone, for every value of
+    /// its parameters: `e^{cx}` and `ln(x + c)` with a `c` declared positive,
+    /// `x³ + x` (any cubic whose slope has no zero), `|x − c|` to one side
+    /// of its kink;
     /// `X²`, `|X|` and even powers of a continuous `X` (two branches on a
     /// support symmetric about `0`, one on a support to one side of `0`);
     /// and a finite table or finite integer range, whose values are mapped
@@ -2276,12 +2299,52 @@ impl Distribution {
         // branch from `solve`.  A pole or kink at an endpoint (`1/x` at 0)
         // does not affect the distribution of g(X).
         let domain = ctx.interval(lo, hi, IntervalKind::Open);
+        // The law from the inverse `h` and the limits of g at the support's
+        // ends.  The support's openness carries over to the image; a
+        // decreasing map swaps the ends with it.  (`from_pieces` opens
+        // infinite ends.)
+        let law = |h: Ex, (glo, ghi): (Ex, Ex), increasing: bool| {
+            let mapped = Interval {
+                lower: glo,
+                upper: ghi,
+                kind: iv.kind,
+            };
+            let image = Support::from_pieces(
+                Kind::Continuous,
+                vec![Piece::Interval(if increasing {
+                    mapped
+                } else {
+                    mapped.reversed()
+                })],
+            );
+            Distribution::from_family(Transformed {
+                inner: self.clone(),
+                map: g.clone(),
+                var: x.clone(),
+                branches: vec![(h, support.clone())],
+                image_var: y.clone(),
+                image,
+            })
+        };
+        // Where the derivative's sign or the equation is not decided: `g` as
+        // a chain of steps with known inverses (`e^{cX}`, `X³ + X`).
+        let by_steps = || {
+            let Inverted {
+                increasing,
+                ends,
+                inverse,
+            } = invert_steps(g, x, &y, lo, hi)?;
+            Some(law(inverse, ends, increasing))
+        };
         let inc = g.is_strictly_increasing(x, &domain);
         let dec = g.is_strictly_decreasing(x, &domain);
         let increasing = match (inc, dec) {
             (Some(true), _) => true,
             (_, Some(true)) => false,
             _ => {
+                if let Some(law) = by_steps() {
+                    return Ok(law);
+                }
                 return Err(not_implemented(format!(
                     "transforming by `{g}`: the map is not known to be strictly monotone on {support} \
                      and is not an even power or absolute value"
@@ -2310,32 +2373,10 @@ impl Distribution {
         } else {
             interior(&ghi, &glo)
         };
-        let h = monotone_inverse(g, x, &y, &interior(lo, hi), &image_interior)
-            .map_err(|e| e.into_error(g, &support))?;
-        let h = &h;
-        // The support's openness carries over to the image; a decreasing
-        // map swaps the ends with it.  (`from_pieces` opens infinite ends.)
-        let mapped = Interval {
-            lower: glo,
-            upper: ghi,
-            kind: iv.kind,
-        };
-        let image = Support::from_pieces(
-            Kind::Continuous,
-            vec![Piece::Interval(if increasing {
-                mapped
-            } else {
-                mapped.reversed()
-            })],
-        );
-        Ok(Distribution::from_family(Transformed {
-            inner: self.clone(),
-            map: g.clone(),
-            var: x.clone(),
-            branches: vec![(h.clone(), support)],
-            image_var: y,
-            image,
-        }))
+        match monotone_inverse(g, x, &y, &interior(lo, hi), &image_interior) {
+            Ok(h) => Ok(law(h, (glo, ghi), increasing)),
+            Err(e) => by_steps().ok_or_else(|| e.into_error(g, &support)),
+        }
     }
 
     /// The table of `g(X)` for a finite `X` on more than
