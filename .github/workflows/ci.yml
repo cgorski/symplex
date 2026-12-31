@@ -245,8 +245,11 @@ jobs:
           if cargo semver-checks --baseline-rev "$base" --release-type minor; then
             exit 0
           fi
-          if awk -v b="## [${base#v}]" 'index($0, b) == 1 { exit } { print }' CHANGELOG.md \
-              | grep -qE '^### Breaking( \(API\))?$'; then
+          # (awk alone: with `pipefail`, a `grep -q` behind it that stops at the
+          # first hit makes the pipe fail when more than 64 KB are still to come.)
+          if awk -v b="## [${base#v}]" 'index($0, b) == 1 { exit }
+              /^### Breaking( \(API\))?$/ { found = 1; exit }
+              END { exit !found }' CHANGELOG.md; then
             echo "::warning::the public API breaks against $base; listed under 'Breaking' in CHANGELOG.md"
           else
             echo "::error::the public API breaks against $base and CHANGELOG.md has no '### Breaking' section newer than it"
