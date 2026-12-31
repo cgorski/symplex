@@ -716,7 +716,14 @@ fn lib_sens(fun: LibFn, i: usize, a: &Args<'_>, cc: &mut Consts) -> Sens {
         // Γ) numerically.
         LibFn::RisingFactorial | LibFn::FallingFactorial => {
             if a.v.is_zero() {
-                return Sens::Numeric;
+                // (Moved by a whole number the argument is on the next pole:
+                // up to 0.64 `rising_factorial(-10^60+sqrt(2), 1/2)`, whose
+                // argument rounds to an integer at 128 bits, was an exact 0.)
+                return if a.e[i] < -2.0 {
+                    Sens::Numeric
+                } else {
+                    Sens::Unbounded
+                };
             }
             let (xv, nv) = (a.x[0], a.x[1]);
             let one = int(1);

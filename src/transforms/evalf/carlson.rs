@@ -1,4 +1,39 @@
 //! Elliptic integrals (Carlson symmetric forms) (part of [`evalf`](super)).
+//!
+//! # The error of `K` and `E` ([`arb_elliptic_k`], [`arb_elliptic_e`])
+//!
+//! A derivation a reader can check, not a machine-checked proof; what it
+//! assumes of astro-float is said in `expint.rs` (and `√` correctly rounded).  `m
+//! ≤ 1` has at most `prec` bits, `u = 2^(−wp)`, `y = 1 − m` (rounded once; exact for
+//! `m > ½`, so `y ≥ 2^(−prec)` or 0).
+//!
+//! * **A relative change of the arguments** by at most `δ` moves `R_F` by at most
+//!   `½δ` and `R_D` by at most `1.5δ` of itself: the partial derivatives of the
+//!   integrals have one sign and the functions are homogeneous of degree `−½`
+//!   and `−3/2` (Euler).
+//! * **A step of the duplication** leaves `R_F` as it is, and `R_D` to a quarter
+//!   of the next one and `3/(√z(z + λ))` (DLMF 19.26.18, 19.26.20).  All its
+//!   operations are sums, products and roots of numbers `≥ 0`: `λ` is within `5u`,
+//!   the new arguments within `6.1u`.  So a step costs `R_F` `3.1u`, and `R_D`
+//!   `9.2u`, its term (`9.1u` of the term) and a rounded sum.
+//! * **The steps.**  The first leaves no argument at 0.  Let `R` be the ratio of
+//!   the largest to the least: `λ ≥ √(max·mid)`, so the next one is at most `1 +
+//!   √R`, and from `2^(2³¹)`, the end of the exponent range, it is below `2.64`
+//!   after 34 steps.  A step divides the deviations from the mean `μ` by `1 +
+//!   λ/μ`, where `λ/μ ≥ 3·min/μ`, at least `3/R` and at least `3(1 − r)`, `r` the
+//!   largest deviation: by nearly 4 after three steps.  Together `N ≤ wp/12 + 50`
+//!   steps until [`elliptic::series_ready`] (counted: 15 at `m = ½`, 44 at the
+//!   ends of the range, for 160 bits).
+//! * **The end.**  Carlson's series (`elliptic::rational_sum`: `4.1u`, `6.1u`) has no
+//!   part of first order in the deviations, so their own error, `5.1u`, moves it
+//!   by less than `0.1u`; `μ`, its root and the division add `3.5u`, or `8.5u`.
+//!
+//! Hence `K = R_F(0, y, 1)` is within `(3.1·N + 8.5)·u` of itself: below `2⁻¹⁴` units in
+//! the last place up to `10⁶` bits.  `E = R_F − (m/3)·R_D` is a sum of positive
+//! numbers for `m < 0`; for `m > 0` it is at least 1, and both parts are at most
+//! `K ≤ π/2 + ½·ln(1/y)` (DLMF 19.9.1), `0.35·prec + 1.4` from 51 bits on: within
+//! `(13.4·N + 40)·(0.35·prec + 1.4)·u`, which grows as `prec²` and gets two bits
+//! more for each doubling beyond `2¹²` ([`arb_elliptic_e`]): below `2⁻⁸` units.
 
 use super::*;
 
@@ -241,6 +276,9 @@ fn one_minus_m(m: &BigFloat, wp: usize, what: &str) -> Result<BigFloat, SymplexE
 }
 
 /// Complete elliptic integral of the first kind `K(m) = R_F(0, 1−m, 1)`.
+///
+/// Bound: proved, `½ + 2⁻¹⁴` units in the last place up to `10⁶` bits (the module
+/// documentation).
 pub(super) fn arb_elliptic_k(m: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if m.is_nan() || m.is_inf() {
@@ -258,12 +296,17 @@ pub(super) fn arb_elliptic_k(m: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, S
 
 /// Complete elliptic integral of the second kind
 /// `E(m) = R_F(0, 1−m, 1) − (m/3) R_D(0, 1−m, 1)`.
+///
+/// Bound: proved, `½ + 2⁻⁸` units in the last place (the module documentation).
 pub(super) fn arb_elliptic_e(m: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
     let prec = w.bits();
     if m.is_nan() || m.is_inf() {
         return Err(unevaluable("elliptic_e of special float value"));
     }
-    let wp = prec + 32;
+    // Next to `m = 1` both parts are `~prec` times the value, after `~prec`
+    // steps: two bits more for each doubling of `prec` beyond 2¹².
+    let bits = (usize::BITS - prec.leading_zeros()) as usize;
+    let wp = prec + 32 + 2 * bits.saturating_sub(12);
     let one = BigFloat::from_i32(1, wp);
     let y = one_minus_m(m, wp, "elliptic_e")?;
     if y.is_zero() {
@@ -348,4 +391,50 @@ pub(super) fn arb_elliptic_pi(
     let three = BigFloat::from_i32(3, wp);
     let r = rf.add(&n.mul(&rj, wp, RM).div(&three, wp, RM), wp, RM);
     Ok(round_to(r, prec))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `K(m)` and `E(m)` lie within the derived bound and the last rounding of
+    /// their values at 96 bits more, at both ends of the range of `m` too.
+    /// (Against mpmath: `tests/v36/v36_s22p_proofs.rs`.)
+    #[test]
+    fn complete_integrals_are_within_their_bounds() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for m in [
+            0.5,
+            -1.0,
+            -3.5,
+            0.999,
+            1.0 - f64::EPSILON / 2.0,
+            1e-300,
+            -1e300,
+        ] {
+            let m = BigFloat::from_f64(m, 64);
+            for prec in [128usize, 192, 320] {
+                let p = prec as f64;
+                let steps = (p + 32.0) / 12.0 + 50.0;
+                for (f, own) in [
+                    (
+                        arb_elliptic_k
+                            as fn(&BigFloat, &mut Wp<'_>) -> Result<BigFloat, SymplexError>,
+                        3.1 * steps + 8.5,
+                    ),
+                    (arb_elliptic_e, (13.4 * steps + 40.0) * (0.35 * p + 1.4)),
+                ] {
+                    let v = f(&m, &mut Wp::new(prec, &mut cc)).unwrap();
+                    let want = f(&m, &mut Wp::new(prec + 96, &mut cc)).unwrap();
+                    let half = accuracy::part_mag(&want).unwrap() as f64 - p - 1.0;
+                    let bound =
+                        accuracy::lsum(half, accuracy::part_lg(&want) + own.log2() - p - 32.0);
+                    let d = accuracy::part_lg(&v.sub(&want, prec + 96, RM));
+                    assert!(d <= bound, "{m} at {prec}: 2^{d}, bound 2^{bound}");
+                }
+            }
+        }
+    }
 }

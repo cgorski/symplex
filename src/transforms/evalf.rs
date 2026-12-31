@@ -3933,12 +3933,15 @@ fn eval_node(
                 return Ok((product.div(&k_factorial, prec, RM), BigFloat::new(prec)));
             }
             // Any other quotient of Gamma values beyond the range: in log
-            // space ([`factorials::gamma_ratio`]).  Up to 0.56 the NaN went
-            // on and was refused (`PrecisionExhausted`): the mass function
+            // space ([`factorials::binomial`], with its own exact sums: `n − k`
+            // above was rounded for an `n` beyond 2⁶², and up to 0.64
+            // `binomial(2^1000, 1/3)` was 1.1198…, truly 2.4688…e100).
+            // Up to 0.56 the NaN went on and was refused
+            // (`PrecisionExhausted`): the mass function
             // `C(k + r − 1, k)·pʳ(1 − p)ᵏ` of `NegativeBinomial(10⁷/999999,
             // 10⁻⁶)` at `k = 1000000100`, `1.398·10⁻⁴¹⁹`.
             if result.is_nan() || result.is_inf() {
-                let r = factorials::gamma_ratio(&[n_plus_1], &[k_plus_1, n_minus_k_plus_1], w)?;
+                let r = factorials::binomial(&n_val.0, &k_val.0, w)?;
                 return Ok((r, BigFloat::new(prec)));
             }
             Ok((result, BigFloat::new(prec)))

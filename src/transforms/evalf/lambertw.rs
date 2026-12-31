@@ -31,6 +31,54 @@
 //! an argument whose imaginary part is only within its error of 0 while its
 //! real part may lie on the branch's cut has an undecidable side and no
 //! bound.
+//!
+//! # The error of [`lambert_w`]
+//!
+//! A derivation a reader can check, not a machine-checked proof; what it
+//! assumes of astro-float is said in `expint.rs`.  `u = 2^(−wp)`, `wp = prec +
+//! 24 + bits(k) + c`, `c` the conditioning (`⌊cancel/2⌋ + 16` next to the branch
+//! point, 0 elsewhere); `f(w) = w·eʷ − z`, `f′ = eʷ(1 + w)`, `f″ = eʷ(2 + w)`.
+//!
+//! * **How near a root comes to −1.**  With `w = −1 + s`, `e·δ = 1 + (s − 1)eˢ =
+//!   Σ_(n≥2) (n − 1)sⁿ/n!`, so `e·abs(δ) ≤ 1 + (r − 1)e^r` for `r = abs(s)`: `r ≥
+//!   0.445` where `abs(δ) ≥ 0.05`, and `r ≥ 2.002·√abs(δ) > 2^(−cancel/2)`
+//!   otherwise (`r/√abs(δ)` falls with `r`; `z ≈ −1/e` has the exponent −1, so
+//!   `abs(δ) ≥ 2^(−cancel−2)`).  This holds for every root, on any branch.
+//! * **The iteration.**  A computed `w·eʷ` is within `11.3u` of itself (`exp`,
+//!   `sin`, `cos` within `4u` and a product, `9u` for `eʷ`; `√5·u` for the complex
+//!   product), so the last step is the exact one of an iterate `w` but for
+//!   `11.4u·abs(w)/abs(1 + w)`, at most `26u·abs(w)`, or `2^(−prec−35)·abs(w)`
+//!   next to the branch point.  It was below `2^(−prec−17−bits(k))·abs(w)`, and
+//!   `abs(1 + w) ≥ 2^(−max(c, 2))` ([`halley`] asks: next to `−1` a step is small
+//!   without a root), so the Newton–Kantorovich theorem gives a root within
+//!   twice the step, and the new iterate is within `h` times the step of it:
+//!   `h = abs(f/f′)·max abs(f″/f′) ≤ abs(step)·(1 + 2/abs(1 + w)) < 2^(−60)`, since
+//!   `prec ≥ 128`, `abs(w) < 2^(32+bits(k))` in the exponent range, and `c ≤ 48 +
+//!   prec/60` where the series below did not serve.  (On a branch that does not
+//!   touch `−1/e` `c` may be larger; an iterate within 0.1 of −1 is refused
+//!   there by its branch, below.)  With its own rounding: below `28u·abs(w)`,
+//!   `2^(−prec−19)` relative.
+//! * **The branch.**  `w + ln w = ln z + 2πik` for `w = W_k(z)`, except for real
+//!   `w < −1`, which are `W₋₁` (Corless et al. 1996, §4; Jeffrey, Hare and
+//!   Corless 1996): the root found is asked for its `k` ([`on_branch`]), whatever
+//!   the starting value was.
+//! * **The series** at the branch point (`abs(δ) < 0.05`, `abs(p) < 0.522`).  The
+//!   coefficients alternate and fall up to `u₄₀₁` (computed); on `abs(s) = 2`
+//!   `abs(2(1 + (s − 1)eˢ)) > 1.187`, which by Rouché's theorem leaves one `s` with
+//!   `abs(s) < 2` to every `abs(p) < 1.089`, so `abs(u_l) ≤ 2·1.089^(−l)`
+//!   (Cauchy).  Ended at a term below `2^(−tol−½)`, `l ≤ 63`, it leaves out
+//!   less than `1.1` times that, `2^(−prec−19−c)` (beyond `u₄₀₁` by Cauchy,
+//!   `abs(u₆₃) > 2^(−38)`).  `p` is within `(3.5·cancel + 30)·u` of itself and what
+//!   `δ` has, `3.7·2^(cancel−bits)` for `1/e` to `bits ≥ cancel + prec + 32`; `Σ
+//!   l·abs(u_l·p^(l−1)) < 1.55` and `abs(p) < 1.97·2^(−cancel/2)`: with 64 partial
+//!   sums below 1.7 in all under `2^(−prec−30)`, where `abs(W) > 0.35`.  At the cap
+//!   of `3·prec + 256` bits `δ` may have no digit right, or be 0: `cancel > 2·prec +
+//!   224`, and `W = −1` to `2^(−prec−110)`.  (A real `z` of `prec` bits does not
+//!   come so near: the partial quotients of `e` are below `2n`, so the sign of
+//!   `δ`, which says whether `W` is real, is right.)
+//!
+//! Together below `2^(−prec−19)·abs(W)`, an eighth of what [`error_bound`]
+//! takes, before the last rounding.
 
 use super::wp::{RM, Wp};
 use crate::base::bigfloat;
@@ -121,12 +169,15 @@ fn int(n: i64, prec: usize) -> Complex {
 
 /// `W_k(z)` to `prec` bits (see the module documentation).
 ///
+/// Bound: proved, `2^−(prec+19)·abs(W)` and the last rounding (the module
+/// documentation, "The error of [`lambert_w`]").
+///
 /// # Errors
 ///
 /// [`SymplexError::Unevaluable`] at the logarithmic singularity `z = 0` of
 /// the branches `k ≠ 0` (`W_k(0) = −∞`) and for a non-finite `z`;
 /// [`SymplexError::ComputationFailed`] if Halley's iteration does not
-/// converge.
+/// converge to the root on branch `k`.
 pub(super) fn lambert_w(z: &Complex, k: i64, wpc: &mut Wp<'_>) -> Result<Complex, SymplexError> {
     let prec = wpc.bits();
     if [&z.0, &z.1].iter().any(|p| p.is_nan() || p.is_inf()) {
@@ -175,8 +226,86 @@ pub(super) fn lambert_w(z: &Complex, k: i64, wpc: &mut Wp<'_>) -> Result<Complex
     // `W(−1/e + 13/400000000)` to 60 digits did not converge (the series
     // alone settles it at fewer digits).
     let halley_tol = tol - conditioning as i64;
-    let w = halley(z, start, halley_tol, &mut wpc.at(wp))?;
+    let nearest = -(conditioning.max(2) as f64);
+    let first = halley(z, start, halley_tol, nearest, &mut wpc.at(wp));
+    if let Ok(w) = first
+        && on_branch(z, &w, k, wpc)
+    {
+        return Ok(finish(w, real_value, prec));
+    }
+    let start = from_c64(logarithm_start(z, k, wpc), wp);
+    let w = halley(z, start, halley_tol, nearest, &mut wpc.at(wp))?;
+    if !on_branch(z, &w, k, wpc) {
+        return Err(SymplexError::computation_failed(
+            "evalf",
+            format!("LambertW: no root found on the branch k = {k}"),
+        ));
+    }
     Ok(finish(w, real_value, prec))
+}
+
+/// `arg z` in `(−π, π]` as an `f64`, at any magnitude: the parts scaled
+/// together, a part far below the other kept for its sign.
+fn arg64(z: &Complex) -> f64 {
+    let m = accuracy::mag(z).unwrap_or(0);
+    let part = |x: &BigFloat| {
+        let mut y = x.clone();
+        match accuracy::part_mag(x) {
+            Some(e) => y.set_exponent((e - m).max(-900) as i32),
+            None => return 0.0,
+        }
+        to_f64(&y)
+    };
+    part(&z.1).atan2(part(&z.0))
+}
+
+/// `Im w + arg w − arg z − 2πk`: 0 for `w = W_k(z)` (not real below −1),
+/// another multiple of `2π` for a root on another branch.
+fn winding(z: &Complex, w: &Complex, k: i64, wpc: &mut Wp<'_>) -> f64 {
+    let turns = wpc
+        .cc
+        .pi(192, RM)
+        .mul(&BigFloat::from_i128(2 * i128::from(k), 192), 192, RM);
+    to_f64(&w.1.sub(&turns, 192, RM)) + arg64(w) - arg64(z)
+}
+
+/// Is the root of `w·eʷ = z` that `w` approximates (to `2^(−40)` of `abs(1 +
+/// w)`) the one on branch `k`?
+///
+/// Where the imaginary part of `w` may be rounding alone, next to the
+/// negative axis, `arg w` has no sure sign.  There the root is `W₀` right of
+/// −1 (the range of `W₀` is `Re w > −η·cot η`, `−1 + η²/3 + …`), and left of it
+/// `Im z = e^ξ·η(1 + ξ)·(1 + O(η²))` has the opposite sign of `η`: `W₁` above the
+/// axis, `W₋₁` on it and below.
+fn on_branch(z: &Complex, w: &Complex, k: i64, wpc: &mut Wp<'_>) -> bool {
+    let bits = w.0.mantissa_max_bit_len().unwrap_or(64) + 64;
+    let from_minus_one = w.0.add(&BigFloat::from_i32(1, 64), bits, RM);
+    let size = accuracy::lg_abs(&(from_minus_one.clone(), w.1.clone()));
+    if neg(&w.0) && accuracy::part_lg(&w.1) < size - 40.0 {
+        return match (neg(&from_minus_one), neg(&z.1)) {
+            (false, _) => k == 0,
+            (true, true) => k == 1,
+            (true, false) => k == -1,
+        };
+    }
+    // (A multiple of 2π to 2^(−39): is it the multiple 0?)
+    winding(z, w, k, wpc).abs() < 1.0
+}
+
+/// A starting value on branch `k` from `w = ln z + 2πik − ln w`, whose
+/// repetition contracts where `abs(w) > 1`: for an argument whose first
+/// starting value led to another branch.
+fn logarithm_start(z: &Complex, k: i64, wpc: &mut Wp<'_>) -> Complex64 {
+    let ln_z = super::c_ln(z, &mut wpc.at(64));
+    let target = Complex64::new(
+        to_f64(&ln_z.0),
+        to_f64(&ln_z.1) + 2.0 * std::f64::consts::PI * k as f64,
+    );
+    let mut w = target;
+    for _ in 0..64 {
+        w = target - w.ln();
+    }
+    w
 }
 
 /// Rounds `w` to `prec` bits, with an exactly zero imaginary part when the
@@ -267,6 +396,8 @@ fn branch_point_coefficient(l: usize) -> Q {
 /// The series `Σ u_l p^l` with `p = ±√(2e·δ)` (`−` on the branches other
 /// than `W₀`): the value and whether its terms fell below `2^−tol` (then it
 /// is the result; otherwise a starting value).
+///
+/// Bound: proved, `2^−(prec+19)` for a result (the module documentation).
 fn branch_point_series(
     delta: &Complex,
     minus: bool,
@@ -411,11 +542,16 @@ fn asymptotic_start(z: &Complex, k: i64, magz: i64, w: &mut Wp<'_>) -> Complex {
 }
 
 /// Halley's iteration on `w·eʷ − z` (mpmath's form) until a step is below
-/// `2^−tol` relative to the iterate.
+/// `2^−tol` relative to the iterate, from an iterate at least `2^nearest` away
+/// from −1 (where the step vanishes with `f′`, root or not).
+///
+/// Bound: proved, `28·2^(−wp)` relative next to the branch point's
+/// conditioning (the module documentation).
 fn halley(
     z: &Complex,
     mut w: Complex,
     tol: i64,
+    nearest: f64,
     wpc: &mut Wp<'_>,
 ) -> Result<Complex, SymplexError> {
     let wp = wpc.bits();
@@ -425,10 +561,12 @@ fn halley(
         let ew = super::c_exp(&w, wpc);
         let wew = c_mul(&w, &ew, wp, RM);
         let wewz = c_sub(&wew, z, wp, RM);
-        if is_zero(&wewz) {
+        let w1 = c_add(&w, &one, wp, RM);
+        let apart = accuracy::lg_abs_low(&w1) >= nearest;
+        if is_zero(&wewz) && apart {
             return Ok(w);
         }
-        let w2 = c_mul(&c_add(&w, &one, wp, RM), &two, wp, RM);
+        let w2 = c_mul(&w1, &two, wp, RM);
         if is_zero(&w2) {
             break;
         }
@@ -445,7 +583,7 @@ fn halley(
             (Some(_), None) => false,
         };
         w = wn;
-        if done {
+        if done && apart {
             return Ok(w);
         }
     }

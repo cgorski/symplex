@@ -167,3 +167,111 @@ fn imaginary_parts_on_the_cut() {
         ),
     ]);
 }
+
+// ── Block 23 (0.65.0), lane P2: Lambert W, `I_ν`, quotients of Γ, `K` and `E`,
+// `1 − 2^t` and `sin(πs/2)`.  "Before" is 0.64.0, release build. ──────────────
+
+/// `W₋₁` just below its cut `(−∞, 0]`, left of `−1/e`.  Before, the starting
+/// value forgot the side and the iteration ended on another branch:
+/// `lambertw(-1/2-I/10^350,-1)` was `-0.79402… + 0.77011…*i`, which is `W₁` there,
+/// `lambertw(-2/5-I/10^400,-1)` `-0.94408… + 0.40726…*i`.  The last row was right.
+///
+/// Oracle: Newton's iteration on `w*exp(w) - z` in mpmath from
+/// `lambertw(-1/2 - 1e-9j, -1)`, the branch by `w + ln w = ln z + 2πik`.
+#[test]
+fn lambert_w_keeps_its_branch_next_to_the_cut() {
+    check(&[
+        (
+            "lambertw(-1/2-I/10^350,-1)",
+            20,
+            "-2.7720690151530819682 - 7.499943028341875789*i",
+        ),
+        (
+            "lambertw(-2/5-I/10^400,-1)",
+            20,
+            "-3.0022768960069249623 - 7.4719175329639607019*i",
+        ),
+        (
+            "lambertw(-1/2+I/10^400,1)",
+            20,
+            "-2.7720690151530819682 + 7.499943028341875789*i",
+        ),
+    ]);
+}
+
+/// Quotients of Γ at huge arguments.  Before: `binomial(2^1000,1/3)` was
+/// `1.11984…`, `binomial(2^1000,1/2^90)` `1.000000000000000000000000466…` (`n − k`
+/// was rounded), `binomial(2^1000,70)` `8.3482…e-101`,
+/// `rising_factorial(-10^60+sqrt(2),1/2)` an exact 0 (its argument
+/// rounds to a pole of Γ), and `rising_factorial(10^400,1/2)` was refused.
+///
+/// Oracle: mpmath, `exp(loggamma(n+1) - loggamma(k+1) - loggamma(n-k+1))` at
+/// 8,000 and 11,000 bits, `gammaprod([x+0.5], [x])`; `binomial(2^1000,70)` in
+/// exact integers.
+#[test]
+fn gamma_quotients_of_huge_arguments() {
+    check(&[
+        (
+            "binomial(2^1000,1/3)",
+            40,
+            "2.468825493842904938142900386704523664595e100",
+        ),
+        (
+            "binomial(2^1000,1/2^90)",
+            40,
+            "1.000000000000000000000000560386104504149",
+        ),
+        (
+            "rising_factorial(-10^60+sqrt(2),1/2)",
+            20,
+            "3.620218567107450597e30",
+        ),
+        ("rising_factorial(10^400,1/2)", 20, "1e200"),
+        ("binomial(2^1000,70)", 20, "1.050246983897711771e20972"),
+    ]);
+}
+
+/// An argument of Γ that is rounded onto a pole, or may be, is refused.  Before:
+/// `rising_factorial(-5,1/10^100000)` was 1 (truly 0: a pole in the denominator
+/// alone), `falling_factorial(-1/10^100000,1)` 0 (truly `-1/10^100000`, by
+/// definition), and `rising_factorial(-10^400+1/3,1/2)` 0 (truly `1.732…e200`,
+/// mpmath `gammaprod` at 6,000 and 9,000 bits).
+#[test]
+fn a_gamma_quotient_rounded_onto_a_pole_is_refused() {
+    let ctx = Context::new();
+    for text in [
+        "rising_factorial(-5,1/10^100000)",
+        "binomial(-7,1/10^100000)",
+        "falling_factorial(-1/10^100000,1)",
+        "rising_factorial(-10^400+1/3,1/2)",
+    ] {
+        let got = ctx.parse(text).unwrap().eval_decimal(20);
+        assert!(got.is_err(), "{text}: {got:?}");
+    }
+}
+
+/// `K` and `E` next to `m = 1`, and `I_ν(x)` where `(x/2)^ν` has an exponent of
+/// 31 bits.  Before: the same digits; the bounds were assumed.
+///
+/// Oracle: mpmath at 6,000 and 9,000 bits, `ellipk(1 - mpf(2)**-100)`,
+/// `ellipe(…)`, `besseli(mpf(19999)/2, 3*mpf(2)**-190000)`.
+#[test]
+fn values_with_a_bound_derived_in_block_23() {
+    check(&[
+        (
+            "elliptic_k(1-1/2^100)",
+            60,
+            "36.0436533891171560896960703158320926819597045712351970958654",
+        ),
+        (
+            "elliptic_e(1-1/2^100)",
+            60,
+            "1.00000000000000000000000000001401949929370042195520069532148",
+        ),
+        (
+            "besseli(19999/2,3*2^(-190000))",
+            60,
+            "2.87276196724071799816793638891039193683596277505753200461382e-571962291",
+        ),
+    ]);
+}

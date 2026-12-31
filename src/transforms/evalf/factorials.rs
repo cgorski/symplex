@@ -14,7 +14,7 @@
 //!   `C(−7, 2500) = (−1)^{2500}·C(2506, 6)`.  The quotient is taken in log
 //!   space, `Σ ± ln|Γ|` with the signs apart, at enough bits for the
 //!   logarithms' absolute error (a huge `n` makes `ln Γ(x + n)` large and
-//!   the quotient moderate: `rf(1/3, 10⁹)`).
+//!   the quotient moderate: `rf(1/3, 10⁹)`); its error is derived below.
 //! * `H(z) = ψ(z + 1) + γ` ([`harmonic`]), with the cancellation near
 //!   `z = 0` measured and made up.
 //! * `ψ⁽ⁿ⁾(x) = (−1)^{n+1}·n!·ζ(n + 1, x)` for `n > 10⁴` ([`polygamma_large`]):
@@ -27,8 +27,31 @@
 //!   `s` gives terms of both signs; they are summed in pairs `(f + j,
 //!   1 − f + j)` (`f` the fractional part), which cancel exactly at a
 //!   half-integer `x`.
+//!
+//! # The error of a quotient of Γ ([`gamma_ratio`])
+//!
+//! A derivation a reader can check, not a machine-checked proof; what it
+//! assumes of astro-float is said in `expint.rs`.
+//!
+//! * **The arguments** are exact sums ([`exact_sum`]), so a pole is one and its
+//!   sign and parity are right; or they were rounded at `2¹⁸` bits and more, and
+//!   then one below `½` is refused ([`Sums`]: next to a pole the rounding is
+//!   no small part of the distance).  From `½` on it moves `ln Γ(s)` by less than
+//!   `2^(2¹⁶+20−prec−2¹⁸)`, nothing next to what follows (every argument is below
+//!   `2^(2¹⁶)`, or refused).
+//! * **The logarithms** ([`push_ln_gamma`]), at most nine for three arguments,
+//!   each to an absolute `2^(−b)`, `b = prec + 20`.  `ln Γ(s)`, `s > 0`: the charge
+//!   that [`stirling_log_gamma`] derives from its terms is read, and the sum
+//!   repeated until it is below.  `x < 0`: `ln π − ln abs(sin πd) − ln Γ(1 − x)`
+//!   with `d` exact; `πd` within `5u`, `sin` (condition at most 1) within `9u`, its
+//!   logarithm within `9.1u + 4u·abs(ln abs(sin πd))`, `u = 2^(−b−8)` over a bound
+//!   of that logarithm.
+//! * **The sum**, at `b` bits and those of nine times the largest: nine
+//!   roundings of at most `2^(−b)`.  The error of the sum is the relative one of
+//!   its `exp`, which adds `4u`: below `18.1·2^(−b) < 2^(−prec−15)`.
 
 use super::ball::Cache;
+use super::gamma::stirling_log_gamma;
 use super::wp::{RM, Wp};
 use crate::base::bigcomplex::{Complex, c_add, c_div, c_mul, c_sub};
 use crate::base::bigfloat::is_strictly_positive;
@@ -76,6 +99,43 @@ fn gamma_sign(x: &BigFloat) -> i32 {
 /// `a + b` exactly (the precision spans both operands' bits), or to
 /// `2¹⁸ + prec` bits when they are further apart than that.
 pub(super) fn exact_sum(a: &BigFloat, b: &BigFloat, prec: usize) -> BigFloat {
+    Sums::default().sum(a, b, prec)
+}
+
+/// Sums by [`exact_sum`], and whether one of them was rounded.
+#[derive(Default)]
+struct Sums {
+    rounded: bool,
+}
+
+impl Sums {
+    fn sum(&mut self, a: &BigFloat, b: &BigFloat, prec: usize) -> BigFloat {
+        let (sum, rounded) = sum_rounded(a, b, prec);
+        self.rounded |= rounded;
+        sum
+    }
+
+    /// Are the arguments `xs` of Γ, formed by these sums, known well enough: all
+    /// exact, or none below `½`?  Up to 0.64 `−5 + 10⁻¹⁰⁰⁰⁰⁰` was the pole −5, and
+    /// `rf(−5, 10⁻¹⁰⁰⁰⁰⁰)` 1 (truly 0); `ff(−10⁻¹⁰⁰⁰⁰⁰, 1)`, `−10⁻¹⁰⁰⁰⁰⁰`, was 0.
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::Unevaluable`] when they are not.
+    fn check(&self, xs: &[&BigFloat]) -> Result<(), SymplexError> {
+        let from_half = |x: &&BigFloat| pos(x) && x.exponent().is_some_and(|e| e >= 0);
+        if self.rounded && !xs.iter().all(from_half) {
+            return Err(unevaluable(
+                "a Gamma quotient whose arguments differ by a factor beyond 2^262144, next to a pole",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// `a + b` as [`exact_sum`] forms it, and whether it may be rounded.
+fn sum_rounded(a: &BigFloat, b: &BigFloat, prec: usize) -> (BigFloat, bool) {
+    let mut rounded = false;
     let span = |x: &BigFloat| -> Option<(i64, i64)> {
         let e = i64::from(x.exponent()?);
         let m = x.mantissa_max_bit_len().unwrap_or(64) as i64;
@@ -83,8 +143,9 @@ pub(super) fn exact_sum(a: &BigFloat, b: &BigFloat, prec: usize) -> BigFloat {
     };
     let p = match (span(a), span(b)) {
         (Some((ea, la)), Some((eb, lb))) => {
-            let bits = ea.max(eb) + 2 - la.min(lb);
-            usize::try_from(bits).unwrap_or(prec).min(prec + (1 << 18))
+            let bits = usize::try_from(ea.max(eb) + 2 - la.min(lb)).unwrap_or(prec);
+            rounded = bits > prec + (1 << 18);
+            bits.min(prec + (1 << 18))
         }
         (Some((ea, la)), None) | (None, Some((ea, la))) => {
             usize::try_from(ea - la + 2).unwrap_or(prec)
@@ -92,7 +153,7 @@ pub(super) fn exact_sum(a: &BigFloat, b: &BigFloat, prec: usize) -> BigFloat {
         (None, None) => prec,
     }
     .max(64);
-    a.add(b, p, RM)
+    (a.add(b, p, RM), rounded)
 }
 
 fn int(n: i32) -> BigFloat {
@@ -103,13 +164,16 @@ fn int(n: i32) -> BigFloat {
 /// the denominator has more poles than the numerator, infinite (an error)
 /// when the numerator has more, and otherwise the limit, the poles paired
 /// by `lim Γ(i + ε)/Γ(j + ε) = (−1)^{i+j}·Γ(1 − j)/Γ(1 − i)`.  Computed as
-/// `±exp(Σ ln|Γ(aᵢ)| − Σ ln|Γ(bⱼ)|)` with the logarithms to an absolute
-/// error below `2^{−prec−32}` (see the module documentation).
+/// `±exp(Σ ln|Γ(aᵢ)| − Σ ln|Γ(bⱼ)|)`.
+///
+/// Bound: proved, `2^(−prec−15)` relative and the last rounding for at most
+/// three arguments; 0 is exact (the module documentation).
 ///
 /// # Errors
 ///
 /// [`SymplexError::Unevaluable`] for an infinite value, or one beyond the
-/// floating-point exponent range.
+/// floating-point exponent range; [`SymplexError::PrecisionExhausted`] for an
+/// argument beyond `2^(±2¹⁶)` or so.
 pub(super) fn gamma_ratio(
     num: &[BigFloat],
     den: &[BigFloat],
@@ -147,37 +211,110 @@ pub(super) fn gamma_ratio(
     for x in regular_num.iter().chain(&regular_den) {
         sign *= gamma_sign(x);
     }
-    // A first pass for the logarithms' size, a second with their bits.
-    let mut wp = prec + 64;
-    loop {
-        let mut total = BigFloat::new(wp);
-        let mut size = 0.0f64;
-        for (x, plus) in regular_num
-            .iter()
-            .map(|x| (x, true))
-            .chain(regular_den.iter().map(|x| (x, false)))
-        {
-            let l = super::arb_log_gamma(x, &mut w.at(wp))?.0;
-            size += super::f64_of(&l).unwrap_or(f64::INFINITY).abs();
-            total = if plus {
-                total.add(&l, wp, RM)
-            } else {
-                total.sub(&l, wp, RM)
-            };
-        }
-        let needed = prec + 32 + (size + 1.0).log2().ceil().max(0.0) as usize;
-        if needed <= wp || !size.is_finite() {
-            let v = total.exp(wp, RM, w.cc);
-            if v.is_inf() || v.is_nan() || (v.is_zero() && !total.is_zero()) {
-                return Err(unevaluable(
-                    "the Gamma quotient is beyond the floating-point exponent range",
-                ));
-            }
-            let v = super::round_to(v, prec);
-            return Ok(if sign < 0 { v.neg() } else { v });
-        }
-        wp = needed;
+    let bits = prec + 20;
+    let mut logs: Vec<(BigFloat, bool)> = Vec::new();
+    for x in &regular_num {
+        push_ln_gamma(x, true, bits, &mut logs, w)?;
     }
+    for x in &regular_den {
+        push_ln_gamma(x, false, bits, &mut logs, w)?;
+    }
+    // Nine summands below `2^top` each.
+    let top = logs
+        .iter()
+        .filter_map(|(l, _)| super::accuracy::part_mag(l))
+        .max();
+    let wp = bits + 4 + usize::try_from(top.unwrap_or(0)).unwrap_or(0);
+    let mut total = BigFloat::new(wp);
+    for (l, plus) in &logs {
+        total = if *plus {
+            total.add(l, wp, RM)
+        } else {
+            total.sub(l, wp, RM)
+        };
+    }
+    // (`e^(±2³¹)` is beyond the exponent range.)
+    let v = if super::accuracy::part_mag(&total).is_some_and(|m| m > 31) {
+        BigFloat::new(wp)
+    } else {
+        total.exp(wp, RM, w.cc)
+    };
+    if v.is_inf() || v.is_nan() || v.is_zero() {
+        return Err(unevaluable(
+            "the Gamma quotient is beyond the floating-point exponent range",
+        ));
+    }
+    let v = super::round_to(v, prec);
+    Ok(if sign < 0 { v.neg() } else { v })
+}
+
+/// The most bits beyond those asked for that the size of a logarithm may
+/// cost in [`push_ln_gamma`]: Stirling's series of an argument near `2^(2¹⁶)` is
+/// one term long, and its logarithm takes milliseconds.
+const LN_GAMMA_BITS: usize = 1 << 16;
+
+/// Appends `±ln|Γ(x)|` (`x` not a pole) to `logs` as one summand (`x > 0`) or three,
+/// each to an absolute error below `2^(−bits)`; the flag is its sign in the sum.
+///
+/// Bound: proved (the module documentation).
+fn push_ln_gamma(
+    x: &BigFloat,
+    plus: bool,
+    bits: usize,
+    logs: &mut Vec<(BigFloat, bool)>,
+    w: &mut Wp<'_>,
+) -> Result<(), SymplexError> {
+    if pos(x) {
+        logs.push((ln_gamma_positive(x, bits, w)?, plus));
+        return Ok(());
+    }
+    // (`x − round(x)` needs no more bits than `x` has; `1 − x` of a tiny `x` is
+    // rounded, by nothing next to `2^(−bits)`.)
+    let exact = x.mantissa_max_bit_len().unwrap_or(64).max(bits) + 64;
+    let n = x.add(&BigFloat::from_f64(0.5, 64), exact, RM).floor();
+    let d = x.sub(&n, exact, RM);
+    // `abs(ln abs(sin πd)) < 2^size`: `2·abs(d) ≤ abs(sin πd)`.
+    let size = d
+        .exponent()
+        .map_or(64, |e| 64 - e.unsigned_abs().leading_zeros() as usize + 1);
+    let p = bits + 8 + size;
+    let pi = w.cc.pi(p, RM).clone();
+    let sin = pi.mul(&d, p, RM).sin(p, RM, w.cc).abs();
+    logs.push((pi.ln(p, RM, w.cc), plus));
+    logs.push((sin.ln(p, RM, w.cc), !plus));
+    logs.push((
+        ln_gamma_positive(&int(1).sub(x, exact, RM), bits, w)?,
+        !plus,
+    ));
+    Ok(())
+}
+
+/// `ln Γ(s)`, `s > 0`, to an absolute error below `2^(−bits)`: the charge of
+/// [`stirling_log_gamma`] is read, and the missing bits made up.  (Unlike
+/// `gamma::log_gamma_abs` it never returns a large logarithm known only
+/// relative to itself: here it is one of a difference.)
+fn ln_gamma_positive(s: &BigFloat, bits: usize, w: &mut Wp<'_>) -> Result<BigFloat, SymplexError> {
+    let e = s.exponent().unwrap_or(0).unsigned_abs() as usize;
+    // About `log₂` of the terms, `s·ln s`, times their number and `2⁷`: only the
+    // first precision depends on it.
+    let large = if s.exponent().is_some_and(|e| e > 0) {
+        e
+    } else {
+        0
+    };
+    let mut extra = large + 2 * (usize::BITS - (bits + e).leading_zeros()) as usize + 12;
+    while extra <= LN_GAMMA_BITS {
+        let mut sub = w.at(bits + extra);
+        let l = stirling_log_gamma(s, &mut sub)?;
+        let missing = sub.take_own() + bits as f64;
+        if missing <= 0.0 {
+            return Ok(l);
+        }
+        let more =
+            crate::base::cast::f64_to_i64(missing.ceil()).and_then(|m| usize::try_from(m).ok());
+        extra += more.unwrap_or(LN_GAMMA_BITS) + 2;
+    }
+    Err(super::special_exhausted(bits))
 }
 
 fn split_poles(xs: &[BigFloat]) -> (Vec<&BigFloat>, Vec<BigFloat>) {
@@ -203,7 +340,9 @@ pub(super) fn rising_factorial(
     if n.is_zero() {
         return Ok(BigFloat::from_i32(1, prec));
     }
-    let xn = exact_sum(x, n, prec);
+    let mut sums = Sums::default();
+    let xn = sums.sum(x, n, prec);
+    sums.check(&[&xn])?;
     gamma_ratio(&[xn], std::slice::from_ref(x), w)
 }
 
@@ -217,8 +356,10 @@ pub(super) fn falling_factorial(
     if n.is_zero() {
         return Ok(BigFloat::from_i32(1, prec));
     }
-    let x1 = exact_sum(x, &int(1), prec);
-    let xn1 = exact_sum(&x1, &n.neg(), prec);
+    let mut sums = Sums::default();
+    let x1 = sums.sum(x, &int(1), prec);
+    let xn1 = sums.sum(&x1, &n.neg(), prec);
+    sums.check(&[&x1, &xn1])?;
     gamma_ratio(&[x1], &[xn1], w)
 }
 
@@ -450,9 +591,11 @@ pub(super) fn binomial(
     if k.is_int() && k.is_negative() && !k.is_zero() {
         return Ok(BigFloat::new(prec));
     }
-    let n1 = exact_sum(n, &int(1), prec);
-    let k1 = exact_sum(k, &int(1), prec);
-    let nk1 = exact_sum(&n1, &k.neg(), prec);
+    let mut sums = Sums::default();
+    let n1 = sums.sum(n, &int(1), prec);
+    let k1 = sums.sum(k, &int(1), prec);
+    let nk1 = sums.sum(&n1, &k.neg(), prec);
+    sums.check(&[&n1, &k1, &nk1])?;
     gamma_ratio(&[n1], &[k1, nk1], w)
 }
 
@@ -484,14 +627,16 @@ pub(super) fn catalan(x: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexE
             BigFloat::new(prec)
         });
     }
-    let numerator = exact_sum(&exact_sum(x, x, prec), &int(1), prec);
+    let mut sums = Sums::default();
+    let numerator = sums.sum(&exact_sum(x, x, prec), &int(1), prec);
     if is_npint(&numerator) {
         return Err(unevaluable(
             "catalan has a pole at a negative half-integer (the value is infinite)",
         ));
     }
-    let x1 = exact_sum(x, &int(1), prec);
-    let x2 = exact_sum(x, &int(2), prec);
+    let x1 = sums.sum(x, &int(1), prec);
+    let x2 = sums.sum(x, &int(2), prec);
+    sums.check(&[&numerator, &x1, &x2])?;
     gamma_ratio(&[numerator], &[x1, x2], w)
 }
 
@@ -912,4 +1057,53 @@ fn euler_maclaurin_tail(s: &BigFloat, a: &BigFloat, g: &BigFloat, w: &mut Wp<'_>
         }
     }
     scaled_term(s, a, g, w).mul(&bracket, wp, RM)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::accuracy;
+    use super::*;
+
+    /// `ln Γ(s)` is known to the absolute error asked for, whatever its size,
+    /// and a quotient of Γ is within the derived bound and the last rounding of
+    /// its value at 96 bits more.  Up to 0.64 `rising_factorial(10^400, 1/2)` was
+    /// refused.
+    #[test]
+    fn a_gamma_quotient_is_within_its_bound() {
+        let Ok(mut cc) = astro_float::Consts::new() else {
+            return;
+        };
+        let power = |e: i32| {
+            let mut x = int(1);
+            x.set_exponent(e + 1);
+            x
+        };
+        for s in [power(-900), int(3), power(20), power(1400)] {
+            let l = ln_gamma_positive(&s, 150, &mut Wp::new(150, &mut cc)).unwrap();
+            let want = ln_gamma_positive(&s, 260, &mut Wp::new(260, &mut cc)).unwrap();
+            let d = accuracy::part_lg(&l.sub(&want, 4000, RM));
+            assert!(d <= -149.9, "ln gamma({s}): 2^{d}");
+        }
+        let half = power(-1);
+        let minus = |x: &BigFloat, y: &BigFloat| exact_sum(&x.neg(), y, 128);
+        for (x, n) in [
+            (power(1400), half.clone()),
+            (minus(&int(7), &power(-100)), half.clone()),
+            (minus(&power(90), &power(-2)), half.clone()),
+            (int(-9), int(4)),
+            (half.clone(), power(-300)),
+        ] {
+            for prec in [128usize, 256] {
+                let v = rising_factorial(&x, &n, &mut Wp::new(prec, &mut cc)).unwrap();
+                let want = rising_factorial(&x, &n, &mut Wp::new(prec + 96, &mut cc)).unwrap();
+                let half = accuracy::part_mag(&want).unwrap() as f64 - prec as f64 - 1.0;
+                let own = accuracy::part_lg(&want) - prec as f64 - 15.0;
+                let d = accuracy::part_lg(&v.sub(&want, prec + 96, RM));
+                assert!(
+                    d <= accuracy::lsum(half, own),
+                    "rf({x}, {n}) at {prec}: 2^{d}"
+                );
+            }
+        }
+    }
 }

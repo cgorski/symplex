@@ -154,6 +154,13 @@ pub(super) fn zeta_next_to_trivial_zero(
 /// `sin(πs/2)` to `wp` bits relative for a finite real `s`: with `s/2 = n + d`,
 /// `n` the nearest integer and `d` formed exactly, `(−1)ⁿ·sin(πd)` — exactly 0
 /// at the even integers, and relative to `d` next to them.
+///
+/// Bound: proved, `0.04·2^(−wp)` relative and the last rounding (the
+/// assumptions on astro-float are those of `expint.rs`).  `s/2 + ½` at
+/// [`exact_bits`] is exact, or `s` is below `2^(−2¹⁶)` and `n = 0`, or `s/2` is an even
+/// integer and stays one: `n` and `d` are right.  With `u = 2^(−wp−8)`, `πd` is
+/// within `5u`; the condition `x·cot x` of `sin` is at most 1 on `abs(x) ≤ π/2`, and
+/// `sin` adds `4u`: `9u`.
 pub(super) fn sin_half_pi(s: &BigFloat, w: &mut Wp<'_>) -> BigFloat {
     let wp = w.bits();
     let exact = exact_bits(s, wp);
@@ -190,23 +197,38 @@ fn arb_zeta_borwein(s: &BigFloat, w: &mut Wp<'_>) -> Result<BigFloat, SymplexErr
 
 /// `1 − 2^t` to `wp` bits relative, also for a tiny `t` (where the
 /// difference cancels): `−Σ_{k≥1} u^k/k!` with `u = t·ln 2` for `|u| < 1/4`.
+///
+/// Bound: proved, `0.1·2^(−wp)` relative and the last rounding (the
+/// assumptions on astro-float are those of `expint.rs`).  `h = 2^(−p)`, `p = wp + 8`
+/// and the bits of `t` or of `wp`, whichever are more; `u` is within `5h`.
+///
+/// * `abs(u) ≥ ¼`: `eᵘ` is within `(5·abs(u) + 4)·h`, where `abs(u)·h ≤
+///   0.7·2^(−wp−8)`, and `eᵘ/abs(1 − eᵘ) ≤ 4.53`: below `25·2^(−wp−8)`.  (Up to 0.64 the
+///   bits of `t` were not there: `10·t/2⁸` units more at a large positive `t`.)
+/// * `abs(u) < ¼`: `u^k/k!` is within `7k·h`, the rest after a negligible term below
+///   a tenth of it, and each of the fewer than `wp` partial sums, at most
+///   `1.15·abs(u)`, is rounded once: below `(10.5 + 1.32·wp)·h` of the value, `h ≤
+///   2^(−wp−8)/wp`.
 pub(super) fn one_minus_pow2(t: &BigFloat, w: &mut Wp<'_>) -> BigFloat {
     let wp = w.bits();
     if t.is_zero() {
         return BigFloat::new(wp);
     }
-    let u = w.cc.ln_2(wp + 8, RM).mul(t, wp + 8, RM);
+    // (Beyond 2⁴⁰ the power leaves the exponent range.)
+    let t_bits = t.exponent().map_or(0, |e| e.clamp(0, 40)) as usize;
+    let p = wp + 8 + t_bits.max((usize::BITS - wp.leading_zeros()) as usize);
+    let u = w.cc.ln_2(p, RM).mul(t, p, RM);
     if u.exponent().is_some_and(|e| e > -2) {
-        return BigFloat::from_i32(1, wp).sub(&u.exp(wp + 8, RM, w.cc), wp, RM);
+        return BigFloat::from_i32(1, wp).sub(&u.exp(p, RM, w.cc), wp, RM);
     }
     let mut term = u.clone();
     let mut sum = u.clone();
     for k in 2..(wp + 16) {
         term = term
-            .mul(&u, wp + 8, RM)
-            .div(&BigFloat::from_i128(k as i128, wp + 8), wp + 8, RM);
-        sum = sum.add(&term, wp + 8, RM);
-        if negligible(&term, &sum, wp + 8) {
+            .mul(&u, p, RM)
+            .div(&BigFloat::from_u64(k as u64, 64), p, RM);
+        sum = sum.add(&term, p, RM);
+        if negligible(&term, &sum, p) {
             break;
         }
     }
@@ -529,4 +551,51 @@ fn polygamma_wp(n: u32, x: &BigFloat, wp: usize) -> Result<(BigFloat, BigFloat),
         bracket.abs()
     };
     Ok((result, largest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `1 − 2^t` and `sin(πs/2)` lie within the derived bounds and the last
+    /// rounding of their values at 96 bits more: on both sides of `abs(t·ln 2)
+    /// = ¼`, at a large `t` (up to 0.64 its bits were not made up), and next to
+    /// the zeros.
+    #[test]
+    fn the_two_factors_are_within_their_bounds() {
+        let Ok(mut cc) = Consts::new() else {
+            return;
+        };
+        for t in [
+            0.36,
+            0.3607,
+            -0.3607,
+            -0.36,
+            1e-300,
+            1000.3,
+            1e6 + 0.1,
+            -7.5,
+            2.0 + 1e-15,
+            3.0,
+        ] {
+            let t = BigFloat::from_f64(t, 64);
+            for prec in [64usize, 128, 192, 1000] {
+                for (f, own) in [
+                    (
+                        one_minus_pow2 as fn(&BigFloat, &mut Wp<'_>) -> BigFloat,
+                        0.1f64,
+                    ),
+                    (sin_half_pi, 0.04),
+                ] {
+                    let v = f(&t, &mut Wp::new(prec, &mut cc));
+                    let want = f(&t, &mut Wp::new(prec + 96, &mut cc));
+                    let half = accuracy::part_mag(&want).unwrap() as f64 - prec as f64 - 1.0;
+                    let bound =
+                        accuracy::lsum(half, accuracy::part_lg(&want) + own.log2() - prec as f64);
+                    let d = accuracy::part_lg(&v.sub(&want, prec + 96, RM));
+                    assert!(d <= bound, "{t} at {prec}: 2^{d}, bound 2^{bound}");
+                }
+            }
+        }
+    }
 }

@@ -57,6 +57,44 @@
 //! **Together** the value is within `½ + 2⁻¹⁵` units in the last place and what is
 //! charged.  From `abs(ν) = 10⁴` on the factor `(x/2)^ν/Γ(ν + 1)` of the series is
 //! `bessel_order::power_over_gamma`, whose bound is an estimate.
+//!
+//! # The error of `I_ν` ([`arb_bessel_i_classic`])
+//!
+//! With the same assumptions; `wp = prec + 32`, `u = 2^(−wp)`.
+//!
+//! **The expansion** ([`bessel_i_asymptotic`]; `x > 59`).  `t_k = abs(a_k(ν))/x^k`,
+//! `S = √(2πx)·e^(−x)·I_ν(x)`.
+//!
+//! * *The terms.*  One that is not below 1 ends the attempt, so `abs(4ν² − 1) <
+//!   8x`, and `t_k ≤ Q_k = Π_(j≤k) (1.01/j + j/(2x))`.  A growing one ends it too: `k
+//!   ≤ 2x + 3`.  The factors after the third are below `0.52` up to `j = x` (convex
+//!   in `j`), and above 1 only for the last few: `Σ Q_k < 3`, `Σ k·Q_k < 3.8`.
+//! * *Left out.*  `I_ν(x) = (i/π)·(K_ν(x·e^(πi)) − e^(−νπi)·K_ν(x))` (DLMF 10.34.2)
+//!   and DLMF 10.40.10 to 10.40.12 at the phases `π` and 0.  The first: the sum
+//!   before its term `l` misses at most `2χ(l)·e^(χ(1)·abs(ν²−¼)/x)·t_l`, `χ(1) =
+//!   π/2`, `χ(l) ≤ √(π(l + 1)/2)`, below `47·χ(l)·t_l`.  The loop ends at a `t_l < u·S`
+//!   (or at one that is 0, to `1.01u`: a half-integer order) with `l ≤ 4·wp + 100`.
+//!   The second is below `16·e^(−2x) < 0.01u` from [`hankel_threshold`] on.
+//! * *Rounding.*  Six operations a term, on `4ν²` and `(2k − 1)²` apart: `t_k` is
+//!   within `6.1k·u·Q_k`, and each of the `l` partial sums, below 3, is rounded
+//!   once.  `S ≥ ¼` is asked of the sum itself (it is above `0.36`), so all of it
+//!   is below `(93 + 12·l + 48·χ(l))·u ≤ (60·wp + 1700)·u` of `S`.  The amplitude, `exp`
+//!   and the products add `13u`.
+//!
+//! That is `2⁻⁶` units in the last place at `2²⁰` bits, `2⁻¹⁰` at `2¹⁶`.
+//!
+//! **The ascending series** below `abs(ν) = 10⁴`: the terms of `J_ν` without
+//! their signs, formed, summed, charged and ended as there.  The factor
+//! `(x/2)^ν` is within `1.01·abs(ν)·u < 2^(−prec−18)` for an integer order.
+//! `exp(ν·ln(x/2))` has `(5.1·abs(ν·ln(x/2)) + 4)·u`: the series runs at as many more
+//! bits as `ν·log₂(x/2)` has, which leaves `2^(−prec−29)`.  (Up to 0.64 it did
+//! not; at `x = 2^(−190000)`, `ν = 19999/2` that is 31 bits, and the digits survived
+//! on the slack of the caller.)  A term that is 0 is one below the exponent
+//! range, `2^(−2³¹)`, next to a first term above `2^(−2¹⁸)`.
+//!
+//! **Together** `½ + 2⁻¹⁵` units and the charge for the series, `½ + 2⁻⁶` up to `2²⁰`
+//! bits for the expansion.  Orders from `10⁴` on, and what `arb_bessel_i` takes
+//! from the uniform expansions, are estimates.
 
 use super::*;
 
@@ -1123,10 +1161,9 @@ fn bessel_i_series(
         term = term.mul(&x_half_sq, wp, RM).div(&denom, wp, RM);
         sum = sum.add(&term, wp, RM);
         seen.term(&term);
-        if let (Some(t_exp), Some(s_exp)) = (term.exponent(), sum.exponent())
-            && (s_exp as i64 - t_exp as i64) > wp as i64
-            && behind.may_stop(k, eff_f64, x_f64, first, &sum, wp)
-        {
+        // (A term below the exponent range is 0: up to 0.64 `besseli(1/3,
+        // 2^(−1900000000))` "did not converge".)
+        if negligible(&term, &sum, wp) && behind.may_stop(k, eff_f64, x_f64, first, &sum, wp) {
             converged = true;
             break;
         }
@@ -1157,6 +1194,8 @@ fn bessel_i_series(
 /// the sum stops at a term below `2^{−wp}` relative (or ends, for a
 /// half-integer order).  `None` when the terms start growing first (an
 /// order large next to `x`).
+///
+/// Bound: proved, `(60·wp + 1713)·2^(−wp)` relative (the module documentation).
 fn bessel_i_asymptotic(order: &BigFloat, x: &BigFloat, w: &mut Wp<'_>) -> Option<BigFloat> {
     let wp = w.bits();
     let one = BigFloat::from_i32(1, wp);
@@ -1199,7 +1238,9 @@ fn bessel_i_asymptotic(order: &BigFloat, x: &BigFloat, w: &mut Wp<'_>) -> Option
         }
         prev = size;
     }
-    if !converged {
+    // (The error is one of the terms, at most 3 in all, and becomes one of the
+    // value through a sum of at least ¼: it is above 0.36.)
+    if !converged || sum.exponent().is_none_or(|e| e < -1) {
         return None;
     }
     let two_pi_x =
@@ -1235,6 +1276,10 @@ pub(super) fn arb_bessel_i(
 }
 
 /// [`arb_bessel_i`] by the asymptotic expansion and the ascending series.
+///
+/// Bound: proved, `½ + 2⁻⁶` units in the last place (up to `2²⁰` bits) for the
+/// expansion, `½ + 2⁻¹⁵` and the charge for the series of an order below `10⁴`
+/// (the module documentation).
 fn arb_bessel_i_classic(
     order: &BigFloat,
     x: &BigFloat,
@@ -1268,7 +1313,17 @@ fn arb_bessel_i_classic(
             return Err(special_exhausted(prec));
         }
     }
-    let r = w.carry(wp, |ww| bessel_i_series(order, x, ww))?;
+    // The bits of the exponent `ν·log₂(x/2)`, whose absolute error is the
+    // factor's relative one (the module documentation).
+    let exponent_bits = if order.is_int() || order_f64.abs() >= bessel_order::LARGE_ORDER {
+        0
+    } else {
+        let e = order_f64.abs() * (accuracy::part_lg(x).abs() + 2.0);
+        crate::base::cast::f64_to_i64((e + 1.0).log2().ceil())
+            .and_then(|b| usize::try_from(b).ok())
+            .unwrap_or(0)
+    };
+    let r = w.carry(wp + exponent_bits, |ww| bessel_i_series(order, x, ww))?;
     Ok(round_to(r, prec))
 }
 

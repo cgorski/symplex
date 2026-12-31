@@ -99,7 +99,7 @@ const PRECISION_ALLOWLIST: &[(&str, usize)] = &[
     ("transforms/evalf/erf.rs", 2),
     ("transforms/evalf/expint.rs", 2),
     ("transforms/evalf/f64_special.rs", 1),
-    ("transforms/evalf/factorials.rs", 2),
+    ("transforms/evalf/factorials.rs", 1),
     ("transforms/evalf/gamma.rs", 1),
     ("transforms/evalf/incgamma.rs", 2),
     ("transforms/evalf/loggamma.rs", 1),
