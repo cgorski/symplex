@@ -43,7 +43,7 @@
 - [Analysing Rater and Response Data](./guide/response-analysis.md)
 - [Code Generation](./guide/code-generation.md)
 - [Physical Quantities](./guide/quantities.md)
-- [Dimensional Analysis (the older module)](./guide/units.md)
+- [From `units` to `quantities`](./guide/units.md)
 
 ---
 

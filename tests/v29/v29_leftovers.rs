@@ -416,77 +416,65 @@ fn c_min_max_nan_and_folded_constants_agree_with_compile() {
 // Units: runtime dimension inference
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// `infer_dimension` rejected every non-integer power (`ω = √(k/m)` was an
-/// error), required dimensionless arguments of `abs`, `min`, `max`, `re`,
-/// `sign`, `Heaviside`, `DiracDelta` and `atan2`, called a definite
-/// integral dimensionless, and overflowed its `i8` exponents (`x¹²⁷·y`
+/// The dimension of a formula: every non-integer power was rejected
+/// (`ω = √(k/m)` was an error), `abs`, `min`, `max`, `re`, `sign`,
+/// `Heaviside`, `DiracDelta` and `atan2` wanted pure numbers, a definite
+/// integral was a pure number, and the exponents overflowed (`x¹²⁷·y`
 /// panicked in debug builds and wrapped to a wrong dimension in release).
+/// Written for `infer_dimension` of the older module, which had a map of names.
 /// References: SymPy 1.14 `dimsys_SI.get_dimensional_dependencies`:
 /// `sqrt(force/length/mass)` -> {time: -1}; `sqrt(area)` -> {length: 1};
 /// `area**(3/2)` -> {length: 3}; `1/time` -> {time: -1};
 /// `velocity*time` -> {length: 1}.
 #[test]
-fn dimension_inference_of_roots_piecewise_functions_and_integrals() {
-    use symplex::units::{ConstDim, DimMap, infer_dimension};
+fn dimension_of_roots_piecewise_functions_and_integrals() -> Result<(), SymplexError> {
+    use symplex::quantities::*;
     let ctx = Context::new();
-    let dims = DimMap::new()
-        .with("k", ConstDim::FORCE.div(ConstDim::LENGTH))
-        .with("m", ConstDim::MASS)
-        .with("x", ConstDim::LENGTH)
-        .with("y", ConstDim::LENGTH)
-        .with("v", ConstDim::VELOCITY)
-        .with("t", ConstDim::TIME)
-        .with("t0", ConstDim::TIME)
-        .with("T", ConstDim::TIME)
-        .with("A", ConstDim::LENGTH.mul(ConstDim::LENGTH));
-    let inv_time = ConstDim::DIMENSIONLESS.div(ConstDim::TIME);
-    for (src, want) in [
-        ("sqrt(k/m)", inv_time),
-        ("sqrt(A)", ConstDim::LENGTH),
-        (
-            "A^(3/2)",
-            ConstDim::LENGTH.mul(ConstDim::LENGTH).mul(ConstDim::LENGTH),
-        ),
-        ("abs(x) + y", ConstDim::LENGTH),
-        ("min(x, y) + max(y, x)", ConstDim::LENGTH),
-        ("re(x)", ConstDim::LENGTH),
-        ("x*Heaviside(t - t0)", ConstDim::LENGTH),
-        ("DiracDelta(t - t0)", inv_time),
-        ("atan2(y, x)", ConstDim::DIMENSIONLESS),
-        ("sign(x)", ConstDim::DIMENSIONLESS),
-        ("v*T", ConstDim::LENGTH),
-        // 0 fits every dimension.
-        ("max(x, 0)", ConstDim::LENGTH),
+    for (name, dimension) in [
+        ("k", Stiffness::dimension()),
+        ("m", Mass::dimension()),
+        ("x", Length::dimension()),
+        ("y", Length::dimension()),
+        ("v", Velocity::dimension()),
+        ("t", Time::dimension()),
+        ("t0", Time::dimension()),
+        ("T", Time::dimension()),
+        ("A", Area::dimension()),
+        ("u", Velocity::dimension()),
     ] {
-        let e = ctx.parse(src).unwrap();
-        assert_eq!(infer_dimension(&e, &dims), Ok(want), "{src} [{e}]");
+        ctx.declare_dimension(name, dimension)?;
+    }
+    for (src, want) in [
+        ("sqrt(k/m)", "1/s"),
+        ("sqrt(A)", "m"),
+        ("A^(3/2)", "m³"),
+        ("abs(x) + y", "m"),
+        ("min(x, y) + max(y, x)", "m"),
+        ("re(x)", "m"),
+        ("x*Heaviside(t - t0)", "m"),
+        ("DiracDelta(t - t0)", "1/s"),
+        ("atan2(y, x)", ""),
+        ("sign(x)", ""),
+        ("v*T", "m"),
+        // 0 fits every dimension.
+        ("max(x, 0)", "m"),
+        // An error up to 0.64: half powers are dimensions.
+        ("sqrt(x)", "√m"),
+    ] {
+        let e = ctx.parse(src)?;
+        assert_eq!(dimension_of(&e)?.to_string(), want, "{src} [{e}]");
     }
     // The unevaluated definite integral node itself (not just its value).
-    let (v, t, big_t) = (ctx.symbol("v"), ctx.symbol("t"), ctx.symbol("T"));
-    let f = ctx.apply("u", &[&t]).unwrap();
-    let dims2 = dims.clone().with("u(t)", ConstDim::VELOCITY);
+    let (t, big_t) = (ctx.symbol("t"), ctx.symbol("T"));
+    let f = ctx.apply("u", &[&t])?;
     let node = f.integrate_definite(&t, &ctx.int(0), &big_t);
-    assert_eq!(
-        infer_dimension(&node, &dims2),
-        Ok(ConstDim::LENGTH),
-        "{node}"
-    );
-    assert_eq!(
-        infer_dimension(&f.diff(&t).diff(&t), &dims2)
-            .map(|d| d.eq(ConstDim::ACCELERATION.div(ConstDim::TIME))),
-        Ok(true)
-    );
-    let _ = v;
-    // Still errors: √length, x + t, sin(x), exponent overflow (no panic).
-    for bad in [
-        "sqrt(x)",
-        "x + t",
-        "sin(x)",
-        "x^127*y",
-        "x^100*y^100",
-        "x^200",
-    ] {
-        let e = ctx.parse(bad).unwrap();
-        assert!(infer_dimension(&e, &dims).is_err(), "{bad}");
+    assert_eq!(dimension_of(&node)?, Length::dimension(), "{node}");
+    let jerk = dimension_of(&f.diff(&t).diff(&t))?;
+    assert_eq!(jerk.to_string(), "m/s³");
+    // Still errors: x + t, sin(x), powers beyond the range (no panic).
+    for bad in ["x + t", "sin(x)", "x^127*y", "x^100*y^100", "x^200"] {
+        let e = ctx.parse(bad)?;
+        assert!(dimension_of(&e).is_err(), "{bad}");
     }
+    Ok(())
 }

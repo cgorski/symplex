@@ -174,6 +174,7 @@ must_compile! {
         op_ref_ref
         op_sum_product
         s2_quaternion_scalar
+        s2_units_from_symbol
         s2_units_var
         s2_zero_form
         thread_send_sync

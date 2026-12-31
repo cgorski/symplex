@@ -777,7 +777,7 @@ The book chapters [Statistics](book/src/guide/statistics.md) and [Response analy
 
 ### Physical Quantities
 
-With `symplex::quantities` a number says what it measures. Adding a length to a time does not compile, a product knows its dimension, and a result is read in any unit that fits. There are 73 kinds of quantities and 147 units with exact factors, and `quantity!` declares more. A quantity is an `f64` with a label that only the compiler sees (`Force<f64>`), or an exact formula with symbols, derivatives, integrals and equations (`Force`).
+With `symplex::quantities` a number says what it measures. Adding a length to a time does not compile, a product knows its dimension, and a result is read in any unit that fits. There are 73 kinds of quantities and 156 units with exact factors, and `quantity!` declares more. A quantity is an `f64` with a label that only the compiler sees (`Force<f64>`), or an exact formula with symbols, derivatives, integrals and equations (`Force`).
 
 ```rust
 use symplex::quantities::{unit::*, *};
@@ -797,7 +797,9 @@ assert!("55 mi".parse::<Velocity<f64>>().is_err());
 
 Quantities are also read from settings files (`timeout = "5 min"`) and from tables whose headers name their units (`distance [km]`), and formulas that are text are checked by the dimensions of their symbols: `check_formulas(&ctx, &["E = m*g*h + v^2/2"])` says which term is no energy. This layer for run time is experimental.
 
-The book chapter [Physical Quantities](book/src/guide/quantities.md) is the introduction, and says what the types cannot see: radians count as a pure number, so a frequency in hertz where radians per second belong is wrong by 2π and compiles. The older module `symplex::units` with its macro `dim!` is replaced by this one and goes away in a later release.
+There are also vectors (`Vector3<Force<f64>>`) and matrices with a unit for each row and column, a straight line through measurements whose slope has its unit, plots with the units on the axes, and functions in C or Rust that say the unit of every argument.
+
+The book chapter [Physical Quantities](book/src/guide/quantities.md) is the introduction, and says what the types cannot see: radians count as a pure number, so a frequency in hertz where radians per second belong is wrong by 2π and compiles. The older module `symplex::units` is gone since 0.65: [From `units` to `quantities`](book/src/guide/units.md) moves a program, most of it by a script.
 
 ---
 
@@ -1002,7 +1004,7 @@ cargo run --example crypto_rsa              # RSA with number theory primitives
 cargo run --example number_theory           # Primality, factorization, CRT
 ```
 
-**Dimensional analysis (the older module `symplex::units`):**
+**Dimensional analysis (`symplex::quantities`):**
 ```sh
 cargo run --example units_physics           # Compile-time unit checking
 cargo run --example units_electrical        # Circuit analysis with units

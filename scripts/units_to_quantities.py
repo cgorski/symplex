@@ -12,12 +12,16 @@ It works on the text: it knows the tokens of Rust, the blocks, and the types tha
 Mass::symbol(..)`, `fn f(x: &Length)`, the fields of a struct), and is no compiler.  So it reports three things:
 
   rewritten   how often each rule was used
-  LOOK        rewritten with the meaning it had; a person can say it better or should think about it
+  LOOK        a person has to look: rewritten with the meaning it had, but it can be said better; or left, because the
+              type is not known, and if it is a quantity the line compiles and gives something else (`x.eval_f64()`
+              is a quantity now, and prints its unit)
   LEFT        not rewritten: the line does not compile, or no longer means the same, and why
 
-It never writes a line that compiles and means something else.  Where it does not know a type, it leaves the line.
-Not reported: a quantity prints the same with `{:?}` as with `{}` now, and some units and constants are written in another
-way (`J·s` for `kg·m²/s`, `h_P`, `G_N`).
+It never writes a line that compiles and means something else, and it lists every line that it leaves and that could.
+It reads the types file by file: a type that comes out of another file is one it does not know.
+Not reported: a quantity prints the same with `{:?}` as with `{}` now, a pure number prints without `[1]`, a width
+as in `{:>12}` counts for a quantity too, and some units and constants are written in another way (`J·s` for `kg·m²/s`,
+`kg/s` for `N·s/m`, `h_P`, `G_N`).
 Nothing is rewritten outside of a block that imports `symplex::units`, so a second run changes nothing.  Afterwards:
 `cargo fmt`, then `cargo check`.
 """
@@ -55,8 +59,8 @@ Force Length Energy|Stiffness Length Force|Momentum Velocity Energy|AngularMomen
 Torque Angle Energy|Length Angle Length|Force Angle Force|AngularMomentum Angle AngularMomentum'''.replace('\n', '|').split('|'):
     a, b, c = line.split(); INTEGRATE[a, b] = c
 NATURE = dict(speed_of_light=('SPEED_OF_LIGHT', 'Velocity'), standard_gravity=('STANDARD_GRAVITY', 'Acceleration'),
-              elementary_charge=('ELEMENTARY_CHARGE', 'Charge'), planck_constant=('PLANCK', None),
-              reduced_planck_constant=('REDUCED_PLANCK', None), boltzmann_constant=('BOLTZMANN', None),
+              elementary_charge=('ELEMENTARY_CHARGE', 'Charge'), planck_constant=('PLANCK', 'AngularMomentum'),
+              reduced_planck_constant=('REDUCED_PLANCK', 'AngularMomentum'), boltzmann_constant=('BOLTZMANN', None),
               avogadro_constant=('AVOGADRO', None), gravitational_constant=('GRAVITATIONAL_CONSTANT', None))
 # Methods that change the form of a formula: `rewrite(|e| e.expand())`.
 FORM = set('eval expand factor expand_log expand_trig log_combine trig_combine simplify_full simplify_trig simplify_powers '
@@ -79,6 +83,19 @@ GONE = {
     'DimName': 'write `q.kind_name()`', 'const_assert_dim': 'the compiler checks a `const` unit: `KILOGRAM.times(METER).named()`',
 }
 OLD = {'inner', 'into_inner', 'as_qty', 'diff_wrt', 'integrate_wrt', 'dim_name_str', 'dim_symbol_str'}   # more methods of the old types
+# Methods that both modules have and that give something else now.  Behind a type that is not known: a line to look at.
+CHANGED = {
+    'eval_f64': 'a quantity gives a quantity now, which prints its unit: `.si().eval_f64()` is the number',
+    'to_latex': 'a quantity writes its unit now: `.si().to_latex()` is the formula alone',
+    'diff': 'a quantity gives a quantity now, which prints its unit: `.si().diff(..)` is the expression',
+    'integrate': 'a quantity gives a quantity now, which prints its unit: `.si().integrate(..)` is the expression',
+    'equals': 'a quantity answers with a `Truth` now, which prints as `True`: `.equals(..).is_true()` is the `bool`',
+}
+# `CodegenOptions` took names of the crate `uom`.
+CODEGEN = {'with_uom': '.with_units(UnitAnnotation::Uom)', 'param_unit': '.param_unit("V", VOLT)', 'return_unit_type': '.return_unit((NEWTON * METER).named::<kind::Torque>())'}
+# Their argument was an `&Ex` for an expression and anything for a quantity: a quantity in it says what stands before the dot.
+TELLING = set('diff integrate subs factor collect partial_fractions contains'.split())
+PRINT = set('print println eprint eprintln format write writeln panic trace debug info warn error'.split())
 QUIET = {'DiffWrt', 'IntWrt', 'IntoEx', 'constants', 'si', 'self'}   # imports that nobody misses
 
 TOKEN = re.compile(r'''(?P<ws>\s+)|(?P<com>//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/)|(?P<str>b?r(?P<h>\#*)".*?"(?P=h)|b?"(?:\\.|[^"\\])*")
@@ -114,8 +131,12 @@ class Value:
         return self.what == 'quantity'
 
 
-NOTHING, EX, INTEGER = Value(), Value('ex'), Value('integer')
+# PLAIN: no quantity, whatever it is (what a method of an expression or of the context gives).
+NOTHING, EX, INTEGER, PLAIN = Value(), Value('ex'), Value('integer'), Value('plain')
 Q = lambda kind: Value('quantity', kind)
+# A `Qty<D>`, which printed no unit; and what is one unless the other factor was an `i64`.
+UNNAMED, PERHAPS = Value('quantity', None, 'unnamed'), Value('quantity', None, 'perhaps')
+UNIT_NOW = 'a product without a name printed no unit, and prints it now: `.si()` prints what it did'
 
 
 def dotted(text):
@@ -141,7 +162,8 @@ class Scope:
 
 
 class Rewriter:
-    def __init__(self, source, units):
+    def __init__(self, source, units, elsewhere=frozenset()):
+        self.elsewhere, self.symbols, self.alias = elsewhere, {}, {}
         self.t, self.units, self.scope = tokens(source), units, Scope()
         self.count, self.notes = collections.Counter(), []
         self.fields, self.functions, self.pending, self.uses, self.types = {}, {}, None, [], set()
@@ -150,7 +172,14 @@ class Rewriter:
             if t.kind == 'p' and t.text in OPEN: stack.append(i)
             elif t.kind == 'p' and t.text in CLOSE and stack: self.pair[stack.pop()] = i
         # Another `Ratio` in the file hides the one of the glob import.
-        self.ratio = 'symplex::quantities::Ratio' if any(t.kind == 'id' and t.text == 'Ratio' for t in self.t) else 'Ratio'
+        self.words = {t.text for t in self.t if t.kind == 'id'}
+        for use in re.findall(r'\buse\s[^;]*\bunits\b[^;]*;', source):   # `Acceleration as Acc`: the short name goes, unless the long one is taken
+            for long, short in re.findall(r'\b(\w+)\s+as\s+(\w+)', use):
+                if long == 'constants' or long in TYPES and sum(t.text == long for t in self.t if t.kind == 'id') == 1: self.alias[short] = long
+        self.ratio = 'symplex::quantities::Ratio' if 'Ratio' in self.words else 'Ratio'
+        self.mentions = bool(re.search(r'\bsymplex::(\{[^;]*\b)?units\b', re.sub(r'(?m)//.*$', '', source)))
+        # A quantity can be where no block imports the old module: it left its block, or (`rewrite`) comes out of another file.
+        self.anywhere = self.mentions
         self.declarations()
 
     # ── the text ──
@@ -176,6 +205,7 @@ class Rewriter:
         return f'\x01{len(self.notes) - 1}\x02'
 
     def unit(self, name):
+        if name in self.words: return 'symplex::quantities::unit::' + name   # a `MILE` of the program hides the one of the glob import
         use = self.scope.use
         if use is not None: self.uses[use] = True
         return name
@@ -190,6 +220,8 @@ class Rewriter:
         parts, at, k = [], i, i
         while k < j:
             if self.t[k].kind == 'p' and k in self.pair: k = self.pair[k]
+            elif self.is_(k, '|') and (self.back(k - 1) < i or self.is_(self.back(k - 1), '(', ',', '=', '{', '=>', 'move', ';', 'return')):
+                k = next((c for c in range(k + 1, j) if self.is_(c, '|')), k)   # `|a, b|` is one part
             elif self.is_(k, sep): parts.append((at, k)); at = k + 1
             k += 1
         if self.next(at, j) < j: parts.append((at, j))
@@ -199,6 +231,12 @@ class Rewriter:
     def type_at(self, i, j):
         words = [t.text for t in self.t[i:j] if t.kind not in ('ws', 'com', 'life') and t.text not in ('&', 'mut')]
         while len(words) > 2 and words[1] == '::': words = words[2:]
+        if len(words) > 3 and words[0] in ('Result', 'Option') and words[1] == '<':   # `?` and `unwrap` take it out
+            words = words[2:next((n for n, w in enumerate(words) if w in (',', '>')), None)]
+            while len(words) > 2 and words[1] == '::': words = words[2:]
+            words[0] = self.alias.get(words[0], words[0])
+            return Value('wrapped', words[0]) if len(words) == 1 and words[0] in TYPES else NOTHING
+        if words: words[0] = self.alias.get(words[0], words[0])
         if len(words) == 1 and words[0] in TYPES: return Q(words[0])
         return EX if words == ['Ex'] else INTEGER if words in (['i64'], ['i32']) else NOTHING
 
@@ -207,6 +245,12 @@ class Rewriter:
         for i, tok in enumerate(t):
             if tok.kind != 'id' or tok.text not in ('struct', 'fn'): continue
             n = self.next(i + 1); k = self.next(n + 1)
+            if self.is_(k, '<'):   # the generics
+                depth = 0
+                while k < len(t):
+                    depth += self.is_(k, '<') - self.is_(k, '>'); k += 1
+                    if depth == 0: break
+                k = self.next(k)
             if tok.text == 'struct':
                 if self.is_(k, '{') and k in self.pair:
                     for a, b in self.split(k + 1, self.pair[k]):
@@ -219,7 +263,8 @@ class Rewriter:
                 arrow = self.next(self.pair[k] + 1)
                 if self.is_(arrow, '->'):
                     end = next((e for e in range(arrow, len(t)) if self.is_(e, '{', ';', 'where')), arrow)
-                    self.functions[t[n].text] = self.type_at(arrow + 1, end)
+                    ty = self.type_at(arrow + 1, end); old = self.functions.get(t[n].text)
+                    self.functions[t[n].text] = ty if old is None or (old.what, old.kind) == (ty.what, ty.kind) else NOTHING
 
     # ── blocks and statements ──
     def run(self, i, end):
@@ -234,7 +279,7 @@ class Rewriter:
                 j = self.pair[self.next(self.next(i + 2) + 1)]; text, seen = '', set()
                 for w in range(i, j + 1):   # the types in a macro are not known: every line with a word of the old module
                     word = self.t[w].text
-                    if self.scope.old and self.t[w].kind == 'id' and self.t[w].line not in seen and (word in TYPES or word in FORM or word in READ or word in GONE or word in OLD):
+                    if self.mentions and self.t[w].kind == 'id' and self.t[w].line not in seen and (word in TYPES or word in FORM or word in READ or word in GONE or word in OLD):
                         seen.add(self.t[w].line); text += self.note('LEFT', w, f'`{word}` in a macro: this script does not know the types there')
                     text += word
                 i = j + 1
@@ -245,10 +290,12 @@ class Rewriter:
             elif t.kind == 'p' and t.text == '[' and i in self.pair:
                 text, i = '[' + self.list(i + 1, self.pair[i]) + ']', self.pair[i] + 1
             elif t.kind == 'id' or t.text == '(' and i in self.pair: text, _, i = self.primary(i, end)
+            elif t.kind == 'p' and t.text == '.':   # behind `list[0]`, `?`, `}`
+                text, _, k = self.chain('', NOTHING, i, end); text, i = (text, k) if k > i else ('.', i + 1)
             elif t.kind == 'com':
                 text, i = t.text, i + 1
                 if 'symplex::units' in text:
-                    text += self.note('LOOK', i - 1, 'a comment about the old module')
+                    text += self.note('LOOK', i - 1, 'a comment about the old module; an example in a comment is not rewritten')
             elif t.kind == 'str':
                 text, i = t.text, i + 1
                 if self.scope.old and re.search(r' \[1\]', text):
@@ -260,15 +307,35 @@ class Rewriter:
     def block(self, i):
         outer = self.scope; self.scope = Scope(outer)
         if self.pending: self.scope.names.update(self.pending); self.pending = None
+        self.arms(i + 1, self.pair[i])
         text = '{' + self.run(i + 1, self.pair[i]) + '}'
         self.scope = outer
         return text, self.pair[i] + 1
+
+    def hide(self, i, j):
+        """The names that a pattern binds: their types are not known, whatever the name was before."""
+        for k in range(i, j):
+            if self.t[k].kind == 'id' and re.match(r'(r#)?[a-z_]', self.t[k].text) and not self.is_(self.next(k + 1), '(', '::'):
+                self.scope.names[self.t[k].text] = NOTHING
+
+    def arms(self, i, j):
+        """The patterns of a `match`, before its arms are read."""
+        at = k = i
+        while k < j:
+            if self.is_(k, '=>'):
+                self.hide(at, next((c for c in range(at, k) if self.is_(c, 'if')), k)); at = k + 1
+            elif self.is_(k, ',', ';'): at = k + 1
+            elif self.t[k].kind == 'p' and k in self.pair:
+                block = self.t[k].text == '{'; k = self.pair[k]
+                if block and not self.is_(self.next(k + 1), '=>', '|', 'if', '@'): at = k + 1
+            k += 1
 
     def list(self, i, j):
         """Expressions between commas."""
         parts, out, at = self.split(i, j), [], i
         for a, b in parts:
-            out.append(self.text(at, a)); out.append(self.expression(a, b)[0]); at = b
+            text, value = self.expression(a, b); out += [self.text(at, a), text]; at = b
+            if value.items == 'unnamed': out.append(self.note('LOOK', a, UNIT_NOW))
         return ''.join(out) + self.text(at, j)
 
     def function(self, i):
@@ -315,29 +382,21 @@ class Rewriter:
     def use(self, i, end):
         j = next((k for k in range(i, end) if self.is_(k, ';')), None)
         if j is None: return self.t[i].text, i + 1
-        text = self.text(i, j + 1); flat = re.sub(r'\s+', '', text[3:-1])
+        text = self.text(i, j + 1); flat = re.sub(r'\s+', '', re.sub(r'\s+as\s+', '@', text[3:-1]))
         scope = self.scope
         m = re.match(r'(?:::)?symplex::units(?:::(.*))?$', flat)
         if not m:
             if re.search(r'symplex::\{.*\bunits\b', flat):
                 scope.old = True; scope.use = len(self.uses); self.uses.append(True); self.count['use'] += 1
-                text = re.sub(r'\bunits::(si::)?\*', 'quantities::{unit::*, *}', text)
-                text = re.sub(r'\bunits::(si::)?\{', 'quantities::{unit::*, ', text)
-                return re.sub(r'\bunits::(si::)?(\w+)\b(?!\s*::)', lambda k: 'quantities::{unit::*, ' + NEW(k.group(2)) + '}', text), j + 1
+                marks = []
+                def nested(m):
+                    keep, more, _ = self.imported(re.sub(r'\s+', '', re.sub(r'\s+as\s+', '@', m.group(1) or 'self')), i)
+                    marks.extend(more); return 'quantities::{' + ', '.join(['unit::*'] + (['*'] if '*' in keep else list(dict.fromkeys(keep)))) + '}'
+                text = re.sub(r'\bunits\b(?:\s*::\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[\w:*]+(?:\s+as\s+\w+)?))?', nested, text)
+                return text + ''.join(marks), j + 1
             if re.search(r'\bsymplex::(\{.*)?units\b', text): text += self.note('LEFT', i, 'an import of `symplex::units` that this script does not read')
             return text, j + 1
-        names = re.findall(r'(?:\w+::)*[\w*]+', (m.group(1) or 'self').replace('{', ',').replace('}', ','))
-        keep, marks, relevant = [], [], False
-        prefix = (re.match(r'((?:\w+::)*)\{', m.group(1) or '') or ['', ''])[1]
-        for name in names:
-            if name.endswith('::'): continue
-            path = (prefix + name).split('::'); last = path[-1]
-            if last == '*' and path[0] in ('*', 'si'): keep.append('*'); relevant = True
-            elif 'constants' in path or last in NATURE: relevant = True
-            elif last in TYPES: relevant = True; keep += [] if last == 'Dimensionless' and self.ratio != 'Ratio' else [NEW(last)]
-            elif last in QUIET: relevant = True
-            elif last == '*' or path[0] == 'prelude': relevant = True
-            else: marks.append(self.note('LEFT', i, f'`{last}`: ' + self.gone(last)))
+        keep, marks, relevant = self.imported(m.group(1) or 'self', i)
         if not relevant: return text + ''.join(marks), j + 1
         self.count['use'] += 1
         first = not getattr(scope, 'imported', None)
@@ -353,6 +412,23 @@ class Rewriter:
             return ''.join(marks), j + 1
         return new + ''.join(marks), j + 1
 
+    def imported(self, what, i):
+        """What a list of the old module becomes: (the names, the marks, is any of them known?)."""
+        names = re.findall(r'(?:\w+::)*[\w*]+(?:@\w+)?', what.replace('{', ',').replace('}', ','))
+        keep, marks, relevant = [], [], False
+        prefix = (re.match(r'((?:\w+::)*)\{', what) or ['', ''])[1]
+        for name in names:
+            if name.endswith('::'): continue
+            path = (prefix + name).split('::'); last, _, short = path[-1].partition('@'); path[-1] = last
+            if last == '*' and path[0] in ('*', 'si'): keep.append('*'); relevant = True
+            elif 'constants' in path or last in NATURE: relevant = True
+            elif last in TYPES and short and short not in self.alias: relevant = True; keep.append(f'{NEW(last)} as {short}'); marks.append(self.note('LEFT', i, f'`{last} as {short}`: this script knows the type by its own name only'))
+            elif last in TYPES: relevant = True; keep += [] if last == 'Dimensionless' and self.ratio != 'Ratio' else [NEW(last)]
+            elif last in QUIET: relevant = True
+            elif last == '*' or path[0] == 'prelude': relevant = True
+            else: marks.append(self.note('LEFT', i, f'`{last}`: ' + self.gone(last)))
+        return keep, marks, relevant
+
     def gone(self, name):
         return GONE.get(name) or ('write `<kind::Force as QuantityKind>::Dim`, or `Times<A, B>` in a signature'
                                   if name.endswith('Dim') else 'it has no other form in `symplex::quantities`')
@@ -360,7 +436,9 @@ class Rewriter:
     def let(self, i, end):
         """`let NAME: TYPE = EXPRESSION;` and `let (A, B) = (…, …);`"""
         previous = self.back(i - 1)
-        if self.is_(previous, 'if', 'while', '&&'): return self.t[i].text, i + 1
+        if self.is_(previous, 'if', 'while', '&&'):
+            k = next((c for c in range(i + 1, end) if self.is_(c, '=')), i + 1); self.hide(i + 1, k)
+            return self.text(i, k), k
         k = i + 1
         while k < end and not self.is_(k, '=', ';'):
             k = self.pair[k] + 1 if self.t[k].kind == 'p' and k in self.pair else k + 1
@@ -406,7 +484,10 @@ class Rewriter:
             elif op in '+-' and v.what == value.what and v.kind == value.kind: pass
             elif op in '*/' and value.what in ('quantity', 'ex') and v.what == 'integer': pass
             elif op == '*' and value.what == 'integer' and v.what in ('quantity', 'ex'): value = v
+            elif op in '*/' and value.quantity and v.quantity: value = UNNAMED
+            elif op in '*/' and (value.quantity or v.quantity) and not {value.what, v.what} - {'quantity', None}: value = PERHAPS
             elif {value.what, v.what} <= {'ex', 'integer'}: value = EX
+            elif {value.what, v.what} <= {'ex', 'integer', 'plain'}: value = PLAIN
             else: value = NOTHING
             n = self.next(k, b)
             if n < b and self.is_(n, '+', '-', '*', '/'):
@@ -437,7 +518,7 @@ class Rewriter:
                 s, v = self.expression(a, b); text += self.text(at, a) + s; items.append(v); at = b
             return '(' + text + self.text(at, j) + ')', Value('tuple', None, items), j + 1
         # a path: `symplex::units::si::Length::symbol`
-        path, k = [t.text], i + 1
+        path, k = [self.alias.get(t.text, t.text) if self.scope.old else t.text], i + 1
         while k + 1 < end and self.is_(k, '::') and self.t[k + 1].kind == 'id': path.append(self.t[k + 1].text); k += 2
         full = path[:]; old = self.scope.old
         if path[0] == 'symplex' and len(path) > 2 and path[1] == 'units': path = path[2:]; old = True
@@ -455,12 +536,12 @@ class Rewriter:
             self.count['constructor'] += 1; mark = (lambda w: w) if lead else self.unit
             if path == ['Frequency', 'rpm']: return f'|x: &Ex| (x * {unit}{mark("RPM")}).to_frequency()', NOTHING, k
             if re.fullmatch(r'\w+', u): return f'|x: &Ex| x * {unit}{mark(u)}', NOTHING, k
-            u = re.sub(r'[A-Z][A-Z_]+', lambda m: unit + mark(m.group(0)), u)
+            u = re.sub(r'\b[A-Z][A-Z_]+', lambda m: unit + mark(m.group(0)), u)
             if not lead: self.name(name)
             return f'|x: &Ex| {new}::{WORD.get(name, "of")}(x * ({u}))', NOTHING, k
-        if path[-1] in NATURE and call is not None:
+        if path[-1] in NATURE and call is not None and (len(path) == 1 or full[-2] == 'constants'):
             const, kind = NATURE[path[-1]]; self.count['constant of nature'] += 1
-            return self.chain(f'{unit}{const if lead else self.unit(const)}.constant({self.list(call + 1, self.pair[call])})', Q(kind), self.pair[call] + 1, end, want)
+            return self.chain(f'{unit}{const if lead else self.unit(const)}.constant({self.list(call + 1, self.pair[call])})', Q(kind) if kind else UNNAMED, self.pair[call] + 1, end, want)
         if name == 'ConstDim' and len(path) == 2:
             for ty in TYPES:
                 if re.sub(r'(?<!^)([A-Z])', r'_\1', ty).upper() == path[1]:
@@ -469,6 +550,10 @@ class Rewriter:
                         if self.t[k + 1].text == 'pow' and not re.fullmatch(r'-?\d', self.text(k + 3, self.pair[k + 2])): break
                         j = self.pair[k + 2]; text += f'.checked_{self.t[k + 1].text}({self.list(k + 3, j)}).unwrap()'; k = j + 1
                     return self.chain(text, Value('dimension'), k, end)
+        if name in TYPES and len(path) == 2 and call is None and path[1] in ('eval_f64', 'to_latex'):   # `map(Force::eval_f64)`
+            self.count['read'] += 1; return f'|q: &{lead}{self.name(name) if not lead else NEW(name)}| q.si().{path[1]}()', NOTHING, k
+        if name in TYPES and len(path) == 2 and call is None and path[1] in CHANGED:
+            return self.text(i, k) + self.note('LOOK', i, CHANGED[path[1]]), NOTHING, k
         if name in TYPES:
             self.count['Dimensionless -> Ratio'] += name == 'Dimensionless'; self.count['path'] += bool(lead)
             return ('' if name == 'Dimensionless' and self.ratio != 'Ratio' else lead) + '::'.join([self.name(name)] + path[1:]), NOTHING, k
@@ -483,13 +568,15 @@ class Rewriter:
     def plain(self, i, k, end, want):
         """A name, a field or a call of a function of the program."""
         name = self.t[i].text; value = self.scope.find(name) if k == i + 1 else NOTHING; text = self.text(i, k)
-        if not self.scope.old: return text, NOTHING, k
+        if not self.scope.old:
+            if not self.anywhere: return text, NOTHING, k
+            value = NOTHING if value.quantity else value   # listed there, not rewritten
         if self.is_(k, '(') and k in self.pair:
-            text += '(' + self.list(k + 1, self.pair[k]) + ')'; value = self.functions.get(self.t[k - 1].text, NOTHING); k = self.pair[k] + 1
+            text += '(' + self.list(k + 1, self.pair[k]) + ')'; value = self.said(self.functions, self.t[k - 1].text); k = self.pair[k] + 1
         elif self.is_(k, '.') or self.is_(self.next(k), '.'):
             n = self.next(k); f = self.next(n + 1)
             while self.is_(n, '.') and f < end and self.t[f].kind in ('id', 'num') and not self.is_(f + 1, '(', '::'):   # self.motor.mass
-                value = self.fields.get(self.t[f].text, NOTHING); text += self.text(k, f + 1); k = f + 1
+                value = self.field(f); text += self.text(k, f + 1); k = f + 1
                 n = self.next(k); f = self.next(n + 1)
         if name == 'ctx' or value.what is None and re.fullmatch(r'\w*ctx\w*|c', name):
             n = self.next(k)
@@ -497,15 +584,45 @@ class Rewriter:
                 m = self.next(n + 1); p = self.next(m + 1)
                 if self.is_(p, '(') and p in self.pair:
                     return self.chain(text + self.text(k, p) + '(' + self.list(p + 1, self.pair[p]) + ')', EX, self.pair[p] + 1, end, want)
+            if name != 'c': value = PLAIN   # nothing that a context gives is a quantity
         return self.chain(text, value, k, end, want)
+
+    def field(self, f):
+        return self.said(self.fields, self.t[f].text)
+
+    def said(self, names, name):
+        """The type that this file gives a function or a field; another file may have one of the same name."""
+        value = names.get(name, NOTHING)
+        return value if (self.scope.old if value.quantity or value.what == 'wrapped' else name not in self.elsewhere) else NOTHING
+
+    def printed(self, i, j):
+        """The arguments of `println!` and the like: a product without a name printed no unit, and has one now."""
+        out, at = [], i
+        for a, b in self.split(i, j):
+            n = self.next(a, b); eq = self.next(n + 1, b)
+            start = eq + 1 if n < b and self.t[n].kind == 'id' and self.is_(eq, '=') else a   # `mass = m`
+            text, value = self.expression(start, b)
+            if value.items == 'unnamed':
+                bare = text.strip(); lead = text[:len(text) - len(text.lstrip())]
+                text = lead + dotted(re.sub(r'^&\s*(?=[\w.]+$)', '', bare)) + '.si()'; self.count['printed without a unit'] += 1
+            elif value.items == 'perhaps': text += self.note('LOOK', a, UNIT_NOW)
+            elif value.what == 'dimension': text += self.note('LOOK', a, 'a dimension prints in base units now, `kg·m/s²` for `Force`')
+            if n < b and self.t[n].kind == 'str':
+                for name in dict.fromkeys(re.findall(r'(?<!\{)\{(\w+)(?::[^}]*)?\}', self.t[n].text)):
+                    v = self.scope.find(name)
+                    if v.items in ('unnamed', 'perhaps'): text += self.note('LOOK', n, f'`{name}`: {UNIT_NOW}')
+                    if v.what == 'dimension': text += self.note('LOOK', n, f'`{name}`: a dimension prints in base units now, `kg·m/s²` for `Force`')
+            out += [self.text(at, start), text]; at = b
+        return ''.join(out) + self.text(at, j)
 
     def macro(self, i, k, name, old, end):
         o = self.next(k + 1); j = self.pair[o]; inner = (o + 1, j); head = self.text(i, o + 1)
-        if name in ('syms', 'vars') and self.scope.old:
+        if name in ('syms', 'vars') and (self.scope.old or self.anywhere):
             semi = next((s for s in range(o, j) if self.is_(s, ';')), o)
             for t in self.t[semi:j]:
                 if t.kind == 'id': self.scope.names[t.text] = EX
             return self.text(i, j + 1), NOTHING, j + 1
+        if name in ('expr', 'eq', 'matrix') and (old or self.anywhere): return self.chain(self.text(i, j + 1), EX if name == 'expr' else PLAIN, j + 1, end)
         if not old: return head + self.run(*inner) + self.t[j].text, NOTHING, j + 1
         if name == 'dim': return self.dim(i, o, j, end)
         if name == 'assert_dim':
@@ -518,8 +635,8 @@ class Rewriter:
             return self.text(i, j + 1) + self.note('LEFT', i, '`assert_dim!`: write `let _: &T = &e;`'), NOTHING, j + 1
         if name == 'const_assert_dim' and self.const_unit(*inner): return self.const_unit(*inner), NOTHING, j + 1
         if name == 'const_assert_dim': return self.note('LEFT', i, '`const_assert_dim!`: ' + GONE[name]) + self.text(i, j + 1), NOTHING, j + 1
-        if name in ('expr', 'eq', 'matrix', 'quantities'):
-            return self.text(i, j + 1), EX if name == 'expr' else NOTHING, j + 1
+        if name == 'quantities': return self.text(i, j + 1), NOTHING, j + 1
+        if name in PRINT: return head + self.printed(*inner) + self.t[j].text, NOTHING, j + 1
         return head + self.list(*inner) + self.t[j].text, NOTHING, j + 1
 
     def const_unit(self, i, j):
@@ -533,9 +650,7 @@ class Rewriter:
         shape = re.sub(r'ConstDim::[A-Z_]+', '\x06', left)
         if None in units or not re.fullmatch('\x06' + r'(\.(mul|div)\(\x06\)|\.pow\(-?\d+\))*', shape): return None
         text = re.sub(r'\.pow\((-?\d+)\)', r'.pow::<{ \1 }>()', shape).replace('.mul(', '.times(').replace('.div(', '.per(')
-        for u in units:
-            text = text.replace('\x06', u, 1)
-            for w in re.findall(r'[A-Z][A-Z_]+', u): self.unit(w)
+        for u in units: text = text.replace('\x06', re.sub(r'\b[A-Z][A-Z_]+', lambda m: self.unit(m.group(0)), u), 1)
         self.count['const_assert_dim'] += 1; why = self.text(*parts[2]).strip().strip('"') if len(parts) > 2 else ''
         to = kinds[right.group(1)]
         return f'// {why}\n' * bool(why) + f'const _: Unit<kind::{self.name(to)}> = {text}.{"choose" if to in WORD else "named"}()'
@@ -563,7 +678,7 @@ class Rewriter:
             v = self.scope.find(t.text) if t.kind == 'id' else NOTHING
             if v.quantity and v.kind == 'Temperature' and ty.kind != 'Temperature':
                 marks.append(self.note('LEFT', i, f'the temperature `{t.text}` enters no product: bind `{t.text}.absolute()`, or declare a `TemperatureDifference`')); break
-        if re.search(r'\^\s*\(?\s*-?\s*(\d+\s*/\s*(?!2\b)\d+|(1[3-9]|[2-9]\d|\d{3,})\b)', formula):
+        if re.search(r'\^\s*(\(\s*-?\s*\d+\s*/\s*(?![12]\b)\d+|\(?\s*-?\s*(1[3-9]|[2-9]\d|\d{3,})\b)', formula):
             marks.append(self.note('LEFT', i, 'only a pure number has a power that is not whole or half, or beyond 12'))
         return self.chain(text + ''.join(marks), ty if ty.what else Q(None), j + 1, end)
 
@@ -595,8 +710,7 @@ class Rewriter:
         j = self.pair[call]; parts = self.split(call + 1, j); new = self.ratio if ty == 'Dimensionless' and not lead else lead + NEW(ty); k = j + 1
         def product(number, u):
             if ' ' in u or 'pow' in u:
-                for w in re.findall(r'[A-Z][A-Z_]+', u): mark(w)
-                if lead: u = re.sub(r'[A-Z][A-Z_]+', lambda m: unit + m.group(0), u)
+                u = re.sub(r'\b[A-Z][A-Z_]+', lambda m: unit + mark(m.group(0)), u)
                 return f'{new}::{WORD.get(ty, "of")}({number} * ({u}))'
             text = f'{number} * {unit}{mark(u)}'
             return text if self.alone(i, k) else f'({text})'
@@ -608,7 +722,10 @@ class Rewriter:
             text = f'{new}::symbol({self.list(call + 1, j)}).unwrap()'
             seen = self.scope.find('"' + name)
             if seen.quantity and seen.kind != ty: text += self.note('LEFT', i, f'the symbol {name} is a {seen.kind} already: `symbol` returns an error if the dimension is another one')
-            elif name.startswith('"'): self.scope.names['"' + name] = Q(ty)
+            elif name.startswith('"'):
+                self.scope.names['"' + name] = Q(ty)
+                other, line = self.symbols.setdefault(name, (ty, self.t[i].line))
+                if other != ty: text += self.note('LOOK', i, f'the symbol {name} is a {other} in line {line} of the old file: in one context the second `symbol` is an error, and `unwrap` panics; take two names')
             return self.chain(text, Q(ty), k, end, want)
         if fn in ('constant', 'rational') and len(parts) == (2 if fn == 'constant' else 3):
             a = args(); a[0] = a[0].lstrip('& '); self.count[fn] += 1
@@ -641,24 +758,39 @@ class Rewriter:
         why = {'from': 'write `T::of(q)` for a product, `T::of(q.unnamed())` for another name of the same dimension',
                'checked_from_ex': 'write `T::try_from_ex(&e)?`; the symbols carry their dimensions', 'dim_name_str': 'write `q.kind_name()`',
                'dim_symbol_str': 'the unit is part of the text of a quantity'}.get(fn, f'`{ty}::{fn}` has no rule')
-        return self.chain(f'{new}::{fn}({self.list(call + 1, j)})' + self.note('LEFT', i, why), Q(ty), k, end, want)
+        return self.chain(f'{new}::{fn}({", ".join(args())})' + self.note('LEFT', i, why), Q(ty), k, end, want)
 
     def chain(self, text, value, k, end, want=None):
         """The methods behind an operand whose type is known."""
         open_form = None   # the text before `.rewrite(|e| e`, while further methods can go into it
         def close():
             nonlocal text, open_form
-            if open_form is not None: text = open_form + '.rewrite(|e| e' + text + ')'; open_form = None
+            if open_form is not None:   # `|e| e.subs(&e, ..)` would take the formula for the symbol `e`
+                e = next(n for n in ('e', 'form', 'formula', 'the_formula') if not re.search(rf'\b{n}\b', text))
+                text = open_form + f'.rewrite(|{e}| {e}' + text + ')'; open_form = None
         while True:
             dot = self.next(k, end)
+            if dot < end and self.is_(dot, '?'):
+                close(); text += self.text(k, dot + 1); k = dot + 1; value = Q(value.kind) if value.what == 'wrapped' else value; continue
+            if dot < end and self.is_(dot, '[') and dot == k and dot in self.pair and text:
+                close(); text += '[' + self.list(k + 1, self.pair[k]) + ']'; k = self.pair[k] + 1; value = NOTHING; continue
             if dot >= end or not self.is_(dot, '.'): break
             m = self.next(dot + 1, end)
             if m >= end or self.t[m].kind != 'id': break
             o = self.next(m + 1, end)
             if not (o < end and self.is_(o, '(') and o in self.pair):
-                close(); text += self.text(k, m + 1); k = m + 1; value = NOTHING; continue
+                close(); text += self.text(k, m + 1); k = m + 1; value = self.field(m) if value.what is None else NOTHING; continue
             space, name, j = self.text(k, dot), self.t[m].text, self.pair[o]; parts = self.split(o + 1, j); k = j + 1
             args = None
+            if name == 'si' and not parts:   # written by this script or by a person: the bare expression
+                close(); text += f'{space}.si()'; value = EX; continue
+            if value.what == 'wrapped':
+                close(); text += f'{space}.{name}({self.list(o + 1, j)})'
+                value = Q(value.kind) if name in ('unwrap', 'expect', 'unwrap_or', 'unwrap_or_else') else value if name in ('clone', 'as_ref', 'cloned', 'ok') else NOTHING
+                continue
+            if value.what is None and self.scope.old and name in TELLING and parts:
+                s = self.next(parts[0][0])
+                if self.expression(self.next(s + 1) if self.is_(s, '&') else s, parts[0][1])[1].quantity: value = Q(None)
             if value.quantity:
                 if name in FORM:
                     self.count['rewrite'] += 1; args = ', '.join(self.raw(a, b)[0].strip() for a, b in parts)
@@ -707,7 +839,7 @@ class Rewriter:
                         continue
                     text += f'{space}.{name}({self.list(o + 1, j)})' + self.note('LEFT', m, f'write `T::of(x.{name[:-4]}(&t))` with the type of the result'); value = Q(None); continue
                 if name == 'as_qty':
-                    self.count['as_qty'] += 1; text += f'{space}{".clone()" if re.fullmatch(r"[\w.]+", text) else ""}.unnamed()'; value = Q(None); continue
+                    self.count['as_qty'] += 1; text += f'{space}{".clone()" if re.fullmatch(r"[\w.]+", text) else ""}.unnamed()'; value = UNNAMED; continue
                 if name in ('equals', 'is_zero'):
                     text += f'{space}.{name}({self.list(o + 1, j)})' + self.note('LEFT', m, f'`{name}` answers with a `Truth` now: `.is_true()` if “not known” may count as no' if name == 'equals' else 'write `q.si().is_zero()`, which can answer “not known”')
                     value = NOTHING; continue
@@ -717,6 +849,9 @@ class Rewriter:
                     elif value.kind: text = f'{self.name(want)}::{WORD.get(want, "of")}({text}.unnamed())'
                     else: text = f'{self.name(want)}::{WORD.get(want, "of")}({text})'
                     value = Q(want); continue
+                if name == 'to_string' and value.items == 'perhaps': text += self.note('LOOK', m, UNIT_NOW)
+                if name == 'to_string' and value.items == 'unnamed':
+                    self.count['printed without a unit'] += 1; text += f'{space}.si().to_string()'; value = NOTHING; continue
                 text += f'{space}.{name}({self.list(o + 1, j)})'
                 if name == 'into': text += self.note('LEFT', m, 'write `T::of(q)` for a product, `T::of(q.unnamed())` for another name of the same dimension')
                 value = value if name in ('clone', 'simplify') else Q('Dimensionless') if name in ('sin', 'cos', 'tan') else NOTHING
@@ -726,14 +861,18 @@ class Rewriter:
                 text += f'{space}.{name}({self.list(o + 1, j)})' + self.note('LEFT', m, f'write `checked_{name}`, which answers `None` beyond the range'); continue
             if value.what == 'ex':
                 text += f'{space}.{name}(' + (', '.join(self.raw(a, b)[0].strip() for a, b in parts) if name in RAW and parts else self.list(o + 1, j)) + ')'
-                value = EX if name in RAW else NOTHING; continue
+                value = EX if name in RAW else PLAIN; continue
             text += f'{space}.{name}({self.list(o + 1, j)})'
-            if self.scope.old and value.what is None and name in ('eval_f64', 'to_latex', 'diff', 'integrate') and not text.rstrip().endswith((')', '?')):
-                text += self.note('LOOK', m, f'the type before `{name}` was not found: for a quantity write `si().{name}(..)`, which is what it did')
+            if (self.scope.old or self.anywhere) and value.what is None and name in CHANGED:
+                text += self.note('LOOK', m, f'the type before `{name}` was not found; {CHANGED[name]}')
+            if self.mentions and name in CODEGEN and (name != 'param_unit' or len(parts) == 2 and self.t[self.next(parts[1][0])].kind == 'str'):
+                text += self.note('LEFT', m, f'`{name}`: write `{CODEGEN[name]}`; units, not names of uom')
             if self.scope.old and name == 'into' and want: text += self.note('LEFT', m, 'if this was a quantity: `T::of(q)` for a product, `T::of(q.unnamed())` for another name')
             if self.scope.old and name in ('diff_wrt', 'integrate_wrt', 'as_qty', 'into_inner', 'inner', 'eval_f64_with'):
-                text += self.note('LEFT', m, f'`{name}`: the type before it was not found; see the table of the page')
-            value = NOTHING
+                text += self.note('LEFT', m, f'`{name}`: the type before it was not found; see the table in “From `units` to `quantities`” of the book')
+            if value.what is None:
+                value = self.functions.get(name, NOTHING) if name not in ('clone', 'unwrap', 'expect') else value
+                if value.what not in ('quantity', 'wrapped') or not self.scope.old: value = NOTHING
         close()
         return text, value, k
 
@@ -755,11 +894,21 @@ class Rewriter:
         return ''.join(out), sorted(set(notes), key=lambda n: (n[1], n[0]))
 
 
-def rewrite(source, units):
-    """(new text, {rule: count}, [(LOOK or LEFT, line, line before, why)])"""
-    if not re.search(r'\bunits\b', source): return source, {}, []
-    r = Rewriter(source, units); text, notes = r.result()
+def rewrite(source, units, elsewhere=frozenset()):
+    """(new text, {rule: count}, [(LOOK or LEFT, line, line before, why)]).  `elsewhere`: names of other files behind which
+    there are quantities (`quantities_of`)."""
+    here = re.search(r'\bunits\b', source)
+    if not here and not elsewhere & set(re.findall(r'\w+', source)): return source, {}, []
+    r = Rewriter(source, units, elsewhere); r.anywhere = r.anywhere or bool(elsewhere & r.words); text, notes = r.result()
     return text, {k: n for k, n in r.count.items() if n}, notes
+
+
+def quantities_of(source):
+    """The functions and fields of a file whose type is one of the old module, and its types if it hands them on."""
+    source = re.sub(r'(?m)//.*$', '', source)
+    if not re.search(r'\bsymplex::(\{[^;]*\b)?units\b', source): return set()
+    r = Rewriter(source, {}); names = {n for d in (r.functions, r.fields) for n, v in d.items() if v.what in ('quantity', 'wrapped')}
+    return names | (TYPES if re.search(r'\bpub(\([^)]*\))?\s+use\s+(::)?symplex::(\{[^;]*\b)?units\b', source) else set())
 
 
 def table(path=os.path.join(HERE, 'units_map.tsv')):
@@ -784,8 +933,10 @@ def main():
     p.add_argument('--sites', metavar='FILE', help='write every LOOK and LEFT as TSV')
     a = p.parse_args()
     units, total, sites, changed = table(), collections.Counter(), [], 0
-    for path in files(a.paths):
-        source = open(path, encoding='utf-8').read(); new, count, notes = rewrite(source, units)
+    sources = {path: open(path, encoding='utf-8').read() for path in files(a.paths)}
+    elsewhere = frozenset().union(*map(quantities_of, sources.values()))
+    for path, source in sources.items():
+        new, count, notes = rewrite(source, units, elsewhere)
         if new == source and not notes: continue
         changed += new != source; total.update(count); lines = new.split('\n')
         print(f'{path}: ' + (', '.join(f'{n} {rule}' for rule, n in sorted(count.items(), key=lambda x: -x[1])) or 'nothing rewritten'))

@@ -13,9 +13,9 @@ use std::time::Duration;
 use crate::perf_assert::CpuTimer;
 use symplex::definite::QuadRule;
 use symplex::prelude::*;
+use symplex::quantities::unit::RPM;
 use symplex::stats::Distribution;
 use symplex::stats::hypothesis::*;
-use symplex::units::Frequency;
 
 /// `src` to `digits` digits.
 fn dec(ctx: &Context, src: &str, digits: u32) -> String {
@@ -144,8 +144,8 @@ fn every_digit_count_refuses_zero_digits() {
     assert!(test.p_value_decimal(1).is_ok());
 
     let sixty = ctx.int(60);
-    assert!(Frequency::rpm(&sixty).eval_decimal(0).is_err());
-    assert!(Frequency::rpm(&sixty).eval_decimal(1).is_ok());
+    assert!((&sixty * RPM).to_frequency().si().eval_decimal(0).is_err());
+    assert!((&sixty * RPM).to_frequency().si().eval_decimal(1).is_ok());
 }
 
 // ── The working precision of a digit count ───────────────────────────────────

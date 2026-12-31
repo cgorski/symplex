@@ -195,26 +195,22 @@ fn a_radical_spelled_two_ways_does_not_widen_the_expansion() {
 /// √(π/2)·e^{−1}`; `is_zero` proves both now.)
 #[test]
 fn quantity_zero_tests_say_proved_or_undecided() {
-    use symplex::units::*;
+    use symplex::quantities::*;
     let ctx = Context::new();
     let k = ctx
         .parse("besselk(4/3, 1) - besselk(2/3, 1) - 2/3*besselk(1/3, 1)")
         .unwrap();
     assert_eq!(k.is_zero(), None);
-    let q = Length::from_ex(k.clone());
-    assert!(!q.is_zero());
-    assert_eq!(q.try_is_zero(), None);
+    let q = Length::from_si(k.clone());
+    assert_eq!(q.si().is_zero(), None);
 
-    let one = Length::from_ex(ctx.int(1));
-    assert!(!one.is_zero());
-    assert_eq!(one.try_is_zero(), Some(false));
-    assert!(Length::from_ex(ctx.int(0)).is_zero());
-    assert_eq!(Length::from_ex(ctx.int(0)).try_is_zero(), Some(true));
+    let one = Length::from_si(ctx.int(1));
+    assert_eq!(one.si().is_zero(), Some(false));
+    assert_eq!(Length::from_si(ctx.int(0)).si().is_zero(), Some(true));
 
-    let r = Length::from_ex(ctx.parse("besselk(4/3, 1)").unwrap());
-    let s = Length::from_ex(ctx.parse("besselk(2/3, 1) + 2/3*besselk(1/3, 1)").unwrap());
-    assert!(!r.equals(&s));
-    assert_eq!(r.try_equals(&s), None);
-    assert_eq!(one.try_equals(&one), Some(true));
-    assert_eq!(one.try_equals(&s), Some(false));
+    let r = Length::from_si(ctx.parse("besselk(4/3, 1)").unwrap());
+    let s = Length::from_si(ctx.parse("besselk(2/3, 1) + 2/3*besselk(1/3, 1)").unwrap());
+    assert_eq!(r.equals(&s), Truth::Unknown);
+    assert_eq!(one.equals(&one), Truth::True);
+    assert_eq!(one.equals(&s), Truth::False);
 }

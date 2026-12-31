@@ -443,7 +443,7 @@ symplex supports 16 ODE classes: simple separable, full separable, first-order l
 
 ### In symplex but not SymPy
 
-- Compile-time dimensional analysis (`dim!` macro, quantity types)
+- Compile-time dimensional analysis (`symplex::quantities`, the macro `dim!`)
 - Compile-time expression type safety (`Ex` / `BoolEx` / `SetEx`)
 - Thread-safe contexts (`Send + Sync`, no GIL)
 - Optimized Rust *and* C99 code generation with CSE and an embedded special-function runtime (`to_rust_fn`, `to_c_fn`)

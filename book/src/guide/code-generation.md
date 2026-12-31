@@ -70,7 +70,8 @@ fn main() {
 | `use_mul_add` | `true` | fuse `a*b + c` into `mul_add`/`fma` (one rounding instead of two; disable for bit-exact unfused arithmetic) |
 | `checked_domain` | `false` | `debug_assert!` domain checks (`ln(x)` needs `x > 0`, `sqrt` needs `x ≥ 0`, `lambertw` needs `x ≥ −1/e`) |
 | `emit_runtime` | `true` | emit the `mod symplex_rt` preamble when needed |
-| `unit_annotation`, `param_units`, `return_unit` | none | `uom` type annotations at the function boundary |
+| `unit_annotation` | `Comments` | how the units of arguments and results are written, where they are known: `Comments`, `Symplex`, `Uom`, `None`; see [Functions for other programs](./quantities.md#functions-for-other-programs) |
+| `param_units`, `return_unit` | none | the units of a bare expression or a matrix: `.param_unit("V", VOLT).return_unit(WATT)` |
 
 Presets: `CodegenOptions::no_std()` (cfg-gated + `#[inline]`), `CodegenOptions::embedded_f32()`.
 

@@ -23,9 +23,9 @@ use num_bigint::BigInt;
 use symplex::linprog::qi;
 use symplex::ntheory;
 use symplex::prelude::*;
+use symplex::quantities::unit::RPM;
 use symplex::stats::Distribution;
 use symplex::stats::regression::{LogitOpts, logit};
-use symplex::units::{AngularVelocity, Frequency};
 
 /// A matrix from the sources of its entries.
 fn mat(ctx: &Context, rows: &[&[&str]]) -> Matrix {
@@ -433,9 +433,8 @@ fn a_fit_that_did_not_converge_is_an_error() {
 fn frequency_from_angular_velocity_divides_by_two_pi() {
     let ctx = Context::new();
     let sixty = ctx.int(60);
-    let f = Frequency::from_angular_velocity(AngularVelocity::rpm(&sixty));
-    assert_eq!(f.inner(), Frequency::rpm(&sixty).inner());
-    assert_eq!(*f.inner(), ctx.int(1));
+    let f = (&sixty * RPM).to_frequency();
+    assert_eq!(*f.si(), ctx.int(1));
 }
 
 /// W31 (review F §2.1; stable).  `Poly::is_zero` was structural after `expand` and `eval`.

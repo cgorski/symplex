@@ -187,7 +187,8 @@ impl<K: QuantityKind, V: Storage> Quantity<K, V> {
     }
 
     /// The square root; its dimension counts in half steps, so a root of a
-    /// length exists, and the root of that does not compile.
+    /// length exists, and the root of that does not compile.  The name comes
+    /// with `of`, as for a product: `Length::of(area.sqrt())`.
     // `O` is a parameter and not a projection: this gives the message of
     // `DimRoot` and not "the method exists but …".
     #[inline]

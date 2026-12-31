@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui_quantities/quantity_where_an_expression.rs:13:11
+   |
+13 |     print(&f);
+   |     ----- ^^ expected `&Expr<Numeric>`, found `&Quantity<Force>`
+   |     |
+   |     arguments to this function are incorrect
+   |
+   = note: expected reference `&Expr<Numeric>`
+              found reference `&Quantity<symplex::quantities::kind::Force>`
+note: function defined here
+  --> tests/ui_quantities/quantity_where_an_expression.rs:6:4
+   |
+ 6 | fn print(e: &Ex) {
+   |    ^^^^^ ------

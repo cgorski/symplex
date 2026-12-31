@@ -10,7 +10,7 @@
 
 use symplex::prelude::*;
 
-fn main() {
+fn main() -> Result<(), SymplexError> {
     println!("=== Symplex Quick Start ===\n");
 
     let ctx = Context::new();
@@ -50,26 +50,31 @@ fn main() {
     // symplex has compile-time dimensional analysis — the compiler catches
     // unit errors like adding Mass to Length.
     {
-        use symplex::quantities::*;
+        use symplex::quantities::{unit::*, *};
 
-        let m = Mass::symbol(&ctx, "m").unwrap();
-        let a = Acceleration::symbol(&ctx, "a").unwrap();
+        // Symbols that know what they measure
+        quantities!(ctx; m: Mass, a: Acceleration);
 
         // Mass × Acceleration → Force (compile-time verified!)
-        let f = symplex::dim!(ctx, Force: m * a);
+        let f = dim!(ctx, Force: m * a);
         println!("\n--- Physics with Units ---");
         println!("F = m·a = {}", f);
 
         // This would be a compile error:
-        // let bad = &m + &a;  // ERROR: expected Mass, found Acceleration
+        // let bad = &m + &a;  // ERROR: `Mass` and `Acceleration` cannot be added
 
-        // Build complex formulas with expr!, wrap with from_ex
-        symplex::syms!(ctx; k, x_var);
-        let pe = Energy::from_si(expr!(ctx, 1 / 2 * k * x_var ^ 2));
+        // A value is put in with its unit
+        let weight = f
+            .subs(&m, &(ctx.int(80) * KILOGRAM))
+            .subs(&a, &(ctx.int(1) * STANDARD_GRAVITY));
+        println!("80 kg weigh {}", weight.show(NEWTON, 5)?);
+
+        quantities!(ctx; k: Stiffness, x_var: Length);
+        let pe = dim!(ctx, Energy: 1 / 2 * k * x_var ^ 2);
         println!("PE = ½kx² = {}", pe);
 
-        // Derive force from potential energy
-        let spring_force = Force::from_si(-pe.si().diff(&x_var));
+        // Derive force from potential energy: J/m is a newton
+        let spring_force = Force::of(-pe.diff(&x_var));
         println!("F = -dPE/dx = {} (Hooke's law!)", spring_force);
         println!();
     }
@@ -150,15 +155,14 @@ fn main() {
     );
 
     // ── 9. Typed Calculus ─────────────────────────────────────────────
-    // DiffWrt: the compiler verifies that d(Length)/d(Time) = Velocity.
+    // The compiler verifies that d(Length)/d(Time) is a Velocity.
     {
         use symplex::quantities::*;
-        symplex::syms!(ctx; a, t);
-        let t_var = Time::symbol(&ctx, "t").unwrap();
+        quantities!(ctx; a: Acceleration, t: Time);
 
-        let position = Length::from_si(expr!(ctx, 1 / 2 * a * t ^ 2));
-        let velocity: Velocity = Velocity::of(position.diff(&t_var));
-        let acceleration: Acceleration = Acceleration::of(velocity.diff(&t_var));
+        let position = dim!(ctx, Length: 1 / 2 * a * t ^ 2);
+        let velocity = Velocity::of(position.diff(&t));
+        let acceleration = Acceleration::of(velocity.diff(&t));
 
         println!("\n--- Typed Calculus ---");
         println!("x(t) = {}", position);
@@ -257,4 +261,5 @@ fn main() {
     }
 
     println!("\n✓ Done! See the tutorial at docs/tutorial/ for much more.");
+    Ok(())
 }

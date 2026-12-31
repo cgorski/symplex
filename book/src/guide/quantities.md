@@ -28,9 +28,9 @@ Five ideas carry the module, and this page takes them in order:
 4. Hertz and radians per second are **twins**: both are 1/s, and you say which one is meant.
 5. A quantity is **fast**, with an `f64` inside, or **exact**, a formula with symbols.
 
-What arrives while the program runs has its own sections: [quantities from text](#quantities-from-text), [files and tables](#files-and-tables), and [checking formulas](#checking-formulas).
+What arrives while the program runs has its own sections: [quantities from text](#quantities-from-text), [files and tables](#files-and-tables), [lines and plots](#lines-and-plots), and [checking formulas](#checking-formulas).
 
-This module replaces [`symplex::units`](./units.md), which goes away in a later release. The two do not mix. A program that needs both for a while writes `use symplex::units;` and `units::Length` for the older one: with `*` from both, `Length` is ambiguous.
+A program that used the older module `symplex::units`, gone since 0.65, moves with a script: see [From `units` to `quantities`](./units.md).
 
 ## Labels and rulers: make, calculate, name, read
 
@@ -156,7 +156,158 @@ fn main() -> Result<(), SymplexError> {
 
 `quantities!` declares symbols, each with its kind; assumptions stand in brackets, `m: Mass [Positive]`. It can fail and passes the error on with `?`, so the function returns a `Result`. `Mass::symbol(&ctx, "m")?` declares one. A formula is not `Copy`: `&m * &v` leaves `m` and `v` for the next line.
 
-**One name, one dimension.** The context remembers what a symbol measures. A `T` that was declared as a time cannot become a temperature:
+### Formulas as in a book
+
+`dim!` writes the same operators in the notation of mathematics, with the name of the result in front. It has no rules of its own: what the operators refuse, it refuses.
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m: Mass, v: Velocity, g: Acceleration, h: Length);
+    let e = dim!(ctx, Energy: 1/2 * m * v^2 + m * g * h);
+    assert_eq!(e.to_string(), "g*h*m + 1/2*m*v^2 [J]");
+
+    let pi = Ratio::from_si(ctx.pi());    // no name is reserved
+    let period = dim!(ctx, Time: 2 * pi * sqrt(h / g));
+    let here = period
+        .subs(&h, &(ctx.int(1) * METER))
+        .subs(&g, &(ctx.int(1) * STANDARD_GRAVITY));
+    assert_eq!(here.show(SECOND, 4)?, "2.006 s");
+
+    // Without a context: `f64`.
+    let (m, v) = (2.0 * KILOGRAM, 3.0 * (METER / SECOND));
+    assert_eq!(dim!(Energy: 1/2 * m * v^2), 9.0 * JOULE);
+    Ok(())
+}
+```
+
+It is worth most for exact formulas, because `1/2` is a half there. In Rust `1 / 2` is 0, and `1 / 2 * &m` compiles. A name in `dim!` is one word, and a unit or a constant of nature is bound first: `let c = SPEED_OF_LIGHT.constant(&ctx);`.
+
+### Other forms, and numbers
+
+What an expression can do, a quantity can do under the same name, and the result has the right dimension: `diff`, `integrate`, `try_integrate_definite`, `try_limit`, `try_series`, `subs`, `simplify`. Every other form is reached through one method, `rewrite`, and `eval_f64` makes a fast quantity of a finished formula:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; a: Acceleration, t: Time, v0: Velocity);
+    let v = Velocity::of(&v0 + &a * &t);
+    let way = Length::of(v.integrate(&t)).rewrite(|e| e.expand());
+    let way = way
+        .subs(&a, &(ctx.int(2) * (METER / SECOND.pow::<2>())))
+        .subs(&v0, &Velocity::zero(&ctx))
+        .subs(&t, &(ctx.int(3) * SECOND));
+    assert_eq!(way.eval_f64()?, 9.0 * METER);
+    Ok(())
+}
+```
+
+A constant of nature is a number, `ctx.int(1) * SPEED_OF_LIGHT`, or a name with that value, `SPEED_OF_LIGHT.constant(&ctx)`: then a rest energy prints as `m*c^2 [J]`.
+
+### Several at once
+
+Equations between quantities are solved for quantities. Two unknowns stand in a tuple, and so do the arguments and the results of a compiled function:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m1: Mass [Positive], m2: Mass [Positive], g: Acceleration);
+    quantities!(ctx; a: Acceleration, rope: Force);
+
+    // Two masses on a rope over a pulley.
+    let equations = [
+        dim!(ctx, Force: m1 * a).equation(&dim!(ctx, Force: m1 * g - rope)),
+        dim!(ctx, Force: m2 * a).equation(&dim!(ctx, Force: rope - m2 * g)),
+    ];
+    let (a, rope) = solve_system(&equations, (&a, &rope))?.unique()?;
+
+    let f = compile((&a, &rope), (&m1, &m2, &g))?;
+    let (a, rope) = f.call((3.0 * KILOGRAM, 2.0 * KILOGRAM, 1.0 * STANDARD_GRAVITY));
+    assert_eq!(format!("{a:.3}"), "1.961 m/s²");
+    assert_eq!(format!("{rope:.2}"), "23.54 N");
+    Ok(())
+}
+```
+
+An unknown function of time is solved for as well:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::*;
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; t: Time, m: Mass [Positive], k: Stiffness [Positive], x0: Length);
+    let x = Length::function(&ctx, "x", &t)?;
+
+    // A mass on a spring, let go at x0.
+    let newton = (&m * &x.diff(&t).diff(&t)).equation(&-(&k * &x));
+    let (start, rest) = (Time::zero(&ctx), Velocity::zero(&ctx));
+    let conditions = [Initial::value(&start, &x0), Initial::slope(&start, &rest)];
+    let motion = x.solve_ode(&newton, &t, &conditions)?;
+    assert_eq!(motion.to_string(), "x0*cos(t*sqrt(k)/sqrt(m)) [m]");
+    Ok(())
+}
+```
+
+Say `[Positive]` for masses and stiffnesses. Without it the spring moves in `exp(±t*sqrt(-k/m))`, which is right for every sign and has no cosine. `v.solve(&equation)?` solves for one unknown, and `v.root_near(&equation, guess)?` gives a number near a guess.
+
+### Vectors and matrices
+
+A `Vector3` has three components of one kind, fast or exact. Two vectors have two products, `dot` and `cross`, and `a * b` does not compile:
+
+```rust
+use symplex::quantities::{unit::*, *};
+
+fn main() {
+    let (arm, load) = ([3.0, 4.0, 0.0] * METER, [0.0, -2.0, 0.0] * KILONEWTON);
+    let torque = Vector3::<Torque<f64>>::of(arm.cross(&load));
+    assert_eq!(torque.to_string(), "(0, 0, -6000) N·m");
+    assert_eq!(Energy::of(load.dot(&arm)), -8.0 * KILOJOULE);
+}
+```
+
+A stiffness matrix has N/m, N and N·m in it, and a Jacobian metres beside pure numbers. A `QuantityMatrix` has a dimension for each row and each column; it is made of exact quantities, is checked when the program runs, and names the place of an entry with a wrong unit.
+
+### Functions for other programs
+
+A formula can be written as a function in C or Rust, for a program that does not have symplex. The kinds say what crosses its border:
+
+```rust
+use symplex::codegen::{CodegenOptions, UnitAnnotation};
+use symplex::prelude::*;
+use symplex::quantities::*;
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m: Mass, a: Acceleration);
+    let force = Force::of(&m * &a);
+
+    let c = force.to_c_fn("force", (&m, &a))?;
+    assert!(c.contains("double force(double m /* kg */, double a /* m/s^2 */) /* N */ {"));
+
+    // For a chip: `f32`, `no_std`, and the types of the crate `uom`.
+    let chip = CodegenOptions::embedded_f32().with_units(UnitAnnotation::Uom);
+    let rust = force.to_rust_fn_with_options("force", (&m, &a), &chip)?;
+    assert!(rust.contains("m: ::uom::si::f32::Mass"));
+    Ok(())
+}
+```
+
+The numbers that cross are in SI units; `QuantityFn` writes several formulas as one function, and `QuantityFn::with_unit` takes km/h or °C instead. In `f32` a constant that does not fit is an error that names it, but an intermediate result that depends on the arguments can still become ∞ or 0. More on generated code: [Code Generation](./code-generation.md).
+
+### One name, one dimension
+
+The context remembers what a symbol measures. A `T` that was declared as a time cannot become a temperature:
 
 ```rust
 use symplex::prelude::*;
@@ -258,6 +409,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 A quantity is written in SI units, `{"value":300.0,"unit":"s"}`, or as a text with `#[serde(with = "symplex::quantities::as_text")]`. NaN and the infinities are not written into a text format: that is an error. A value that can be missing is an `Option<Length<f64>>`.
 
+## Lines and plots
+
+`fit_line` puts a straight line through two columns, and its slope has the unit that it must have. `plot_svg` draws columns with their units on the axes, and `sample` makes such columns of a formula:
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
+
+fn main() -> Result<(), SymplexError> {
+    let x = Column::<kind::Length>::parse("extension [mm]", ["0", "10", "20", "30"])?;
+    let f = Column::<kind::Force>::parse("force [N]", ["0.1", "2.1", "3.9", "6.1"])?;
+    let fit = fit_line(&x, &f)?;
+    let k = Stiffness::of(fit.slope());
+    assert_eq!(format!("{:.0} ± {:.0}", k, Stiffness::of(fit.slope_error())), "198 N/m ± 5 N/m");
+
+    let svg = plot_svg(&x, &[&f, &fit.fitted(&x)])?;    // the points and the line
+    assert!(svg.contains("extension [mm]"));
+    Ok(())
+}
+```
+
+`plot_text` draws in a terminal, `plot_tikz` for LaTeX. A line over a temperature has no `intercept`, because each scale has its zero at another place: ask for `fit.at(0.0 * CELSIUS)`.
+
 ## Checking formulas
 
 A formula from a paper is a text, and its symbols have dimensions. `check_formulas` says for each formula whether both sides agree, and if not, which term is wrong:
@@ -286,8 +460,7 @@ A name that was declared with a dimension is that symbol in a text: `E` is the e
 ## What it does not do
 
 - Radians count as a pure number, so Planck's constant times an angular velocity passes as an energy, although it is too large by 2π.
-- `x * METER` takes any expression `x` for a number; what is inside is checked by `Length::try_from_ex(&x)` only.
-- Vectors and matrices of quantities are not there yet.
+- `x * METER` takes any expression `x` for a number, and `Length::from_si(x)` for a length; what is inside is checked by `Length::try_from_ex(&x)` only.
 - Decibels, pH and measurement uncertainties are not covered.
 
 The documentation of the module `symplex::quantities` has the full list, the tables of kinds and units, and the rules for printing.

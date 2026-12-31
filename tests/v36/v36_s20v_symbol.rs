@@ -478,15 +478,14 @@ const WITHOUT_TWIN: &[(&str, &str)] = &[
 /// name `Ex`; a new one fails here until `symbol.rs` has its twin and the
 /// table above a line.
 ///
-/// `src/units` is left out: the layer is replaced in block 21, and what it
-/// lacks (`IntoEx`) is `tests/ui_symbol/pending/`.  A quantity is multiplied
-/// by no raw expression, hence by no symbol (`fail/quantity_times_symbol.rs`).
+/// A quantity is multiplied by no raw expression, hence by no symbol
+/// (`fail/quantity_times_symbol.rs`).
 #[test]
 fn every_trait_bound_of_ex_holds_for_symbol() {
     every_bound_holds();
     let mut in_sources: BTreeMap<String, String> = BTreeMap::new();
     for (rel, text) in &sources() {
-        if rel == "api/symbol.rs" || rel.starts_with("units") {
+        if rel == "api/symbol.rs" {
             continue;
         }
         // Up to the test module, whose impls are the tests' own.

@@ -1,124 +1,183 @@
-# Dimensional Analysis
+# From `units` to `quantities`
 
-> This page describes `symplex::units`. For new code use [`symplex::quantities`](./quantities.md), which replaces it; `symplex::units` goes away in a later release.
+Up to 0.64 symplex had two modules for physical quantities. The older one, `symplex::units`, is gone since 0.65, and [`symplex::quantities`](./quantities.md) is the one that stays. This page is for programs that used the older one: a script does most of the work, and the rest is on this page.
 
-`symplex::units` provides **compile-time** dimensional analysis: a quantity's dimension is part of its Rust type, so adding a `Mass` to a `Length` does not compile, and differentiating a `Length` with respect to a `Time` yields a `Velocity`. Underneath, every quantity is an `Ex` in SI base units, so all the symbolic machinery still applies.
+Such a program gets one error for each `use` (two for a list with a path in it), and no others until that is repaired:
 
-## Quantity types
-
-`Qty<D>` is generic over a type-level dimension `Dim<L, M, T, I, Θ, N, J>` (powers of length, mass, time, current, temperature, amount, luminous intensity, as `typenum` integers). Thirty named aliases cover the common cases: `Length`, `Mass`, `Time`, `Current`, `Temperature`, `Area`, `Volume`, `Velocity`, `Acceleration`, `AngularVelocity`, `Frequency`, `Force`, `Energy`, `Torque`, `Power`, `Momentum`, `AngularMomentum`, `MomentOfInertia`, `Pressure`, `Stiffness`, `Damping`, `Voltage`, `Resistance`, `Inductance`, `Capacitance`, `Charge`, `MagneticFlux`, `Dimensionless`, `Angle`, ….
-
-```rust
-use symplex::prelude::*;
-use symplex::quantities::{unit::*, *};
-
-fn main() -> Result<(), SymplexError> {
-    let ctx = Context::new();
-    quantities!(ctx; m: Mass, a: Acceleration, d: Length);
-
-    // The formula has the dimension of a force, or it does not compile.
-    let f = dim!(ctx, Force: m * a);
-    println!("F = {f}");                          // a*m [N]
-
-    let w = dim!(ctx, Energy: f * d);
-    println!("W = {w}");                          // a*d*m [J]
-
-    // A value has a unit.
-    let here = f
-        .subs(&m, &(ctx.int(10) * KILOGRAM))
-        .subs(&a, &(ctx.rational(981, 100) * (METER / SECOND.pow::<2>())));
-    assert_eq!(here.to_string(), "981/10 [N]");
-    assert_eq!(here.show(KILONEWTON, 4)?, "0.0981 kN");
-    Ok(())
-}
+```text
+error[E0432]: unresolved import `symplex::units`
+ --> src/main.rs:2:14
+  |
+2 | use symplex::units::*;
+  |              ^^^^^ could not find `units` in `symplex`
 ```
 
-`Mass + Length` is a type error. The named types do not multiply each other with `*`: `dim!` is where a product gets its name, and it computes the dimension of the whole formula at the type level. `dim!(ctx, Force: m * a)` compiles, `dim!(ctx, Energy: m * a)` does not.
+## The script
 
-The rules of a formula:
-
-- An identifier is your variable, always. There are no reserved names, so π is bound first: `let pi = Dimensionless::from_ex(ctx.pi());`. The same line, with any expression in place of `ctx.pi()`, makes a raw `Ex` usable as a pure number. A quantity is not multiplied with a raw `Ex` directly, inside or outside `dim!`.
-- `x^n` works for every integer literal, `sqrt(x)` and `x^(p/q)` when the exponents of the dimension stay whole: `sqrt(area)` is a `Length`, `sqrt(length)` does not compile. Any other exponent needs pure numbers on both sides.
-- `sin`, `cos`, `tan`, `exp`, `ln`, the hyperbolic and the inverse functions take a pure number or an angle: `ln(p / p0)`, not `ln(p)`. `abs` keeps the dimension.
-
-```rust
-use symplex::prelude::*;
-use symplex::quantities::{unit::*, *};
-
-fn main() -> Result<(), SymplexError> {
-    let ctx = Context::new();
-    quantities!(ctx; l: Length, g: Acceleration);
-    let pi = Ratio::from_si(ctx.pi());
-
-    let period = dim!(ctx, Time: 2 * pi * sqrt(l / g));
-    let one_metre = period
-        .subs(&l, &(ctx.int(1) * METER))
-        .subs(&g, &(ctx.rational(981, 100) * (METER / SECOND.pow::<2>())));
-    assert_eq!(one_metre.show(SECOND, 4)?, "2.006 s");
-    Ok(())
-}
-```
-
-One thing the types cannot see is a factor 2π. The radian is the pure number 1, so `AngularVelocity` and `Frequency` are both `1/s`: `dim!(ctx, AngularVelocity: 1 / t)` is 1 rad/s for a period of 1 s, although one revolution per second is 2π rad/s. Write `2 * pi / t`, or build the `Frequency` and convert it with `AngularVelocity::from(f)`, which multiplies by 2π.
-
-## Typed calculus
-
-`diff_wrt(&Time)` divides the dimension by time; `integrate_wrt` multiplies. Build the formula with `expr!` on raw symbols and wrap it with `from_ex`:
-
-```rust
-use symplex::prelude::*;
-use symplex::units::*;
-
-fn main() {
-    let ctx = Context::new();
-    symplex::syms!(ctx; g, t);                    // raw symbols for expr!
-    let t_var = Time::symbol(&ctx, "t");
-
-    let x = Length::from_ex(expr!(ctx, 1 / 2 * g * t ^ 2));
-    let v: Velocity = x.diff_wrt(&t_var);         // d(Length)/d(Time)
-    let acc: Acceleration = v.diff_wrt(&t_var);
-    println!("{x}\n{v}\n{acc}");                  // 1/2*g*t^2 [m]  g*t [m/s]  g [m/s²]
-    println!("{}", acc.inner());                  // the underlying Ex: g
-}
-```
-
-## Exact conversions
-
-Named constructors convert from other units with **exact rational** factors: `Length::inches(&x)`, `Length::miles(&x)`, `Force::pound_force(&x)`, `Pressure::psi(&x)`, `Energy::btu(&x)`, `Volume::us_gallons(&x)`, … (about 120 constructors in total). The result is in SI.
-
-```rust
-use symplex::prelude::*;
-use symplex::units::*;
-
-fn main() {
-    let ctx = Context::new();
-    let one = ctx.int(1);
-    println!("{}", Length::inches(&one).eval());          // 127/5000 [m]
-    println!("{}", Force::pound_force(&one).eval());      // exact rational newtons
-    println!("{}", Pressure::psi(&one).eval());
-    println!("{}", Energy::btu(&one).eval());
-    println!("{:.6}", Volume::us_gallons(&one).eval_f64().unwrap() * 1000.0);   // 3.785412 L
-}
-```
-
-## Physical constants
-
-`symplex::units::constants` provides typed constants (`speed_of_light`, `standard_gravity`, `planck_constant`, `boltzmann_constant`, `gravitational_constant`, …) as `PhysicalConstant` nodes that display by name and evaluate on demand. All but one are exact by definition (the SI of 2019, and the convention of 1901 for `g_0`); the gravitational constant `G` is measured, 6.67430(15) × 10⁻¹¹ m³/(kg·s²) in CODATA 2018, so only the first four or five digits of a result with it mean anything. `cargo run --example physics_constants` shows them.
-
-## Compile-time assertions
-
-`symplex::const_assert_dim!` asserts a dimensional identity at compile time (for example that `Energy` equals `Force × Length`); `symplex::units::inference` infers dimensions of an untyped expression from a `DimMap` of the dimensions of its symbols and physical constants (`constants::physical_constants_dimmap()` has the latter; one without an entry is an error). See `examples/units_physics.rs`.
-
-## Code generation with `uom`
-
-`CodegenOptions::with_uom()` (plus `param_units` / `return_unit`) annotates generated Rust functions with [`uom`](https://crates.io/crates/uom) quantity types at the boundary (raw `f64` inside). `cargo run --example units_engineering` shows a motor-design workflow ending in typed generated code.
-
-## Examples
+[`units_to_quantities.py`](https://github.com/cgorski/symplex/blob/main/scripts/units_to_quantities.py) needs Python 3 and [`units_map.tsv`](https://github.com/cgorski/symplex/blob/main/scripts/units_map.tsv) beside it, nothing else. Commit first, then:
 
 ```sh
-cargo run --example units_physics           # Newton, Ohm, pendulum, compile-time assertions
-cargo run --example units_electrical        # Circuit analysis with units
-cargo run --example units_engineering       # Motor design, imperial conversions, uom codegen
-cargo run --example units_kinematics        # Kinematics with typed calculus
-cargo run --example units_lagrangian        # Lagrangian mechanics with units
+python3 units_to_quantities.py src examples            # shows what it would do
+python3 units_to_quantities.py src examples --apply    # writes the files
+cargo fmt
+cargo check --all-targets
 ```
+
+Give it all directories of the program at once, `tests` and `benches` too: it reads which functions return a quantity, and tells you where another file uses them. It reports three things:
+
+- **Rewritten** lines mean what they meant.
+- **LOOK**: the line compiles, and you should read it. Either it is rewritten and can be said better, or the script did not find the type of a value, and *if that value is a quantity, the line gives something else now*. Nearly always this is `x.eval_f64()`. It was an `f64` and is a quantity now, which prints its unit, `1005.3 W`, and goes into JSON with it. Where you want the number, write `x.si().eval_f64()`.
+- **LEFT**: the line is not rewritten, with the reason. Most of these do not compile. The script does not guess.
+
+The numbers that the examples of symplex print were the same before and after.
+
+## Before and after
+
+**Symbols, a product, a value.** A symbol can be refused now, because one name has one dimension; so `symbol` returns a `Result`. A value is put in with its unit.
+
+```rust,ignore
+use symplex::units::*;                                    // 0.64
+
+let m = Mass::symbol(&ctx, "m");
+let a = Acceleration::symbol(&ctx, "a");
+let f = dim!(ctx, Force: m * a);
+let f = f.subs(&m, &ctx.int(10)).eval();
+```
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};                    // 0.65
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m: Mass, a: Acceleration);
+    let f = dim!(ctx, Force: m * a);                      // or Force::of(&m * &a)
+    let f = f.subs(&m, &(ctx.int(10) * KILOGRAM));
+    assert_eq!(f.to_string(), "10*a [N]");
+    Ok(())
+}
+```
+
+**Units.** Each of the 120 constructors is a number times a unit now, and there is a way back.
+
+```rust,ignore
+let d = Length::miles(&ctx.int(26));                      // 0.64
+let km = d.eval_f64()? / 1000.0;
+let v = Velocity::kilometers_per_hour(&ctx.int(90));
+```
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};                    // 0.65
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    let d = ctx.int(26) * MILE;
+    assert_eq!(d.show(KILOMETER, 5)?, "41.843 km");
+    let v = Velocity::of(ctx.int(90) * (KILOMETER / HOUR));
+    assert_eq!(v.to_string(), "25 [m/s]");
+
+    // New: without a context, in `f64`.
+    let d = 26.0 * MILE;
+    assert_eq!(format!("{:.3}", d.in_unit(KILOMETER)), "41.843");
+    Ok(())
+}
+```
+
+**Calculus.** `diff` and `integrate` work out the dimension for every pair, and `of` names the result; the tables behind `diff_wrt` and `integrate_wrt` had 24 and 17 pairs.
+
+```rust,ignore
+syms!(ctx; g, t);                                         // 0.64
+let t_var = Time::symbol(&ctx, "t");
+let x = Length::from_ex(expr!(ctx, 1/2 * g * t^2));
+let v: Velocity = x.diff_wrt(&t_var);
+```
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::*;                               // 0.65
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; g: Acceleration, t: Time);
+    let x = dim!(ctx, Length: 1/2 * g * t^2);             // checked; `from_ex` was not
+    let v = Velocity::of(x.diff(&t));
+    assert_eq!(v.to_string(), "g*t [m/s]");
+    Ok(())
+}
+```
+
+**Checking an expression.** The dimensions stand with the symbols, not in a `DimMap`, and the message quotes the terms.
+
+```rust,ignore
+let dims = DimMap::new()                                  // 0.64
+    .with("m", ConstDim::MASS)
+    .with("v", ConstDim::VELOCITY);
+let d = infer_dimension(&e, &dims)?;
+let energy = Energy::checked_from_ex(&e, &dims)?;
+```
+
+```rust
+use symplex::prelude::*;
+use symplex::quantities::*;                               // 0.65
+
+fn main() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    ctx.declare_dimension("m", Mass::dimension())?;       // or quantities!
+    ctx.declare_dimension("v", Velocity::dimension())?;
+    let e = ctx.parse("m*v^2/2")?;
+    assert_eq!(dimension_of(&e)?, Energy::dimension());
+    let energy = Energy::try_from_ex(&e)?;
+    assert_eq!(energy.to_string(), "1/2*m*v^2 [J]");
+    Ok(())
+}
+```
+
+## What is stricter
+
+These lines compiled before and do not now, or are an error when they run. Each could hide a wrong number.
+
+- **One name is one quantity.** In one context a `T` that was declared as a time cannot become a temperature. Before, the two were silently one symbol: `Length::symbol(&ctx, "x")` over `Time::symbol(&ctx, "x")` was `1 [m/s]`.
+- **A temperature does not go into a product.** 20 °C as a place on a scale and 20 degrees as a difference are [two kinds](./quantities.md#places-and-distances-temperatures). Write `t.absolute()` where kelvin above zero are meant, as in `k_B·T`.
+- **1/s is a choice.** `dim!(ctx, AngularVelocity: 1 / t)` does not compile: say `AngularVelocity::radians(…)` or `Frequency::cycles(…)`. They [differ by 2π](./quantities.md#twins-hertz-and-radians-per-second).
+- **`subs` wants a quantity.** `subs(&m, &ctx.int(3))` put a number of SI units in, whatever `m` was.
+- **Dimensions count in half steps.** `sqrt(length)` is allowed now, and a third root of a volume is refused by the types. The types go up to the twelfth power, `dimension_of` up to the 63rd. Pure numbers have every power.
+- **`equals` answers with a [`Truth`](https://docs.rs/symplex/latest/symplex/enum.Truth.html)**: true, false or unknown. `is_true()` counts "unknown" as no.
+
+Some texts read differently. `eval_f64`, `diff`, `integrate` and `to_latex` carry the unit now, and so does a product without a name (the old `Qty`): `6*x` is `6*x [N]`. The script writes `.si()` before them wherever it knows the type, and then the text stays as it was. A pure number has no `[1]`, `{:?}` prints what `{}` prints, an angular momentum is in `J·s`, a damping in `kg/s`, and two constants have longer names, `h_P` and `G_N`, so that they are not taken for a height and a conductance.
+
+## The map
+
+| `symplex::units` | `symplex::quantities` |
+|---|---|
+| `Length`, `Force`, … | the same names; `Dimensionless` is `Ratio` |
+| `Length::kilometers(&e)`, … | `e * KILOMETER`, … |
+| `Velocity::kilometers_per_hour(&e)` | `Velocity::of(e * (KILOMETER / HOUR))` |
+| `Frequency::rpm(&e)` | `(e * RPM).to_frequency()` |
+| `Temperature::from_celsius(&e)` | `e * CELSIUS` |
+| `T::symbol(&ctx, "x")` | `T::symbol(&ctx, "x")?`, or `quantities!(ctx; x: T)` for several |
+| `T::constant(&ctx, 5)`, `T::rational(&ctx, 1, 2)` | with a unit, `ctx.int(5) * METER`, `ctx.rational(1, 2) * METER` |
+| `T::from_ex(e)`, `assume_dimension(e)` | `T::try_from_ex(&e)?`, which checks; `T::from_si(e)` takes it on trust |
+| `T::checked_from_ex(e, &dims)` | `T::try_from_ex(&e)?` |
+| `q.inner()`, `q.into_inner()` | `q.si()`, `q.si().clone()` |
+| `q.eval_f64()`, `q.eval_decimal(n)` | `q.eval_f64()?`, a `T<f64>`; `q.show(UNIT, n)?`, a text; `q.si().eval_f64()?` and `q.si().eval_decimal(n)?` for the bare number, as before |
+| `q.expand()`, `q.factor(&x)`, `q.eval()`, … | `q.rewrite(\|e\| e.expand())`, …; `q.simplify()` stays |
+| `q.free_symbols()`, `q.contains(&x)`, … | `q.si().free_symbols()`, … |
+| `q.is_zero()`, a `bool` | `q.si().is_zero() == Some(true)`; `None` is "not known" |
+| `q.to_latex()` | the same, with the unit; `q.si().to_latex()` without |
+| `q.diff_wrt(&t)`, `diff_qty(&q, &t)` | `Velocity::of(q.diff(&t))` |
+| `q.integrate_wrt(&t)`, `integrate_qty(&q, &t)` | `Length::of(q.integrate(&t))`; `try_integrate_definite` between two bounds |
+| `Qty<D>`, `q.as_qty()` | a product without a name, `Times<A, B>`, `Per<A, B>`; `q.unnamed()` |
+| `Torque::from(energy)`, `Torque::from_energy(e)` | `Torque::of(energy.unnamed())` |
+| `AngularVelocity::from(f)`, `Frequency::from(w)` | `f.to_angular_velocity()`, `w.to_frequency()` |
+| `constants::speed_of_light(&ctx)`, … | `SPEED_OF_LIGHT.constant(&ctx)`, which prints `c`; `ctx.int(1) * SPEED_OF_LIGHT`, the number |
+| `DimMap`, `infer_dimension`, `check_dimensions` | `ctx.declare_dimension(name, dimension)?`, `dimension_of(&e)?`, [`check_formulas`](./quantities.md#checking-formulas) |
+| `ConstDim::FORCE`, `ForceDim` | `Force::dimension()`, a `DimValue` with `checked_mul`, `checked_div`, `checked_pow` |
+| `D: DimName`, `T::dim_name_str()` | `K: QuantityKind`, `q.kind_name()`, `<kind::Force as QuantityKind>::NAME` |
+| `q.dim_symbol()`, `T::dim_symbol_str()` | the unit is a part of the text of `q`; `T::dimension()` prints base units, `kg·m/s²` |
+| `CodegenOptions::with_uom()`, `.param_unit("V", "ElectricPotential")`, `.return_unit_type("Torque")` | `.with_units(UnitAnnotation::Uom)`, `.param_unit("V", VOLT)`, `.return_unit((NEWTON * METER).named::<kind::Torque>())`; or [`q.to_rust_fn(…)`](./quantities.md#functions-for-other-programs), which knows the units |
+| `conv_factors::derived::MILE` | `MILE.factor(&ctx)`, `MILE.factor_f64()` |
+| `assert_dim!(e, Force)` | `let _: &Force = &e;` |
+| `const_assert_dim!(…)` | a unit in a `const`: `const _: Unit<kind::Force> = KILOGRAM.times(METER).per(SECOND.pow::<2>()).named();` |
+
+The examples `units_physics`, `units_electrical`, `units_engineering`, `units_kinematics` and `units_lagrangian` are whole programs that were moved this way.

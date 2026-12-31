@@ -6,7 +6,7 @@
 //!
 //! The order is the *honest* one documented there: `base → poly →
 //! transforms → simplify → calculus → output → plotting → domains → api →
-//! units, quantities`, with the handle types `api::{expr, context, expr_ops,
+//! quantities`, with the handle types `api::{expr, context, expr_ops,
 //! expr_view, eq, macros}` treated as a hub every layer may name.  What
 //! remains upward is real and listed below with its reason; the ratchet
 //! keeps the list from growing silently.
@@ -25,8 +25,6 @@ const LAYERS: &[&str] = &[
     "plotting",
     "domains",
     "api",
-    "units",
-    // Beside `units`, which it replaces; neither names the other.
     "quantities",
 ];
 

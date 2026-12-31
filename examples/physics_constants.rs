@@ -56,7 +56,7 @@ fn section_2_e_mc_squared() {
     let m = Mass::symbol(&ctx, "m").unwrap();
 
     // E = mc² — the expression stays symbolic
-    let energy = symplex::dim!(ctx, Energy: m * c * c);
+    let energy = dim!(ctx, Energy: m * c * c);
     println!("  E = mc² = {}", energy);
     println!("  (Notice: 'c' not '299792458')\n");
 
@@ -164,25 +164,22 @@ fn section_7_dimensional_checking() {
     let g = STANDARD_GRAVITY.constant(&ctx);
 
     println!(
-        "  speed_of_light()   → {} (Velocity)",
-        <kind::Velocity as QuantityKind>::NAME
+        "  SPEED_OF_LIGHT    → {} (Velocity)",
+        c.kind_name().unwrap_or("without a name")
     );
+    println!("  PLANCK            → {} (kg·m²/s)", PLANCK.dimension());
     println!(
-        "  planck_constant()  → {} (AngularMomentum)",
-        <kind::AngularMomentum as QuantityKind>::NAME
-    );
-    println!(
-        "  standard_gravity() → {} (Acceleration)",
-        <kind::Acceleration as QuantityKind>::NAME
+        "  STANDARD_GRAVITY  → {} (Acceleration)",
+        g.kind_name().unwrap_or("without a name")
     );
 
     // mc² type-checks as Energy
     let m = Mass::symbol(&ctx, "m").unwrap();
-    let _energy = symplex::dim!(ctx, Energy: m * c * c);
+    let _energy = dim!(ctx, Energy: m * c * c);
     println!("\n  m·c² type-checks as Energy ✓");
 
     // mg type-checks as Force
-    let _weight = symplex::dim!(ctx, Force: m * g);
+    let _weight = dim!(ctx, Force: m * g);
     println!("  m·g₀ type-checks as Force ✓");
 
     println!();

@@ -1,7 +1,7 @@
 //! Symbols with a kind, and what the context remembers of them: the dimension
 //! of a symbol stands in its symbol table, beside the facts.
 //!
-//! Before that (up to 0.62.0, and in `symplex::units` still) one name was one
+//! Before that (up to 0.62.0) one name was one
 //! symbol whatever it measured: `Length::symbol(&ctx, "x")` over
 //! `Time::symbol(&ctx, "x")` was `1 [m/s]`.
 

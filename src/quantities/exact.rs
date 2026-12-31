@@ -25,6 +25,20 @@ fn decide(condition: &BoolEx) -> Truth {
     }
 }
 
+/// The one symbol `s` that a variable in another unit counts, and `dv/ds`:
+/// `tau` and `60` for `&tau * MINUTE`.  A unit multiplies by a number and moves
+/// the zero, so `dv/ds` is a number.  `None` for a symbol itself and for
+/// everything else: an unknown function `x(t)` and its slope have the one
+/// symbol `t` in them, and are variables of their own (Lagrange's equations).
+fn counted_symbol(var: &Ex) -> Option<(Ex, Ex)> {
+    if var.is_symbol() {
+        return None;
+    }
+    let [s] = <[Ex; 1]>::try_from(var.free_symbols()).ok()?;
+    let dv = var.diff(&s);
+    (dv.free_symbols().is_empty() && !dv.is_zero_structural()).then_some((s, dv))
+}
+
 /// The exact storage: a formula, with everything a formula can do.
 ///
 /// Functions without an argument that names the storage live here, so that
@@ -284,8 +298,32 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
-    /// As [`Ex::diff`]: with respect to something that is no symbol the
-    /// result is a formal derivative.
+    /// A variable that counts in another unit goes by the chain rule:
+    ///
+    /// ```
+    /// # use symplex::prelude::*;
+    /// # use symplex::quantities::{unit::*, Velocity};
+    /// # let ctx = Context::new();
+    /// let tau = ctx.symbol("tau");
+    /// let x = tau.powi(2) * METER;
+    /// assert_eq!(Velocity::of(x.diff(&(&tau * MINUTE))).to_string(), "1/30*tau [m/s]");
+    /// ```
+    ///
+    /// Everything else is a variable of its own, as for [`Ex::diff`]: an
+    /// unknown function or its slope, as in Lagrange's equations.
+    ///
+    /// ```
+    /// # use symplex::prelude::*;
+    /// # use symplex::quantities::*;
+    /// # let ctx = Context::new();
+    /// quantities!(ctx; m: Mass, k: Stiffness, t: Time);
+    /// let x = Length::function(&ctx, "x", &t)?;
+    /// let v = Velocity::of(x.diff(&t));
+    /// let lagrangian = Energy::of(&m * &v.pow::<2>() / 2 - &k * &x.pow::<2>() / 2);
+    /// assert_eq!(lagrangian.diff(&x).si(), &-(k.si() * x.si()));
+    /// assert_eq!(lagrangian.diff(&v).si(), &(m.si() * v.si()));
+    /// # Ok::<(), SymplexError>(())
+    /// ```
     #[must_use = "returns the derivative as a new quantity"]
     pub fn diff<X: QuantityKind>(
         &self,
@@ -294,7 +332,10 @@ impl<K: QuantityKind> Quantity<K> {
     where
         K::Dim: DimDiv<X::Dim>,
     {
-        Quantity::raw(self.value.diff(&var.value))
+        Quantity::raw(match counted_symbol(&var.value) {
+            Some((s, dv)) => self.value.diff(&s) / dv,
+            None => self.value.diff(&var.value),
+        })
     }
 
     /// An antiderivative with respect to a symbol, with its dimension.
@@ -309,6 +350,9 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Ok::<(), SymplexError>(())
     /// ```
     ///
+    /// A variable that counts in another unit, `&tau * MINUTE`, is substituted,
+    /// as in [`diff`](Self::diff).
+    ///
     /// As [`Ex::integrate`]: without a constant of integration, and a formal
     /// integral where no antiderivative was found;
     /// [`try_integrate`](Self::try_integrate) gives an error there.
@@ -319,7 +363,10 @@ impl<K: QuantityKind> Quantity<K> {
         K: Factor,
         K::Dim: DimMul<X::Dim>,
     {
-        Quantity::raw(self.value.integrate(&var.value))
+        Quantity::raw(match counted_symbol(&var.value) {
+            Some((s, dv)) => (&self.value * dv).integrate(&s),
+            None => self.value.integrate(&var.value),
+        })
     }
 
     /// [`integrate`](Self::integrate), with an error in the place of a formal
@@ -334,7 +381,11 @@ impl<K: QuantityKind> Quantity<K> {
         K: Factor,
         K::Dim: DimMul<X::Dim>,
     {
-        self.value.try_integrate(&var.value).map(Quantity::raw)
+        match counted_symbol(&var.value) {
+            Some((s, dv)) => (&self.value * dv).try_integrate(&s),
+            None => self.value.try_integrate(&var.value),
+        }
+        .map(Quantity::raw)
     }
 
     /// The definite integral over a symbol, with its dimension.
@@ -354,7 +405,9 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Errors
     ///
     /// Those of [`Ex::try_integrate_definite`]: the integral diverges, or no
-    /// closed form was found.
+    /// closed form was found.  The variable is a symbol here: one that counts
+    /// in another unit, `&tau * MINUTE`, is an error and not substituted as in
+    /// [`integrate`](Self::integrate).
     pub fn try_integrate_definite<X, A, B>(
         &self,
         var: &Quantity<X>,
@@ -390,7 +443,8 @@ impl<K: QuantityKind> Quantity<K> {
     ///
     /// # Errors
     ///
-    /// Those of [`Ex::try_limit`]: there is no limit, or none was found.
+    /// Those of [`Ex::try_limit`]: there is no limit, or none was found; or
+    /// the variable is no symbol (`&tau * MINUTE` is none).
     pub fn try_limit<X, A>(&self, var: &Quantity<X>, at: &Quantity<A>) -> Result<Self, SymplexError>
     where
         A: Compatible<X>,
@@ -420,7 +474,8 @@ impl<K: QuantityKind> Quantity<K> {
     /// # Errors
     ///
     /// Those of [`Ex::try_series`]: there is no series in powers of the
-    /// symbol, or none was found.
+    /// symbol, or none was found; or the variable is no symbol (`&tau *
+    /// MINUTE` is none).
     pub fn try_series<X, A>(
         &self,
         var: &Quantity<X>,

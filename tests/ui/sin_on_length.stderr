@@ -1,5 +1,0 @@
-error[E0599]: no method named `sin` found for struct `symplex::units::Length` in the current scope
- --> tests/ui/sin_on_length.rs:7:18
-  |
-7 |     let _bad = l.sin();
-  |                  ^^^ method not found in `symplex::units::Length`

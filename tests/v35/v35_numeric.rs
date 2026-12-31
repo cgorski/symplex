@@ -15,7 +15,7 @@ use symplex::optimize::{
     RootOpts, bisect, brent_root, linear_fit, poly_fit, poly_fit_exact, trapezoid,
 };
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 fn q(x: f64) -> Ratio<BigInt> {
     Ratio::from_float(x).unwrap()
@@ -284,13 +284,12 @@ fn integer_kernel_of_a_wide_matrix_is_fast_and_saturated() {
 
 // ─────────────────────────────── units ───────────────────────────────
 
-/// Calculus with respect to a converted variable.  Before: `diff_qty`
-/// with respect to `Time::minutes(τ)` (the expression `60·τ`) returned
-/// `0` — differentiating with respect to a non-symbol gave zero — and so
-/// did the heat capacity `d(3ϑ J)/d(Temperature::from_celsius(ϑ))`;
-/// `integrate_qty(5 N, Length::kilometers(ξ))` stayed
-/// `Integral(5, 1000*ξ)`; the forwarding methods `Length::diff`,
-/// `Qty::diff` and `integrate` did the same.  Oracle: the chain rule
+/// Calculus with respect to a converted variable.  Before: the derivative
+/// with respect to τ minutes (the expression `60·τ`) returned `0` —
+/// differentiating with respect to a non-symbol gave zero — and so did the
+/// heat capacity `d(3ϑ J)/dϑ` for ϑ in °C; `∫ 5 N d(ξ km)` stayed
+/// `Integral(5, 1000*ξ)`.  Written for `diff_qty`, `integrate_qty` and
+/// `Qty::diff` of `symplex::units`.  Oracle: the chain rule
 /// `(dE/dτ)/(dt/dτ)` and the substitution `∫ f·(dv/dξ) dξ`.
 #[test]
 fn dimensional_calculus_with_converted_variables() {
@@ -298,40 +297,52 @@ fn dimensional_calculus_with_converted_variables() {
     let tau = ctx.symbol("tau");
     let xi = ctx.symbol("xi");
     let theta = ctx.symbol("theta");
-    let position = Length::meters(&(&tau * &tau)).as_qty();
-    let v = diff_qty(&position, &Time::minutes(&tau).as_qty());
-    assert!(
-        (v.inner() - &tau / 30).expand().is_zero_structural(),
-        "{}",
-        v.inner()
-    );
-    let w = integrate_qty(
-        &Force::newtons(&ctx.int(5)).as_qty(),
-        &Length::kilometers(&xi).as_qty(),
-    );
-    assert!(
-        (w.inner() - &xi * 5000).expand().is_zero_structural(),
-        "{}",
-        w.inner()
-    );
-    let minutes = Time::minutes(&tau);
-    let by_method = Length::meters(&(&tau * &tau)).diff(&minutes);
-    assert!(
-        (&by_method - &tau / 30).expand().is_zero_structural(),
-        "{by_method}"
-    );
-    let by_qty = Length::meters(&(&tau * &tau)).as_qty().integrate(&minutes);
-    assert!(
-        (&by_qty - tau.powi(3) * 20).expand().is_zero_structural(),
-        "{by_qty}"
-    );
-    let heat = Energy::joules(&(&theta * 3)).as_qty();
-    let capacity = diff_qty(&heat, &Temperature::from_celsius(&theta).as_qty());
-    assert_eq!(capacity.inner(), &ctx.int(3));
+    let zero = |e: Ex| assert!(e.expand().is_zero_structural(), "{e}");
+    let minutes = &tau * MINUTE;
+    let position = (&tau * &tau) * METER;
+    let v: Velocity = Velocity::of(position.diff(&minutes));
+    zero(v.si() - &tau / 30);
+    let v = position.clone().unnamed().diff(&minutes);
+    zero(v.si() - &tau / 30);
+    let w: Energy = Energy::of((ctx.int(5) * NEWTON).integrate(&(&xi * KILOMETER)));
+    zero(w.si() - &xi * 5000);
+    let covered = position.unnamed().integrate(&minutes);
+    zero(covered.si() - tau.powi(3) * 20);
+    let heat = (&theta * 3) * JOULE;
+    let capacity: HeatCapacity = HeatCapacity::of(heat.diff(&(&theta * CELSIUS)));
+    assert_eq!(capacity.si(), &ctx.int(3));
     // A plain symbol is differentiated as before.
-    let t = Time::symbol(&ctx, "t").as_qty();
-    let x = Length::meters(&ctx.symbol("t").powi(2)).as_qty();
-    assert_eq!(format!("{}", diff_qty(&x, &t).inner()), "2*t");
+    let t = Time::symbol(&ctx, "t").unwrap();
+    let x = ctx.symbol("t").powi(2) * METER;
+    assert_eq!(format!("{}", x.diff(&t).si()), "2*t");
+}
+
+/// Lagrange's equations: `x(t)` and `x'(t)` have the one symbol `t` in them and
+/// are no time in another unit.  Before (state 2 of the lane that brought the
+/// chain rule to `symplex::quantities`): `∂L/∂x'` was
+/// `(-k*x*x' + m*x'*x'')/x''`, in silence.  Oracle: by hand, `m*x'`, `-k*x`,
+/// `m*l²*φ'`, `-m*g*l*sin φ`; `∫ k*x dx = k*x²/2`.
+#[test]
+fn a_function_of_time_is_a_variable_of_its_own() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    quantities!(ctx; m: Mass, k: Stiffness, t: Time, l: Length, g: Acceleration);
+    let same = |a: &Ex, b: Ex| assert!((a - &b).expand().is_zero_structural(), "{a} is not {b}");
+    let x = Length::function(&ctx, "x", &t)?;
+    let v = Velocity::of(x.diff(&t));
+    let lagrangian = Energy::of(&m * &v.pow::<2>() / 2 - &k * &x.pow::<2>() / 2);
+    same(lagrangian.diff(&v).si(), m.si() * v.si());
+    same(lagrangian.diff(&x).si(), -(k.si() * x.si()));
+
+    let phi = Angle::function(&ctx, "phi", &t)?;
+    let w = AngularVelocity::radians(phi.diff(&t));
+    let kinetic = Energy::of(&m * &l.pow::<2>() * &w.pow::<2>() / 2);
+    let lagrangian = &kinetic + Energy::of(&m * &g * &l * phi.cos());
+    same(lagrangian.diff(&w).si(), m.si() * l.si().powi(2) * w.si());
+    same(
+        lagrangian.diff(&phi).si(),
+        -(m.si() * g.si() * l.si() * phi.si().sin()),
+    );
+    Ok(())
 }
 
 /// Dimensions of `arg`, products, series and Laplace transforms.  Before:
@@ -341,34 +352,27 @@ fn dimensional_calculus_with_converted_variables() {
 /// of `f`; `∫₀^∞ f(t)e^{−st} dt` has `dim f · dim t` with `s` of dimension
 /// `1/t`.
 #[test]
-fn dimension_inference_of_arg_product_series_and_laplace() {
+fn dimension_of_arg_product_series_and_laplace() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let (x, t, k, s) = (
-        ctx.symbol("x"),
-        ctx.symbol("t"),
-        ctx.symbol("k"),
-        ctx.symbol("s"),
-    );
-    let f = ctx.apply("f", &[&t]).unwrap();
-    let dims = DimMap::new()
-        .with("x", ConstDim::LENGTH)
-        .with("t", ConstDim::TIME)
-        .with("k", ConstDim::DIMENSIONLESS)
-        .with("s", ConstDim::FREQUENCY)
-        .with("f(t)", ConstDim::LENGTH);
-    let d = |e: &Ex| infer_dimension(e, &dims);
-    assert_eq!(d(&x.arg()), Ok(ConstDim::DIMENSIONLESS));
-    let product = Ex::symbolic_product(&x, &k, &ctx.int(1), &ctx.int(3));
-    assert_eq!(d(&product), Ok(ConstDim::VOLUME));
-    assert!(d(&Ex::symbolic_product(&x, &k, &ctx.int(1), &k)).is_err());
-    assert_eq!(d(&f.series(&t, &ctx.int(0), 3)), Ok(ConstDim::LENGTH));
+    let (x, t) = (Length::symbol(&ctx, "x")?, Time::symbol(&ctx, "t")?);
+    let (x, t) = (x.si(), t.si());
+    let k = ctx.declare_dimension("k", symplex::quantities::Ratio::dimension())?;
+    let s = ctx.declare_dimension("s", Frequency::dimension())?;
+    ctx.declare_dimension("f", Length::dimension())?;
+    let f = ctx.apply("f", &[t])?;
     assert_eq!(
-        d(&f.laplace(&t, &s)),
-        Ok(ConstDim::LENGTH.mul(ConstDim::TIME))
+        dimension_of(&x.arg())?,
+        symplex::quantities::Ratio::dimension()
     );
-    let wrong = DimMap::new()
-        .with("t", ConstDim::TIME)
-        .with("s", ConstDim::TIME)
-        .with("f(t)", ConstDim::LENGTH);
-    assert!(infer_dimension(&f.laplace(&t, &s), &wrong).is_err());
+    let product = Ex::symbolic_product(x, &k, &ctx.int(1), &ctx.int(3));
+    assert_eq!(dimension_of(&product)?, Volume::dimension());
+    assert!(dimension_of(&Ex::symbolic_product(x, &k, &ctx.int(1), &k)).is_err());
+    let series = f.series(t, &ctx.int(0), 3);
+    assert_eq!(dimension_of(&series)?, Length::dimension());
+    let transform = dimension_of(&f.laplace(t, &s))?;
+    assert_eq!(transform.to_string(), "m·s");
+    // An `s` that is a time.
+    let wrong = ctx.declare_dimension("w", Time::dimension())?;
+    assert!(dimension_of(&f.laplace(t, &wrong)).is_err());
+    Ok(())
 }

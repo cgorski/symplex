@@ -4,7 +4,7 @@
 //! vector calculus, control systems, robotics, and combinatorics.
 
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helper utilities
@@ -32,108 +32,57 @@ fn quat_to_f64(q: &symplex::quaternion::Quaternion) -> (f64, f64, f64, f64) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ---------------------------------------------------------------------------
-// 1a. Compile-time dimension assertions via const_assert_dim!
+// 1a. Compile-time dimension assertions: a unit in a `const`
 // ---------------------------------------------------------------------------
 
-// Momentum = Mass × Velocity
-symplex::const_assert_dim!(
-    ConstDim::MASS.mul(ConstDim::VELOCITY),
-    ConstDim::MOMENTUM,
-    "p = mv: Mass * Velocity must equal Momentum"
-);
+// p = mv: Mass * Velocity must equal Momentum
+const _: Unit<kind::Momentum> = KILOGRAM.times(METER.per(SECOND)).named();
 
-// Pressure = Force / Area
-symplex::const_assert_dim!(
-    ConstDim::FORCE.div(ConstDim::AREA),
-    ConstDim::PRESSURE,
-    "P = F/A: Force / Area must equal Pressure"
-);
+// P = F/A: Force / Area must equal Pressure
+const _: Unit<kind::Pressure> = NEWTON.per(SQUARE_METER).named();
 
-// Angular momentum = Moment of inertia × Angular velocity
-symplex::const_assert_dim!(
-    ConstDim::MOMENT_OF_INERTIA.mul(ConstDim::ANGULAR_VELOCITY),
-    ConstDim::ANGULAR_MOMENTUM,
-    "L = Iω: MomentOfInertia * AngularVelocity must equal AngularMomentum"
-);
+// L = Iω: MomentOfInertia * AngularVelocity must equal AngularMomentum
+const _: Unit<kind::AngularMomentum> = KILOGRAM
+    .times(SQUARE_METER)
+    .times(RADIAN_PER_SECOND)
+    .named();
 
-// Charge = Current × Time
-symplex::const_assert_dim!(
-    ConstDim::CURRENT.mul(ConstDim::TIME),
-    ConstDim::CHARGE,
-    "Q = It: Current * Time must equal Charge"
-);
+// Q = It: Current * Time must equal Charge
+const _: Unit<kind::Charge> = AMPERE.times(SECOND).named();
 
-// Stiffness = Force / Length
-symplex::const_assert_dim!(
-    ConstDim::FORCE.div(ConstDim::LENGTH),
-    ConstDim::STIFFNESS,
-    "k = F/x: Force / Length must equal Stiffness"
-);
+// k = F/x: Force / Length must equal Stiffness
+const _: Unit<kind::Stiffness> = NEWTON.per(METER).named();
 
-// Power = Voltage × Current
-symplex::const_assert_dim!(
-    ConstDim::VOLTAGE.mul(ConstDim::CURRENT),
-    ConstDim::POWER,
-    "P = VI: Voltage * Current must equal Power"
-);
+// P = VI: Voltage * Current must equal Power
+const _: Unit<kind::Power> = VOLT.times(AMPERE).named();
 
-// Inductance × Current = Magnetic flux (V = L dI/dt → L·I ~ Φ)
-symplex::const_assert_dim!(
-    ConstDim::INDUCTANCE.mul(ConstDim::CURRENT),
-    ConstDim::MAGNETIC_FLUX,
-    "Φ = LI: Inductance * Current must equal MagneticFlux"
-);
+// Φ = LI: Inductance * Current must equal MagneticFlux
+const _: Unit<kind::MagneticFlux> = HENRY.times(AMPERE).named();
 
-// Capacitance × Voltage = Charge
-symplex::const_assert_dim!(
-    ConstDim::CAPACITANCE.mul(ConstDim::VOLTAGE),
-    ConstDim::CHARGE,
-    "Q = CV: Capacitance * Voltage must equal Charge"
-);
+// Q = CV: Capacitance * Voltage must equal Charge
+const _: Unit<kind::Charge> = FARAD.times(VOLT).named();
 
-// Energy / Time = Power
-symplex::const_assert_dim!(
-    ConstDim::ENERGY.div(ConstDim::TIME),
-    ConstDim::POWER,
-    "P = E/t: Energy / Time must equal Power"
-);
+// P = E/t: Energy / Time must equal Power
+const _: Unit<kind::Power> = JOULE.per(SECOND).named();
 
-// Resistance = Voltage / Current
-symplex::const_assert_dim!(
-    ConstDim::VOLTAGE.div(ConstDim::CURRENT),
-    ConstDim::RESISTANCE,
-    "R = V/I: Voltage / Current must equal Resistance"
-);
+// R = V/I: Voltage / Current must equal Resistance
+const _: Unit<kind::Resistance> = VOLT.per(AMPERE).named();
 
-// Force × Time = Momentum (impulse–momentum theorem)
-symplex::const_assert_dim!(
-    ConstDim::FORCE.mul(ConstDim::TIME),
-    ConstDim::MOMENTUM,
-    "J = Ft: Force * Time must equal Momentum"
-);
+// J = Ft: Force * Time must equal Momentum
+const _: Unit<kind::Momentum> = NEWTON.times(SECOND).named();
 
 // ---------------------------------------------------------------------------
-// 1b. ConstDim pow / roundtrip identities
+// 1b. Powers of a unit and round trips
 // ---------------------------------------------------------------------------
 
-symplex::const_assert_dim!(
-    ConstDim::LENGTH.pow(2),
-    ConstDim::AREA,
-    "L^2 must equal Area"
-);
+// L^2 must equal Area
+const _: Unit<kind::Area> = METER.pow::<2>().named();
 
-symplex::const_assert_dim!(
-    ConstDim::LENGTH.pow(3),
-    ConstDim::VOLUME,
-    "L^3 must equal Volume"
-);
+// L^3 must equal Volume
+const _: Unit<kind::Volume> = METER.pow::<3>().named();
 
-// Dimension divided by itself is dimensionless
-symplex::const_assert_dim!(
-    ConstDim::FORCE.div(ConstDim::FORCE),
-    ConstDim::DIMENSIONLESS,
-    "F/F must be dimensionless"
-);
+// F/F must be dimensionless
+const _: Unit<kind::Ratio> = NEWTON.per(NEWTON).named();
 
 // ---------------------------------------------------------------------------
 // 1c. Unit conversions — Length
@@ -143,8 +92,8 @@ symplex::const_assert_dim!(
 fn unit_length_kilometers_to_meters() {
     let ctx = Context::new();
     let val = ctx.int(5);
-    let l = Length::kilometers(&val);
-    let f = l.eval_f64().unwrap();
+    let l = &val * KILOMETER;
+    let f = l.si().eval_f64().unwrap();
     assert_close(f, 5000.0, 1e-10, "5 km = 5000 m");
 }
 
@@ -152,8 +101,8 @@ fn unit_length_kilometers_to_meters() {
 fn unit_length_inches_to_meters() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let l = Length::inches(&val);
-    let f = l.eval_f64().unwrap();
+    let l = &val * INCH;
+    let f = l.si().eval_f64().unwrap();
     assert_close(f, 0.0254, 1e-12, "1 inch = 0.0254 m");
 }
 
@@ -161,8 +110,8 @@ fn unit_length_inches_to_meters() {
 fn unit_length_feet_to_meters() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let l = Length::feet(&val);
-    let f = l.eval_f64().unwrap();
+    let l = &val * FOOT;
+    let f = l.si().eval_f64().unwrap();
     assert_close(f, 0.3048, 1e-12, "1 foot = 0.3048 m");
 }
 
@@ -170,8 +119,8 @@ fn unit_length_feet_to_meters() {
 fn unit_length_yards_to_meters() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let l = Length::yards(&val);
-    let f = l.eval_f64().unwrap();
+    let l = &val * YARD;
+    let f = l.si().eval_f64().unwrap();
     assert_close(f, 0.9144, 1e-12, "1 yard = 0.9144 m");
 }
 
@@ -179,8 +128,8 @@ fn unit_length_yards_to_meters() {
 fn unit_length_miles_to_meters() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let l = Length::miles(&val);
-    let f = l.eval_f64().unwrap();
+    let l = &val * MILE;
+    let f = l.si().eval_f64().unwrap();
     assert_close(f, 1609.344, 1e-6, "1 mile = 1609.344 m");
 }
 
@@ -188,8 +137,8 @@ fn unit_length_miles_to_meters() {
 fn unit_length_nautical_miles_to_meters() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let l = Length::nautical_miles(&val);
-    let f = l.eval_f64().unwrap();
+    let l = &val * NAUTICAL_MILE;
+    let f = l.si().eval_f64().unwrap();
     assert_close(f, 1852.0, 1e-10, "1 nmi = 1852 m");
 }
 
@@ -198,14 +147,14 @@ fn unit_length_millimeters_centimeters_micrometers() {
     let ctx = Context::new();
     let val = ctx.int(1);
 
-    let mm = Length::millimeters(&val);
-    assert_close(mm.eval_f64().unwrap(), 0.001, 1e-15, "1 mm");
+    let mm = &val * MILLIMETER;
+    assert_close(mm.si().eval_f64().unwrap(), 0.001, 1e-15, "1 mm");
 
-    let cm = Length::centimeters(&val);
-    assert_close(cm.eval_f64().unwrap(), 0.01, 1e-15, "1 cm");
+    let cm = &val * CENTIMETER;
+    assert_close(cm.si().eval_f64().unwrap(), 0.01, 1e-15, "1 cm");
 
-    let um = Length::micrometers(&val);
-    assert_close(um.eval_f64().unwrap(), 1e-6, 1e-18, "1 μm");
+    let um = &val * MICROMETER;
+    assert_close(um.si().eval_f64().unwrap(), 1e-6, 1e-18, "1 μm");
 }
 
 // ---------------------------------------------------------------------------
@@ -216,8 +165,8 @@ fn unit_length_millimeters_centimeters_micrometers() {
 fn unit_mass_pounds_to_kilograms() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let m = Mass::pounds(&val);
-    let f = m.eval_f64().unwrap();
+    let m = &val * POUND;
+    let f = m.si().eval_f64().unwrap();
     assert_close(f, 0.45359237, 1e-10, "1 lb = 0.45359237 kg");
 }
 
@@ -225,8 +174,8 @@ fn unit_mass_pounds_to_kilograms() {
 fn unit_mass_grams_to_kilograms() {
     let ctx = Context::new();
     let val = ctx.int(1000);
-    let m = Mass::grams(&val);
-    let f = m.eval_f64().unwrap();
+    let m = &val * GRAM;
+    let f = m.si().eval_f64().unwrap();
     assert_close(f, 1.0, 1e-12, "1000 g = 1 kg");
 }
 
@@ -234,8 +183,8 @@ fn unit_mass_grams_to_kilograms() {
 fn unit_mass_tonnes_to_kilograms() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let m = Mass::tonnes(&val);
-    let f = m.eval_f64().unwrap();
+    let m = &val * TONNE;
+    let f = m.si().eval_f64().unwrap();
     assert_close(f, 1000.0, 1e-10, "1 tonne = 1000 kg");
 }
 
@@ -243,8 +192,8 @@ fn unit_mass_tonnes_to_kilograms() {
 fn unit_mass_ounces_to_kilograms() {
     let ctx = Context::new();
     let val = ctx.int(16);
-    let m = Mass::ounces(&val);
-    let f = m.eval_f64().unwrap();
+    let m = &val * OUNCE;
+    let f = m.si().eval_f64().unwrap();
     // 16 oz = 1 lb = 0.45359237 kg
     assert_close(f, 0.45359237, 1e-8, "16 oz = 1 lb");
 }
@@ -258,14 +207,19 @@ fn unit_time_minutes_hours_days() {
     let ctx = Context::new();
     let val = ctx.int(1);
 
-    let mins = Time::minutes(&val);
-    assert_close(mins.eval_f64().unwrap(), 60.0, 1e-12, "1 min = 60 s");
+    let mins = &val * MINUTE;
+    assert_close(mins.si().eval_f64().unwrap(), 60.0, 1e-12, "1 min = 60 s");
 
-    let hrs = Time::hours(&val);
-    assert_close(hrs.eval_f64().unwrap(), 3600.0, 1e-10, "1 hr = 3600 s");
+    let hrs = &val * HOUR;
+    assert_close(hrs.si().eval_f64().unwrap(), 3600.0, 1e-10, "1 hr = 3600 s");
 
-    let days = Time::days(&val);
-    assert_close(days.eval_f64().unwrap(), 86400.0, 1e-8, "1 day = 86400 s");
+    let days = &val * DAY;
+    assert_close(
+        days.si().eval_f64().unwrap(),
+        86400.0,
+        1e-8,
+        "1 day = 86400 s",
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -276,8 +230,8 @@ fn unit_time_minutes_hours_days() {
 fn unit_angle_degrees_to_radians() {
     let ctx = Context::new();
     let val = ctx.int(180);
-    let a = Angle::degrees(&val);
-    let f = a.eval_f64().unwrap();
+    let a = &val * DEGREE;
+    let f = a.si().eval_f64().unwrap();
     assert_close(f, std::f64::consts::PI, 1e-10, "180° = π rad");
 }
 
@@ -285,8 +239,8 @@ fn unit_angle_degrees_to_radians() {
 fn unit_angle_revolutions_to_radians() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let a = Angle::revolutions(&val);
-    let f = a.eval_f64().unwrap();
+    let a = &val * REVOLUTION;
+    let f = a.si().eval_f64().unwrap();
     assert_close(f, 2.0 * std::f64::consts::PI, 1e-10, "1 rev = 2π rad");
 }
 
@@ -298,8 +252,8 @@ fn unit_angle_revolutions_to_radians() {
 fn unit_velocity_kmh_to_ms() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let v = Velocity::kilometers_per_hour(&val);
-    let f = v.eval_f64().unwrap();
+    let v = Velocity::of(&val * (KILOMETER / HOUR));
+    let f = v.si().eval_f64().unwrap();
     assert_close(f, 1.0 / 3.6, 1e-12, "1 km/h = 1/3.6 m/s");
 }
 
@@ -307,8 +261,8 @@ fn unit_velocity_kmh_to_ms() {
 fn unit_energy_kilowatt_hours_to_joules() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let e = Energy::kilowatt_hours(&val);
-    let f = e.eval_f64().unwrap();
+    let e = &val * KILOWATT_HOUR;
+    let f = e.si().eval_f64().unwrap();
     assert_close(f, 3_600_000.0, 1e-4, "1 kWh = 3.6 MJ");
 }
 
@@ -316,8 +270,8 @@ fn unit_energy_kilowatt_hours_to_joules() {
 fn unit_pressure_atmospheres_to_pascals() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let p = Pressure::atmospheres(&val);
-    let f = p.eval_f64().unwrap();
+    let p = &val * ATMOSPHERE;
+    let f = p.si().eval_f64().unwrap();
     assert_close(f, 101325.0, 1e-4, "1 atm = 101325 Pa");
 }
 
@@ -325,8 +279,8 @@ fn unit_pressure_atmospheres_to_pascals() {
 fn unit_frequency_rpm_to_hertz() {
     let ctx = Context::new();
     let val = ctx.int(60);
-    let f = Frequency::rpm(&val);
-    let hz = f.eval_f64().unwrap();
+    let f = (&val * RPM).to_frequency();
+    let hz = f.si().eval_f64().unwrap();
     assert_close(hz, 1.0, 1e-12, "60 rpm = 1 Hz");
 }
 
@@ -334,8 +288,8 @@ fn unit_frequency_rpm_to_hertz() {
 fn unit_power_horsepower_to_watts() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let p = Power::horsepower(&val);
-    let f = p.eval_f64().unwrap();
+    let p = &val * HORSEPOWER;
+    let f = p.si().eval_f64().unwrap();
     // 1 mechanical hp ≈ 745.69987 W
     assert_close(f, 745.69987, 0.01, "1 hp ≈ 745.7 W");
 }
@@ -348,8 +302,8 @@ fn unit_power_horsepower_to_watts() {
 fn unit_voltage_millivolts_to_volts() {
     let ctx = Context::new();
     let val = ctx.int(1000);
-    let v = Voltage::millivolts(&val);
-    let f = v.eval_f64().unwrap();
+    let v = &val * MILLIVOLT;
+    let f = v.si().eval_f64().unwrap();
     assert_close(f, 1.0, 1e-12, "1000 mV = 1 V");
 }
 
@@ -357,8 +311,8 @@ fn unit_voltage_millivolts_to_volts() {
 fn unit_capacitance_microfarads() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let c = Capacitance::microfarads(&val);
-    let f = c.eval_f64().unwrap();
+    let c = &val * MICROFARAD;
+    let f = c.si().eval_f64().unwrap();
     assert_close(f, 1e-6, 1e-18, "1 μF = 1e-6 F");
 }
 
@@ -366,8 +320,8 @@ fn unit_capacitance_microfarads() {
 fn unit_charge_ampere_hours_to_coulombs() {
     let ctx = Context::new();
     let val = ctx.int(1);
-    let q = Charge::ampere_hours(&val);
-    let f = q.eval_f64().unwrap();
+    let q = &val * AMPERE_HOUR;
+    let f = q.si().eval_f64().unwrap();
     assert_close(f, 3600.0, 1e-8, "1 Ah = 3600 C");
 }
 
@@ -375,98 +329,109 @@ fn unit_charge_ampere_hours_to_coulombs() {
 // 1i. Named type arithmetic — compile-time dimension checking
 // ---------------------------------------------------------------------------
 
-// Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
-#[cfg(any())]
 #[test]
 fn unit_arithmetic_force_equals_mass_times_acceleration() {
     let ctx = Context::new();
-    let m = Mass::symbol(&ctx, "m");
-    let a = Acceleration::symbol(&ctx, "a");
+    let m = Mass::symbol(&ctx, "m").unwrap();
+    let a = Acceleration::symbol(&ctx, "a").unwrap();
     // dim! macro does compile-time type checking
-    let f: Force = symplex::dim!(ctx, Force: m * a);
+    let f: Force = dim!(ctx, Force: m * a);
     let f_num = f
-        .subs(&m, &ctx.int(10))
-        .subs(&a, &ctx.rational(981, 100))
-        .eval();
-    assert_close(f_num.eval_f64().unwrap(), 98.1, 1e-10, "F = 10 * 9.81");
+        .subs(&m, &(ctx.int(10) * KILOGRAM))
+        .subs(&a, &Acceleration::from_si(ctx.rational(981, 100)))
+        .rewrite(|e| e.eval());
+    assert_close(f_num.si().eval_f64().unwrap(), 98.1, 1e-10, "F = 10 * 9.81");
 }
 
-// Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
-#[cfg(any())]
 #[test]
 fn unit_arithmetic_energy_equals_force_times_distance() {
     let ctx = Context::new();
-    let f = Force::symbol(&ctx, "F");
-    let d = Length::symbol(&ctx, "d");
-    let w: Energy = symplex::dim!(ctx, Energy: f * d);
-    let w_num = w.subs(&f, &ctx.int(100)).subs(&d, &ctx.int(5)).eval();
-    assert_close(w_num.eval_f64().unwrap(), 500.0, 1e-10, "W = 100 * 5");
+    let f = Force::symbol(&ctx, "F").unwrap();
+    let d = Length::symbol(&ctx, "d").unwrap();
+    let w: Energy = dim!(ctx, Energy: f * d);
+    let w_num = w
+        .subs(&f, &(ctx.int(100) * NEWTON))
+        .subs(&d, &(ctx.int(5) * METER))
+        .rewrite(|e| e.eval());
+    assert_close(w_num.si().eval_f64().unwrap(), 500.0, 1e-10, "W = 100 * 5");
 }
 
-// Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
-#[cfg(any())]
 #[test]
 fn unit_arithmetic_power_equals_energy_over_time() {
     let ctx = Context::new();
-    let e = Energy::symbol(&ctx, "E");
-    let t = Time::symbol(&ctx, "t");
-    let p: Power = symplex::dim!(ctx, Power: e / t);
-    let p_num = p.subs(&e, &ctx.int(1000)).subs(&t, &ctx.int(10)).eval();
-    assert_close(p_num.eval_f64().unwrap(), 100.0, 1e-10, "P = 1000/10");
+    let e = Energy::symbol(&ctx, "E").unwrap();
+    let t = Time::symbol(&ctx, "t").unwrap();
+    let p: Power = dim!(ctx, Power: e / t);
+    let p_num = p
+        .subs(&e, &(ctx.int(1000) * JOULE))
+        .subs(&t, &(ctx.int(10) * SECOND))
+        .rewrite(|e| e.eval());
+    assert_close(p_num.si().eval_f64().unwrap(), 100.0, 1e-10, "P = 1000/10");
 }
 
-// Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
-#[cfg(any())]
 #[test]
 fn unit_arithmetic_ohms_law_voltage() {
     let ctx = Context::new();
-    let i = Current::symbol(&ctx, "I");
-    let r = Resistance::symbol(&ctx, "R");
-    let v: Voltage = symplex::dim!(ctx, Voltage: i * r);
-    let v_num = v.subs(&i, &ctx.int(3)).subs(&r, &ctx.int(100)).eval();
-    assert_close(v_num.eval_f64().unwrap(), 300.0, 1e-10, "V = 3 * 100");
+    let i = Current::symbol(&ctx, "I").unwrap();
+    let r = Resistance::symbol(&ctx, "R").unwrap();
+    let v: Voltage = dim!(ctx, Voltage: i * r);
+    let v_num = v
+        .subs(&i, &(ctx.int(3) * AMPERE))
+        .subs(&r, &(ctx.int(100) * OHM))
+        .rewrite(|e| e.eval());
+    assert_close(v_num.si().eval_f64().unwrap(), 300.0, 1e-10, "V = 3 * 100");
 }
 
 #[test]
 fn unit_add_same_dimension_works() {
     let ctx = Context::new();
-    let a = Length::constant(&ctx, 3);
-    let b = Length::constant(&ctx, 7);
+    let a = ctx.int(3) * METER;
+    let b = ctx.int(7) * METER;
     let c = &a + &b;
-    assert_close(c.eval_f64().unwrap(), 10.0, 1e-12, "3m + 7m = 10m");
+    assert_close(c.si().eval_f64().unwrap(), 10.0, 1e-12, "3m + 7m = 10m");
 }
 
 #[test]
 fn unit_sub_same_dimension_works() {
     let ctx = Context::new();
-    let a = Force::constant(&ctx, 50);
-    let b = Force::constant(&ctx, 20);
+    let a = ctx.int(50) * NEWTON;
+    let b = ctx.int(20) * NEWTON;
     let c = &a - &b;
-    assert_close(c.eval_f64().unwrap(), 30.0, 1e-12, "50N - 20N = 30N");
+    assert_close(c.si().eval_f64().unwrap(), 30.0, 1e-12, "50N - 20N = 30N");
 }
 
 #[test]
 fn unit_neg_works() {
     let ctx = Context::new();
-    let a = Velocity::constant(&ctx, 5);
+    let a = Velocity::from_si(ctx.int(5));
     let neg_a = -&a;
-    assert_close(neg_a.eval_f64().unwrap(), -5.0, 1e-12, "-5 m/s");
+    assert_close(neg_a.si().eval_f64().unwrap(), -5.0, 1e-12, "-5 m/s");
 }
 
 #[test]
 fn unit_scalar_mul_i64() {
     let ctx = Context::new();
-    let m = Mass::constant(&ctx, 3);
+    let m = ctx.int(3) * KILOGRAM;
     let doubled = &m * 2;
-    assert_close(doubled.eval_f64().unwrap(), 6.0, 1e-12, "3 kg * 2 = 6 kg");
+    assert_close(
+        doubled.si().eval_f64().unwrap(),
+        6.0,
+        1e-12,
+        "3 kg * 2 = 6 kg",
+    );
 }
 
 #[test]
 fn unit_scalar_div_i64() {
     let ctx = Context::new();
-    let e = Energy::constant(&ctx, 100);
+    let e = ctx.int(100) * JOULE;
     let half = e / 2;
-    assert_close(half.eval_f64().unwrap(), 50.0, 1e-12, "100 J / 2 = 50 J");
+    assert_close(
+        half.si().eval_f64().unwrap(),
+        50.0,
+        1e-12,
+        "100 J / 2 = 50 J",
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -479,15 +444,15 @@ fn unit_angle_sin_cos_tan() {
     let quarter = ctx.rational(1, 4);
     let pi = ctx.pi();
     let angle_ex = &quarter * &pi; // π/4
-    let angle = Angle::from_ex(angle_ex);
+    let angle = Angle::from_si(angle_ex);
 
-    let s: Dimensionless = angle.sin();
-    let c: Dimensionless = angle.cos();
-    let t: Dimensionless = angle.tan();
+    let s: Ratio = angle.sin();
+    let c: Ratio = angle.cos();
+    let t: Ratio = angle.tan();
 
-    let sv = s.eval_f64().unwrap();
-    let cv = c.eval_f64().unwrap();
-    let tv = t.eval_f64().unwrap();
+    let sv = s.si().eval_f64().unwrap();
+    let cv = c.si().eval_f64().unwrap();
+    let tv = t.si().eval_f64().unwrap();
 
     let sqrt2_over_2 = std::f64::consts::FRAC_1_SQRT_2;
     assert_close(sv, sqrt2_over_2, 1e-10, "sin(π/4)");
@@ -502,25 +467,30 @@ fn unit_angle_sin_cos_tan() {
 #[test]
 fn unit_energy_to_torque_from() {
     let ctx = Context::new();
-    let e = Energy::constant(&ctx, 42);
-    let t: Torque = Torque::from(e);
-    assert_close(t.eval_f64().unwrap(), 42.0, 1e-12, "Energy → Torque");
+    let e = ctx.int(42) * JOULE;
+    let t: Torque = Torque::of(e.unnamed());
+    assert_close(t.si().eval_f64().unwrap(), 42.0, 1e-12, "Energy → Torque");
 }
 
 #[test]
 fn unit_torque_to_energy_from() {
     let ctx = Context::new();
-    let t = Torque::from_energy(Energy::constant(&ctx, 99));
-    assert_close(t.eval_f64().unwrap(), 99.0, 1e-12, "Torque from Energy");
+    let t = Torque::of((ctx.int(99) * JOULE).unnamed());
+    assert_close(
+        t.si().eval_f64().unwrap(),
+        99.0,
+        1e-12,
+        "Torque from Energy",
+    );
 }
 
 #[test]
 fn unit_frequency_angular_velocity_roundtrip() {
     let ctx = Context::new();
-    let f = Frequency::from_angular_velocity(AngularVelocity::constant(&ctx, 10));
+    let f = (ctx.int(10) * RADIAN_PER_SECOND).to_frequency();
     // f = ω/(2π) (0.60.1; the value was re-tagged before): 10 rad/s is 5/π Hz.
     assert_close(
-        f.eval_f64().unwrap(),
+        f.si().eval_f64().unwrap(),
         5.0 / std::f64::consts::PI,
         1e-12,
         "Freq from AngVel",
@@ -535,8 +505,8 @@ fn unit_frequency_angular_velocity_roundtrip() {
 fn unit_temperature_celsius_to_kelvin() {
     let ctx = Context::new();
     let val = ctx.int(100);
-    let t = Temperature::from_celsius(&val);
-    let k = t.eval_f64().unwrap();
+    let t = &val * CELSIUS;
+    let k = t.si().eval_f64().unwrap();
     assert_close(k, 373.15, 1e-8, "100°C = 373.15 K");
 }
 
@@ -544,8 +514,8 @@ fn unit_temperature_celsius_to_kelvin() {
 fn unit_temperature_fahrenheit_boiling() {
     let ctx = Context::new();
     let val = ctx.int(212);
-    let t = Temperature::from_fahrenheit(&val);
-    let k = t.eval_f64().unwrap();
+    let t = &val * FAHRENHEIT;
+    let k = t.si().eval_f64().unwrap();
     assert_close(k, 373.15, 0.1, "212°F ≈ 373.15 K");
 }
 
@@ -553,8 +523,8 @@ fn unit_temperature_fahrenheit_boiling() {
 fn unit_temperature_absolute_zero_rankine() {
     let ctx = Context::new();
     let val = ctx.int(0);
-    let t = Temperature::from_rankine(&val);
-    let k = t.eval_f64().unwrap();
+    let t = &val * RANKINE;
+    let k = t.si().eval_f64().unwrap();
     assert_close(k, 0.0, 1e-10, "0°R = 0 K");
 }
 
@@ -563,42 +533,26 @@ fn unit_temperature_absolute_zero_rankine() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn unit_runtime_dimension_inference_correct() {
+fn unit_runtime_dimension_inference_correct() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let m_sym = ctx.symbol("m");
-    let a_sym = ctx.symbol("a");
-
-    let dims = DimMap::new()
-        .with("m", ConstDim::MASS)
-        .with("a", ConstDim::ACCELERATION);
-
-    // m * a should infer as Force
-    let force_ex = &m_sym * &a_sym;
-    let inferred = infer_dimension(&force_ex, &dims).unwrap();
-    assert!(
-        inferred.eq(ConstDim::FORCE),
-        "m*a should infer as Force, got {:?}",
-        inferred
-    );
+    let m = ctx.declare_dimension("m", Mass::dimension())?;
+    let a = ctx.declare_dimension("a", Acceleration::dimension())?;
+    assert_eq!(dimension_of(&(&m * &a))?, Force::dimension());
+    Ok(())
 }
 
 #[test]
-fn unit_runtime_dimension_inference_mismatch() {
+fn unit_runtime_dimension_inference_mismatch() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let m_sym = ctx.symbol("m");
-    let a_sym = ctx.symbol("a");
-
-    let dims = DimMap::new()
-        .with("m", ConstDim::MASS)
-        .with("a", ConstDim::ACCELERATION);
-
-    let force_ex = &m_sym * &a_sym;
+    let m = ctx.declare_dimension("m", Mass::dimension())?;
+    let a = ctx.declare_dimension("a", Acceleration::dimension())?;
     // Trying to create a Velocity from a Force expression should fail
-    let result = Velocity::checked_from_ex(force_ex, &dims);
+    let result = Velocity::try_from_ex(&(&m * &a));
     assert!(
         result.is_err(),
         "Force expression misidentified as Velocity"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -609,8 +563,8 @@ fn unit_runtime_dimension_inference_mismatch() {
 fn unit_volume_liters_to_cubic_meters() {
     let ctx = Context::new();
     let val = ctx.int(1000);
-    let v = Volume::liters(&val);
-    let f = v.eval_f64().unwrap();
+    let v = &val * LITER;
+    let f = v.si().eval_f64().unwrap();
     assert_close(f, 1.0, 1e-10, "1000 L = 1 m³");
 }
 
@@ -622,8 +576,8 @@ fn unit_volume_liters_to_cubic_meters() {
 fn unit_dimensionless_percent() {
     let ctx = Context::new();
     let val = ctx.int(50);
-    let d = Dimensionless::percent(&val);
-    let f = d.eval_f64().unwrap();
+    let d = &val * PERCENT;
+    let f = d.si().eval_f64().unwrap();
     assert_close(f, 0.5, 1e-12, "50% = 0.5");
 }
 
@@ -631,8 +585,8 @@ fn unit_dimensionless_percent() {
 fn unit_dimensionless_per_mille() {
     let ctx = Context::new();
     let val = ctx.int(100);
-    let d = Dimensionless::per_mille(&val);
-    let f = d.eval_f64().unwrap();
+    let d = &val * PER_MILLE;
+    let f = d.si().eval_f64().unwrap();
     assert_close(f, 0.1, 1e-12, "100‰ = 0.1");
 }
 
@@ -644,10 +598,10 @@ fn unit_dimensionless_per_mille() {
 fn unit_symbolic_length_preserves_variable() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let l = Length::kilometers(&x);
+    let l = &x * KILOMETER;
     // Should contain x in its expression
     assert!(
-        l.contains(&x),
+        l.si().contains(&x),
         "symbolic length should contain the variable x"
     );
 }

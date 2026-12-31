@@ -99,7 +99,7 @@
 //! [`formal_series`], [`finite_diff`], [`fourier_transform`], [`mellin`],
 //! [`z_transform`], [`ode`], [`rsolve`], [`sets`], [`logic`], [`parse`],
 //! [`tree`], [`codegen`], [`lambdify`], [`mod@quantities`] (typed physical
-//! quantities; replaces [`units`]), [`units`], [`assumptions`],
+//! quantities), [`assumptions`],
 //! [`numeric`], [`num`], [`errors`], [`config`], [`stats`] (random variables and
 //! statistics on data), [`certificates`] (Handelman / half-line /
 //! polyhedron / sums-of-squares non-negativity proofs), [`polytope`],
@@ -137,8 +137,6 @@ pub(crate) mod poly;
 pub mod quantities;
 pub(crate) mod simplify;
 pub(crate) mod transforms;
-/// The older module for physical quantities: it is replaced by [`symplex::quantities`](mod@quantities) and goes away in a later release.
-pub mod units;
 
 // README and book code blocks as doctests (`cargo test --doc`); see the file.
 #[cfg(doctest)]

@@ -1,52 +1,57 @@
-//! The units re-hunt (0.46): `ConstDim` arithmetic beyond the `i8`
-//! exponent range, and exact conversion factors (`symplex::units`).
+//! The units re-hunt (0.46): the arithmetic of dimensions beyond the range of
+//! an exponent, and exact conversion factors.  Written for `symplex::units`,
+//! moved to `symplex::quantities` in 0.65.
 
 use symplex::prelude::*;
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
-/// `ConstDim::mul` / `div` / `pow` saturate at the ends of the `i8`
-/// range instead of overflowing.  Before, `ConstDim::new(100, …)
-/// .mul(ConstDim::new(100, …))` panicked in a debug build ("attempt to
-/// add with overflow") and gave the wrapped exponent `−56` in a release
-/// build; `LENGTH.pow(100).pow(2)` gave `16` (wrapped `200`), and
-/// `new(-100, …).div(new(100, …))` gave `56`.  Oracle: plain integer
-/// arithmetic (`100 + 100 = 200 > 127`).
+/// The arithmetic of dimensions refuses what leaves its range.  The first
+/// form (`ConstDim`, up to 0.45) panicked in a debug build ("attempt to add
+/// with overflow") and wrapped in a release build: `L^100 · L^100` was
+/// `L^-56`.  Since 0.65 there is no saturating form beside the checked one,
+/// and a power counts in half steps, ±63 at most.  Oracle: plain integer
+/// arithmetic (`40 + 40 = 80 > 63`).
 #[test]
-fn const_dim_arithmetic_saturates_and_checked_variants_refuse() {
-    let a = ConstDim::new(100, 0, -3, 0, 0, 0, 1);
-    let b = ConstDim::new(100, 2, 0, 0, 0, 0, 0);
-    let p = a.mul(b);
-    assert_eq!((p.l, p.m, p.t, p.j), (127, 2, -3, 1));
+fn arithmetic_of_dimensions_refuses_beyond_its_range() {
+    // Half steps: the powers 40, 0, -3 of length, mass and time.
+    let a = DimValue([80, 0, -6, 0, 0, 0, 2]);
+    let b = DimValue([80, 4, 0, 0, 0, 0, 0]);
     assert_eq!(a.checked_mul(b), None);
-    let q = ConstDim::new(-100, 0, 0, 0, 0, 0, 0).div(b);
-    assert_eq!((q.l, q.m), (-128, -2));
-    assert_eq!(ConstDim::new(-100, 0, 0, 0, 0, 0, 0).checked_div(b), None);
-    // −1 − (−128) = 127 fits: refused only when the true exponent leaves i8.
-    assert_eq!(
-        ConstDim::new(-1, 0, 0, 0, 0, 0, 0).checked_div(ConstDim::new(-128, 0, 0, 0, 0, 0, 0)),
-        Some(ConstDim::new(127, 0, 0, 0, 0, 0, 0))
+    assert_eq!(a.checked_div(b), Some(DimValue([0, -4, -6, 0, 0, 0, 2])));
+    let inverse = DimValue([-80, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(inverse.checked_div(b), None);
+    // −1/2 − (−127/2) = 63 fits: refused only when the true power leaves the range.
+    let (one, most) = (
+        DimValue([-1, 0, 0, 0, 0, 0, 0]),
+        DimValue([-127, 0, 0, 0, 0, 0, 0]),
     );
-    let big = ConstDim::LENGTH.pow(100);
-    assert_eq!(big.pow(2).l, 127);
-    assert_eq!(big.pow(-2).l, -128);
+    assert_eq!(
+        one.checked_div(most),
+        Some(DimValue([126, 0, 0, 0, 0, 0, 0]))
+    );
+    let big = Length::dimension().checked_pow(50).unwrap();
     assert_eq!(big.checked_pow(2), None);
-    assert_eq!(ConstDim::new(-128, 0, 0, 0, 0, 0, 0).checked_pow(-1), None);
-    // In range the checked forms agree with the plain ones.
+    assert_eq!(big.checked_pow(-2), None);
     assert_eq!(
-        ConstDim::MASS.checked_mul(ConstDim::ACCELERATION),
-        Some(ConstDim::FORCE)
+        big.checked_pow(-1),
+        Some(DimValue([-100, 0, 0, 0, 0, 0, 0]))
+    );
+    // In range the forms agree with the kinds.
+    assert_eq!(
+        Mass::dimension().checked_mul(Acceleration::dimension()),
+        Some(Force::dimension())
     );
     assert_eq!(
-        ConstDim::ENERGY.checked_div(ConstDim::TIME),
-        Some(ConstDim::POWER)
+        Energy::dimension().checked_div(Time::dimension()),
+        Some(Power::dimension())
     );
     assert_eq!(
-        ConstDim::LENGTH.checked_pow(-2),
-        Some(ConstDim::new(-2, 0, 0, 0, 0, 0, 0))
+        Length::dimension().checked_pow(-2),
+        Some(DimValue([-4, 0, 0, 0, 0, 0, 0]))
     );
     assert_eq!(
-        ConstDim::VOLTAGE.div(ConstDim::CURRENT),
-        ConstDim::RESISTANCE
+        Voltage::dimension().checked_div(Current::dimension()),
+        Some(Resistance::dimension())
     );
 }
 
@@ -68,50 +73,34 @@ fn conversion_factors_match_the_definitions() {
             "{label}: got {got}, want {want}"
         );
     };
+    check((&one * MILE).si().clone(), "5280*12*254/10000", "mile");
     check(
-        Length::miles(&one).into_inner(),
-        "5280*12*254/10000",
-        "mile",
-    );
-    check(
-        Mass::slugs(&one).into_inner(),
+        (&one * SLUG).si().clone(),
         "45359237/100000000*980665/100000/(12*254/10000)",
         "slug",
     );
     check(
-        Power::horsepower(&one).into_inner(),
+        (&one * HORSEPOWER).si().clone(),
         "550*12*254/10000*45359237/100000000*980665/100000",
         "hp",
     );
     check(
-        Pressure::psi(&one).into_inner(),
+        (&one * PSI).si().clone(),
         "45359237/100000000*980665/100000/(254/10000)^2",
         "psi",
     );
     check(
-        Volume::us_tablespoons(&one).into_inner(),
+        (&one * US_TABLESPOON).si().clone(),
         "231*(254/10000)^3/256",
         "tbsp",
     );
+    check((&one * BTU).si().clone(), "105505585262/100000000", "BTU");
     check(
-        Energy::btu(&one).into_inner(),
-        "105505585262/100000000",
-        "BTU",
-    );
-    check(
-        Energy::foot_pounds(&one).into_inner(),
+        (&one * FOOT_POUND).si().clone(),
         "12*254/10000*45359237/100000000*980665/100000",
         "ft lbf",
     );
-    check(AngularVelocity::rpm(&one).into_inner(), "2*pi/60", "rpm");
-    check(
-        Temperature::from_fahrenheit(&ctx.int(-40)).into_inner(),
-        "4663/20",
-        "-40 F",
-    );
-    check(
-        Temperature::from_celsius(&ctx.int(-40)).into_inner(),
-        "4663/20",
-        "-40 C",
-    );
+    check((&one * RPM).si().clone(), "2*pi/60", "rpm");
+    check((ctx.int(-40) * FAHRENHEIT).si().clone(), "4663/20", "-40 F");
+    check((ctx.int(-40) * CELSIUS).si().clone(), "4663/20", "-40 C");
 }

@@ -23,8 +23,6 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("base/arena.rs", 2),
     // Same index-space exhaustion for `SymbolTable::intern` (callers through `Arena::symbol`); follow-up with the arena.
     ("base/symbol.rs", 1),
-    // `const_assert_dim!`: a `panic!` inside a `const` block only fires during const evaluation (a compile error, never at runtime).
-    ("units/assert_macros.rs", 1),
     // Arithmetic operators on matrices of mismatched shapes (`&a + &b`): an operator cannot return a
     // `Result`, so like `Vec` indexing it panics, documented, with `add`/`sub`/`matmul` returning one.
     ("domains/exact_matrix.rs", 1),

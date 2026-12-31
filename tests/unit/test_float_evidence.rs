@@ -160,7 +160,6 @@ const ALLOWLIST: &[(&str, [usize; 2])] = &[
     ("transforms/solve/declared.rs", [2, 0]),
     ("transforms/solve/lambert.rs", [1, 2]),
     ("transforms/trig_integ.rs", [4, 1]),
-    ("units/inference.rs", [1, 0]),
 ];
 
 const COLUMNS: [&str; 2] = ["tol", "zero"];

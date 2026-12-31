@@ -1,16 +1,16 @@
 //! Integration tests for physical constants with units.
 
-use symplex::units::constants;
-use symplex::units::*;
+use symplex::prelude::*;
+use symplex::quantities::{unit::*, *};
 
 #[test]
 fn e_mc_squared_symbolic_display() {
-    let ctx = symplex::prelude::Context::new();
-    let m = Mass::symbol(&ctx, "m");
-    let c = constants::speed_of_light(&ctx);
+    let ctx = Context::new();
+    let m = Mass::symbol(&ctx, "m").unwrap();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
     // Build E = m·c² using raw expressions, then wrap as Energy
-    let e = Energy::from_ex(m.inner() * c.inner() * c.inner());
-    let display = format!("{}", e.inner());
+    let e = Energy::from_si(m.si() * c.si() * c.si());
+    let display = format!("{}", e.si());
     assert!(
         display.contains("c"),
         "Should display symbolically with c: {display}"
@@ -19,11 +19,11 @@ fn e_mc_squared_symbolic_display() {
 
 #[test]
 fn e_mc_squared_numerical() {
-    let ctx = symplex::prelude::Context::new();
-    let c = constants::speed_of_light(&ctx);
-    let m = Mass::constant(&ctx, 1);
-    let e = Energy::from_ex(m.inner() * c.inner() * c.inner());
-    let val = e.eval_f64().unwrap();
+    let ctx = Context::new();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
+    let m = ctx.int(1) * KILOGRAM;
+    let e = Energy::from_si(m.si() * c.si() * c.si());
+    let val = e.si().eval_f64().unwrap();
     let expected = 299792458.0_f64.powi(2);
     assert!(
         (val - expected).abs() / expected < 1e-10,
@@ -32,39 +32,34 @@ fn e_mc_squared_numerical() {
 }
 
 #[test]
-fn photon_energy_e_equals_hf() {
-    let ctx = symplex::prelude::Context::new();
-    let h = constants::planck_constant(&ctx);
-    // E = hf — h is AngularMomentum (M·L²·T⁻¹), f is Frequency (T⁻¹)
-    // AngularMomentum × Frequency → Energy (M·L²·T⁻²)
-    let h_qty: Qty<AngularMomentumDim> = h.into();
-    let f_qty: Qty<FrequencyDim> = Qty::from_ex(ctx.symbol("f"));
-    let e_qty = h_qty * f_qty;
-    let e: Energy = e_qty.into();
-    let display = format!("{}", e.inner());
-    assert!(display.contains("h"), "E=hf should contain h: {display}");
+fn photon_energy_e_equals_hf() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    // E = hf: an action (M·L²·T⁻¹) times a frequency (T⁻¹) is an energy.
+    let f = Frequency::symbol(&ctx, "f")?;
+    let e: Energy = Energy::of(PLANCK.constant(&ctx) * &f);
+    assert_eq!(e.to_string(), "f*h_P [J]");
+    Ok(())
 }
 
 #[test]
-fn thermal_energy_kb_t() {
-    let ctx = symplex::prelude::Context::new();
-    let kb = constants::boltzmann_constant(&ctx);
-    let t_qty = Qty::<TemperatureDim>::from_ex(ctx.symbol("T"));
-    let e_thermal = kb * t_qty;
-    // kb × T should have dimension Energy (M·L²·T⁻²·Θ⁻¹ × Θ = M·L²·T⁻²)
-    let e: Energy = e_thermal.into();
-    let display = format!("{}", e.inner());
-    assert!(display.contains("k_B"), "should contain k_B: {display}");
+fn thermal_energy_kb_t() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    let t = Temperature::symbol(&ctx, "T")?;
+    // k_B·T is an energy (M·L²·T⁻²·Θ⁻¹ × Θ); a temperature enters a product
+    // as the distance from absolute zero.
+    let e: Energy = Energy::of(BOLTZMANN.constant(&ctx) * t.absolute());
+    assert_eq!(e.to_string(), "T*k_B [J]");
+    Ok(())
 }
 
 #[test]
 fn constant_derivative_is_zero() {
-    let ctx = symplex::prelude::Context::new();
-    let c = constants::speed_of_light(&ctx);
-    let h = constants::planck_constant(&ctx);
+    let ctx = Context::new();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
+    let h = PLANCK.constant(&ctx);
     symplex::syms!(ctx; x);
-    let dc = c.inner().diff(&x);
-    let dh = h.inner().diff(&x);
+    let dc = c.si().diff(&x);
+    let dh = h.si().diff(&x);
     assert!(
         dc.is_zero().unwrap_or(false) || format!("{}", dc) == "0",
         "d/dx(c) should be 0, got {dc}"
@@ -77,11 +72,11 @@ fn constant_derivative_is_zero() {
 
 #[test]
 fn gravitational_force() {
-    let ctx = symplex::prelude::Context::new();
-    let g_const = constants::gravitational_constant(&ctx);
+    let ctx = Context::new();
+    let g_const = GRAVITATIONAL_CONSTANT.constant(&ctx);
     symplex::syms!(ctx; m1, m2, r);
     // F = G·m1·m2/r² — raw expression arithmetic (no type-level dimension check)
-    let f_expr = g_const.inner() * &m1 * &m2 / &r.powi(2);
+    let f_expr = g_const.si() * &m1 * &m2 / &r.powi(2);
     let display = format!("{}", f_expr);
     assert!(
         display.contains("G"),
@@ -91,9 +86,9 @@ fn gravitational_force() {
 
 #[test]
 fn speed_of_light_value() {
-    let ctx = symplex::prelude::Context::new();
-    let c = constants::speed_of_light(&ctx);
-    let val = c.eval_f64().unwrap();
+    let ctx = Context::new();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
+    let val = c.si().eval_f64().unwrap();
     assert!(
         (val - 299_792_458.0).abs() < 1.0,
         "c should be 299792458 m/s, got {val}"
@@ -102,9 +97,9 @@ fn speed_of_light_value() {
 
 #[test]
 fn planck_constant_value() {
-    let ctx = symplex::prelude::Context::new();
-    let h = constants::planck_constant(&ctx);
-    let val = h.eval_f64().unwrap();
+    let ctx = Context::new();
+    let h = PLANCK.constant(&ctx);
+    let val = h.si().eval_f64().unwrap();
     let expected = 6.62607015e-34;
     assert!(
         (val - expected).abs() / expected < 1e-10,
@@ -114,9 +109,9 @@ fn planck_constant_value() {
 
 #[test]
 fn boltzmann_constant_value() {
-    let ctx = symplex::prelude::Context::new();
-    let kb = constants::boltzmann_constant(&ctx);
-    let val = kb.eval_f64().unwrap();
+    let ctx = Context::new();
+    let kb = BOLTZMANN.constant(&ctx);
+    let val = kb.si().eval_f64().unwrap();
     let expected = 1.380649e-23;
     assert!(
         (val - expected).abs() / expected < 1e-10,
@@ -126,9 +121,9 @@ fn boltzmann_constant_value() {
 
 #[test]
 fn elementary_charge_value() {
-    let ctx = symplex::prelude::Context::new();
-    let e = constants::elementary_charge(&ctx);
-    let val = e.eval_f64().unwrap();
+    let ctx = Context::new();
+    let e = ELEMENTARY_CHARGE.constant(&ctx);
+    let val = e.si().eval_f64().unwrap();
     let expected = 1.602176634e-19;
     assert!(
         (val - expected).abs() / expected < 1e-10,
@@ -138,9 +133,9 @@ fn elementary_charge_value() {
 
 #[test]
 fn standard_gravity_value() {
-    let ctx = symplex::prelude::Context::new();
-    let g = constants::standard_gravity(&ctx);
-    let val = g.eval_f64().unwrap();
+    let ctx = Context::new();
+    let g = STANDARD_GRAVITY.constant(&ctx);
+    let val = g.si().eval_f64().unwrap();
     assert!(
         (val - 9.80665).abs() < 1e-10,
         "g₀ should be 9.80665, got {val}"
@@ -149,9 +144,9 @@ fn standard_gravity_value() {
 
 #[test]
 fn avogadro_constant_value() {
-    let ctx = symplex::prelude::Context::new();
-    let na = constants::avogadro_constant(&ctx);
-    let val = na.eval_f64().unwrap();
+    let ctx = Context::new();
+    let na = AVOGADRO.constant(&ctx);
+    let val = na.si().eval_f64().unwrap();
     let expected = 6.02214076e23;
     assert!(
         (val - expected).abs() / expected < 1e-10,
@@ -161,10 +156,10 @@ fn avogadro_constant_value() {
 
 #[test]
 fn constant_in_product_preserves_symbol() {
-    let ctx = symplex::prelude::Context::new();
-    let c = constants::speed_of_light(&ctx);
+    let ctx = Context::new();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
     symplex::syms!(ctx; x);
-    let cx = c.inner() * &x;
+    let cx = c.si() * &x;
     let display = format!("{}", cx);
     assert!(
         display.contains("c"),
@@ -174,10 +169,10 @@ fn constant_in_product_preserves_symbol() {
 
 #[test]
 fn constant_survives_simplify() {
-    let ctx = symplex::prelude::Context::new();
-    let c = constants::speed_of_light(&ctx);
+    let ctx = Context::new();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
     symplex::syms!(ctx; x, y);
-    let expr = c.inner() * &x + c.inner() * &y;
+    let expr = c.si() * &x + c.si() * &y;
     let simplified = expr.simplify();
     let display = format!("{}", simplified);
     assert!(
@@ -188,10 +183,10 @@ fn constant_survives_simplify() {
 
 #[test]
 fn constant_diff_in_product() {
-    let ctx = symplex::prelude::Context::new();
-    let c = constants::speed_of_light(&ctx);
+    let ctx = Context::new();
+    let c = SPEED_OF_LIGHT.constant(&ctx);
     symplex::syms!(ctx; x);
-    let cx = c.inner() * &x;
+    let cx = c.si() * &x;
     let d = cx.diff(&x);
     // d/dx(c*x) = c
     let display = format!("{}", d);
@@ -204,10 +199,10 @@ fn constant_diff_in_product() {
 #[test]
 fn multiple_constants_in_expression() {
     // Build h * c — both should display as their symbols
-    let ctx = symplex::prelude::Context::new();
-    let h = constants::planck_constant(&ctx);
-    let c = constants::speed_of_light(&ctx);
-    let product = h.inner() * c.inner();
+    let ctx = Context::new();
+    let h = PLANCK.constant(&ctx);
+    let c = SPEED_OF_LIGHT.constant(&ctx);
+    let product = h.si() * c.si();
     let display = format!("{}", product);
     assert!(
         display.contains("h") && display.contains("c"),
@@ -217,9 +212,9 @@ fn multiple_constants_in_expression() {
 
 #[test]
 fn gravitational_constant_value() {
-    let ctx = symplex::prelude::Context::new();
-    let g = constants::gravitational_constant(&ctx);
-    let val = g.eval_f64().unwrap();
+    let ctx = Context::new();
+    let g = GRAVITATIONAL_CONSTANT.constant(&ctx);
+    let val = g.si().eval_f64().unwrap();
     let expected = 6.67430e-11;
     assert!(
         (val - expected).abs() / expected < 1e-4,

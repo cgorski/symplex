@@ -117,8 +117,6 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("transforms/apart.rs", 1),
     // `subs_map(&[(var, value)])`.
     ("transforms/subs.rs", 1),
-    // Exact conversion factors as `(numer, denom)` rational literals.
-    ("units/conv_factors.rs", 34),
 ];
 
 /// Every homogeneous tuple type found in one item's public signature.

@@ -1,11 +1,9 @@
-//! 0.22 — every unit-conversion constructor in `units::conversions` pinned
-//! to its defining factor, plus the never-called forwarding methods on
-//! `Qty<D>` and the 30 named quantity newtypes, and the runtime helpers in
-//! `units::dim` / `units::inference`.
+//! 0.22 — every unit pinned to its defining factor, plus the methods of named
+//! and unnamed exact quantities.  Written for the constructors of
+//! `symplex::units` (`Length::miles(&e)`), moved in 0.65 to the units that
+//! replaced them (`&e * MILE`); the labels are the old names.
 //!
-//! `conversions.rs` has no `to_<unit>()` getters: a constructor scales its
-//! argument into SI and the value is read back with `inner()`, so each entry
-//! pins (a) the exact rational the crate produces for one unit, (b) that
+//! Each entry pins (a) the exact rational that one unit is in SI, (b) that
 //! value against the *standard* definition as an `f64` at 1e-12, and (c)
 //! linearity in a numeric and a symbolic argument.
 //!
@@ -27,22 +25,21 @@
 use std::f64::consts::{PI, TAU};
 
 use symplex::num_bigint::BigInt;
-use symplex::num_rational::Ratio;
+use symplex::num_rational::BigRational;
 use symplex::prelude::*;
-use symplex::units::conv_factors::{base, derived};
-use symplex::units::*;
+use symplex::quantities::{unit::*, *};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// `q` folded to a literal must be exactly `num/den` (any representative).
-fn exact(q: &impl AsRef<Ex>, num: i64, den: i64, label: &str) {
-    let ex = q.as_ref().eval();
+fn exact<K: QuantityKind>(q: &Quantity<K>, num: i64, den: i64, label: &str) {
+    let ex = q.si().eval();
     let got = ex
         .as_rational()
         .unwrap_or_else(|| panic!("{label}: `{ex}` is not a rational literal"));
-    let want = Ratio::new(BigInt::from(num), BigInt::from(den));
+    let want = BigRational::new(BigInt::from(num), BigInt::from(den));
     assert_eq!(got, want, "{label}: got {got}, want {num}/{den}");
 }
 
@@ -59,114 +56,105 @@ fn close(actual: f64, expected: f64, label: &str) {
 /// One linear constructor: `name`, the constructor, the exact SI factor
 /// `num/den` the crate must produce for one unit, and the standard
 /// definition as an `f64`.
-type Row<T> = (&'static str, fn(&Ex) -> T, (i64, i64), f64);
+type Row<K> = (&'static str, fn(&Ex) -> Quantity<K>, (i64, i64), f64);
 
 /// (a) exact factor, (b) f64 against the definition, (c) linearity in a
 /// numeric (7) and a symbolic (`x`) argument.
-fn check_linear<T: AsRef<Ex>>(ctx: &Context, rows: &[Row<T>]) {
+fn check_linear<K: QuantityKind>(ctx: &Context, rows: &[Row<K>]) {
     let one = ctx.int(1);
     let seven = ctx.int(7);
     let x = ctx.symbol("x");
     for &(name, ctor, (num, den), def) in rows {
         exact(&ctor(&one), num, den, name);
         close(
-            ctor(&one).as_ref().eval_f64().expect(name),
+            ctor(&one).si().eval_f64().expect(name),
             def,
             &format!("{name} vs definition"),
         );
         exact(&ctor(&seven), 7 * num, den, &format!("7 {name}"));
         let want = &x * &ctx.rational(num, den);
         assert_eq!(
-            ctor(&x).as_ref().equals(&want),
+            ctor(&x).si().equals(&want),
             Some(true),
             "{name}: symbolic argument should scale to `{want}`, got `{}`",
-            ctor(&x).as_ref()
+            ctor(&x).si()
         );
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// conv_factors — the crate's own constants against their definitions
+// The factors against their definitions
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// The exact base factors of `conv_factors::base` (SP 811 §B.6/B.8, CGPM,
-/// ISO 80000-5).  The astronomical unit (IAU 2012 Resolution B2,
-/// 149 597 870 700 m) is defined here but no constructor uses it.
+/// The exact factors that the others are made of (SP 811 §B.6/B.8, CGPM,
+/// ISO 80000-5).
 #[test]
-fn conv_factor_base_constants_match_their_definitions() {
-    assert_eq!(base::INCH, (127, 5000)); // IYPA: 1 in = 0.0254 m
-    assert_eq!(base::POUND, (45_359_237, 100_000_000)); // IYPA
-    assert_eq!(base::G_N, (980_665, 100_000)); // CGPM-3 1901
-    assert_eq!(base::CALORIE_TH, (4184, 1000)); // ISO 80000-5
-    assert_eq!(base::ATM, (101_325, 1)); // CGPM-10 1954
-    assert_eq!(base::NAUTICAL_MILE, (1852, 1)); // Monaco 1929
-    assert_eq!(base::ASTRONOMICAL_UNIT, (149_597_870_700, 1)); // IAU 2012 B2
-    assert_eq!(base::BTU_IT, (52_752_792_631, 50_000_000)); // 1055.05585262 J
-    assert_eq!(base::IMPERIAL_GALLON, (454_609, 100_000_000)); // 4.54609 L
+fn base_factors_match_their_definitions() {
+    let ctx = Context::new();
+    let one = ctx.int(1);
+    exact(&(&one * INCH), 127, 5000, "IYPA: 1 in = 0.0254 m");
+    exact(&(&one * POUND), 45_359_237, 100_000_000, "IYPA");
+    exact(&(&one * STANDARD_GRAVITY), 980_665, 100_000, "CGPM-3 1901");
+    exact(&(&one * CALORIE), 4184, 1000, "ISO 80000-5");
+    exact(&(&one * ATMOSPHERE), 101_325, 1, "CGPM-10 1954");
+    exact(&(&one * NAUTICAL_MILE), 1852, 1, "Monaco 1929");
+    exact(
+        &(&one * ASTRONOMICAL_UNIT),
+        149_597_870_700,
+        1,
+        "IAU 2012 B2",
+    );
+    exact(&(&one * BTU), 52_752_792_631, 50_000_000, "1055.05585262 J");
+    exact(&(&one * IMPERIAL_GALLON), 454_609, 100_000_000, "4.54609 L");
 }
 
-/// Every `conv_factors::derived` constant recomputed from the base ones in
-/// `Ratio<BigInt>` (sympy: e.g. `33000*12*Rational(254,10000)*lb*g_n/60`
-/// = 37284993579113511/50000000000000).
+/// Every derived factor recomputed from the base ones in `BigRational`
+/// (sympy: e.g. `33000*12*Rational(254,10000)*lb*g_n/60` =
+/// 37284993579113511/50000000000000).
 #[test]
-fn conv_factor_derived_constants_recompute_from_base() {
-    let r = |(n, d): (i64, i64)| Ratio::new(BigInt::from(n), BigInt::from(d));
-    let inch = r(base::INCH);
-    let lb = r(base::POUND);
-    let g_n = r(base::G_N);
-    let atm = r(base::ATM);
-    let nmi = r(base::NAUTICAL_MILE);
-    let ft = &inch * BigInt::from(12);
-    let yd = &ft * BigInt::from(3);
-    let mi = &ft * BigInt::from(5280);
+fn derived_factors_recompute_from_the_base_ones() {
+    let ctx = Context::new();
+    let n = BigInt::from;
+    let r = |num: i64, den: i64| BigRational::new(n(num), n(den));
+    let inch = r(254, 10_000);
+    let lb = r(45_359_237, 100_000_000);
+    let g_n = r(980_665, 100_000);
+    let ft = &inch * n(12);
+    let yd = &ft * n(3);
+    let mi = &ft * n(5280);
     let lbf = &lb * &g_n;
-    let gal = &inch * &inch * &inch * BigInt::from(231);
-    let cases: [(&str, Ratio<BigInt>, (i64, i64)); 24] = [
-        ("FOOT", ft.clone(), derived::FOOT),
-        ("YARD", yd.clone(), derived::YARD),
-        ("MILE", mi.clone(), derived::MILE),
-        ("FATHOM", &yd * BigInt::from(2), derived::FATHOM),
-        ("POUND_FORCE", lbf.clone(), derived::POUND_FORCE),
-        ("KILOGRAM_FORCE", g_n.clone(), derived::KILOGRAM_FORCE),
-        (
-            "HORSEPOWER",
-            &ft * &lbf * BigInt::from(33_000) / BigInt::from(60),
-            derived::HORSEPOWER,
-        ),
-        (
-            "METRIC_HORSEPOWER",
-            &g_n * BigInt::from(75),
-            derived::METRIC_HORSEPOWER,
-        ),
-        ("PSI", &lbf / (&inch * &inch), derived::PSI),
-        ("TORR", &atm / BigInt::from(760), derived::TORR),
-        ("FOOT_POUND", &ft * &lbf, derived::FOOT_POUND),
-        ("US_GALLON", gal.clone(), derived::US_GALLON),
-        ("US_QUART", &gal / BigInt::from(4), derived::US_QUART),
-        ("US_PINT", &gal / BigInt::from(8), derived::US_PINT),
-        (
-            "US_FLUID_OUNCE",
-            &gal / BigInt::from(128),
-            derived::US_FLUID_OUNCE,
-        ),
-        (
-            "US_TABLESPOON",
-            &gal / BigInt::from(256),
-            derived::US_TABLESPOON,
-        ),
-        ("OUNCE", &lb / BigInt::from(16), derived::OUNCE),
-        ("SHORT_TON", &lb * BigInt::from(2000), derived::SHORT_TON),
-        ("LONG_TON", &lb * BigInt::from(2240), derived::LONG_TON),
-        ("GRAIN", &lb / BigInt::from(7000), derived::GRAIN),
-        ("SLUG", &lbf / &ft, derived::SLUG),
-        ("KNOT", &nmi / BigInt::from(3600), derived::KNOT),
-        ("MPH", &mi / BigInt::from(3600), derived::MPH),
-        ("DYNE", r((1, 100_000)), derived::DYNE),
+    let gal = &inch * &inch * &inch * n(231);
+    let cases: [(BigRational, AnyUnit); 25] = [
+        (ft.clone(), FOOT.into()),
+        (yd.clone(), YARD.into()),
+        (mi.clone(), MILE.into()),
+        (&yd * n(2), FATHOM.into()),
+        (lbf.clone(), POUND_FORCE.into()),
+        (g_n.clone(), KILOGRAM_FORCE.into()),
+        (&ft * &lbf * n(33_000) / n(60), HORSEPOWER.into()),
+        (&g_n * n(75), METRIC_HORSEPOWER.into()),
+        (&lbf / (&inch * &inch), PSI.into()),
+        (r(101_325, 760), TORR.into()),
+        (&ft * &lbf, FOOT_POUND.into()),
+        (gal.clone(), US_GALLON.into()),
+        (&gal / n(4), US_QUART.into()),
+        (&gal / n(8), US_PINT.into()),
+        (&gal / n(128), US_FLUID_OUNCE.into()),
+        (&gal / n(256), US_TABLESPOON.into()),
+        (&lb / n(16), OUNCE.into()),
+        (&lb * n(2000), SHORT_TON.into()),
+        (&lb * n(2240), LONG_TON.into()),
+        (&lb / n(7000), GRAIN.into()),
+        (&lbf / &ft, SLUG.into()),
+        (r(1852, 3600), KNOT.into()),
+        (&mi / n(3600), (MILE / HOUR).into()),
+        (r(1, 100_000), DYNE.into()),
+        (r(1, 10_000_000), ERG.into()),
     ];
-    for (name, computed, stored) in cases {
-        assert_eq!(computed, r(stored), "{name}");
+    for (computed, unit) in cases {
+        let stored = unit.factor(&ctx);
+        assert_eq!(stored.as_rational(), Some(computed), "{unit}");
     }
-    assert_eq!(derived::ERG, (1, 10_000_000));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -176,30 +164,35 @@ fn conv_factor_derived_constants_recompute_from_base() {
 #[test]
 fn length_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Length>(
+    check_linear::<kind::Length>(
         &ctx,
         &[
-            ("meters", Length::meters, (1, 1), 1.0),
-            ("kilometers", Length::kilometers, (1000, 1), 1e3),
-            ("centimeters", Length::centimeters, (1, 100), 1e-2),
-            ("millimeters", Length::millimeters, (1, 1000), 1e-3),
-            ("micrometers", Length::micrometers, (1, 1_000_000), 1e-6),
+            ("meters", |x: &Ex| x * METER, (1, 1), 1.0),
+            ("kilometers", |x: &Ex| x * KILOMETER, (1000, 1), 1e3),
+            ("centimeters", |x: &Ex| x * CENTIMETER, (1, 100), 1e-2),
+            ("millimeters", |x: &Ex| x * MILLIMETER, (1, 1000), 1e-3),
+            ("micrometers", |x: &Ex| x * MICROMETER, (1, 1_000_000), 1e-6),
             // IYPA / SP 811 B.8: 1 in = 2.54 cm (exact)
-            ("inches", Length::inches, (127, 5000), 0.0254),
+            ("inches", |x: &Ex| x * INCH, (127, 5000), 0.0254),
             // SP 811 B.8: 1 ft = 0.3048 m (exact)
-            ("feet", Length::feet, (381, 1250), 0.3048),
+            ("feet", |x: &Ex| x * FOOT, (381, 1250), 0.3048),
             // IYPA: 1 yd = 0.9144 m (exact)
-            ("yards", Length::yards, (1143, 1250), 0.9144),
+            ("yards", |x: &Ex| x * YARD, (1143, 1250), 0.9144),
             // SP 811 B.8: 1 mi (international) = 1609.344 m (exact)
-            ("miles", Length::miles, (201_168, 125), 1609.344),
+            ("miles", |x: &Ex| x * MILE, (201_168, 125), 1609.344),
             // Monaco 1929 / SP 811 B.8: 1 nmi = 1852 m (exact)
-            ("nautical_miles", Length::nautical_miles, (1852, 1), 1852.0),
+            (
+                "nautical_miles",
+                |x: &Ex| x * NAUTICAL_MILE,
+                (1852, 1),
+                1852.0,
+            ),
             // 1 fathom = 2 yd = 1.8288 m on the international yard; SP 811 B.8
             // lists the *US survey* fathom 1.828 804 m (differs by 2 ppm) —
             // the crate documents the international definition.
-            ("fathoms", Length::fathoms, (1143, 625), 1.8288),
+            ("fathoms", |x: &Ex| x * FATHOM, (1143, 625), 1.8288),
             // SP 811 B.8: 1 mil = 0.001 in = 2.54e-5 m (exact)
-            ("mils", Length::mils, (127, 5_000_000), 2.54e-5),
+            ("mils", |x: &Ex| x * THOU, (127, 5_000_000), 2.54e-5),
         ],
     );
 }
@@ -211,53 +204,53 @@ fn length_constructors_pin_their_factors() {
 #[test]
 fn mass_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Mass>(
+    check_linear::<kind::Mass>(
         &ctx,
         &[
-            ("kilograms", Mass::kilograms, (1, 1), 1.0),
-            ("grams", Mass::grams, (1, 1000), 1e-3),
-            ("milligrams", Mass::milligrams, (1, 1_000_000), 1e-6),
+            ("kilograms", |x: &Ex| x * KILOGRAM, (1, 1), 1.0),
+            ("grams", |x: &Ex| x * GRAM, (1, 1000), 1e-3),
+            ("milligrams", |x: &Ex| x * MILLIGRAM, (1, 1_000_000), 1e-6),
             // SI-9 Table 8: 1 t = 10³ kg
-            ("tonnes", Mass::tonnes, (1000, 1), 1e3),
+            ("tonnes", |x: &Ex| x * TONNE, (1000, 1), 1e3),
             // IYPA: 1 lb = 0.453 592 37 kg (exact)
             (
                 "pounds",
-                Mass::pounds,
+                |x: &Ex| x * POUND,
                 (45_359_237, 100_000_000),
                 0.45359237,
             ),
             // SP 811 B.8: 1 oz (avdp) = lb/16 = 2.834 952 3125e-2 kg (exact)
             (
                 "ounces",
-                Mass::ounces,
+                |x: &Ex| x * OUNCE,
                 (45_359_237, 1_600_000_000),
                 0.028349523125,
             ),
             // SP 811 B.8: 1 short ton = 2000 lb = 907.184 74 kg (exact)
             (
                 "short_tons",
-                Mass::short_tons,
+                |x: &Ex| x * SHORT_TON,
                 (45_359_237, 50_000),
                 907.18474,
             ),
             // SP 811 B.8: 1 long ton = 2240 lb = 1016.046 9088 kg (exact)
             (
                 "long_tons",
-                Mass::long_tons,
+                |x: &Ex| x * LONG_TON,
                 (317_514_659, 312_500),
                 1016.0469088,
             ),
             // SP 811 B.8: 1 grain = lb/7000 = 6.479 891e-5 kg (exact)
             (
                 "grains",
-                Mass::grains,
+                |x: &Ex| x * GRAIN,
                 (6_479_891, 100_000_000_000),
                 6.479891e-5,
             ),
             // SP 811 B.8: 1 slug = 1 lbf·s²/ft = 14.593 902 937 206 36 kg
             (
                 "slugs",
-                Mass::slugs,
+                |x: &Ex| x * SLUG,
                 (8_896_443_230_521, 609_600_000_000),
                 14.593902937206364,
             ),
@@ -272,17 +265,27 @@ fn mass_constructors_pin_their_factors() {
 #[test]
 fn time_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Time>(
+    check_linear::<kind::Time>(
         &ctx,
         &[
-            ("seconds", Time::seconds, (1, 1), 1.0),
-            ("milliseconds", Time::milliseconds, (1, 1000), 1e-3),
-            ("microseconds", Time::microseconds, (1, 1_000_000), 1e-6),
-            ("nanoseconds", Time::nanoseconds, (1, 1_000_000_000), 1e-9),
+            ("seconds", |x: &Ex| x * SECOND, (1, 1), 1.0),
+            ("milliseconds", |x: &Ex| x * MILLISECOND, (1, 1000), 1e-3),
+            (
+                "microseconds",
+                |x: &Ex| x * MICROSECOND,
+                (1, 1_000_000),
+                1e-6,
+            ),
+            (
+                "nanoseconds",
+                |x: &Ex| x * NANOSECOND,
+                (1, 1_000_000_000),
+                1e-9,
+            ),
             // SI-9 Table 8: min = 60 s, h = 3600 s, d = 86 400 s
-            ("minutes", Time::minutes, (60, 1), 60.0),
-            ("hours", Time::hours, (3600, 1), 3600.0),
-            ("days", Time::days, (86_400, 1), 86_400.0),
+            ("minutes", |x: &Ex| x * MINUTE, (60, 1), 60.0),
+            ("hours", |x: &Ex| x * HOUR, (3600, 1), 3600.0),
+            ("days", |x: &Ex| x * DAY, (86_400, 1), 86_400.0),
         ],
     );
 }
@@ -294,7 +297,7 @@ fn time_constructors_pin_their_factors() {
 #[test]
 fn angle_radians_is_identity() {
     let ctx = Context::new();
-    check_linear::<Angle>(&ctx, &[("radians", Angle::radians, (1, 1), 1.0)]);
+    check_linear::<kind::Angle>(&ctx, &[("radians", |x: &Ex| x * RADIAN, (1, 1), 1.0)]);
 }
 
 /// SI-9 Table 8: 1° = (π/180) rad.
@@ -303,13 +306,10 @@ fn angle_degrees_is_pi_over_180() {
     let ctx = Context::new();
     let one = ctx.int(1);
     let want = &ctx.pi() / 180;
-    assert_eq!(Angle::degrees(&one).inner().equals(&want), Some(true));
-    close(Angle::degrees(&one).eval_f64().unwrap(), PI / 180.0, "1°");
+    assert_eq!((&one * DEGREE).si().equals(&want), Some(true));
+    close((&one * DEGREE).si().eval_f64().unwrap(), PI / 180.0, "1°");
     // 180° = π rad exactly.
-    assert_eq!(
-        Angle::degrees(&ctx.int(180)).inner().equals(&ctx.pi()),
-        Some(true)
-    );
+    assert_eq!((ctx.int(180) * DEGREE).si().equals(&ctx.pi()), Some(true));
 }
 
 /// 1 revolution = 2π rad.
@@ -318,14 +318,11 @@ fn angle_revolutions_is_two_pi() {
     let ctx = Context::new();
     let one = ctx.int(1);
     let want = 2 * &ctx.pi();
-    assert_eq!(Angle::revolutions(&one).inner().equals(&want), Some(true));
-    close(Angle::revolutions(&one).eval_f64().unwrap(), TAU, "1 rev");
+    assert_eq!((&one * REVOLUTION).si().equals(&want), Some(true));
+    close((&one * REVOLUTION).si().eval_f64().unwrap(), TAU, "1 rev");
     // Half a revolution is π.
     let half = ctx.rational(1, 2);
-    assert_eq!(
-        Angle::revolutions(&half).inner().equals(&ctx.pi()),
-        Some(true)
-    );
+    assert_eq!((&half * REVOLUTION).si().equals(&ctx.pi()), Some(true));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -335,35 +332,35 @@ fn angle_revolutions_is_two_pi() {
 #[test]
 fn velocity_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Velocity>(
+    check_linear::<kind::Velocity>(
         &ctx,
         &[
             (
                 "meters_per_second",
-                Velocity::meters_per_second,
+                |x: &Ex| Velocity::of(x * (METER / SECOND)),
                 (1, 1),
                 1.0,
             ),
             // 1 km/h = 1000/3600 m/s = 5/18 m/s (SP 811 B.8: 2.777 778e-1)
             (
                 "kilometers_per_hour",
-                Velocity::kilometers_per_hour,
+                |x: &Ex| Velocity::of(x * (KILOMETER / HOUR)),
                 (5, 18),
                 5.0 / 18.0,
             ),
             // SP 811 B.8: 1 mi/h = 0.447 04 m/s (exact)
             (
                 "miles_per_hour",
-                Velocity::miles_per_hour,
+                |x: &Ex| Velocity::of(x * (MILE / HOUR)),
                 (1397, 3125),
                 0.44704,
             ),
             // SP 811 B.8: 1 knot = 1852/3600 m/s = 0.514 444 … m/s
-            ("knots", Velocity::knots, (463, 900), 463.0 / 900.0),
+            ("knots", |x: &Ex| x * KNOT, (463, 900), 463.0 / 900.0),
             // SP 811 B.8: 1 ft/s = 0.3048 m/s (exact)
             (
                 "feet_per_second",
-                Velocity::feet_per_second,
+                |x: &Ex| Velocity::of(x * (FOOT / SECOND)),
                 (381, 1250),
                 0.3048,
             ),
@@ -378,27 +375,27 @@ fn velocity_constructors_pin_their_factors() {
 #[test]
 fn force_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Force>(
+    check_linear::<kind::Force>(
         &ctx,
         &[
-            ("newtons", Force::newtons, (1, 1), 1.0),
-            ("kilonewtons", Force::kilonewtons, (1000, 1), 1e3),
+            ("newtons", |x: &Ex| x * NEWTON, (1, 1), 1.0),
+            ("kilonewtons", |x: &Ex| x * KILONEWTON, (1000, 1), 1e3),
             // SP 811 B.8: 1 lbf = 4.448 221 615 260 5 N (exact: lb × g_n)
             (
                 "pound_force",
-                Force::pound_force,
+                |x: &Ex| x * POUND_FORCE,
                 (8_896_443_230_521, 2_000_000_000_000),
                 4.4482216152605,
             ),
             // SP 811 B.8: 1 kgf = 9.806 65 N (exact)
             (
                 "kilogram_force",
-                Force::kilogram_force,
+                |x: &Ex| x * KILOGRAM_FORCE,
                 (196_133, 20_000),
                 9.80665,
             ),
             // SP 811 B.8: 1 dyn = 1e-5 N (exact)
-            ("dynes", Force::dynes, (1, 100_000), 1e-5),
+            ("dynes", |x: &Ex| x * DYNE, (1, 100_000), 1e-5),
         ],
     );
 }
@@ -410,34 +407,34 @@ fn force_constructors_pin_their_factors() {
 #[test]
 fn energy_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Energy>(
+    check_linear::<kind::Energy>(
         &ctx,
         &[
-            ("joules", Energy::joules, (1, 1), 1.0),
-            ("kilojoules", Energy::kilojoules, (1000, 1), 1e3),
+            ("joules", |x: &Ex| x * JOULE, (1, 1), 1.0),
+            ("kilojoules", |x: &Ex| x * KILOJOULE, (1000, 1), 1e3),
             // SP 811 B.8: 1 kW·h = 3.6e6 J (exact)
             (
                 "kilowatt_hours",
-                Energy::kilowatt_hours,
+                |x: &Ex| x * KILOWATT_HOUR,
                 (3_600_000, 1),
                 3.6e6,
             ),
             // ISO 80000-5 / SP 811 B.8: 1 cal_th = 4.184 J (exact)
-            ("calories", Energy::calories, (523, 125), 4.184),
-            ("kilocalories", Energy::kilocalories, (4184, 1), 4184.0),
+            ("calories", |x: &Ex| x * CALORIE, (523, 125), 4.184),
+            ("kilocalories", |x: &Ex| x * KILOCALORIE, (4184, 1), 4184.0),
             // SP 811 B.8: 1 Btu_IT = 1.055 055 852 62e3 J (exact)
             (
                 "btu",
-                Energy::btu,
+                |x: &Ex| x * BTU,
                 (52_752_792_631, 50_000_000),
                 1055.05585262,
             ),
             // SP 811 B.8: 1 erg = 1e-7 J (exact)
-            ("ergs", Energy::ergs, (1, 10_000_000), 1e-7),
+            ("ergs", |x: &Ex| x * ERG, (1, 10_000_000), 1e-7),
             // SP 811 B.8: 1 ft·lbf = 1.355 817 948 331 400 4 J (ft × lbf, exact)
             (
                 "foot_pounds",
-                Energy::foot_pounds,
+                |x: &Ex| x * FOOT_POUND,
                 (3_389_544_870_828_501, 2_500_000_000_000_000),
                 1.3558179483314003,
             ),
@@ -452,23 +449,23 @@ fn energy_constructors_pin_their_factors() {
 #[test]
 fn power_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Power>(
+    check_linear::<kind::Power>(
         &ctx,
         &[
-            ("watts", Power::watts, (1, 1), 1.0),
-            ("kilowatts", Power::kilowatts, (1000, 1), 1e3),
-            ("megawatts", Power::megawatts, (1_000_000, 1), 1e6),
+            ("watts", |x: &Ex| x * WATT, (1, 1), 1.0),
+            ("kilowatts", |x: &Ex| x * KILOWATT, (1000, 1), 1e3),
+            ("megawatts", |x: &Ex| x * MEGAWATT, (1_000_000, 1), 1e6),
             // SP 811 B.8: 1 hp (550 ft·lbf/s) = 745.699 871 582 270 22 W
             (
                 "horsepower",
-                Power::horsepower,
+                |x: &Ex| x * HORSEPOWER,
                 (37_284_993_579_113_511, 50_000_000_000_000),
                 745.6998715822702,
             ),
             // SP 811 B.8: 1 hp (metric) = 75 kgf·m/s = 735.498 75 W (exact)
             (
                 "metric_horsepower",
-                Power::metric_horsepower,
+                |x: &Ex| x * METRIC_HORSEPOWER,
                 (588_399, 800),
                 735.49875,
             ),
@@ -483,12 +480,12 @@ fn power_constructors_pin_their_factors() {
 #[test]
 fn voltage_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Voltage>(
+    check_linear::<kind::Voltage>(
         &ctx,
         &[
-            ("volts", Voltage::volts, (1, 1), 1.0),
-            ("millivolts", Voltage::millivolts, (1, 1000), 1e-3),
-            ("kilovolts", Voltage::kilovolts, (1000, 1), 1e3),
+            ("volts", |x: &Ex| x * VOLT, (1, 1), 1.0),
+            ("millivolts", |x: &Ex| x * MILLIVOLT, (1, 1000), 1e-3),
+            ("kilovolts", |x: &Ex| x * KILOVOLT, (1000, 1), 1e3),
         ],
     );
 }
@@ -496,12 +493,17 @@ fn voltage_constructors_pin_their_factors() {
 #[test]
 fn current_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Current>(
+    check_linear::<kind::Current>(
         &ctx,
         &[
-            ("amperes", Current::amperes, (1, 1), 1.0),
-            ("milliamperes", Current::milliamperes, (1, 1000), 1e-3),
-            ("microamperes", Current::microamperes, (1, 1_000_000), 1e-6),
+            ("amperes", |x: &Ex| x * AMPERE, (1, 1), 1.0),
+            ("milliamperes", |x: &Ex| x * MILLIAMPERE, (1, 1000), 1e-3),
+            (
+                "microamperes",
+                |x: &Ex| x * MICROAMPERE,
+                (1, 1_000_000),
+                1e-6,
+            ),
         ],
     );
 }
@@ -509,13 +511,13 @@ fn current_constructors_pin_their_factors() {
 #[test]
 fn resistance_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Resistance>(
+    check_linear::<kind::Resistance>(
         &ctx,
         &[
-            ("ohms", Resistance::ohms, (1, 1), 1.0),
-            ("milliohms", Resistance::milliohms, (1, 1000), 1e-3),
-            ("kilohms", Resistance::kilohms, (1000, 1), 1e3),
-            ("megohms", Resistance::megohms, (1_000_000, 1), 1e6),
+            ("ohms", |x: &Ex| x * OHM, (1, 1), 1.0),
+            ("milliohms", |x: &Ex| x * MILLIOHM, (1, 1000), 1e-3),
+            ("kilohms", |x: &Ex| x * KILOOHM, (1000, 1), 1e3),
+            ("megohms", |x: &Ex| x * MEGOHM, (1_000_000, 1), 1e6),
         ],
     );
 }
@@ -527,32 +529,32 @@ fn resistance_constructors_pin_their_factors() {
 #[test]
 fn pressure_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Pressure>(
+    check_linear::<kind::Pressure>(
         &ctx,
         &[
-            ("pascals", Pressure::pascals, (1, 1), 1.0),
-            ("kilopascals", Pressure::kilopascals, (1000, 1), 1e3),
-            ("megapascals", Pressure::megapascals, (1_000_000, 1), 1e6),
+            ("pascals", |x: &Ex| x * PASCAL, (1, 1), 1.0),
+            ("kilopascals", |x: &Ex| x * KILOPASCAL, (1000, 1), 1e3),
+            ("megapascals", |x: &Ex| x * MEGAPASCAL, (1_000_000, 1), 1e6),
             // SI-9 Table 8: 1 bar = 10⁵ Pa
-            ("bars", Pressure::bars, (100_000, 1), 1e5),
+            ("bars", |x: &Ex| x * BAR, (100_000, 1), 1e5),
             // CGPM-10 1954: 1 atm = 101 325 Pa (exact)
             (
                 "atmospheres",
-                Pressure::atmospheres,
+                |x: &Ex| x * ATMOSPHERE,
                 (101_325, 1),
                 101_325.0,
             ),
             // SP 811 B.8: 1 psi = lbf/in² = 6894.757 293 168 362 Pa
             (
                 "psi",
-                Pressure::psi,
+                |x: &Ex| x * PSI,
                 (8_896_443_230_521, 1_290_320_000),
                 6894.757293168362,
             ),
             // SP 811 B.8: 1 torr = 101 325/760 Pa = 133.322 368 421 05 Pa
             // (NB: the conventional mmHg, 133.322 387 415 Pa, is a different
             // unit; the crate exposes torr only.)
-            ("torr", Pressure::torr, (20_265, 152), 133.32236842105263),
+            ("torr", |x: &Ex| x * TORR, (20_265, 152), 133.32236842105263),
         ],
     );
 }
@@ -564,16 +566,21 @@ fn pressure_constructors_pin_their_factors() {
 #[test]
 fn frequency_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Frequency>(
+    check_linear::<kind::Frequency>(
         &ctx,
         &[
-            ("hertz", Frequency::hertz, (1, 1), 1.0),
-            ("kilohertz", Frequency::kilohertz, (1000, 1), 1e3),
-            ("megahertz", Frequency::megahertz, (1_000_000, 1), 1e6),
-            ("gigahertz", Frequency::gigahertz, (1_000_000_000, 1), 1e9),
+            ("hertz", |x: &Ex| x * HERTZ, (1, 1), 1.0),
+            ("kilohertz", |x: &Ex| x * KILOHERTZ, (1000, 1), 1e3),
+            ("megahertz", |x: &Ex| x * MEGAHERTZ, (1_000_000, 1), 1e6),
+            ("gigahertz", |x: &Ex| x * GIGAHERTZ, (1_000_000_000, 1), 1e9),
             // 1 r/min = 1/60 Hz (SP 811 B.8: 1.666 667e-2 Hz)
-            ("rpm", Frequency::rpm, (1, 60), 1.0 / 60.0),
-            ("bpm", Frequency::bpm, (1, 60), 1.0 / 60.0),
+            (
+                "rpm",
+                |x: &Ex| (x * RPM).to_frequency(),
+                (1, 60),
+                1.0 / 60.0,
+            ),
+            ("bpm", |x: &Ex| x * BPM, (1, 60), 1.0 / 60.0),
         ],
     );
 }
@@ -585,12 +592,12 @@ fn frequency_constructors_pin_their_factors() {
 #[test]
 fn temperature_kelvins_is_identity_and_rankine_is_five_ninths() {
     let ctx = Context::new();
-    check_linear::<Temperature>(
+    check_linear::<kind::Temperature>(
         &ctx,
         &[
-            ("kelvins", Temperature::kelvins, (1, 1), 1.0),
+            ("kelvins", |x: &Ex| x * KELVIN, (1, 1), 1.0),
             // SP 811 B.8: T/K = T/°R × 5/9
-            ("from_rankine", Temperature::from_rankine, (5, 9), 5.0 / 9.0),
+            ("from_rankine", |x: &Ex| x * RANKINE, (5, 9), 5.0 / 9.0),
         ],
     );
 }
@@ -599,47 +606,20 @@ fn temperature_kelvins_is_identity_and_rankine_is_five_ninths() {
 #[test]
 fn temperature_from_celsius_offsets_by_273_15() {
     let ctx = Context::new();
-    exact(&Temperature::from_celsius(&ctx.int(0)), 5463, 20, "0 °C");
-    exact(
-        &Temperature::from_celsius(&ctx.int(100)),
-        7463,
-        20,
-        "100 °C",
-    );
-    exact(
-        &Temperature::from_celsius(&ctx.rational(-27_315, 100)),
-        0,
-        1,
-        "−273.15 °C",
-    );
+    exact(&(ctx.int(0) * CELSIUS), 5463, 20, "0 °C");
+    exact(&(ctx.int(100) * CELSIUS), 7463, 20, "100 °C");
+    exact(&(ctx.rational(-27_315, 100) * CELSIUS), 0, 1, "−273.15 °C");
 }
 
 /// SP 811 B.8: T/K = (t/°F + 459.67) / 1.8.
 #[test]
 fn temperature_from_fahrenheit_is_affine_five_ninths() {
     let ctx = Context::new();
-    exact(
-        &Temperature::from_fahrenheit(&ctx.int(32)),
-        5463,
-        20,
-        "32 °F",
-    );
-    exact(
-        &Temperature::from_fahrenheit(&ctx.int(212)),
-        7463,
-        20,
-        "212 °F",
-    );
-    exact(
-        &Temperature::from_fahrenheit(&ctx.int(0)),
-        45_967,
-        180,
-        "0 °F",
-    );
+    exact(&(ctx.int(32) * FAHRENHEIT), 5463, 20, "32 °F");
+    exact(&(ctx.int(212) * FAHRENHEIT), 7463, 20, "212 °F");
+    exact(&(ctx.int(0) * FAHRENHEIT), 45_967, 180, "0 °F");
     close(
-        Temperature::from_fahrenheit(&ctx.int(0))
-            .eval_f64()
-            .unwrap(),
+        (ctx.int(0) * FAHRENHEIT).si().eval_f64().unwrap(),
         255.37222222222223,
         "0 °F",
     );
@@ -652,20 +632,25 @@ fn temperature_from_fahrenheit_is_affine_five_ninths() {
 #[test]
 fn torque_newton_meters_is_identity() {
     let ctx = Context::new();
-    check_linear::<Torque>(
+    check_linear::<kind::Torque>(
         &ctx,
-        &[("newton_meters", Torque::newton_meters, (1, 1), 1.0)],
+        &[(
+            "newton_meters",
+            |x: &Ex| Torque::of(x * (NEWTON * METER)),
+            (1, 1),
+            1.0,
+        )],
     );
 }
 
 #[test]
 fn momentum_kilogram_meters_per_second_is_identity() {
     let ctx = Context::new();
-    check_linear::<Momentum>(
+    check_linear::<kind::Momentum>(
         &ctx,
         &[(
             "kilogram_meters_per_second",
-            Momentum::kilogram_meters_per_second,
+            |x: &Ex| Momentum::of(x * (KILOGRAM * METER / SECOND)),
             (1, 1),
             1.0,
         )],
@@ -675,17 +660,17 @@ fn momentum_kilogram_meters_per_second_is_identity() {
 #[test]
 fn magnetic_flux_webers_is_identity() {
     let ctx = Context::new();
-    check_linear::<MagneticFlux>(&ctx, &[("webers", MagneticFlux::webers, (1, 1), 1.0)]);
+    check_linear::<kind::MagneticFlux>(&ctx, &[("webers", |x: &Ex| x * WEBER, (1, 1), 1.0)]);
 }
 
 #[test]
 fn damping_newton_seconds_per_meter_is_identity() {
     let ctx = Context::new();
-    check_linear::<Damping>(
+    check_linear::<kind::Damping>(
         &ctx,
         &[(
             "newton_seconds_per_meter",
-            Damping::newton_seconds_per_meter,
+            |x: &Ex| Damping::of(x * (NEWTON * SECOND / METER)),
             (1, 1),
             1.0,
         )],
@@ -699,26 +684,26 @@ fn damping_newton_seconds_per_meter_is_identity() {
 #[test]
 fn acceleration_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Acceleration>(
+    check_linear::<kind::Acceleration>(
         &ctx,
         &[
             (
                 "meters_per_second_squared",
-                Acceleration::meters_per_second_squared,
+                |x: &Ex| Acceleration::of(x * (METER / SECOND.pow::<2>())),
                 (1, 1),
                 1.0,
             ),
             // CGPM-3 1901: g_n = 9.806 65 m/s² (exact)
             (
                 "standard_gravity",
-                Acceleration::standard_gravity,
+                |x: &Ex| x * STANDARD_GRAVITY,
                 (196_133, 20_000),
                 9.80665,
             ),
             // SP 811 B.8: 1 ft/s² = 0.3048 m/s² (exact)
             (
                 "feet_per_second_squared",
-                Acceleration::feet_per_second_squared,
+                |x: &Ex| Acceleration::of(x * (FOOT / SECOND.pow::<2>())),
                 (381, 1250),
                 0.3048,
             ),
@@ -733,24 +718,24 @@ fn acceleration_constructors_pin_their_factors() {
 #[test]
 fn area_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Area>(
+    check_linear::<kind::Area>(
         &ctx,
         &[
-            ("square_meters", Area::square_meters, (1, 1), 1.0),
+            ("square_meters", |x: &Ex| x * SQUARE_METER, (1, 1), 1.0),
             (
                 "square_kilometers",
-                Area::square_kilometers,
+                |x: &Ex| Area::of(x * (KILOMETER.pow::<2>())),
                 (1_000_000, 1),
                 1e6,
             ),
             (
                 "square_centimeters",
-                Area::square_centimeters,
+                |x: &Ex| Area::of(x * (CENTIMETER.pow::<2>())),
                 (1, 10_000),
                 1e-4,
             ),
             // SI-9 Table 8: 1 ha = 10⁴ m²
-            ("hectares", Area::hectares, (10_000, 1), 1e4),
+            ("hectares", |x: &Ex| x * HECTARE, (10_000, 1), 1e4),
         ],
     );
 }
@@ -762,52 +747,52 @@ fn area_constructors_pin_their_factors() {
 #[test]
 fn volume_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Volume>(
+    check_linear::<kind::Volume>(
         &ctx,
         &[
-            ("cubic_meters", Volume::cubic_meters, (1, 1), 1.0),
+            ("cubic_meters", |x: &Ex| x * CUBIC_METER, (1, 1), 1.0),
             // SI-9 Table 8: 1 L = 10⁻³ m³
-            ("liters", Volume::liters, (1, 1000), 1e-3),
-            ("milliliters", Volume::milliliters, (1, 1_000_000), 1e-6),
+            ("liters", |x: &Ex| x * LITER, (1, 1000), 1e-3),
+            ("milliliters", |x: &Ex| x * MILLILITER, (1, 1_000_000), 1e-6),
             // SP 811 B.8: 1 gal (US) = 231 in³ = 3.785 411 784e-3 m³ (exact)
             (
                 "us_gallons",
-                Volume::us_gallons,
+                |x: &Ex| x * US_GALLON,
                 (473_176_473, 125_000_000_000),
                 3.785411784e-3,
             ),
             // SP 811 B.8: 1 qt (US liquid) = gal/4 = 9.463 529 46e-4 m³ (exact)
             (
                 "us_quarts",
-                Volume::us_quarts,
+                |x: &Ex| x * US_QUART,
                 (473_176_473, 500_000_000_000),
                 9.46352946e-4,
             ),
             // SP 811 B.8: 1 pt (US liquid) = gal/8 = 4.731 764 73e-4 m³ (exact)
             (
                 "us_pints",
-                Volume::us_pints,
+                |x: &Ex| x * US_PINT,
                 (473_176_473, 1_000_000_000_000),
                 4.73176473e-4,
             ),
             // SP 811 B.8: 1 fl oz (US) = gal/128 = 2.957 352 956 25e-5 m³ (exact)
             (
                 "us_fluid_ounces",
-                Volume::us_fluid_ounces,
+                |x: &Ex| x * US_FLUID_OUNCE,
                 (473_176_473, 16_000_000_000_000),
                 2.95735295625e-5,
             ),
             // UK W&M Act 1985: 1 gal (UK) = 4.546 09 L (exact)
             (
                 "imperial_gallons",
-                Volume::imperial_gallons,
+                |x: &Ex| x * IMPERIAL_GALLON,
                 (454_609, 100_000_000),
                 4.54609e-3,
             ),
             // SP 811 B.8: 1 tablespoon = fl oz/2 = 1.478 676 478 125e-5 m³ (exact)
             (
                 "us_tablespoons",
-                Volume::us_tablespoons,
+                |x: &Ex| x * US_TABLESPOON,
                 (473_176_473, 32_000_000_000_000),
                 1.478676478125e-5,
             ),
@@ -822,11 +807,11 @@ fn volume_constructors_pin_their_factors() {
 #[test]
 fn angular_velocity_radians_per_second_is_identity() {
     let ctx = Context::new();
-    check_linear::<AngularVelocity>(
+    check_linear::<kind::AngularVelocity>(
         &ctx,
         &[(
             "radians_per_second",
-            AngularVelocity::radians_per_second,
+            |x: &Ex| x * RADIAN_PER_SECOND,
             (1, 1),
             1.0,
         )],
@@ -839,17 +824,11 @@ fn angular_velocity_rpm_is_pi_over_30() {
     let ctx = Context::new();
     let one = ctx.int(1);
     let want = &ctx.pi() / 30;
-    assert_eq!(AngularVelocity::rpm(&one).inner().equals(&want), Some(true));
-    close(
-        AngularVelocity::rpm(&one).eval_f64().unwrap(),
-        PI / 30.0,
-        "1 rpm",
-    );
+    assert_eq!((&one * RPM).si().equals(&want), Some(true));
+    close((&one * RPM).si().eval_f64().unwrap(), PI / 30.0, "1 rpm");
     // 60 rpm = 2π rad/s.
     assert_eq!(
-        AngularVelocity::rpm(&ctx.int(60))
-            .inner()
-            .equals(&(2 * &ctx.pi())),
+        (ctx.int(60) * RPM).si().equals(&(2 * &ctx.pi())),
         Some(true)
     );
 }
@@ -861,13 +840,14 @@ fn angular_velocity_degrees_per_second_is_pi_over_180() {
     let one = ctx.int(1);
     let want = &ctx.pi() / 180;
     assert_eq!(
-        AngularVelocity::degrees_per_second(&one)
-            .inner()
+        AngularVelocity::radians(&one * (DEGREE / SECOND))
+            .si()
             .equals(&want),
         Some(true)
     );
     close(
-        AngularVelocity::degrees_per_second(&one)
+        AngularVelocity::radians(&one * (DEGREE / SECOND))
+            .si()
             .eval_f64()
             .unwrap(),
         PI / 180.0,
@@ -882,14 +862,19 @@ fn angular_velocity_degrees_per_second_is_pi_over_180() {
 #[test]
 fn charge_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Charge>(
+    check_linear::<kind::Charge>(
         &ctx,
         &[
-            ("coulombs", Charge::coulombs, (1, 1), 1.0),
+            ("coulombs", |x: &Ex| x * COULOMB, (1, 1), 1.0),
             // 1 mA·h = 1e-3 A × 3600 s = 3.6 C (exact)
-            ("milliampere_hours", Charge::milliampere_hours, (18, 5), 3.6),
+            (
+                "milliampere_hours",
+                |x: &Ex| x * MILLIAMPERE_HOUR,
+                (18, 5),
+                3.6,
+            ),
             // SP 811 B.8: 1 A·h = 3600 C (exact)
-            ("ampere_hours", Charge::ampere_hours, (3600, 1), 3600.0),
+            ("ampere_hours", |x: &Ex| x * AMPERE_HOUR, (3600, 1), 3600.0),
         ],
     );
 }
@@ -897,25 +882,20 @@ fn charge_constructors_pin_their_factors() {
 #[test]
 fn capacitance_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Capacitance>(
+    check_linear::<kind::Capacitance>(
         &ctx,
         &[
-            ("farads", Capacitance::farads, (1, 1), 1.0),
-            (
-                "microfarads",
-                Capacitance::microfarads,
-                (1, 1_000_000),
-                1e-6,
-            ),
+            ("farads", |x: &Ex| x * FARAD, (1, 1), 1.0),
+            ("microfarads", |x: &Ex| x * MICROFARAD, (1, 1_000_000), 1e-6),
             (
                 "nanofarads",
-                Capacitance::nanofarads,
+                |x: &Ex| x * NANOFARAD,
                 (1, 1_000_000_000),
                 1e-9,
             ),
             (
                 "picofarads",
-                Capacitance::picofarads,
+                |x: &Ex| x * PICOFARAD,
                 (1, 1_000_000_000_000),
                 1e-12,
             ),
@@ -926,12 +906,12 @@ fn capacitance_constructors_pin_their_factors() {
 #[test]
 fn inductance_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Inductance>(
+    check_linear::<kind::Inductance>(
         &ctx,
         &[
-            ("henrys", Inductance::henrys, (1, 1), 1.0),
-            ("millihenrys", Inductance::millihenrys, (1, 1000), 1e-3),
-            ("microhenrys", Inductance::microhenrys, (1, 1_000_000), 1e-6),
+            ("henrys", |x: &Ex| x * HENRY, (1, 1), 1.0),
+            ("millihenrys", |x: &Ex| x * MILLIHENRY, (1, 1000), 1e-3),
+            ("microhenrys", |x: &Ex| x * MICROHENRY, (1, 1_000_000), 1e-6),
         ],
     );
 }
@@ -943,18 +923,18 @@ fn inductance_constructors_pin_their_factors() {
 #[test]
 fn stiffness_constructors_pin_their_factors() {
     let ctx = Context::new();
-    check_linear::<Stiffness>(
+    check_linear::<kind::Stiffness>(
         &ctx,
         &[
             (
                 "newtons_per_meter",
-                Stiffness::newtons_per_meter,
+                |x: &Ex| Stiffness::of(x * (NEWTON / METER)),
                 (1, 1),
                 1.0,
             ),
             (
                 "kilonewtons_per_meter",
-                Stiffness::kilonewtons_per_meter,
+                |x: &Ex| Stiffness::of(x * (KILONEWTON / METER)),
                 (1000, 1),
                 1e3,
             ),
@@ -965,11 +945,11 @@ fn stiffness_constructors_pin_their_factors() {
 #[test]
 fn dimensionless_percent_and_per_mille() {
     let ctx = Context::new();
-    check_linear::<Dimensionless>(
+    check_linear::<kind::Ratio>(
         &ctx,
         &[
-            ("percent", Dimensionless::percent, (1, 100), 1e-2),
-            ("per_mille", Dimensionless::per_mille, (1, 1000), 1e-3),
+            ("percent", |x: &Ex| x * PERCENT, (1, 100), 1e-2),
+            ("per_mille", |x: &Ex| x * PER_MILLE, (1, 1000), 1e-3),
         ],
     );
 }
@@ -984,14 +964,16 @@ fn dimensionless_percent_and_per_mille() {
 fn imperial_factors_compose_exactly() {
     let ctx = Context::new();
     let one = ctx.int(1);
-    let inch = Length::inches(&one).into_inner();
-    let psi = Pressure::psi(&one).into_inner();
-    let lbf = Force::pound_force(&one).into_inner();
-    let ft = Length::feet(&one).into_inner();
-    let ftlbf = Energy::foot_pounds(&one).into_inner();
-    let hp = Power::horsepower(&one).into_inner();
-    let slug = Mass::slugs(&one).into_inner();
-    let ft_s2 = Acceleration::feet_per_second_squared(&one).into_inner();
+    let inch = (&one * INCH).si().clone();
+    let psi = (&one * PSI).si().clone();
+    let lbf = (&one * POUND_FORCE).si().clone();
+    let ft = (&one * FOOT).si().clone();
+    let ftlbf = (&one * FOOT_POUND).si().clone();
+    let hp = (&one * HORSEPOWER).si().clone();
+    let slug = (&one * SLUG).si().clone();
+    let ft_s2 = Acceleration::of(&one * (FOOT / SECOND.pow::<2>()))
+        .si()
+        .clone();
     assert_eq!((&psi * &inch * &inch).eval().equals(&lbf), Some(true));
     assert_eq!((&ft * &lbf).eval().equals(&ftlbf), Some(true));
     assert_eq!((&ftlbf * 550).eval().equals(&hp), Some(true));
@@ -1003,16 +985,16 @@ fn imperial_factors_compose_exactly() {
 fn us_customary_volumes_compose_exactly() {
     let ctx = Context::new();
     let one = ctx.int(1);
-    let gal = Volume::us_gallons(&one).into_inner();
-    let inch = Length::inches(&one).into_inner();
+    let gal = (&one * US_GALLON).si().clone();
+    let inch = (&one * INCH).si().clone();
     for (n, ex) in [
-        (4, Volume::us_quarts(&one)),
-        (8, Volume::us_pints(&one)),
-        (128, Volume::us_fluid_ounces(&one)),
-        (256, Volume::us_tablespoons(&one)),
+        (4, &one * US_QUART),
+        (8, &one * US_PINT),
+        (128, &one * US_FLUID_OUNCE),
+        (256, &one * US_TABLESPOON),
     ] {
         assert_eq!(
-            (ex.inner() * n).eval().equals(&gal),
+            (ex.si() * n).eval().equals(&gal),
             Some(true),
             "{n} × {ex:?} = 1 gal"
         );
@@ -1025,7 +1007,7 @@ fn us_customary_volumes_compose_exactly() {
     // 1 imperial gallon = 4.54609 L = 1.200 949 925 504 855 US gallons
     // (sympy: float(Rational(454609, 10**8) / (231 * Rational(254, 10**4)**3))).
     close(
-        Volume::imperial_gallons(&one).eval_f64().unwrap() / gal.eval_f64().unwrap(),
+        (&one * IMPERIAL_GALLON).si().eval_f64().unwrap() / gal.eval_f64().unwrap(),
         1.200949925504855,
         "UK gal / US gal",
     );
@@ -1037,21 +1019,25 @@ fn us_customary_volumes_compose_exactly() {
 fn energy_factors_compose_exactly() {
     let ctx = Context::new();
     let one = ctx.int(1);
-    let cal = Energy::calories(&one).into_inner();
-    let kcal = Energy::kilocalories(&one).into_inner();
+    let cal = (&one * CALORIE).si().clone();
+    let kcal = (&one * KILOCALORIE).si().clone();
     assert_eq!((&cal * 1000).eval().equals(&kcal), Some(true));
-    let kwh = Energy::kilowatt_hours(&one).into_inner();
-    let kw_times_h = Power::kilowatts(&one).into_inner() * Time::hours(&one).into_inner();
+    let kwh = (&one * KILOWATT_HOUR).si().clone();
+    let kw_times_h = (&one * KILOWATT).si().clone() * (&one * HOUR).si().clone();
     assert_eq!(kw_times_h.eval().equals(&kwh), Some(true));
     // sympy: Rational(37284993579113511, 50000000000000) * 3600
-    let hp_h = Power::horsepower(&one).into_inner() * Time::hours(&one).into_inner();
+    let hp_h: Energy = Energy::of((&one * HORSEPOWER) * (&one * HOUR));
     exact(
         &hp_h,
         335_564_942_212_021_599,
         125_000_000_000,
         "1 hp·h in J",
     );
-    close(hp_h.eval_f64().unwrap(), 2_684_519.537696173, "1 hp·h in J");
+    close(
+        hp_h.si().eval_f64().unwrap(),
+        2_684_519.537696173,
+        "1 hp·h in J",
+    );
 }
 
 /// 1 knot = 1 nmi/h and 1 mph = 1 mi/h exactly.
@@ -1059,19 +1045,14 @@ fn energy_factors_compose_exactly() {
 fn speed_factors_compose_exactly() {
     let ctx = Context::new();
     let one = ctx.int(1);
-    let hour = Time::hours(&one).into_inner();
-    let knot = Velocity::knots(&one).into_inner();
-    let mph = Velocity::miles_per_hour(&one).into_inner();
+    let hour = (&one * HOUR).si().clone();
+    let knot = (&one * KNOT).si().clone();
+    let mph = Velocity::of(&one * (MILE / HOUR)).si().clone();
     assert_eq!(
-        (&knot * &hour)
-            .eval()
-            .equals(Length::nautical_miles(&one).inner()),
+        (&knot * &hour).eval().equals((&one * NAUTICAL_MILE).si()),
         Some(true)
     );
-    assert_eq!(
-        (&mph * &hour).eval().equals(Length::miles(&one).inner()),
-        Some(true)
-    );
+    assert_eq!((&mph * &hour).eval().equals((&one * MILE).si()), Some(true));
     // 1 kn ≈ 1.150 779 mph (SP 811 B.8 gives kn → 1.852 km/h).
     close(
         knot.eval_f64().unwrap() / mph.eval_f64().unwrap(),
@@ -1089,42 +1070,51 @@ fn named_type_simplify_full_and_rational_collapse_a_ratio() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     // (x² − 1)/(x − 1) → x + 1
-    let e = Length::from_ex(&(x.powi(2) - 1) / &(&x - 1));
+    let e = Length::from_si(((x.powi(2) - 1) / &(&x - 1)).clone());
     let want = &x + 1;
-    assert_eq!(e.simplify_full().inner().equals(&want), Some(true));
-    assert_eq!(e.simplify_rational().inner().equals(&want), Some(true));
-    assert_eq!(e.cancel(&x).inner().equals(&want), Some(true));
+    assert_eq!(e.rewrite(|e| e.simplify()).si().equals(&want), Some(true));
+    assert_eq!(
+        e.rewrite(|e| e.simplify_rational()).si().equals(&want),
+        Some(true)
+    );
+    assert_eq!(e.rewrite(|e| e.cancel(&x)).si().equals(&want), Some(true));
 }
 
 #[test]
 fn named_type_simplify_trig_uses_pythagoras() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let e = Dimensionless::from_ex(x.sin().powi(2) + x.cos().powi(2));
-    assert_eq!(e.simplify_trig().inner().equals(&ctx.int(1)), Some(true));
+    let e = Ratio::from_si(x.sin().powi(2) + x.cos().powi(2));
+    assert_eq!(
+        e.rewrite(|e| e.simplify_trig()).si().equals(&ctx.int(1)),
+        Some(true)
+    );
 }
 
 #[test]
 fn named_type_simplify_powers_merges_exponents() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let e = Area::from_ex(x.powi(2) * x.powi(3));
-    assert_eq!(e.simplify_powers().inner().equals(&x.powi(5)), Some(true));
+    let e = Area::from_si(x.powi(2) * x.powi(3));
+    assert_eq!(
+        e.rewrite(|e| e.simplify_powers()).si().equals(&x.powi(5)),
+        Some(true)
+    );
 }
 
 #[test]
 fn named_type_expand_trig_and_trig_combine_round_trip() {
     let ctx = Context::new();
     let (a, b) = (ctx.symbol("a"), ctx.symbol("b"));
-    let e = Dimensionless::from_ex((&a + &b).sin());
-    let expanded = e.expand_trig();
+    let e = Ratio::from_si((&a + &b).sin());
+    let expanded = e.rewrite(|e| e.expand_trig());
     let want = &a.sin() * &b.cos() + &a.cos() * &b.sin();
-    assert_eq!(expanded.inner().equals(&want), Some(true));
+    assert_eq!(expanded.si().equals(&want), Some(true));
     // sin(a)cos(b) → ½[sin(a+b) + sin(a−b)]
-    let prod = Dimensionless::from_ex(&a.sin() * &b.cos());
-    let combined = prod.trig_combine();
+    let prod = Ratio::from_si((a.sin() * &b.cos()).clone());
+    let combined = prod.rewrite(|e| e.trig_combine());
     let want_c = &(&(&a + &b).sin() + &(&a - &b).sin()) / 2;
-    assert_eq!(combined.inner().equals(&want_c), Some(true));
+    assert_eq!(combined.si().equals(&want_c), Some(true));
 }
 
 #[test]
@@ -1134,11 +1124,11 @@ fn named_type_expand_log_and_log_combine_round_trip() {
         ctx.symbol_with("a", &[Assumption::Positive]).unwrap(),
         ctx.symbol_with("b", &[Assumption::Positive]).unwrap(),
     );
-    let e = Dimensionless::from_ex((&a * &b).ln());
+    let e = Ratio::from_si((&a * &b).ln());
     let want = &a.ln() + &b.ln();
-    assert_eq!(e.expand_log().inner().equals(&want), Some(true));
-    let back = Dimensionless::from_ex(want).log_combine();
-    assert_eq!(back.inner().equals(&(&a * &b).ln()), Some(true));
+    assert_eq!(e.rewrite(|e| e.expand_log()).si().equals(&want), Some(true));
+    let back = Ratio::from_si(want).rewrite(|e| e.log_combine());
+    assert_eq!(back.si().equals(&(&a * &b).ln()), Some(true));
 }
 
 #[test]
@@ -1146,96 +1136,97 @@ fn named_type_factor_collect_together_partial_fractions() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     // factor: x² − 1 = (x − 1)(x + 1)
-    let f = Energy::from_ex(x.powi(2) - 1).factor(&x);
-    assert_eq!(f.inner().equals(&(&(&x - 1) * &(&x + 1))), Some(true));
+    let f = Energy::from_si(x.powi(2) - 1).rewrite(|e| e.factor(&x));
+    assert_eq!(f.si().equals(&(&(&x - 1) * &(&x + 1))), Some(true));
     // collect: x·a + x·b → x·(a + b) — checked by structure: one term.
     let (a, b) = (ctx.symbol("a"), ctx.symbol("b"));
-    let c = Force::from_ex(&(&x * &a) + &(&x * &b)).collect(&x);
-    assert_eq!(c.term_count(), 1);
-    assert_eq!(c.inner().equals(&(&x * &(&a + &b))), Some(true));
+    let c = Force::from_si(((&x * &a) + &(&x * &b)).clone()).rewrite(|e| e.collect(&x));
+    assert_eq!(c.si().term_count(), 1);
+    assert_eq!(c.si().equals(&(&x * &(&a + &b))), Some(true));
     // together: 1/x + 1/(x+1) = (2x + 1)/(x(x+1))
-    let t = Time::from_ex(&(1 / &x) + &(1 / &(&x + 1))).together();
+    let t = Time::from_si(((1 / &x) + &(1 / &(&x + 1))).clone()).rewrite(|e| e.together());
     let want_t = &(2 * &x + 1) / &(&x * &(&x + 1));
-    assert_eq!(t.inner().equals(&want_t), Some(true));
+    assert_eq!(t.si().equals(&want_t), Some(true));
     // partial_fractions inverts together.
-    let pf = Time::from_ex(want_t).partial_fractions(&x);
-    assert_eq!(pf.term_count(), 2);
-    assert_eq!(
-        pf.inner().equals(&(&(1 / &x) + &(1 / &(&x + 1)))),
-        Some(true)
-    );
+    let pf = Time::from_si(want_t).rewrite(|e| e.partial_fractions(&x));
+    assert_eq!(pf.si().term_count(), 2);
+    assert_eq!(pf.si().equals(&(&(1 / &x) + &(1 / &(&x + 1)))), Some(true));
 }
 
 #[test]
 fn named_type_rationalize_denom_clears_sqrt2() {
     let ctx = Context::new();
-    let e = Length::from_ex(1 / &ctx.int(2).sqrt()).rationalize_denom();
+    let e = Length::from_si(1 / &ctx.int(2).sqrt()).rewrite(|e| e.rationalize_denom());
     // 1/√2 = √2/2
     let want = &ctx.int(2).sqrt() / 2;
-    assert_eq!(e.inner().equals(&want), Some(true));
+    assert_eq!(e.si().equals(&want), Some(true));
     // The denominator is now rational: numerator/denominator split has
     // denominator 2.
-    assert!(!format!("{}", e.inner()).contains("/sqrt"), "{}", e.inner());
+    assert!(!format!("{}", e.si()).contains("/sqrt"), "{}", e.si());
 }
 
 #[test]
 fn named_type_free_symbols_term_count_count_ops_is_zero_equals() {
     let ctx = Context::new();
     let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    let e = Velocity::from_ex(&x.sin() + &(&y * 2));
-    let mut fs: Vec<String> = e.free_symbols().iter().map(|s| s.to_string()).collect();
+    let e = Velocity::from_si((x.sin() + &(&y * 2)).clone());
+    let mut fs: Vec<String> = e
+        .si()
+        .free_symbols()
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     fs.sort();
     assert_eq!(fs, ["x", "y"]);
-    assert_eq!(e.term_count(), 2);
+    assert_eq!(e.si().term_count(), 2);
     // sin + Mul + Add
-    assert_eq!(e.count_ops(), 3);
-    assert!(!e.is_zero());
-    assert!(Velocity::from_ex(&x - &x).is_zero());
-    assert!(e.equals(&Velocity::from_ex(&(&y * 2) + &x.sin())));
-    assert!(!e.equals(&Velocity::from_ex(x.sin())));
+    assert_eq!(e.si().count_ops(), 3);
+    assert_ne!(e.si().is_zero(), Some(true));
+    assert_eq!(Velocity::from_si(&x - &x).si().is_zero(), Some(true));
+    assert!(e.equals(&Velocity::from_si((&y * 2) + &x.sin())).is_true());
+    assert!(!e.equals(&Velocity::from_si(x.sin())).is_true());
 }
 
 #[test]
 fn named_type_eval_f64_with_and_eval_decimal() {
     let ctx = Context::new();
     let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    let e = Power::from_ex(&(&x * &x) + &y);
-    assert_eq!(e.eval_f64_with(&[(&x, 3), (&y, 4)]).unwrap(), 13.0);
+    let e = Power::from_si(((&x * &x) + &y).clone());
+    assert_eq!(e.si().eval_f64_with(&[(&x, 3), (&y, 4)]).unwrap(), 13.0);
     // 1/8 exactly.
     assert_eq!(
-        Power::rational(&ctx, 1, 8).eval_decimal(10).unwrap(),
+        (ctx.rational(1, 8) * WATT).si().eval_decimal(10).unwrap(),
         "0.125"
     );
     // √2 to 20 digits: 1.4142135623730950488 (mpmath.sqrt(2) at 20 dp).
     assert_eq!(
-        Power::from_ex(ctx.int(2).sqrt()).eval_decimal(20).unwrap(),
+        Power::from_si(ctx.int(2).sqrt())
+            .si()
+            .eval_decimal(20)
+            .unwrap(),
         "1.4142135623730950488"
     );
 }
 
+/// The dimensions stand with the symbols since 0.64; `checked_from_ex` wanted
+/// a map of names.
 #[test]
-fn named_type_checked_from_ex_rejects_wrong_dimension() {
+fn named_type_try_from_ex_rejects_wrong_dimension() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let (m, a) = (ctx.symbol("m"), ctx.symbol("a"));
-    let dims = DimMap::new()
-        .with("m", ConstDim::MASS)
-        .with("a", ConstDim::ACCELERATION);
-    let ok = Force::checked_from_ex(&m * &a, &dims).unwrap();
-    assert!(ok.equals(&Force::from_ex(&m * &a)));
-    let err = Energy::checked_from_ex(&m * &a, &dims).unwrap_err();
-    assert!(
-        err.contains("expected Energy [J]") && err.contains("inferred Force"),
-        "{err}"
-    );
+    quantities!(ctx; m: Mass, a: Acceleration);
+    let product = m.si() * a.si();
+    let ok = Force::try_from_ex(&product)?;
+    assert_eq!(ok.to_string(), "a*m [N]");
+    let err = Energy::try_from_ex(&product).unwrap_err().to_string();
+    assert!(err.contains("energy") && err.contains("force"), "{err}");
+    Ok(())
 }
 
-// Switched off in block 23: `dim!` makes quantities of `symplex::quantities` now.
-#[cfg(any())]
 #[test]
 fn named_type_add_sub_neg_scalar_ownership_variants() {
     let ctx = Context::new();
-    let a = Length::constant(&ctx, 3);
-    let b = Length::constant(&ctx, 4);
+    let a = ctx.int(3) * METER;
+    let b = ctx.int(4) * METER;
     let x = ctx.symbol("x");
     exact(&(&a + &b), 7, 1, "&a + &b");
     exact(&(&a + b.clone()), 7, 1, "&a + b");
@@ -1252,51 +1243,52 @@ fn named_type_add_sub_neg_scalar_ownership_variants() {
     exact(&(a.clone() / 2), 3, 2, "a / 2");
     // Scaling by a symbolic pure number: named as one, since 0.62 (`&a * &x`
     // with a raw expression `x` kept the type of `a` whatever `x` was).
-    let k = Dimensionless::from_ex(&x);
-    let scaled = symplex::dim!(ctx, Length: a * k);
-    assert_eq!(scaled.inner().equals(&(3 * &x)), Some(true));
-    let scaled = symplex::dim!(ctx, Length: k * a);
-    assert_eq!(scaled.inner().equals(&(3 * &x)), Some(true));
+    let k = Ratio::from_si(x.clone());
+    let scaled = dim!(ctx, Length: a * k);
+    assert_eq!(scaled.si().equals(&(3 * &x)), Some(true));
+    let scaled = dim!(ctx, Length: k * a);
+    assert_eq!(scaled.si().equals(&(3 * &x)), Some(true));
 }
 
 #[test]
 fn named_type_display_debug_dim_strings_and_zero() {
     let ctx = Context::new();
-    let f = Force::rational(&ctx, 3, 2);
+    let f = ctx.rational(3, 2) * NEWTON;
     assert_eq!(format!("{f}"), "3/2 [N]");
-    assert_eq!(format!("{f:?}"), "Force(3/2)");
-    assert_eq!(Force::dim_name_str(), "Force");
-    assert_eq!(Force::dim_symbol_str(), "N");
-    assert_eq!(Resistance::dim_symbol_str(), "Ω");
-    assert!(Force::zero(&ctx).is_zero());
-    assert_eq!(format!("{}", Torque::symbol(&ctx, "tau")), "tau [N·m]");
+    assert_eq!(format!("{f:?}"), "3/2 [N]");
+    assert_eq!(f.kind_name(), Some("Force"));
+    assert_eq!(Force::zero(&ctx).si().is_zero(), Some(true));
+    assert_eq!(
+        format!("{}", Torque::symbol(&ctx, "tau").unwrap()),
+        "tau [N·m]"
+    );
 }
 
 #[test]
 fn named_type_cross_dimension_from_impls() {
     let ctx = Context::new();
-    let f = Frequency::constant(&ctx, 50);
+    let f = ctx.int(50) * HERTZ;
     // ω = 2πf in both directions (0.60.1; both impls kept the value before): 50 Hz is
     // 100π rad/s, and back.
-    let w: AngularVelocity = f.into();
+    let w: AngularVelocity = f.to_angular_velocity();
     assert_eq!(
-        w.as_ref().eval(),
+        w.si().eval(),
         (ctx.int(100) * ctx.pi()).eval(),
         "Frequency → AngularVelocity"
     );
-    let f2: Frequency = w.into();
+    let f2: Frequency = w.to_frequency();
     exact(&f2, 50, 1, "AngularVelocity → Frequency");
     // f = ω/(2π) (0.60.1; the value was re-tagged before): 420 rpm = 14π rad/s is 7 Hz.
-    let f3 = Frequency::from_angular_velocity(AngularVelocity::rpm(&ctx.int(420)));
+    let f3 = (ctx.int(420) * RPM).to_frequency();
     exact(&f3, 7, 1, "from_angular_velocity");
-    let e = Energy::constant(&ctx, 9);
-    let t: Torque = e.clone().into();
+    let e = ctx.int(9) * JOULE;
+    let t: Torque = Torque::of(e.clone().unnamed());
     exact(&t, 9, 1, "Energy → Torque");
-    let e2: Energy = t.into();
+    let e2: Energy = Energy::of(t.unnamed());
     exact(&e2, 9, 1, "Torque → Energy");
-    exact(&Torque::from_energy(e), 9, 1, "from_energy");
+    exact(&Torque::of(e.unnamed()), 9, 1, "from_energy");
     exact(
-        &Angle::from_dimensionless(Dimensionless::percent(&ctx.int(50))),
+        &Angle::of((ctx.int(50) * PERCENT).unnamed()),
         1,
         2,
         "from_dimensionless",
@@ -1304,117 +1296,145 @@ fn named_type_cross_dimension_from_impls() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Qty<D> — the generic wrapper's never-called methods
+// Quantities without a name: the same methods (`Qty<D>` had copies of them)
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn qty_map_applies_the_closure_and_keeps_the_dimension() {
+fn unnamed_map_applies_the_closure_and_keeps_the_dimension() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let q: Qty<LengthDim> = Qty::from_ex((&x + 1).powi(2));
-    let m = q.map(|e| e.expand());
+    let q = Length::from_si((&x + 1).powi(2)).unnamed();
+    let m = q.rewrite(|e| e.expand());
     let want = &(&x.powi(2) + &(2 * &x)) + 1;
-    assert_eq!(m.inner().equals(&want), Some(true));
-    assert_eq!(m.dim_name(), "Length");
-    assert_eq!(m.dim_symbol(), "m");
+    assert_eq!(m.si().equals(&want), Some(true));
+    // The one kind of this dimension.
+    assert_eq!(m.kind_name(), Some("Length"));
+    assert_eq!(m.to_string(), "x^2 + 2*x + 1 [m]");
 }
 
 #[test]
-fn qty_simplify_expand_eval_forward_to_ex() {
+fn unnamed_simplify_expand_eval_forward_to_ex() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let q: Qty<MassDim> = Qty::from_ex(&(&x + 1) * &(&x - 1));
+    let q = Mass::from_si(&(&x + 1) * &(&x - 1)).unnamed();
     let want = &x.powi(2) - 1;
-    assert_eq!(q.expand().inner().equals(&want), Some(true));
-    assert_eq!(q.simplify().inner().equals(&want), Some(true));
+    assert_eq!(q.rewrite(|e| e.expand()).si().equals(&want), Some(true));
+    assert_eq!(q.rewrite(|e| e.simplify()).si().equals(&want), Some(true));
     // eval folds sin(π) → 0.
-    let s: Qty<MassDim> = Qty::from_ex(&ctx.pi().sin() + &ctx.int(2));
-    exact(&s.eval(), 2, 1, "sin(π) + 2");
-    exact(&s.subs(&ctx.pi(), &ctx.int(0)), 2, 1, "subs π→0");
+    let s = Mass::from_si(&ctx.pi().sin() + &ctx.int(2)).unnamed();
+    exact(&s.rewrite(|e| e.eval()), 2, 1, "sin(π) + 2");
+    exact(&s.rewrite(|e| e.subs(&ctx.pi(), &ctx.int(0))), 2, 1, "π→0");
 }
 
 #[test]
-fn qty_simplify_trig_powers_rational_forward_to_ex() {
+fn unnamed_simplify_trig_powers_rational_forward_to_ex() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let t: Qty<DimensionlessDim> = Qty::from_ex(x.sin().powi(2) + x.cos().powi(2));
-    exact(&t.simplify_trig(), 1, 1, "sin² + cos²");
-    let p: Qty<VolumeDim> = Qty::from_ex(x.powi(2) * x.powi(3));
-    assert_eq!(p.simplify_powers().inner().equals(&x.powi(5)), Some(true));
-    let r: Qty<LengthDim> = Qty::from_ex(&(x.powi(2) - 1) / &(&x - 1));
-    assert_eq!(r.simplify_rational().inner().equals(&(&x + 1)), Some(true));
-    assert_eq!(r.cancel(&x).inner().equals(&(&x + 1)), Some(true));
+    let t = Ratio::from_si(x.sin().powi(2) + x.cos().powi(2)).unnamed();
+    exact(&t.rewrite(|e| e.simplify_trig()), 1, 1, "sin² + cos²");
+    let p = Volume::from_si(x.powi(2) * x.powi(3)).unnamed();
+    assert_eq!(
+        p.rewrite(|e| e.simplify_powers()).si().equals(&x.powi(5)),
+        Some(true)
+    );
+    let r = Length::from_si(&(x.powi(2) - 1) / &(&x - 1)).unnamed();
+    assert_eq!(
+        r.rewrite(|e| e.simplify_rational()).si().equals(&(&x + 1)),
+        Some(true)
+    );
+    assert_eq!(
+        r.rewrite(|e| e.cancel(&x)).si().equals(&(&x + 1)),
+        Some(true)
+    );
 }
 
 #[test]
-fn qty_expand_trig_log_and_combine_forward_to_ex() {
+fn unnamed_expand_trig_log_and_combine_forward_to_ex() {
     let ctx = Context::new();
     let (a, b) = (
         ctx.symbol_with("a", &[Assumption::Positive]).unwrap(),
         ctx.symbol_with("b", &[Assumption::Positive]).unwrap(),
     );
-    let s: Qty<DimensionlessDim> = Qty::from_ex((&a + &b).cos());
+    let s = Ratio::from_si((&a + &b).cos()).unnamed();
     let want = &(&a.cos() * &b.cos()) - &(&a.sin() * &b.sin());
-    assert_eq!(s.expand_trig().inner().equals(&want), Some(true));
-    let l: Qty<DimensionlessDim> = Qty::from_ex((&a / &b).ln());
     assert_eq!(
-        l.expand_log().inner().equals(&(&a.ln() - &b.ln())),
+        s.rewrite(|e| e.expand_trig()).si().equals(&want),
         Some(true)
     );
-    let lc: Qty<DimensionlessDim> = Qty::from_ex(&a.ln() + &b.ln());
-    assert_eq!(lc.log_combine().inner().equals(&(&a * &b).ln()), Some(true));
+    let l = Ratio::from_si((&a / &b).ln()).unnamed();
+    assert_eq!(
+        l.rewrite(|e| e.expand_log())
+            .si()
+            .equals(&(&a.ln() - &b.ln())),
+        Some(true)
+    );
+    let lc = Ratio::from_si(&a.ln() + &b.ln()).unnamed();
+    assert_eq!(
+        lc.rewrite(|e| e.log_combine()).si().equals(&(&a * &b).ln()),
+        Some(true)
+    );
     // cos(a)cos(b) → ½[cos(a−b) + cos(a+b)]
-    let tc: Qty<DimensionlessDim> = Qty::from_ex(&a.cos() * &b.cos());
+    let tc = Ratio::from_si(&a.cos() * &b.cos()).unnamed();
     let want_tc = &(&(&a - &b).cos() + &(&a + &b).cos()) / 2;
-    assert_eq!(tc.trig_combine().inner().equals(&want_tc), Some(true));
+    assert_eq!(
+        tc.rewrite(|e| e.trig_combine()).si().equals(&want_tc),
+        Some(true)
+    );
 }
 
 #[test]
-fn qty_factor_collect_together_partial_fractions_rationalize() {
+fn unnamed_factor_collect_together_partial_fractions_rationalize() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let f: Qty<EnergyDim> = Qty::from_ex(&x.powi(2) + &(2 * &x) + 1);
-    assert_eq!(f.factor(&x).inner().equals(&(&x + 1).powi(2)), Some(true));
-    let (a, b) = (ctx.symbol("a"), ctx.symbol("b"));
-    let c: Qty<ForceDim> = Qty::from_ex(&(&x * &a) + &(&x * &b));
-    assert_eq!(c.collect(&x).term_count(), 1);
-    let t: Qty<TimeDim> = Qty::from_ex(&(1 / &x) + &(1 / &(&x + 1)));
-    let want_t = &(2 * &x + 1) / &(&x * &(&x + 1));
-    assert_eq!(t.together().inner().equals(&want_t), Some(true));
-    let pf: Qty<TimeDim> = Qty::from_ex(want_t);
-    assert_eq!(pf.partial_fractions(&x).term_count(), 2);
-    let r: Qty<LengthDim> = Qty::from_ex(1 / &ctx.int(3).sqrt());
+    let f = Energy::from_si(&x.powi(2) + &(2 * &x) + 1).unnamed();
     assert_eq!(
-        r.rationalize_denom()
-            .inner()
+        f.rewrite(|e| e.factor(&x)).si().equals(&(&x + 1).powi(2)),
+        Some(true)
+    );
+    let (a, b) = (ctx.symbol("a"), ctx.symbol("b"));
+    let c = Force::from_si(&(&x * &a) + &(&x * &b)).unnamed();
+    assert_eq!(c.rewrite(|e| e.collect(&x)).si().term_count(), 1);
+    let t = Time::from_si(&(1 / &x) + &(1 / &(&x + 1))).unnamed();
+    let want_t = &(2 * &x + 1) / &(&x * &(&x + 1));
+    assert_eq!(t.rewrite(|e| e.together()).si().equals(&want_t), Some(true));
+    let pf = Time::from_si(want_t).unnamed();
+    assert_eq!(pf.rewrite(|e| e.partial_fractions(&x)).si().term_count(), 2);
+    let r = Length::from_si(1 / &ctx.int(3).sqrt()).unnamed();
+    assert_eq!(
+        r.rewrite(|e| e.rationalize_denom())
+            .si()
             .equals(&(&ctx.int(3).sqrt() / 3)),
         Some(true)
     );
 }
 
+/// `Qty::diff` gave a bare expression, and the caller wrote the dimension of
+/// the result.
 #[test]
-fn qty_diff_and_integrate_return_raw_ex() {
+fn unnamed_diff_and_integrate_have_their_dimension() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let t = ctx.symbol("t");
+    quantities!(ctx; t: Time);
     // x(t) = 3t² → v = 6t → a = 6.
-    let x: Qty<LengthDim> = Qty::from_ex(3 * &t.powi(2));
-    let v = x.diff(&t);
-    assert_eq!(v.equals(&(6 * &t)), Some(true));
-    let a: Qty<AccelerationDim> = Qty::from_ex(v.diff(&t));
-    exact(&a, 6, 1, "a");
+    let x = Length::from_si(3 * &t.si().powi(2)).unnamed();
+    let v: Velocity = Velocity::of(x.diff(&t));
+    assert_eq!(v.to_string(), "6*t [m/s]");
+    exact(&Acceleration::of(v.unnamed().diff(&t)), 6, 1, "a");
     // ∫ 6t dt = 3t² (no constant).
-    let back: Qty<VelocityDim> = Qty::from_ex(6 * &t);
-    assert_eq!(back.integrate(&t).equals(&(3 * &t.powi(2))), Some(true));
+    let back = Velocity::from_si(6 * t.si()).unnamed();
+    let there: Length = Length::of(back.integrate(&t));
+    assert_eq!(there.to_string(), "3*t^2 [m]");
+    Ok(())
 }
 
 #[test]
-fn qty_to_latex_free_symbols_contains_counts_is_zero() {
+fn unnamed_to_latex_and_the_questions_of_the_expression() {
     let ctx = Context::new();
     let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    let q: Qty<VoltageDim> = Qty::from_ex(&(&x / &y) + &x.sin());
-    assert_eq!(q.to_latex(), q.inner().to_latex());
-    assert!(q.to_latex().contains("\\frac{x}{y}"), "{}", q.to_latex());
-    assert!(q.to_latex().contains("\\sin"), "{}", q.to_latex());
+    let q = Voltage::from_si(&(&x / &y) + &x.sin()).unnamed();
+    let latex = q.to_latex();
+    assert!(latex.contains("\\frac{x}{y}"), "{latex}");
+    assert!(latex.contains("\\sin"), "{latex}");
+    let q = q.si();
     let mut fs: Vec<String> = q.free_symbols().iter().map(|s| s.to_string()).collect();
     fs.sort();
     assert_eq!(fs, ["x", "y"]);
@@ -1425,80 +1445,83 @@ fn qty_to_latex_free_symbols_contains_counts_is_zero() {
     assert_eq!(q.count_ops(), 4);
     // x/y + sin(x) is not provably zero or nonzero; a literal 3 is nonzero.
     assert_ne!(q.is_zero(), Some(true));
-    let three: Qty<VoltageDim> = Qty::from_ex(ctx.int(3));
-    assert_eq!(three.is_zero(), Some(false));
-    let z: Qty<VoltageDim> = Qty::from_ex(&x - &x);
-    assert_eq!(z.is_zero(), Some(true));
+    assert_eq!((ctx.int(3) * VOLT).si().is_zero(), Some(false));
+    assert_eq!(Voltage::from_si(&x - &x).si().is_zero(), Some(true));
 }
 
 #[test]
-fn qty_eval_f64_with_and_eval_decimal() {
+fn unnamed_eval_f64_and_eval_decimal() -> Result<(), SymplexError> {
     let ctx = Context::new();
     let (x, y) = (ctx.symbol("x"), ctx.symbol("y"));
-    let q: Qty<PowerDim> = Qty::from_ex(&(&x * &y) - 1);
-    assert_eq!(q.eval_f64_with(&[(&x, 5), (&y, 7)]).unwrap(), 34.0);
+    let q = Power::from_si(&(&x * &y) - 1).unnamed();
+    assert_eq!(q.si().eval_f64_with(&[(&x, 5), (&y, 7)])?, 34.0);
     // y is left free, so the value is not a number.
-    assert!(q.eval_f64_with(&[(&x, 5)]).is_err());
-    let r: Qty<PowerDim> = Qty::from_ex(ctx.rational(1, 3));
+    assert!(q.si().eval_f64_with(&[(&x, 5)]).is_err());
+    let r = Power::from_si(ctx.rational(1, 3)).unnamed();
     // 1/3 to 12 digits.
-    assert_eq!(r.eval_decimal(12).unwrap(), "0.333333333333");
-    assert!((r.eval_f64().unwrap() - 1.0 / 3.0).abs() < 1e-16);
+    assert_eq!(r.si().eval_decimal(12)?, "0.333333333333");
+    assert!((r.eval_f64()?.si() - 1.0 / 3.0).abs() < 1e-16);
+    Ok(())
 }
 
+/// Name, unit and dimension of every kind that `symplex::units` had, as its
+/// tables had them: `dim_name`, `dim_symbol`, the exponents of `ConstDim` in
+/// the order L, M, T, I, Θ, N, J.  Changed on purpose: a pure number has no
+/// unit (it was `[1]`), `J·s` for `kg·m²/s`, `kg/s` for `N·s/m`; `Angle`,
+/// `Torque` and `AngularVelocity` keep their own names.
 #[test]
-fn qty_dim_name_and_symbol_for_every_named_dim() {
+fn every_kind_has_its_name_its_unit_and_its_dimension() {
     let ctx = Context::new();
-    let e = ctx.int(1);
     macro_rules! check {
-        ($($d:ty => $n:literal, $s:literal;)*) => {$(
-            let q: Qty<$d> = Qty::from_ex(&e);
-            assert_eq!(q.dim_name(), $n);
-            assert_eq!(q.dim_symbol(), $s);
+        ($($kind:ident, $unit:literal, $exponents:expr;)*) => {$(
+            let q = $kind::from_si(ctx.int(1));
+            assert_eq!(q.kind_name(), Some(stringify!($kind)));
+            let unit = if $unit.is_empty() { "1".to_owned() } else { format!("1 [{}]", $unit) };
+            assert_eq!(q.to_string(), unit, stringify!($kind));
+            // `DimValue` counts in half steps.
+            let exponents: [i8; 7] = $exponents;
+            assert_eq!($kind::dimension(), DimValue(exponents.map(|e| 2 * e)), stringify!($kind));
         )*};
     }
     check! {
-        DimensionlessDim => "Dimensionless", "1";
-        LengthDim => "Length", "m";
-        MassDim => "Mass", "kg";
-        TimeDim => "Time", "s";
-        CurrentDim => "Current", "A";
-        TemperatureDim => "Temperature", "K";
-        AreaDim => "Area", "m²";
-        VolumeDim => "Volume", "m³";
-        VelocityDim => "Velocity", "m/s";
-        AccelerationDim => "Acceleration", "m/s²";
-        FrequencyDim => "Frequency", "Hz";
-        AngularAccelerationDim => "AngularAcceleration", "rad/s²";
-        ForceDim => "Force", "N";
-        EnergyDim => "Energy", "J";
-        PowerDim => "Power", "W";
-        MomentumDim => "Momentum", "kg·m/s";
-        AngularMomentumDim => "AngularMomentum", "kg·m²/s";
-        MomentOfInertiaDim => "MomentOfInertia", "kg·m²";
-        PressureDim => "Pressure", "Pa";
-        StiffnessDim => "Stiffness", "N/m";
-        DampingDim => "Damping", "N·s/m";
-        VoltageDim => "Voltage", "V";
-        ResistanceDim => "Resistance", "Ω";
-        InductanceDim => "Inductance", "H";
-        CapacitanceDim => "Capacitance", "F";
-        ChargeDim => "Charge", "C";
-        MagneticFluxDim => "MagneticFlux", "Wb";
+        Ratio, "", [0; 7];
+        Angle, "rad", [0; 7];
+        Length, "m", [1, 0, 0, 0, 0, 0, 0];
+        Mass, "kg", [0, 1, 0, 0, 0, 0, 0];
+        Time, "s", [0, 0, 1, 0, 0, 0, 0];
+        Current, "A", [0, 0, 0, 1, 0, 0, 0];
+        Temperature, "K", [0, 0, 0, 0, 1, 0, 0];
+        Area, "m²", [2, 0, 0, 0, 0, 0, 0];
+        Volume, "m³", [3, 0, 0, 0, 0, 0, 0];
+        Velocity, "m/s", [1, 0, -1, 0, 0, 0, 0];
+        Acceleration, "m/s²", [1, 0, -2, 0, 0, 0, 0];
+        AngularVelocity, "rad/s", [0, 0, -1, 0, 0, 0, 0];
+        AngularAcceleration, "rad/s²", [0, 0, -2, 0, 0, 0, 0];
+        Frequency, "Hz", [0, 0, -1, 0, 0, 0, 0];
+        Force, "N", [1, 1, -2, 0, 0, 0, 0];
+        Energy, "J", [2, 1, -2, 0, 0, 0, 0];
+        Torque, "N·m", [2, 1, -2, 0, 0, 0, 0];
+        Power, "W", [2, 1, -3, 0, 0, 0, 0];
+        Momentum, "kg·m/s", [1, 1, -1, 0, 0, 0, 0];
+        AngularMomentum, "J·s", [2, 1, -1, 0, 0, 0, 0];
+        MomentOfInertia, "kg·m²", [2, 1, 0, 0, 0, 0, 0];
+        Pressure, "Pa", [-1, 1, -2, 0, 0, 0, 0];
+        Stiffness, "N/m", [0, 1, -2, 0, 0, 0, 0];
+        Damping, "kg/s", [0, 1, -1, 0, 0, 0, 0];
+        Voltage, "V", [2, 1, -3, -1, 0, 0, 0];
+        Resistance, "Ω", [2, 1, -3, -2, 0, 0, 0];
+        Inductance, "H", [2, 1, -2, -2, 0, 0, 0];
+        Capacitance, "F", [-2, -1, 4, 2, 0, 0, 0];
+        Charge, "C", [0, 0, 1, 1, 0, 0, 0];
+        MagneticFlux, "Wb", [2, 1, -2, -1, 0, 0, 0];
     }
-    // Aliases collapse onto the primary impl.
-    let ang: Qty<AngleDim> = Qty::from_ex(&e);
-    assert_eq!(ang.dim_name(), "Dimensionless");
-    let tq: Qty<TorqueDim> = Qty::from_ex(&e);
-    assert_eq!(tq.dim_symbol(), "J");
-    let av: Qty<AngularVelocityDim> = Qty::from_ex(&e);
-    assert_eq!(av.dim_symbol(), "Hz");
 }
 
 #[test]
-fn qty_add_sub_neg_ownership_variants() {
+fn unnamed_add_sub_neg_ownership_variants() {
     let ctx = Context::new();
-    let a: Qty<LengthDim> = Qty::from_ex(ctx.int(3));
-    let b: Qty<LengthDim> = Qty::from_ex(ctx.int(4));
+    let a = Length::from_si(ctx.int(3)).unnamed();
+    let b = Length::from_si(ctx.int(4)).unnamed();
     exact(&(a.clone() + b.clone()), 7, 1, "a + b");
     exact(&(a.clone() + &b), 7, 1, "a + &b");
     exact(&(&a + b.clone()), 7, 1, "&a + b");
@@ -1512,36 +1535,36 @@ fn qty_add_sub_neg_ownership_variants() {
 }
 
 #[test]
-fn qty_mul_div_ownership_variants_compose_dimensions() {
+fn unnamed_mul_div_ownership_variants_compose_dimensions() {
     let ctx = Context::new();
-    let f: Qty<ForceDim> = Qty::from_ex(ctx.int(6));
-    let d: Qty<LengthDim> = Qty::from_ex(ctx.int(2));
+    let f = Force::from_si(ctx.int(6)).unnamed();
+    let d = Length::from_si(ctx.int(2)).unnamed();
     // Force × Length = Energy (dimension checked at compile time by the
     // annotation), value 12.
-    let e1: Qty<EnergyDim> = f.clone() * d.clone();
-    let e2: Qty<EnergyDim> = f.clone() * &d;
-    let e3: Qty<EnergyDim> = &f * d.clone();
-    let e4: Qty<EnergyDim> = &f * &d;
+    let e1: Times<Force, Length> = f.clone() * d.clone();
+    let e2: Times<Force, Length> = f.clone() * &d;
+    let e3: Times<Force, Length> = &f * d.clone();
+    let e4: Times<Force, Length> = &f * &d;
     for (i, e) in [e1, e2, e3, e4].iter().enumerate() {
         exact(e, 12, 1, &format!("F·d variant {i}"));
-        assert_eq!(e.dim_name(), "Energy");
+        assert_eq!(Energy::of(e.clone()).to_string(), "12 [J]");
     }
     // Force / Length = Stiffness, value 3.
-    let k1: Qty<StiffnessDim> = f.clone() / d.clone();
-    let k2: Qty<StiffnessDim> = f.clone() / &d;
-    let k3: Qty<StiffnessDim> = &f / d.clone();
-    let k4: Qty<StiffnessDim> = &f / &d;
+    let k1: Per<Force, Length> = f.clone() / d.clone();
+    let k2: Per<Force, Length> = f.clone() / &d;
+    let k3: Per<Force, Length> = &f / d.clone();
+    let k4: Per<Force, Length> = &f / &d;
     for (i, k) in [k1, k2, k3, k4].iter().enumerate() {
         exact(k, 3, 1, &format!("F/d variant {i}"));
-        assert_eq!(k.dim_symbol(), "N/m");
+        assert_eq!(Stiffness::of(k.clone()).to_string(), "3 [N/m]");
     }
 }
 
 #[test]
-fn qty_scalar_i64_and_pure_number_ownership_variants() {
+fn unnamed_scalar_i64_and_pure_number_ownership_variants() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
-    let q: Qty<TimeDim> = Qty::from_ex(ctx.int(3));
+    let q = Time::from_si(ctx.int(3)).unnamed();
     exact(&(q.clone() * 5), 15, 1, "q * 5");
     exact(&(&q * 5), 15, 1, "&q * 5");
     exact(&(5 * q.clone()), 15, 1, "5 * q");
@@ -1549,236 +1572,125 @@ fn qty_scalar_i64_and_pure_number_ownership_variants() {
     exact(&(q.clone() / 2), 3, 2, "q / 2");
     exact(&(&q / 2), 3, 2, "&q / 2");
     // A symbolic factor is a pure number by its type since 0.62.
-    let k = Dimensionless::from_ex(&x).as_qty();
+    let k = Ratio::from_si(x.clone()).unnamed();
     let want = 3 * &x;
-    let same: [Qty<TimeDim>; 4] = [q.clone() * &k, &q * &k, &k * q.clone(), &k * &q];
+    let same: [Times<Time, Ratio>; 4] = [q.clone() * &k, &q * &k, &k * q.clone(), &k * &q];
     for s in &same {
-        assert_eq!(s.inner().equals(&want), Some(true));
+        assert_eq!(s.si().equals(&want), Some(true));
     }
     let want_d = 3 / &x;
-    let same: [Qty<TimeDim>; 2] = [q.clone() / &k, &q / &k];
+    let same: [Per<Time, Ratio>; 2] = [q.clone() / &k, &q / &k];
     for s in &same {
-        assert_eq!(s.inner().equals(&want_d), Some(true));
+        assert_eq!(s.si().equals(&want_d), Some(true));
     }
 }
 
+/// A dimension without a name of its own is written in base units (it was
+/// "Unknown", `L^2 M^1 T^-2 I^0 Θ^-1 N^0 J^0`).
 #[test]
-fn assume_dimension_wraps_without_checking() {
-    let ctx = Context::new();
-    let raw = ctx.rational(9, 4);
-    let f: Qty<ForceDim> = assume_dimension(raw.clone());
-    exact(&f, 9, 4, "assume_dimension");
-    assert_eq!(f.dim_name(), "Force");
-    assert_eq!(format!("{f}"), "9/4");
-    assert_eq!(format!("{f:?}"), "Qty(9/4)");
-    // Round trip through the named type.
-    let named: Force = f.into();
-    assert_eq!(format!("{named}"), "9/4 [N]");
-    let back: Qty<ForceDim> = named.as_qty();
-    assert_eq!(back.into_inner(), raw);
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// ConstDim — name() / from_name() for every named dimension (dim.rs L292–419)
-// ═══════════════════════════════════════════════════════════════════════════
-
-const NAMED_DIMS: [(&str, ConstDim); 30] = [
-    ("Dimensionless", ConstDim::DIMENSIONLESS),
-    ("Angle", ConstDim::ANGLE),
-    ("Length", ConstDim::LENGTH),
-    ("Mass", ConstDim::MASS),
-    ("Time", ConstDim::TIME),
-    ("Current", ConstDim::CURRENT),
-    ("Temperature", ConstDim::TEMPERATURE),
-    ("Area", ConstDim::AREA),
-    ("Volume", ConstDim::VOLUME),
-    ("Velocity", ConstDim::VELOCITY),
-    ("Acceleration", ConstDim::ACCELERATION),
-    ("AngularVelocity", ConstDim::ANGULAR_VELOCITY),
-    ("AngularAcceleration", ConstDim::ANGULAR_ACCELERATION),
-    ("Frequency", ConstDim::FREQUENCY),
-    ("Force", ConstDim::FORCE),
-    ("Energy", ConstDim::ENERGY),
-    ("Torque", ConstDim::TORQUE),
-    ("Power", ConstDim::POWER),
-    ("Momentum", ConstDim::MOMENTUM),
-    ("AngularMomentum", ConstDim::ANGULAR_MOMENTUM),
-    ("MomentOfInertia", ConstDim::MOMENT_OF_INERTIA),
-    ("Pressure", ConstDim::PRESSURE),
-    ("Stiffness", ConstDim::STIFFNESS),
-    ("Damping", ConstDim::DAMPING),
-    ("Voltage", ConstDim::VOLTAGE),
-    ("Resistance", ConstDim::RESISTANCE),
-    ("Inductance", ConstDim::INDUCTANCE),
-    ("Capacitance", ConstDim::CAPACITANCE),
-    ("Charge", ConstDim::CHARGE),
-    ("MagneticFlux", ConstDim::MAGNETIC_FLUX),
-];
-
-#[test]
-fn const_dim_from_name_returns_every_named_constant() {
-    for (name, dim) in NAMED_DIMS {
-        assert_eq!(ConstDim::from_name(name), Some(dim), "{name}");
-    }
-    assert_eq!(ConstDim::from_name("Entropy"), None);
-    assert_eq!(ConstDim::from_name(""), None);
-}
-
-/// `name()` is the inverse of `from_name()` except on the three collision
-/// groups, where the primary name wins (Angle→Dimensionless,
-/// Torque→Energy, AngularVelocity→Frequency).
-#[test]
-fn const_dim_name_round_trips_except_aliases() {
-    for (name, dim) in NAMED_DIMS {
-        let want = match name {
-            "Angle" => "Dimensionless",
-            "Torque" => "Energy",
-            "AngularVelocity" => "Frequency",
-            n => n,
-        };
-        assert_eq!(dim.name(), want, "{name}");
-        assert_eq!(format!("{dim}"), want, "Display of {name}");
-    }
-}
-
-/// An exotic dimension has no name; `Display` falls back to exponents.
-#[test]
-fn const_dim_unknown_displays_raw_exponents() {
+fn a_dimension_without_a_name_is_written_in_base_units() {
     // Boltzmann constant: J/K = L² M T⁻² Θ⁻¹
-    let k_b = ConstDim::ENERGY.div(ConstDim::TEMPERATURE);
-    assert_eq!(k_b, ConstDim::new(2, 1, -2, 0, -1, 0, 0));
-    assert_eq!(k_b.name(), "Unknown");
-    assert_eq!(format!("{k_b}"), "L^2 M^1 T^-2 I^0 Θ^-1 N^0 J^0");
-    // pow scales every exponent.
-    assert_eq!(ConstDim::LENGTH.pow(3), ConstDim::VOLUME);
-    assert_eq!(
-        ConstDim::VELOCITY.pow(-1),
-        ConstDim::new(-1, 0, 1, 0, 0, 0, 0)
-    );
+    let k_b = Energy::dimension()
+        .checked_div(Temperature::dimension())
+        .unwrap();
+    assert_eq!(k_b, DimValue([4, 2, -4, 0, -2, 0, 0]));
+    assert_eq!(k_b.to_string(), "kg·m²/(s²·K)");
+    // A power scales every exponent.
+    let cube = Length::dimension().checked_pow(3);
+    assert_eq!(cube, Some(Volume::dimension()));
+    let slowness = Velocity::dimension().checked_pow(-1);
+    assert_eq!(slowness, Some(DimValue([-2, 0, 2, 0, 0, 0, 0])));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// DimMap / inference — insert, check_dimensions and the untested node kinds
+// The dimension of a formula
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn dimmap_insert_is_the_in_place_form_of_with() {
-    let mut dims = DimMap::new();
-    assert!(dims.is_empty());
-    dims.insert("m", ConstDim::MASS);
-    dims.insert("a", ConstDim::ACCELERATION);
-    assert_eq!(dims.len(), 2);
-    assert_eq!(dims.get("m"), Some(&ConstDim::MASS));
-    assert_eq!(dims.get("a"), Some(&ConstDim::ACCELERATION));
-    assert_eq!(dims.get("x"), None);
-    // Re-inserting overwrites.
-    dims.insert("m", ConstDim::LENGTH);
-    assert_eq!(dims.len(), 2);
-    assert_eq!(dims.get("m"), Some(&ConstDim::LENGTH));
-    let chained = DimMap::new()
-        .with("m", ConstDim::LENGTH)
-        .with("a", ConstDim::ACCELERATION);
-    assert_eq!(chained.get("m"), dims.get("m"));
-    assert_eq!(chained.get("a"), dims.get("a"));
+fn dimension_of_accepts_consistent_and_rejects_mixed_sums() -> Result<(), SymplexError> {
+    let ctx = Context::new();
+    let m = ctx.declare_dimension("m", Mass::dimension())?;
+    let a = ctx.declare_dimension("a", Acceleration::dimension())?;
+    let x = ctx.declare_dimension("x", Length::dimension())?;
+    assert_eq!(dimension_of(&(&m * &a))?, Force::dimension());
+    assert_eq!(dimension_of(&(&(&m * &a) * &x))?, Energy::dimension());
+    let err = dimension_of(&(&(&m * &a) + &x)).unwrap_err().to_string();
+    assert!(err.contains("a*m is a force (N)"), "{err}");
+    assert!(err.contains("x is a length (m)"), "{err}");
+    let unknown = dimension_of(&ctx.symbol("q")).unwrap_err().to_string();
+    assert!(
+        unknown.contains("no dimension is declared for `q`"),
+        "{unknown}"
+    );
+    Ok(())
 }
 
+/// Changed since `symplex::units`: a square root is a dimension (half steps),
+/// and the argument of a function that nobody has defined may have one:
+/// `x(t)` is a position at a time.
 #[test]
-fn check_dimensions_accepts_consistent_and_rejects_mixed_sums() {
+fn dimension_of_constants_negative_powers_and_transcendentals() -> Result<(), SymplexError> {
     let ctx = Context::new();
-    let (m, a, x) = (ctx.symbol("m"), ctx.symbol("a"), ctx.symbol("x"));
-    let dims = DimMap::new()
-        .with_var(&m, ConstDim::MASS)
-        .with_var(&a, ConstDim::ACCELERATION)
-        .with_var(&x, ConstDim::LENGTH);
-    assert_eq!(check_dimensions(&(&m * &a), &dims), Ok(()));
-    assert_eq!(check_dimensions(&(&(&m * &a) * &x), &dims), Ok(()));
-    let err = check_dimensions(&(&(&m * &a) + &x), &dims).unwrap_err();
+    let m = ctx.declare_dimension("m", Mass::dimension())?;
+    let x = ctx.declare_dimension("x", Length::dimension())?;
+    let t = ctx.declare_dimension("t", Time::dimension())?;
+    // A physical constant carries its dimension: E = m c².
+    let c = SPEED_OF_LIGHT.constant(&ctx);
+    assert_eq!(dimension_of(&(&m * &c.si().powi(2)))?, Energy::dimension());
+    // π is a pure number; −x keeps the length; x³ is a volume.
+    assert_eq!(dimension_of(&ctx.pi())?, Ratio::dimension());
+    assert_eq!(dimension_of(&(-&x))?, Length::dimension());
+    assert_eq!(dimension_of(&x.powi(3))?, Volume::dimension());
+    let inverse_square = DimValue([-4, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(dimension_of(&x.powi(-2))?, inverse_square);
+    assert_eq!(dimension_of(&x.sqrt())?.to_string(), "√m");
+    let message = |e: &Ex| dimension_of(e).unwrap_err().to_string();
+    let third = message(&x.pow(&ctx.rational(1, 3)));
+    assert!(third.contains("whole and half powers"), "{third}");
+    let exponent = message(&ctx.int(2).pow(&x));
     assert!(
-        err.contains("Dimension mismatch in addition") && err.contains("Force"),
-        "{err}"
+        exponent.contains("the exponent x is a length (m)"),
+        "{exponent}"
     );
-    let unknown = check_dimensions(&ctx.symbol("q"), &dims).unwrap_err();
-    assert!(unknown.contains("Unknown variable 'q'"), "{unknown}");
-}
-
-#[test]
-fn infer_dimension_handles_constants_neg_pow_and_transcendentals() {
-    let ctx = Context::new();
-    let (m, x, t) = (ctx.symbol("m"), ctx.symbol("x"), ctx.symbol("t"));
-    let dims = symplex::units::constants::physical_constants_dimmap()
-        .with("m", ConstDim::MASS)
-        .with("x", ConstDim::LENGTH)
-        .with("t", ConstDim::TIME);
-    // A physical constant looked up by name: E = m c².
-    let c = symplex::units::constants::speed_of_light(&ctx);
-    let mc2 = &m * &c.inner().powi(2);
-    assert_eq!(infer_dimension(&mc2, &dims), Ok(ConstDim::ENERGY));
-    // π is dimensionless; −x keeps Length; x³ is Volume; x^(1/2) is rejected.
-    assert_eq!(
-        infer_dimension(&ctx.pi(), &dims),
-        Ok(ConstDim::DIMENSIONLESS)
-    );
-    assert_eq!(infer_dimension(&(-&x), &dims), Ok(ConstDim::LENGTH));
-    assert_eq!(infer_dimension(&x.powi(3), &dims), Ok(ConstDim::VOLUME));
-    assert_eq!(
-        infer_dimension(&x.powi(-2), &dims),
-        Ok(ConstDim::new(-2, 0, 0, 0, 0, 0, 0))
-    );
-    let half = infer_dimension(&x.pow(&ctx.rational(1, 2)), &dims).unwrap_err();
-    assert!(half.contains("Non-integer power"), "{half}");
-    let bad_exp = infer_dimension(&ctx.int(2).pow(&x), &dims).unwrap_err();
-    assert!(
-        bad_exp.contains("Exponent must be dimensionless"),
-        "{bad_exp}"
-    );
-    // sin of a dimensionless ratio is fine; sin of a length is not.
-    assert_eq!(
-        infer_dimension(&(&x / &x).sin(), &dims),
-        Ok(ConstDim::DIMENSIONLESS)
-    );
-    let bad_sin = infer_dimension(&x.sin(), &dims).unwrap_err();
-    assert!(bad_sin.contains("must be dimensionless"), "{bad_sin}");
-    // An applied (opaque) function needs dimensionless arguments; its
-    // formal derivative / integral divide / multiply by the variable's
-    // dimension.  `s` is a dimensionless parameter, `x` a Length.
-    let s = ctx.symbol("s");
-    let dims = dims.with("s", ConstDim::DIMENSIONLESS);
-    let f = ctx.apply("f", &[&s]).unwrap();
-    assert_eq!(infer_dimension(&f, &dims), Ok(ConstDim::DIMENSIONLESS));
-    let bad_apply = infer_dimension(&ctx.apply("g", &[&t]).unwrap(), &dims).unwrap_err();
-    assert!(
-        bad_apply.contains("Applied function argument 0 must be dimensionless, got Time"),
-        "{bad_apply}"
-    );
+    // sin of a ratio is fine; sin of a length is not.
+    assert_eq!(dimension_of(&(&x / &x).sin())?, Ratio::dimension());
+    let sine = message(&x.sin());
+    assert!(sine.contains("must be a pure number"), "{sine}");
+    // A formal derivative divides by the dimension of the variable, a formal
+    // integral multiplies with it.
+    let s = ctx.declare_dimension("s", Ratio::dimension())?;
+    ctx.declare_dimension("f", Ratio::dimension())?;
+    let f = ctx.apply("f", &[&s])?;
+    assert_eq!(dimension_of(&f)?, Ratio::dimension());
     let xf = &x * &f;
     let d = xf.diff(&s);
     assert_eq!(d.expr_type(), ExprType::Mul, "{d}");
-    assert!(format!("{d}").contains("Derivative(f(s), s)"), "{d}");
-    assert_eq!(infer_dimension(&d, &dims), Ok(ConstDim::LENGTH));
+    assert!(d.to_string().contains("Derivative(f(s), s)"), "{d}");
+    assert_eq!(dimension_of(&d)?, Length::dimension());
     let i = xf.integrate(&s);
-    assert!(format!("{i}").contains("Integral"), "{i}");
-    assert_eq!(infer_dimension(&i, &dims), Ok(ConstDim::LENGTH));
-    // x(t) = ½ g t² is a Length.
-    let g = symplex::units::constants::standard_gravity(&ctx);
-    let half_gt2 = &(&ctx.rational(1, 2) * g.inner()) * &t.powi(2);
-    assert_eq!(assert_dimension(&half_gt2, &dims, ConstDim::LENGTH), Ok(()));
-    let mism = assert_dimension(&half_gt2, &dims, ConstDim::TIME).unwrap_err();
-    assert!(mism.contains("Expected dimension Time"), "{mism}");
+    assert!(i.to_string().contains("Integral"), "{i}");
+    assert_eq!(dimension_of(&i)?, Length::dimension());
+    // x(t) = ½ g t² is a length and no time.
+    let g = STANDARD_GRAVITY.constant(&ctx);
+    let fall = &(&ctx.rational(1, 2) * g.si()) * &t.powi(2);
+    assert_eq!(Length::try_from_ex(&fall)?.si(), &fall);
+    let e = Time::try_from_ex(&fall).unwrap_err().to_string();
+    assert!(e.contains("length") && e.contains("time"), "{e}");
+    Ok(())
 }
 
-/// `reduced_planck_constant` = h/(2π): the only never-called constant.
-/// It displays as `hbar` and carries the action dimension.
+/// ħ = h/(2π) displays as `hbar` and carries the action dimension.
 #[test]
 fn reduced_planck_constant_displays_as_hbar_with_action_dimension() {
     let ctx = Context::new();
-    let hbar = symplex::units::constants::reduced_planck_constant(&ctx);
-    assert_eq!(format!("{}", hbar.inner()), "hbar");
-    assert_eq!(format!("{hbar}"), "hbar [kg·m²/s]");
-    assert_eq!(hbar.as_qty().dim_name(), "AngularMomentum");
+    let hbar = REDUCED_PLANCK.constant(&ctx);
+    assert_eq!(format!("{}", hbar.si()), "hbar");
+    let action = dimension_of(hbar.si()).unwrap();
+    assert_eq!(action, AngularMomentum::dimension());
     // h/(2π) built by hand does evaluate (mpmath at 30 dp, 17 digits:
     // 1.0545718176461564e-34 J·s, CODATA 2018 / exact since 2019 SI).
-    let h = symplex::units::constants::planck_constant(&ctx);
-    let by_hand = h.inner() / &(2 * &ctx.pi());
+    let h = PLANCK.constant(&ctx);
+    let by_hand = h.si() / &(2 * &ctx.pi());
     close(
         by_hand.eval_f64().unwrap(),
         1.0545718176461564e-34,
@@ -1795,8 +1707,8 @@ fn reduced_planck_constant_displays_as_hbar_with_action_dimension() {
 #[test]
 fn reduced_planck_constant_evaluates_to_h_over_two_pi() {
     let ctx = Context::new();
-    let hbar = symplex::units::constants::reduced_planck_constant(&ctx);
-    close(hbar.eval_f64().unwrap(), 1.0545718176461564e-34, "ħ");
+    let hbar = REDUCED_PLANCK.constant(&ctx);
+    close(hbar.si().eval_f64().unwrap(), 1.0545718176461564e-34, "ħ");
     let three_over_pi = ctx.physical_constant("q", &ctx.int(3) / &ctx.pi());
     close(
         three_over_pi.eval_f64().unwrap(),

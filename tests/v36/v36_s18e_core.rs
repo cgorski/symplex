@@ -819,58 +819,45 @@ fn args_of_a_set_expression_are_sets() {
 /// Oracle: the definition `f = ω/2π`; 1 rpm = 1/60 Hz = 2π/60 rad/s.
 #[test]
 fn frequency_of_an_angular_velocity_is_omega_over_two_pi() {
-    use symplex::units::{AngularVelocity, Frequency};
+    use symplex::quantities::unit::{RADIAN_PER_SECOND, RPM};
     let ctx = Context::new();
     for (n, d) in [(60, 1), (1, 1), (3000, 1), (-45, 2), (0, 1), (7, 3)] {
         let r = ctx.rational(n, d);
-        let f = Frequency::from_angular_velocity(AngularVelocity::rpm(&r));
-        assert_eq!(
-            f.inner().eval(),
-            Frequency::rpm(&r).inner().eval(),
-            "{r} rpm"
-        );
+        let f = (&r * RPM).to_frequency();
+        assert_eq!(f.si().eval(), (&r / 60).eval(), "{r} rpm");
     }
     let omega = ctx.symbol("omega");
-    let f = Frequency::from_angular_velocity(AngularVelocity::radians_per_second(&omega));
-    assert_eq!((f.inner() * &(2 * &ctx.pi())).eval(), omega);
+    let f = (&omega * RADIAN_PER_SECOND).to_frequency();
+    assert_eq!((f.si() * &(2 * &ctx.pi())).eval(), omega);
     // 10 rad/s is 5/π Hz (1.5915494309189535).
-    let ten = Frequency::from_angular_velocity(AngularVelocity::radians_per_second(&ctx.int(10)));
-    assert!((ten.inner().eval_f64().unwrap() - 5.0 / std::f64::consts::PI).abs() < 1e-15);
+    let ten = (ctx.int(10) * RADIAN_PER_SECOND).to_frequency();
+    assert!((ten.si().eval_f64().unwrap() - 5.0 / std::f64::consts::PI).abs() < 1e-15);
 }
 
-/// W03, the same conversion through `From`.  Up to 0.60.0 `AngularVelocity::from(f)` and
-/// `Frequency::from(w)` kept the value: 50 Hz became 50 rad/s and back.  Both follow
-/// `ω = 2πf` now, and agree with `Frequency::from_angular_velocity` and with the two `rpm`
-/// constructors.
+/// W03, the same conversion in both directions (`to_angular_velocity`, `to_frequency`; `From`
+/// up to 0.64).  Up to 0.60.0 it kept the value: 50 Hz became 50 rad/s and back.
 ///
 /// Oracle: the definition: 50 Hz is 100π rad/s; 60 rpm is 1 Hz and 2π rad/s.
 #[test]
 fn frequency_and_angular_velocity_convert_by_two_pi() {
-    use symplex::units::{AngularVelocity, Frequency};
+    use symplex::quantities::unit::{HERTZ, RPM};
+    use symplex::quantities::{AngularVelocity, Frequency};
     let ctx = Context::new();
-    let w: AngularVelocity = Frequency::hertz(&ctx.int(50)).into();
-    assert_eq!(w.inner().eval(), (ctx.int(100) * ctx.pi()).eval());
-    let back: Frequency = w.into();
-    assert_eq!(back.inner().eval(), ctx.int(50));
+    let w: AngularVelocity = (ctx.int(50) * HERTZ).to_angular_velocity();
+    assert_eq!(w.si().eval(), (ctx.int(100) * ctx.pi()).eval());
+    let back: Frequency = w.to_frequency();
+    assert_eq!(back.si().eval(), ctx.int(50));
     for (n, d) in [(60, 1), (1, 1), (-45, 2), (0, 1), (7, 3)] {
         let r = ctx.rational(n, d);
         // The same rotation, entered in rpm in either unit.
-        let f = Frequency::from(AngularVelocity::rpm(&r));
-        assert_eq!(
-            f.inner().eval(),
-            Frequency::rpm(&r).inner().eval(),
-            "{r} rpm"
-        );
-        let w = AngularVelocity::from(Frequency::rpm(&r));
-        assert_eq!(
-            w.inner().eval(),
-            AngularVelocity::rpm(&r).inner().eval(),
-            "{r} rpm"
-        );
+        let f = (&r * RPM).to_frequency();
+        assert_eq!(f.si().eval(), (&r / 60).eval(), "{r} rpm");
+        let w = f.to_angular_velocity();
+        assert_eq!(w.si().eval(), (&r * RPM).si().eval(), "{r} rpm");
     }
     // A symbolic frequency: 2πf, and the round trip is the identity.
     let f = ctx.symbol("f");
-    let w = AngularVelocity::from(Frequency::hertz(&f));
-    assert_eq!(w.inner().eval(), (ctx.int(2) * ctx.pi() * &f).eval());
-    assert_eq!(Frequency::from(w).inner().eval(), f);
+    let w = (&f * HERTZ).to_angular_velocity();
+    assert_eq!(w.si().eval(), (ctx.int(2) * ctx.pi() * &f).eval());
+    assert_eq!(w.to_frequency().si().eval(), f);
 }

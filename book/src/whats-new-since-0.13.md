@@ -52,7 +52,7 @@ wrong is corrected, or a claim that could not be proved is refused (an `Err`, an
 - **New — typed physical quantities.**  With `symplex::quantities` a length plus a time does not compile, a
   product knows its dimension, and a result is read in the unit you want.  It works for `f64` (`Force<f64>`) and
   for formulas (`Force`).  The chapter [Physical Quantities](./guide/quantities.md) is the introduction.  It
-  replaces `symplex::units`, which stays for now and goes away in a later release; the two do not mix.
+  replaces `symplex::units`, which is gone since 0.65 ([how to move a program](./guide/units.md)).
 - **New — a symbol remembers its dimension.**  With the new module a `T` declared as a time cannot be
   declared as a temperature in the same context: that is an error.
 - **Breaking — reading JSON declares facts.**  The JSON of an expression carries what is declared about its symbols,

@@ -53,6 +53,18 @@ class Rewritten(unittest.TestCase):
         ('let x = e.diff(&raw);', 'let x = e.si().diff(&raw);'),
         ('let x = e.diff(&t).diff(&t);', 'let x = e.si().diff(t.si()).diff(t.si());'),
         ('let x = m.as_qty();', 'let x = m.clone().unnamed();'),
+        # a quantity in the argument says what stands before the dot
+        ('let x = unknown.subs(&m, &ctx.int(3)).into_inner();', 'let x = unknown.subs(&m, &(ctx.int(3) * KILOGRAM)).si().clone();'),
+        ('println!("{}", unknown().diff(&t));', 'println!("{}", unknown().si().diff(t.si()));'),
+        # a product without a name printed no unit
+        ('println!("{} {}", &m * &a, m);', 'println!("{} {}", (&m * &a).si(), m);'),
+        ('let p = &m * &a; let s = format!("{x:>9}", x = &p); p.to_string()', 'let p = &m * &a; let s = format!("{x:>9}", x = p.si()); p.si().to_string()'),
+        ('println!("{}", (unknown() * &a).eval_f64()?);', 'println!("{}", (unknown() * &a).si().eval_f64()?);'),
+        ('println!("{}", constants::planck_constant(&ctx));', 'println!("{}", PLANCK.constant(&ctx));'),
+        ('xs.iter().map(Mass::eval_f64);', 'xs.iter().map(|q: &Mass| q.si().eval_f64());'),
+        # names of the program
+        ('let e = ctx.symbol("e"); let x = m.subs(&e, &ctx.int(2));', 'let e = ctx.symbol("e"); let x = m.rewrite(|form| form.subs(&e, &ctx.int(2)));'),
+        ('const MILE: i64 = 1609; let x = Length::miles(raw);', 'const MILE: i64 = 1609; let x = raw * symplex::quantities::unit::MILE;'),
         # calculus by the tables of the old module, or by the type that the line says
         ('let v = l.diff_wrt(&t);', 'let v = Velocity::of(l.diff(&t));'),
         ('let p: Power = e.diff_wrt(&t);', 'let p: Power = Power::of(e.diff(&t));'),
@@ -94,7 +106,7 @@ class Rewritten(unittest.TestCase):
 class Left(unittest.TestCase):
     """What would compile and mean something else, or needs a decision: it stays, and the line is listed."""
     CASES = [
-        ('let x = unknown.subs(&m, &ctx.int(3)).into_inner();', 'type before it'),
+        ('let x = unknown.into_inner();', 'type before it'),
         ('let x = e.subs(&m, &unknown());', 'two quantities'),
         ('if e.equals(&e) {}', 'Truth'),
         ('if e.is_zero() {}', 'not known'),
@@ -110,6 +122,9 @@ class Left(unittest.TestCase):
         ('assert_eq!(r.to_string(), "3 [1]");', 'without the `[1]`'),
         ('macro_rules! m { ($q:expr) => { $q.eval_f64() } }', 'macro'),
         ('let x: Force = unknown.into();', 'unnamed()'),
+        ('let o = CodegenOptions::default().with_uom();', 'UnitAnnotation::Uom'),
+        ('let o = CodegenOptions::default().param_unit("V", "ElectricPotential");', '"V", VOLT'),
+        ('let o = CodegenOptions::default().return_unit_type("Torque");', '.return_unit('),
     ]
 
     def test_cases(self):
@@ -132,6 +147,78 @@ class Left(unittest.TestCase):
     def test_a_temperature_in_a_product(self):
         old = 'let k = Temperature::symbol(&ctx, "T");\nlet x = dim!(ctx, Energy: r * k);'
         self.assertTrue(any(n[1] == 2 and '`k.absolute()`' in n[2] for n in body(old)[1]))
+
+
+class Look(unittest.TestCase):
+    """The type is not known, and with a quantity the line compiles and prints something else."""
+    CASES = [
+        ('println!("{:.1} W", unknown(&ctx).eval_f64()?);', '`.si().eval_f64()`'),
+        ('let s = list[0].eval_f64()?;', '`.si().eval_f64()`'),
+        ('let s = unknown()?.eval_f64()?;', '`.si().eval_f64()`'),
+        ('let s = v.iter().map(|m| m.eval_f64().unwrap());', '`.si().eval_f64()`'),
+        ('for m in &list { println!("{}", m.eval_f64()?); }', '`.si().eval_f64()`'),
+        ('if let Some(m) = list.first() { println!("{}", m.eval_f64()?); }', '`.si().eval_f64()`'),
+        ('match x { Some(m) => println!("{}", m.eval_f64()?), None => {} }', '`.si().eval_f64()`'),
+        ('println!("{}", unknown().to_latex());', '`.si().to_latex()`'),
+        ('println!("{}", unknown().diff(&raw));', '`.si().diff(..)`'),
+        ('println!("{}", unknown().integrate(&raw));', '`.si().integrate(..)`'),
+        ('println!("{}", unknown().equals(&y));', '`.equals(..).is_true()`'),
+        ('let p = &m * &a; println!("{p}");', 'printed no unit'),
+        ('println!("{}", unknown() * &a);', 'printed no unit'),
+        ('show(&m * &a);', 'printed no unit'),
+        ('println!("{}", ConstDim::FORCE);', 'base units'),
+    ]
+
+    def test_cases(self):
+        for old, why in self.CASES:
+            with self.subTest(old):
+                notes = body(old)[1]
+                self.assertTrue(any(n[0] == 'LOOK' and why in n[2] and n[1] == 1 for n in notes), notes)
+
+    def test_what_is_known_is_not_listed(self):
+        for old in ('let x = ctx.int(3).eval_f64()?;', 'let x = raw.eval_f64()?;', 'let x = raw.diff(&raw).to_latex();', 'let x = ctx.parse("x")?.eval_f64()?;'):
+            with self.subTest(old): self.assertEqual(body(old), (old, []))
+
+    def test_expressions_are_not_listed(self):
+        plain = 'syms!(ctx; x);\nlet d = expr!(ctx, sin(x)).diff(&x); d.eval_f64()?; x.powi(2).exp().integrate(&x); x.airyai().diff(&x);\nlet m = matrix![[x]]; m.get(0, 0).eval_f64()?; m.to_latex();\n'
+        for old in ('use symplex::units::*;\nfn f() {\n' + plain + '}\n', 'fn a() { use symplex::units::*; }\nfn f() {\n' + plain + '}\n'):
+            with self.subTest(old): self.assertEqual(u.rewrite(old, UNITS)[2], [])
+
+    def test_what_the_file_says_of_its_functions(self):
+        head = ('use symplex::units::*;\nimpl B { fn moment(&self) -> Torque { todo!() } fn load(&self) -> Result<Force, E> { todo!() } }\n'
+                "fn sum<'a, I: Iterator<Item = &'a Mass>>(it: I) -> Mass { todo!() }\nfn f(b: &B, o: Option<Length>) {\n")
+        for old, new in [('json!({ "nm": b.moment().eval_f64()? });', 'json!({ "nm": b.moment().si().eval_f64()? });'),
+                         ('bs.iter().map(|b| b.moment().eval_f64().unwrap());', 'bs.iter().map(|b| b.moment().si().eval_f64().unwrap());'),
+                         ('let all = sum(xs); println!("{}", all.eval_f64()?);', 'let all = sum(xs); println!("{}", all.si().eval_f64()?);'),
+                         ('b.load()?.eval_f64()?;', 'b.load()?.si().eval_f64()?;'),
+                         ('b.load().unwrap().to_latex();', 'b.load().unwrap().si().to_latex();')]:
+            with self.subTest(old): self.assertEqual(body(old, head), (new, []))
+        self.assertEqual([n[0] for n in body('o.as_ref().map(|l| l.eval_f64().unwrap());', head)[1]], ['LOOK'])
+        self.assertIn('o.as_ref()', body('o.as_ref().map(|l| l.eval_f64().unwrap());', head)[0])
+
+    def test_one_name_for_two_quantities(self):
+        old = 'use symplex::units::*;\nfn a(c: &Context) { let t = Time::symbol(c, "T"); }\nfn b(c: &Context) { let t = Temperature::symbol(c, "T"); }\n'
+        self.assertEqual([(n[0], n[1]) for n in u.rewrite(old, UNITS)[2]], [('LOOK', 3)])
+
+    def test_a_whole_power_is_no_root(self):
+        self.assertEqual(body('let x = dim!(ctx, MomentOfInertia: m * l^2 / 3);')[1], [])
+        self.assertEqual(body('let x = dim!(ctx, MomentOfInertia: m * l^(4/2) / 3);')[1], [])
+
+    def test_a_quantity_that_left_the_block_of_the_import(self):
+        old = 'fn f() {\nlet v = { use symplex::units::Velocity; Velocity::constant(&ctx, 20) };\nprintln!("{} m/s", v.eval_f64()?);\n}\n'
+        self.assertEqual([(n[0], n[1]) for n in u.rewrite(old, UNITS)[2]], [('LOOK', 3)])
+
+    def test_a_field_or_a_method_of_another_file(self):
+        here = 'use symplex::units::*;\nstruct Motor { torque: Torque }\nimpl Motor { fn power(&self) -> Power { todo!() } }\n'
+        there = 'fn g(m: &Motor) { println!("{}", m.power().eval_f64()?); }\n'
+        self.assertEqual(u.quantities_of(here), {'torque', 'power'})
+        self.assertEqual(u.rewrite(there, UNITS), (there, {}, []))
+        self.assertEqual([n[:2] for n in u.rewrite(there, UNITS, frozenset(u.quantities_of(here)))[2]], [('LOOK', 1)])
+        noted = '// the units are SI\n' + there
+        self.assertEqual([n[:2] for n in u.rewrite(noted, UNITS, frozenset({'power'}))[2]], [('LOOK', 2)])
+        self.assertEqual(u.quantities_of('// was symplex::units\nfn power() -> Power {}\n'), set())
+        same = 'use symplex::units::*;\nstruct Raw { torque: Ex }\nfn g(m: &Motor) { println!("{}", m.torque.eval_f64()?); }\n'
+        self.assertEqual([n[:2] for n in u.rewrite(same, UNITS, frozenset({'torque'}))[2]], [('LOOK', 3)])
 
 
 class Blocks(unittest.TestCase):
@@ -158,7 +245,12 @@ class Blocks(unittest.TestCase):
                          ('use symplex::units::constants;\nuse symplex::units::*;\n', 'use symplex::quantities::*;\n'),
                          ('use symplex::units::Mass;\nuse symplex::units::Force;\n', 'use symplex::quantities::Mass;\nuse symplex::quantities::Force;\n'),
                          ('use symplex::units::*;\nlet x = Mass::grams(y);\n', 'use symplex::quantities::unit::*;\nlet x = y * GRAM;\n'),
-                         ('use symplex::{prelude::*, units::*};\n', 'use symplex::{prelude::*, quantities::{unit::*, *}};\n')]:
+                         ('use symplex::{prelude::*, units::*};\n', 'use symplex::{prelude::*, quantities::{unit::*, *}};\n'),
+                         ('use symplex::{prelude::*, units::{self, constants, Length}};\n', 'use symplex::{prelude::*, quantities::{unit::*, Length}};\n'),
+                         ('use symplex::units::Acceleration as Acc;\nlet x = Acc::standard_gravity(&y);\n',
+                          'use symplex::quantities::{unit::*, Acceleration};\nlet x = &y * STANDARD_GRAVITY;\n'),
+                         ('use symplex::units::constants as nature;\nlet c = nature::speed_of_light(&ctx);\n',
+                          'use symplex::quantities::unit::*;\nlet c = SPEED_OF_LIGHT.constant(&ctx);\n')]:
             with self.subTest(old): self.assertEqual(u.rewrite(old, UNITS)[0], new)
 
     def test_another_ratio(self):
@@ -180,6 +272,12 @@ class Blocks(unittest.TestCase):
         text = HEAD + '\n'.join(old for old, _ in Rewritten.CASES + Left.CASES) + '\n}\n'
         once = u.rewrite(text, UNITS)[0]
         self.assertEqual(u.rewrite(once, UNITS)[0], once)
+
+    def test_a_second_run_does_not_doubt_the_first(self):
+        old = ('use symplex::units::*;\nuse symplex::units::conv_factors;\nfn f(m: &Mass, t: &Time, l: &Length) {\n'
+               'm.eval_f64()?; m.to_latex(); l.diff(&t); m.inner().eval_f64()?;\n}\n')
+        once = u.rewrite(old, UNITS)[0]
+        self.assertEqual([n[2:] for n in u.rewrite(once, UNITS)[2] if 'type before' in n[3]], [])
 
     def test_the_table(self):
         self.assertEqual(len(UNITS), 122)

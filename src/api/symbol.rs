@@ -48,10 +48,9 @@
 //! * **`Default`, `PartialOrd`/`Ord`, serde**: identifiers have no order
 //!   (sort by [`Symbol::name`]); an expression is serialised with its
 //!   context.
-//! * **What `src/units` needs** (it is the layer above this one, so the
-//!   impls belong there): `units::qty::IntoEx` for `Symbol` and `&Symbol`
-//!   (`Length::from_ex(&x)`); `tests/ui_symbol/pending/` has the case.  A
-//!   quantity is not multiplied by a symbol, as it is not by a raw `Ex`.
+//! * **A quantity times a symbol**: refused, as a quantity times a raw `Ex`
+//!   is.  A symbol times a unit, `&x * METER`, is a quantity; those impls
+//!   stand in `src/quantities`, the layer above this one.
 //!
 //! Two rules keep the type transparent, and `tests/v36/v36_s20v_symbol.rs`
 //! checks both against the sources: **S-1**, a method of `Symbol`, inherent

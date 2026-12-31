@@ -33,7 +33,8 @@ reporting.
   and `to_c_fn` still refuse.
 - **Physical quantities.** Radians count as a pure number, so a frequency in hertz where radians per
   second belong is wrong by 2π and compiles. Units that are known only at run time are read from text,
-  settings files and tables (experimental). No vectors or matrices of quantities, no code generation from them, no decibels or uncertainties, no `f32`.
+  settings files and tables (experimental). Vectors have three components. A generated function in `f32`
+  is not checked for intermediate results that overflow. No decibels or uncertainties, no `f32` quantities.
 - **Lean export.** Elementary expressions and the certificates; special functions are
   `Err(NotImplemented)`.
 
@@ -163,8 +164,9 @@ interface work for 1.0.
 - An `f64` NaN or infinity as an operand (`&x * f64::NAN`) silently becomes the `nan` or `oo` node,
   and a number where a variable belongs is not always refused (`sin(x).limit(&zero, &x)` builds
   `Limit(sin(x), 0, x)`).
-- `dim!` checks dimensions, not kinds: `Energy` and `Torque`, and `AngularVelocity` and `Frequency`
-  (a factor 2π), are one dimension. `sym!` works only in a function that returns `Result`.
+- A product of quantities forgets its kinds: hertz times a torque, `Power::of(f * torque)`, compiles and is
+  wrong by 2π. Sums, `of` and `in_unit` keep `Energy` and `Torque`, and `AngularVelocity` and `Frequency`,
+  apart. `sym!` works only in a function that returns `Result`.
 - `ntheory::mod_pow` with a modulus `≤ 0` or a negative exponent of a base without an inverse,
   `totient(0)`, `mobius(0)`, `divisors(0)`, `multiplicity(p, 0)` and `is_quad_residue(a, 0)` return
   a documented stand-in instead of an error.

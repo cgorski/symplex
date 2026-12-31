@@ -7,8 +7,7 @@
 use symplex::prelude::*;
 use symplex::quantities::{unit::*, *};
 
-#[allow(non_snake_case)]
-fn main() {
+fn main() -> Result<(), SymplexError> {
     let ctx = Context::new();
 
     println!("═══════════════════════════════════════════════════════════════");
@@ -18,136 +17,99 @@ fn main() {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // Section 1: Ohm's Law & Power
     //   V = IR, P = IV, P = I²R, dP/dI = 2IR
-    //   Named type arithmetic — every product is compile-time checked.
+    //   Every product is checked at compile time.
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("── Ohm's Law & Power ──");
 
-    // Named typed variables — the compiler tracks their dimensions
-    let i = Current::symbol(&ctx, "I").unwrap();
-    let r = Resistance::symbol(&ctx, "R").unwrap();
+    // Symbols with a kind — the compiler tracks their dimensions
+    let i = Current::symbol(&ctx, "I")?;
+    let r = Resistance::symbol(&ctx, "R")?;
 
     // V = IR — Current × Resistance → Voltage (compile-time checked!)
-    let v = symplex::dim!(ctx, Voltage: i * r);
+    let v = dim!(ctx, Voltage: i * r);
     println!("  V = I·R = {}", v);
 
     // P = IV — Current × Voltage → Power (compile-time checked!)
-    let p = symplex::dim!(ctx, Power: i * v);
+    let p = dim!(ctx, Power: i * v);
     println!("  P = I·V = {}", p);
 
     // Expand P = I·(I·R) to see the I²R form
-    let p_expanded = p.clone().rewrite(|e| e.expand());
+    let p_expanded = p.rewrite(|e| e.expand());
     println!("  P expanded = {}", p_expanded);
 
-    // dP/dI: typed differentiation — Power / Current → Voltage
-    // The compiler verifies that differentiating Power w.r.t. Current
-    // produces Voltage (since [W]/[A] = [V]).
-    let dp_di: Voltage = Voltage::of(p.diff(&i));
+    // dP/dI: a derivative divides by the unit of its variable.  W/A is a volt.
+    let dp_di = Voltage::of(p.diff(&i));
     println!("  dP/dI = {} (should be 2·I·R)", dp_di);
 
     // Numerical evaluation: I = 3 A, R = 47 Ω
-    let v_num = v
-        .clone()
-        .subs(&i, &(ctx.int(3) * AMPERE))
-        .subs(&r, &(ctx.int(47) * OHM))
-        .rewrite(|e| e.eval());
+    let (i_num, r_num) = (ctx.int(3) * AMPERE, ctx.int(47) * OHM);
     println!("\n  Numerical (I=3 A, R=47 Ω):");
-    println!("    V = {}", v_num);
-
-    let p_num = p
-        .clone()
-        .subs(&i, &(ctx.int(3) * AMPERE))
-        .subs(&r, &(ctx.int(47) * OHM))
-        .rewrite(|e| e.eval());
-    println!("    P = {}", p_num);
-
-    let dp_di_num = dp_di
-        .subs(&i, &(ctx.int(3) * AMPERE))
-        .subs(&r, &(ctx.int(47) * OHM))
-        .rewrite(|e| e.eval());
-    println!("    dP/dI = {}", dp_di_num);
+    println!("    V = {}", v.subs(&i, &i_num).subs(&r, &r_num));
+    println!("    P = {}", p.subs(&i, &i_num).subs(&r, &r_num));
+    println!("    dP/dI = {}", dp_di.subs(&i, &i_num).subs(&r, &r_num));
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // Section 2: RC Circuit Time Constant
     //   τ = R·C
     //   V_C(t) = V₀·(1 − e^(−t/(R·C)))
-    //   Built with expr! for the complex exponential formula.
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── RC Circuit Time Constant ──");
 
-    // Raw variables for expr! — most ergonomic for the exponential formula
-    let ctx = Context::new();
-    symplex::syms!(ctx; R, C, V0, t);
+    let c = Capacitance::symbol(&ctx, "C")?;
+    let v0 = Voltage::symbol(&ctx, "V0")?;
+    let t = Time::symbol(&ctx, "t")?;
 
-    // Time constant τ = R·C (has dimension of Time)
-    let tau = Time::from_si(expr!(ctx, R * C));
+    // Time constant τ = R·C: ohm times farad is a second
+    let tau = dim!(ctx, Time: r * c);
     println!("  τ = R·C = {}", tau);
 
-    // Capacitor voltage during charging:
-    //   V_C(t) = V₀·(1 − e^(−t/(R·C)))
-    let v_cap = Voltage::from_si(expr!(ctx, V0 * (1 - exp(-t / (R * C)))));
+    // Capacitor voltage during charging.  The exponent has to be a pure
+    // number: `exp(-t)` does not compile.
+    let v_cap = dim!(ctx, Voltage: v0 * (1 - exp(-t / (r * c))));
     println!("  V_C(t) = {}", v_cap);
 
-    // Charging current: I(t) = dV_C/dt · C = (V₀/R)·e^(−t/(R·C))
-    // We differentiate V_C w.r.t. t (raw diff) and wrap as the rate
-    let dv_dt = v_cap.si().diff(&t);
-    println!("  dV_C/dt = {}", dv_dt);
+    // Charging current: I(t) = C·dV_C/dt = (V₀/R)·e^(−t/(R·C))
+    let charging = Current::of(&c * v_cap.diff(&t));
+    println!("  I(t) = C·dV_C/dt = {}", charging);
 
-    // Numerical: R = 1 kΩ = 1000 Ω, C = 100 µF = 1/10000 F,
-    //            V₀ = 5 V, t = 0.1 s
+    // Numerical: R = 1 kΩ, C = 100 µF, V₀ = 5 V.
     // τ = 1000 × 0.0001 = 0.1 s, so at t = τ we expect ≈ 63.2% of V₀
-    let tau_num = tau.rewrite(|e| {
-        e.subs(&R, &ctx.int(1000))
-            .subs(&C, &ctx.rational(1, 10000))
-            .eval()
-    });
+    let (r_num, c_num) = (ctx.int(1) * KILOOHM, ctx.int(100) * MICROFARAD);
     println!("\n  Numerical (R=1kΩ, C=100µF, V₀=5V):");
-    println!("    τ = {}", tau_num);
+    println!("    τ = {}", tau.subs(&r, &r_num).subs(&c, &c_num));
 
-    let v_cap_at_tau = v_cap.clone().rewrite(|e| {
-        e.subs(&R, &ctx.int(1000))
-            .subs(&C, &ctx.rational(1, 10000))
-            .subs(&V0, &ctx.int(5))
-            .subs(&t, &ctx.rational(1, 10))
-            .eval()
-    });
+    let v_cap_at_tau = v_cap
+        .subs(&r, &r_num)
+        .subs(&c, &c_num)
+        .subs(&v0, &(ctx.int(5) * VOLT))
+        .subs(&t, &(ctx.int(100) * MILLISECOND));
     println!("    V_C(t=0.1s = τ) = {}", v_cap_at_tau);
 
     // f64 check: should be ≈ 5·(1 - e⁻¹) ≈ 3.1606
-    let v_cap_f64 = v_cap
-        .rewrite(|e| {
-            e.subs(&R, &ctx.int(1000))
-                .subs(&C, &ctx.rational(1, 10000))
-                .subs(&V0, &ctx.int(5))
-                .subs(&t, &ctx.rational(1, 10))
-        })
-        .si()
-        .eval_f64()
-        .unwrap();
-    println!("    V_C(t=τ) ≈ {:.4} V (f64, expect ≈3.1606)", v_cap_f64);
+    let v_cap_f64 = v_cap_at_tau.eval_f64()?;
+    println!("    V_C(t=τ) ≈ {:.4} (f64, expect ≈3.1606)", v_cap_f64);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // Section 3: DC Motor Steady-State
     //   V = R·I + Ke·ω
     //   P_in = I·V, P_mech = Ke·ω·I
-    //   Named types enforce dimension correctness at every step.
+    //   The kinds enforce dimension correctness at every step.
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── DC Motor Steady-State ──");
 
-    // Named typed variables for the motor equation
-    let r_motor = Resistance::symbol(&ctx, "R_m").unwrap();
-    let i_motor = Current::symbol(&ctx, "I_m").unwrap();
-    let omega = AngularVelocity::symbol(&ctx, "ω").unwrap();
+    let r_motor = Resistance::symbol(&ctx, "R_m")?;
+    let i_motor = Current::symbol(&ctx, "I_m")?;
+    let omega = AngularVelocity::symbol(&ctx, "ω")?;
 
     // Back-EMF constant Ke has units of Wb (V·s/rad ≡ magnetic flux)
-    // MagneticFlux × AngularVelocity → Voltage (via dim! macro)
-    let ke = MagneticFlux::symbol(&ctx, "Ke").unwrap();
+    let ke = MagneticFlux::symbol(&ctx, "Ke")?;
 
     // Resistive voltage drop: Resistance × Current → Voltage
-    let v_resistive = symplex::dim!(ctx, Voltage: r_motor * i_motor);
+    let v_resistive = dim!(ctx, Voltage: r_motor * i_motor);
     println!("  V_R   = R·I = {}", v_resistive);
 
     // Back-EMF: MagneticFlux × AngularVelocity → Voltage
-    let v_emf = symplex::dim!(ctx, Voltage: ke * omega);
+    let v_emf = dim!(ctx, Voltage: ke * omega);
     println!("  V_emf = Ke·ω = {}", v_emf);
 
     // Total supply voltage: Voltage + Voltage → Voltage (same-type addition)
@@ -155,108 +117,85 @@ fn main() {
     println!("  V_supply = R·I + Ke·ω = {}", v_supply);
 
     // Input electrical power: Current × Voltage → Power
-    let p_in = symplex::dim!(ctx, Power: i_motor * v_supply);
+    let p_in = dim!(ctx, Power: i_motor * v_supply);
     println!("  P_in = I·V = {}", p_in);
 
     // Mechanical output power: Ke·ω·I
-    // (MagneticFlux × AngularVelocity → Voltage, then Voltage × Current → Power)
-    let p_mech = symplex::dim!(ctx, Power: i_motor * v_emf);
+    let p_mech = dim!(ctx, Power: i_motor * v_emf);
     println!("  P_mech = Ke·ω·I = {}", p_mech);
 
-    // Resistive loss: I²R (Current × Voltage_R → Power)
-    let p_loss = symplex::dim!(ctx, Power: i_motor * v_resistive);
+    // Resistive loss: I²R
+    let p_loss = dim!(ctx, Power: i_motor * v_resistive);
     println!("  P_loss = I²R = {}", p_loss);
 
-    // Power balance: P_in = P_mech + P_loss (conceptual)
+    // Power balance: P_in = P_mech + P_loss, proved
+    assert!(p_in.equals(&(&p_mech + &p_loss)).is_true());
     println!("  ✓ P_in = P_mech + P_loss (dimension-verified)");
 
-    // Numerical motor example:
-    //   R_m = 2 Ω, Ke = 0.05 Wb, ω = 100 rad/s, → V_emf = 5 V
-    //   V_supply = 12 V → I = (V - Ke·ω)/R = (12 - 5)/2 = 3.5 A
-    let ke_ex = ke.si();
-    let omega_ex = omega.si();
-    let r_m_ex = r_motor.si();
-    let i_m_ex = i_motor.si();
-
+    // Numerical motor example: R_m = 2 Ω, Ke = 0.05 Wb, ω = 100 rad/s
+    let omega_num = ctx.int(100) * RADIAN_PER_SECOND;
     let v_emf_num = v_emf
         .subs(&ke, &(ctx.rational(5, 100) * WEBER))
-        .subs(&omega, &(ctx.int(100) * RADIAN_PER_SECOND))
-        .rewrite(|e| e.eval());
+        .subs(&omega, &omega_num);
     println!("\n  Numerical (R=2Ω, Ke=0.05Wb, ω=100rad/s):");
     println!("    V_emf = {}", v_emf_num);
 
+    let i_num = ctx.int(3) * AMPERE;
     let p_mech_f64 = p_mech
-        .si()
-        .eval_f64_with(&[
-            (i_m_ex, 3),
-            (ke_ex, 1), // approximate Ke=1 for integer check
-            (omega_ex, 100),
-        ])
-        .unwrap();
-    println!("    P_mech(I=3, Ke≈1, ω=100) ≈ {:.1} W (f64)", p_mech_f64);
+        .subs(&i_motor, &i_num)
+        .subs(&ke, &(ctx.int(1) * WEBER)) // approximate Ke=1 for integer check
+        .subs(&omega, &omega_num)
+        .eval_f64()?;
+    println!("    P_mech(I=3, Ke≈1, ω=100) ≈ {:.1} (f64)", p_mech_f64);
 
     let p_loss_f64 = p_loss
-        .si()
-        .eval_f64_with(&[(i_m_ex, 3), (r_m_ex, 2)])
-        .unwrap();
-    println!("    P_loss(I=3, R=2) = {:.1} W (f64)", p_loss_f64);
+        .subs(&i_motor, &i_num)
+        .subs(&r_motor, &(ctx.int(2) * OHM))
+        .eval_f64()?;
+    println!("    P_loss(I=3, R=2) = {:.1} (f64)", p_loss_f64);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // Section 4: Unit Conversions
-    //   Demonstrate constructor helpers that normalize to SI base units.
+    //   A number times a unit is a quantity, kept in SI units.
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     println!("\n── Unit Conversions ──");
 
     // Current: 500 milliamps → amperes
-    let small_current = ctx.int(500) * MILLIAMPERE;
-    println!("  500 mA  = {}", small_current.rewrite(|e| e.eval()));
+    println!("  500 mA  = {}", ctx.int(500) * MILLIAMPERE);
 
     // Resistance: 4.7 kilohms → ohms
-    let big_resistor = ctx.rational(47, 10) * KILOOHM;
-    println!("  4.7 kΩ  = {}", big_resistor.rewrite(|e| e.eval()));
+    println!("  4.7 kΩ  = {}", ctx.rational(47, 10) * KILOOHM);
 
     // Power: 1 horsepower → watts
-    let one_hp = ctx.int(1) * HORSEPOWER;
-    println!("  1 hp    = {}", one_hp.rewrite(|e| e.eval()));
+    println!("  1 hp    = {}", ctx.int(1) * HORSEPOWER);
 
-    // Frequency: 3600 RPM → hertz
-    let motor_speed = (ctx.int(3600) * RPM).to_frequency();
-    println!("  3600 RPM = {}", motor_speed.rewrite(|e| e.eval()));
+    // Frequency: 3600 turns per minute → hertz.  `RPM` measures an angular
+    // velocity, 2π/60 rad/s; one turn is one cycle.
+    println!("  3600 RPM = {}", (ctx.int(3600) * RPM).to_frequency());
 
     // Capacitance: 100 µF → farads
-    let cap = ctx.int(100) * MICROFARAD;
-    println!("  100 µF  = {}", cap.rewrite(|e| e.eval()));
+    println!("  100 µF  = {}", ctx.int(100) * MICROFARAD);
 
     // Voltage: 3300 mV → volts
-    let logic_level = ctx.int(3300) * MILLIVOLT;
-    println!("  3300 mV = {}", logic_level.rewrite(|e| e.eval()));
+    println!("  3300 mV = {}", ctx.int(3300) * MILLIVOLT);
 
     // Charge: 2000 mAh → coulombs
-    let battery = ctx.int(2000) * MILLIAMPERE_HOUR;
-    println!("  2000 mAh = {}", battery.rewrite(|e| e.eval()));
+    println!("  2000 mAh = {}", ctx.int(2000) * MILLIAMPERE_HOUR);
 
     // Inductance: 10 mH → henrys
-    let coil = ctx.int(10) * MILLIHENRY;
-    println!("  10 mH   = {}", coil.rewrite(|e| e.eval()));
+    println!("  10 mH   = {}", ctx.int(10) * MILLIHENRY);
 
     println!("\n── Physical Constants in Circuits ──");
-    {
-        use symplex::quantities::unit::*;
-        let e_charge = ELEMENTARY_CHARGE.constant(&ctx);
-        println!("  Elementary charge: e = {}", e_charge);
-        println!("  e = {:.10e} C", e_charge.si().eval_f64().unwrap());
+    let e_charge = ELEMENTARY_CHARGE.constant(&ctx);
+    println!("  Elementary charge: e = {}", e_charge);
+    println!("  e = {}", e_charge.show(COULOMB, 11)?);
 
-        // Energy of an electron accelerated through 1V:
-        // E = eV = 1 eV = 1.602e-19 J
-        let one_volt = ctx.int(1) * VOLT;
-        // charge × voltage = energy (Charge × Voltage = Energy via dim!)
-        let energy = symplex::dim!(ctx, Energy: e_charge * one_volt);
-        println!(
-            "  Energy of 1 eV = {} = {:.6e} J",
-            energy,
-            energy.si().eval_f64().unwrap()
-        );
-    }
+    // Energy of an electron accelerated through 1 V: 1 eV = 1.602e-19 J
+    let one_volt = ctx.int(1) * VOLT;
+    let energy = dim!(ctx, Energy: e_charge * one_volt);
+    println!("  Energy of 1 eV = {} = {}", energy, energy.show(JOULE, 7)?);
+    println!("  ... in electronvolts: {}", energy.show(ELECTRONVOLT, 6)?);
 
     println!("\n✓ All done!");
+    Ok(())
 }

@@ -2,8 +2,8 @@
 //! Every test names its oracle.
 //!
 //! Up to 0.63.0 `symplex::quantities` could not answer the question, and
-//! `symplex::units::infer_dimension` needed a map of names, knew whole powers
-//! only and named the positions of two terms, not the terms.
+//! `infer_dimension` of the module before it needed a map of names, knew whole
+//! powers only and named the positions of two terms, not the terms.
 
 use symplex::errors::ErrorKind;
 use symplex::prelude::*;
@@ -194,7 +194,7 @@ fn a_power_that_is_a_symbol() -> Result<(), SymplexError> {
 }
 
 /// The message quotes the terms and says what they are.  Up to 0.63.0
-/// (`units::infer_dimension`): "Dimension mismatch in addition: term 0 has
+/// (`infer_dimension`): "Dimension mismatch in addition: term 0 has
 /// dimension … but term 1 has dimension …".
 #[test]
 fn an_error_quotes_the_two_terms() -> Result<(), SymplexError> {
@@ -329,29 +329,22 @@ fn a_name_without_a_dimension_is_an_error_that_names_it() -> Result<(), SymplexE
     Ok(())
 }
 
-/// The constants with a name: those of `symplex::units::constants` by name
-/// and value, others by what is declared for the name.  Oracle: the SI
+/// The constants with a name: those of nature by name and value, others by
+/// what is declared for the name.  Oracle: the SI
 /// brochure, table 1.
 #[test]
 fn constants_with_a_name() -> Result<(), SymplexError> {
-    use symplex::units::constants as old;
     let ctx = Context::new();
     let table = [
-        (old::speed_of_light(&ctx).inner().clone(), "m/s"),
-        (old::standard_gravity(&ctx).inner().clone(), "m/s²"),
-        (old::elementary_charge(&ctx).inner().clone(), "s·A"),
-        (old::planck_constant(&ctx).inner().clone(), "kg·m²/s"),
+        (unit::SPEED_OF_LIGHT.constant(&ctx).si().clone(), "m/s"),
+        (unit::STANDARD_GRAVITY.constant(&ctx).si().clone(), "m/s²"),
+        (unit::ELEMENTARY_CHARGE.constant(&ctx).si().clone(), "s·A"),
+        (unit::PLANCK.constant(&ctx).si().clone(), "kg·m²/s"),
+        (unit::REDUCED_PLANCK.constant(&ctx).si().clone(), "kg·m²/s"),
+        (unit::BOLTZMANN.constant(&ctx).si().clone(), "kg·m²/(s²·K)"),
+        (unit::AVOGADRO.constant(&ctx).si().clone(), "1/mol"),
         (
-            old::reduced_planck_constant(&ctx).inner().clone(),
-            "kg·m²/s",
-        ),
-        (
-            old::boltzmann_constant(&ctx).inner().clone(),
-            "kg·m²/(s²·K)",
-        ),
-        (old::avogadro_constant(&ctx).inner().clone(), "1/mol"),
-        (
-            old::gravitational_constant(&ctx).inner().clone(),
+            unit::GRAVITATIONAL_CONSTANT.constant(&ctx).si().clone(),
             "m³/(kg·s²)",
         ),
     ];

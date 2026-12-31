@@ -928,17 +928,18 @@ fn units() {
     use symplex::quantities::*;
 
     let ctx = Context::new();
-    let m = Mass::symbol(&ctx, "m").unwrap();
-    let a = Acceleration::symbol(&ctx, "a").unwrap();
-    let force = dim!(ctx, Force: m * a);
-    println!("F = {force}");
+    let formulas = || -> Result<(), SymplexError> {
+        quantities!(ctx; m: Mass, a: Acceleration, g: Acceleration, t: Time);
+        let force = dim!(ctx, Force: m * a);
+        println!("F = {force}");
 
-    syms!(ctx; g, t);
-    let t_var = Time::symbol(&ctx, "t").unwrap();
-    let position = Length::from_si(expr!(ctx, 1 / 2 * g * t ^ 2));
-    let velocity: Velocity = Velocity::of(position.diff(&t_var));
-    println!("v = {velocity}");
-    assert_eq!(velocity.si().to_string(), "g*t");
+        let position = dim!(ctx, Length: 1 / 2 * g * t ^ 2);
+        let velocity = Velocity::of(position.diff(&t));
+        println!("v = {velocity}");
+        assert_eq!(velocity.to_string(), "g*t [m/s]");
+        Ok(())
+    };
+    formulas().unwrap();
 }
 
 fn algebraic_numbers_and_analysis() {
