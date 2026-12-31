@@ -777,12 +777,31 @@ impl<S: Sort> Expr<S> {
     ///
     /// let ctx = Context::new();
     /// let x = ctx.symbol("x");
-    /// let tree = x.powi(2).to_tree();
+    /// let tree = x.powi(2).to_tree()?;
     /// let json = serde_json::to_string(&tree).unwrap();
     /// assert!(json.contains("Pow"));
+    ///
+    /// // Small in memory, and 2^60 leaves as a tree.
+    /// let shared = (0..60).fold(x, |e, _| e.sin() + e.cos());
+    /// assert_eq!(shared.to_tree().unwrap_err().kind(), symplex::errors::ErrorKind::SizeLimit);
+    /// # Ok::<(), SymplexError>(())
     /// ```
-    #[must_use = "returns a serializable tree; does not modify in place"]
-    pub fn to_tree(&self) -> crate::output::tree::ExprTree {
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::SizeLimit`] for a formula of more than 10,000,000 nodes
+    /// written out, as from [`to_json`](Self::to_json): a tree holds a shared part at
+    /// every place where it occurs.  (Up to 0.65 there was no limit and no error, and the
+    /// call for such a formula did not return.)
+    pub fn to_tree(&self) -> Result<crate::output::tree::ExprTree, SymplexError> {
+        let inner = self.inner.read();
+        crate::output::common::check_printable(&inner.arena, &[self.id], "to_tree")?;
+        Ok(crate::output::tree::expr_to_tree(&inner.arena, self.id))
+    }
+
+    /// [`to_tree`](Self::to_tree) for a polynomial of a certificate, which was
+    /// multiplied out before.
+    pub(crate) fn written_out(&self) -> crate::output::tree::ExprTree {
         let inner = self.inner.read();
         crate::output::tree::expr_to_tree(&inner.arena, self.id)
     }
@@ -811,7 +830,7 @@ impl<S: Sort> Expr<S> {
 
     /// Serialize this expression to a JSON string.
     ///
-    /// The text is that of `serde_json::to_string(&expr.to_tree())`.  When
+    /// The text is that of `serde_json::to_string(&expr.to_tree()?)`.  When
     /// something is declared about the symbols that occur, the outermost
     /// object has one more field, `declarations`, and
     /// [`Context::from_json`](crate::api::context::Context::from_json)
@@ -858,30 +877,28 @@ impl<S: Sort> Expr<S> {
     /// a text.  Beyond 10,000,000 nodes written out the call is refused with
     /// a size error, as printing is.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_document("to_json")?)
-            .map_err(|e| SymplexError::computation_failed("to_json", e.to_string()))
+        self.document_text("to_json", false)
     }
 
     /// Serialize this expression to a pretty-printed JSON string, with the
     /// content of [`to_json`](Self::to_json).
     pub fn to_json_pretty(&self) -> Result<String, SymplexError> {
-        serde_json::to_string_pretty(&self.to_document("to_json_pretty")?)
-            .map_err(|e| SymplexError::computation_failed("to_json_pretty", e.to_string()))
+        self.document_text("to_json_pretty", true)
     }
 
-    /// This expression with the declarations of its symbols, for `operation`;
+    /// The JSON of this expression with the declarations of its symbols, for `operation`;
     /// the size error when it is too large to write.
-    fn to_document(
-        &self,
-        operation: &'static str,
-    ) -> Result<crate::output::tree::SavedDocument<crate::output::tree::ExprTree>, SymplexError>
-    {
-        let inner = self.inner.read();
-        crate::output::common::check_printable(&inner.arena, &[self.id], operation)?;
-        Ok(crate::output::tree::SavedDocument {
-            data: crate::output::tree::expr_to_tree(&inner.arena, self.id),
-            declarations: crate::output::tree::declarations_in(&inner.arena, [self.id]),
-        })
+    fn document_text(&self, operation: &'static str, pretty: bool) -> Result<String, SymplexError> {
+        let (tree, declarations) = {
+            let inner = self.inner.read();
+            crate::output::common::check_printable(&inner.arena, &[self.id], operation)?;
+            (
+                crate::output::tree::expr_to_tree(&inner.arena, self.id),
+                crate::output::tree::declarations_in(&inner.arena, [self.id]),
+            )
+        };
+        crate::output::tree::document_text(&tree, declarations, pretty)
+            .map_err(|e| SymplexError::computation_failed(operation, e.to_string()))
     }
 
     /// Apply a transformation repeatedly until the expression stops changing,

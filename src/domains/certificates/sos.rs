@@ -456,8 +456,8 @@ impl SosCertificate {
     /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> SosCertificateData {
         SosCertificateData {
-            vars: self.goal.gens().iter().map(Ex::to_tree).collect(),
-            goal: self.goal.to_ex().to_tree(),
+            vars: self.goal.gens().iter().map(Ex::written_out).collect(),
+            goal: self.goal.to_ex().written_out(),
             basis: self.basis.clone(),
             gram: self.gram.iter().map(q_to_str).collect(),
         }

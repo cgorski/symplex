@@ -1199,7 +1199,7 @@ fn tree_roundtrip_large_poly() {
     let x = ctx.symbol("x");
     let poly = build_large_poly(&ctx, &x, 30);
 
-    let tree = poly.to_tree();
+    let tree = poly.to_tree().unwrap();
     let ctx2 = Context::new();
     let back = ctx2.from_tree(&tree);
 

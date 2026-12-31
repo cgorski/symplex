@@ -153,22 +153,22 @@ fn zero_parts_and_parts_in_range_print_as_before() {
     ));
 }
 
-/// A part within the underflow bound that is *not certified nonzero* follows
-/// the rule of every part whose ball contains 0: dropped (D3 drops a part
-/// "consistent with 0").  This pins the limit of the certificate, not a
-/// claim that the part is 0: two values below the range without a scaled
-/// form may cancel (`K₀(10¹⁰) − Ai(10⁷)`; mpmath: `besselk(0, mpf(10)**10) -
-/// airyai(mpf(10)**7)` = `1.1629e-4342944824`, the first dominates, which
-/// the evaluation does not know), and `Γ′(π) ≠ 0` is not asked.
+/// A part within the underflow bound that is *not certified nonzero* is not left
+/// out in silence: the number is refused (B-C02-01).  Up to 0.65 it was
+/// dropped, and `1` and `2.28803779534003` were printed.  Two values below the
+/// range without a scaled form may cancel (`K₀(10¹⁰) − Ai(10⁷)`; mpmath:
+/// `besselk(0, mpf(10)**10) - airyai(mpf(10)**7)` = `1.1629e-4342944824`, the
+/// first dominates, which the evaluation does not know), and `Γ′(π) ≠ 0` is not
+/// asked.
 #[test]
-fn a_part_below_the_range_that_is_not_certified_is_dropped_as_before() {
+fn a_part_below_the_range_that_is_not_certified_is_refused() {
     let ctx = Context::new();
-    for (src, expected) in [
-        ("1 + I*(besselk(0, 10^10) - airyai(10^7))", "1"),
-        ("gamma(pi + I*exp(-10^10))", "2.28803779534003"),
+    for src in [
+        "1 + I*(besselk(0, 10^10) - airyai(10^7))",
+        "gamma(pi + I*exp(-10^10))",
     ] {
-        let d = parse(&ctx, src).eval_decimal(15).unwrap();
-        assert_eq!(d, expected, "{src}");
+        let reason = parse(&ctx, src).eval_decimal(15).unwrap_err().to_string();
+        assert!(reason.contains("not dropped"), "{src}: {reason}");
     }
 }
 

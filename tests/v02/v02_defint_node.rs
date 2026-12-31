@@ -216,7 +216,7 @@ fn tree_names_the_variant() {
     let node = x
         .pow(&x)
         .definite_integral_node(&x, &ctx.int(0), &ctx.int(1));
-    let tree = node.to_tree();
+    let tree = node.to_tree().unwrap();
     let dbg = format!("{tree:?}");
     assert!(dbg.starts_with("DefiniteIntegral"), "got {dbg}");
     assert_eq!(ctx.from_tree(&tree), node);

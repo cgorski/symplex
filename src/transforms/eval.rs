@@ -88,6 +88,62 @@ use quadratic_tower::*;
 pub(crate) use special02::*;
 pub(crate) use trig_radicals::*;
 
+/// A product with the roots of one constant `u` under different rational
+/// factors joined: `√(2π)·π^(−1/2) = √2`, by `(c·u)^q = c^q·u^q` for `c > 0` and
+/// `u^p·u^q = u^(p + q)`, which hold for principal values.  Only where the exponents
+/// of `u` have an integer sum, so that its root goes away; `None` otherwise.  Up to
+/// 0.65 `√2·√(2π)/(2√π)`, which is 1, stayed as it is.
+fn join_constant_roots(arena: &mut Arena, product: ExprId) -> Option<ExprId> {
+    let ExprNode::Mul(factors) = arena.node(product).clone() else {
+        return None;
+    };
+    // (index of the factor, c, u, q)
+    let mut roots: Vec<(usize, Option<ExprId>, ExprId, Q)> = Vec::new();
+    for (k, &factor) in factors.iter().enumerate() {
+        let ExprNode::Pow(base, e) = *arena.node(factor) else {
+            continue;
+        };
+        let Some(q) = arena.as_num(e).filter(|q| !q.is_integer()).cloned() else {
+            continue;
+        };
+        if arena.as_num(base).is_some() || !arena.is_symbol_free(base) {
+            continue;
+        }
+        let coefficient = match arena.node(base) {
+            ExprNode::Mul(parts) => parts
+                .first()
+                .copied()
+                .filter(|&c| arena.as_num(c).is_some_and(|c| c.is_positive())),
+            _ => None,
+        };
+        let rest = coefficient.map_or(base, |c| arena.div(base, c));
+        roots.push((k, coefficient, rest, q));
+    }
+    let mut new = factors.to_vec();
+    let mut changed = false;
+    for (i, (_, _, u, _)) in roots.iter().enumerate() {
+        if roots[..i].iter().any(|r| r.2 == *u) {
+            continue;
+        }
+        let group: Vec<_> = roots.iter().filter(|r| r.2 == *u).collect();
+        let sum: Q = group.iter().map(|r| &r.3).sum();
+        if group.len() < 2 || !sum.is_integer() {
+            continue;
+        }
+        changed = true;
+        for (k, c, u, q) in group {
+            let q = arena.num_ratio(q.clone());
+            let of_c = match *c {
+                Some(c) => arena.pow(c, q),
+                None => arena.one(),
+            };
+            let of_u = arena.pow(*u, q);
+            new[*k] = arena.mul(&[of_c, of_u]);
+        }
+    }
+    changed.then(|| arena.mul(&new))
+}
+
 /// Evaluate known special values in an expression.
 ///
 /// Walks the expression bottom-up and replaces function applications
@@ -377,10 +433,13 @@ pub(crate) fn eval(arena: &mut Arena, expr: ExprId) -> ExprId {
                         .collect();
                     if let Some(folded) = eval_log_quotient(arena, &new) {
                         folded
-                    } else if new == *children {
-                        id
                     } else {
-                        arena.mul(&new)
+                        let product = if new == *children {
+                            id
+                        } else {
+                            arena.mul(&new)
+                        };
+                        join_constant_roots(arena, product).unwrap_or(product)
                     }
                 }
             }

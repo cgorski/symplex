@@ -234,7 +234,7 @@ fn display_latex_parse_tree() {
         // Display → parse round trip
         assert_eq!(ctx.parse(d).unwrap(), *e, "parse({d})");
         // JSON round trip
-        let json = serde_json::to_string(&e.to_tree()).unwrap();
+        let json = serde_json::to_string(&e.to_tree().unwrap()).unwrap();
         let tree: symplex::tree::ExprTree = serde_json::from_str(&json).unwrap();
         assert_eq!(ctx.from_tree(&tree), *e, "json({d})");
         // Not "unevaluated"

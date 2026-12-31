@@ -682,14 +682,14 @@ impl BoxCertificate {
     /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> BoxCertificateData {
         BoxCertificateData {
-            goal: self.goal.to_ex().to_tree(),
+            goal: self.goal.to_ex().written_out(),
             bounds: self
                 .bounds
                 .iter()
                 .map(|b| BoxBoundTree {
-                    var: b.var.to_tree(),
-                    lo: b.lo.to_tree(),
-                    hi: b.hi.to_tree(),
+                    var: b.var.written_out(),
+                    lo: b.lo.written_out(),
+                    hi: b.hi.written_out(),
                 })
                 .collect(),
             terms: self
@@ -701,7 +701,7 @@ impl BoxCertificate {
                     weight: serial::q_to_str(&t.weight),
                 })
                 .collect(),
-            square: self.square.as_ref().map(|g| g.to_ex().to_tree()),
+            square: self.square.as_ref().map(|g| g.to_ex().written_out()),
         }
     }
 
@@ -1419,16 +1419,16 @@ impl HalfLineCertificate {
     /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> HalfLineCertificateData {
         HalfLineCertificateData {
-            goal: self.goal.to_ex().to_tree(),
-            var: self.var.to_tree(),
-            endpoint: self.endpoint.to_tree(),
+            goal: self.goal.to_ex().written_out(),
+            var: self.var.written_out(),
+            endpoint: self.endpoint.written_out(),
             ray: match self.ray {
                 Ray::AtLeast => "at_least".to_string(),
                 Ray::AtMost => "at_most".to_string(),
             },
             polya_power: self.polya_power,
             coefficients: self.coefficients.iter().map(serial::q_to_str).collect(),
-            square: self.square.as_ref().map(|g| g.to_ex().to_tree()),
+            square: self.square.as_ref().map(|g| g.to_ex().written_out()),
         }
     }
 

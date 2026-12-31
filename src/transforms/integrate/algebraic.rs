@@ -1,6 +1,7 @@
 //! Algebraic reductions: P(x)·Q(x)^{k/2} (part of [`integrate`](super)).
 
 use super::*;
+use crate::base::assumptions::{AssumptionCache, Props};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Algebraic reductions: P(x)·Q(x)^{k/2}
@@ -131,7 +132,11 @@ pub(super) fn try_poly_times_half_power(
 /// Largest degree of `P` in [`try_symbolic_quadratic_radical`].
 const MAX_RADICAL_POLY_DEGREE: usize = 6;
 
-/// `∫ P(x)·Q^{±1/2} dx` for `Q = A·x² + B·x + C` whose coefficients are not
+/// Largest `k` of a factor `Q^(k/2)` there: `Q²` has the degree 4 of the 6.
+const MAX_RADICAL_NUMERATOR: i64 = 5;
+
+/// `∫ P(x)·Q^{±1/2} dx` (and `Q^{3/2}`, `Q^{5/2}` where the arc sine holds) for
+/// `Q = A·x² + B·x + C` whose coefficients are not
 /// all rational (parameters, `√2`) and a polynomial `P` over them, by the
 /// reduction `Iₙ = ∫ xⁿ/√Q = (xⁿ⁻¹·√Q − (n − ½)·B·Iₙ₋₁ − (n − 1)·C·Iₙ₋₂)/(n·A)`
 /// (the derivative of `xⁿ⁻¹·√Q`, as in Gradshteyn–Ryzhik 2.260) down to
@@ -148,27 +153,52 @@ pub(super) fn try_symbolic_quadratic_radical(
     var_sym: SymbolId,
     depth: usize,
 ) -> Option<ExprId> {
+    symbolic_quadratic_radical(arena, dependent, var, var_sym, depth, false)
+}
+
+/// [`try_symbolic_quadratic_radical`] where `∫ dx/√Q` is an arc sine, asked before
+/// integration by parts: by parts `∫ x²/√(1 − a²x²) dx` comes back to itself
+/// through `∫ x·asin(a·x) dx`.
+pub(super) fn try_arc_sine_radical(
+    arena: &mut Arena,
+    dependent: &[ExprId],
+    var: ExprId,
+    var_sym: SymbolId,
+    depth: usize,
+) -> Option<ExprId> {
+    symbolic_quadratic_radical(arena, dependent, var, var_sym, depth, true)
+}
+
+fn symbolic_quadratic_radical(
+    arena: &mut Arena,
+    dependent: &[ExprId],
+    var: ExprId,
+    var_sym: SymbolId,
+    depth: usize,
+    with_arc_sine: bool,
+) -> Option<ExprId> {
     if depth < 2 {
         return None;
     }
-    let mut radical: Option<(ExprId, bool)> = None;
+    let mut radical: Option<(ExprId, i64)> = None;
     let mut rest: SmallVec<[ExprId; 4]> = SmallVec::new();
     for &d in dependent {
         if let ExprNode::Pow(b, e) = *arena.node(d)
             && contains_var(arena, b, var_sym)
             && let Some(r) = arena.as_num(e)
             && *r.denom() == 2
-            && (*r.numer() == 1 || *r.numer() == -1)
+            && let Some(k) = r.numer().to_i64()
+            && (-1..=MAX_RADICAL_NUMERATOR).contains(&k)
         {
             if radical.is_some() {
                 return None;
             }
-            radical = Some((b, r.is_positive()));
+            radical = Some((b, k));
         } else {
             rest.push(d);
         }
     }
-    let (q, positive) = radical?;
+    let (q, k) = radical?;
     if crate::poly::polybridge::expr_to_poly(arena, q, var).is_some() {
         return None;
     }
@@ -189,13 +219,28 @@ pub(super) fn try_symbolic_quadratic_radical(
     if arena.is_zero_structural(disc) {
         return None;
     }
+    // `Q^(k/2) = Q^((k + 1)/2)/√Q`.  Another rule has the higher powers of a
+    // `Q` whose sign is not declared.
+    let arc = arc_sine_of_quadratic(arena, a2, a1, disc, var);
+    if (k > 1 || with_arc_sine) && arc.is_none() {
+        return None;
+    }
+    if k > 1 {
+        let whole = arena.int((k - 1) / 2);
+        rest.push(arena.pow(q, whole));
+    }
     let p = if rest.is_empty() {
         arena.one
     } else {
         arena.mul(&rest)
     };
+    let p = if k > 1 {
+        crate::transforms::expand::expand(arena, p)
+    } else {
+        p
+    };
     let mut coeffs = poly_coeffs_in(arena, p, var, var_sym, MAX_RADICAL_POLY_DEGREE)?;
-    if positive {
+    if k > 0 {
         // P·Q as the numerator over √Q.
         let mut pq = vec![arena.zero; coeffs.len() + 2];
         for (i, &c) in coeffs.iter().enumerate() {
@@ -215,8 +260,13 @@ pub(super) fn try_symbolic_quadratic_radical(
         let t2 = arena.mul(&[two, a2, var]);
         arena.add(&[t1, t2, a1])
     };
-    let ln = arena.ln(ln_arg);
-    let i0 = arena.div(ln, sqrt_a);
+    let i0 = match arc {
+        Some(arc) => arc,
+        None => {
+            let ln = arena.ln(ln_arg);
+            arena.div(ln, sqrt_a)
+        }
+    };
     let mut ints: Vec<ExprId> = vec![i0];
     for n in 1..coeffs.len() {
         let n_i = i64::try_from(n).ok()?;
@@ -244,6 +294,44 @@ pub(super) fn try_symbolic_quadratic_radical(
     tracing::debug!("integrate: P(x)·Q^(±1/2) for a symbolic quadratic Q");
     let sum = arena.add(&terms);
     Some(crate::transforms::eval::eval(arena, sum))
+}
+
+/// `∫ dx/√(A·x² + B·x + C) = −asin((2A·x + B)/√D)/√(−A)` with `D = B² − 4AC`,
+/// for a real `B`, `A < 0` and `D > 0` by the declarations: an antiderivative
+/// at every real `x`, since `1 − (2A·x + B)²/D` is the radicand times the
+/// positive `−4A/D`.  Up to 0.65 `∫ √(a² − x²) dx` was a logarithm of
+/// `−2x + 2i√(a² − x²)` for a positive `a` too, and the area of the quarter
+/// circle, the integral over `[0, a]`, was refused.
+fn arc_sine_of_quadratic(
+    arena: &mut Arena,
+    a2: ExprId,
+    a1: ExprId,
+    disc: ExprId,
+    var: ExprId,
+) -> Option<ExprId> {
+    let mut cache = AssumptionCache::new();
+    let shown = [
+        (a2, Props::NEGATIVE),
+        (a1, Props::REAL),
+        (disc, Props::POSITIVE),
+    ]
+    .into_iter()
+    .all(|(e, p)| Truth::from(cache.query(arena, e, p)).is_true());
+    if !shown {
+        return None;
+    }
+    let (two, half) = (arena.int(2), arena.rational(1, 2));
+    let slope = arena.mul(&[two, a2, var]);
+    let line = arena.add(&[slope, a1]);
+    let root = arena.pow(disc, half);
+    let sine = arena.div(line, root);
+    let sine = crate::transforms::expand::expand(arena, sine);
+    let sine = crate::transforms::eval::eval(arena, sine);
+    let minus_sine = arena.neg(sine);
+    let arc = arena.asin(minus_sine);
+    let minus_a = arena.neg(a2);
+    let scale = arena.pow(minus_a, half);
+    Some(arena.div(arc, scale))
 }
 
 /// Gaussian elimination over ℚ on an augmented matrix (`n` unknowns).

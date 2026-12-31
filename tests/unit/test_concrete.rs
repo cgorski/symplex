@@ -175,7 +175,7 @@ fn tree_roundtrip_floor() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let fl = x.floor();
-    let tree = fl.to_tree();
+    let tree = fl.to_tree().unwrap();
     let json = serde_json::to_string(&tree).unwrap();
     let tree2: symplex::tree::ExprTree = serde_json::from_str(&json).unwrap();
     assert_eq!(tree, tree2);
@@ -187,7 +187,7 @@ fn tree_roundtrip_min_max() {
     let x = ctx.symbol("x");
     let y = ctx.symbol("y");
     let m = x.min_with(&y);
-    let tree = m.to_tree();
+    let tree = m.to_tree().unwrap();
     let json = serde_json::to_string(&tree).unwrap();
     let tree2: symplex::tree::ExprTree = serde_json::from_str(&json).unwrap();
     assert_eq!(tree, tree2);

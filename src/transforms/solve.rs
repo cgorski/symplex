@@ -328,6 +328,9 @@ pub(crate) fn solve_general_over_c(
 /// ([`with_pinned_parameters`]).
 fn solve_impl(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Solutions {
     let expr = with_pinned_parameters(arena, expr, var);
+    if let Some(constant) = constant_by_a_hidden_zero(arena, expr, var) {
+        return classify_constant(arena, constant, var);
+    }
     let outcome = solve_impl_checked(arena, expr, var, cx);
     if outcome.is_nested_periods() {
         return Solutions::refused(Reason::said(Reason::NestedPeriods.text()));
@@ -336,6 +339,20 @@ fn solve_impl(arena: &mut Arena, expr: ExprId, var: ExprId, cx: &SolveCx) -> Sol
         Some(n) => without_congruent_families(arena, outcome.with_families(n)),
         None => outcome,
     }
+}
+
+/// `expr` evaluated, when it depends on `var` as written only: `sinh(x·s)` with
+/// `s = stirling2(0, 8)`, which is 0 and stays as it is until it is evaluated.  Up to 0.65
+/// `sinh(x·s) = 0` had the one root 0, and every `x` is one.
+fn constant_by_a_hidden_zero(arena: &mut Arena, expr: ExprId, var: ExprId) -> Option<ExprId> {
+    let hidden = crate::base::walk::post_order_ids(arena, expr)
+        .into_iter()
+        .any(|id| crate::base::canon::is_evaluated_constant(arena, id));
+    if !hidden || !expr_contains_var(arena, expr, var) {
+        return None;
+    }
+    let value = crate::transforms::eval::eval(arena, expr);
+    (!expr_contains_var(arena, value, var)).then_some(value)
 }
 
 /// The outcome of a general solve without the families congruent to an

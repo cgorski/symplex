@@ -30,6 +30,9 @@
 //! becomes `N(X, Z)·(Z dX − X dZ)/∏ (pᵢX + qᵢZ)^{nᵢ}`, `N` homogeneous of
 //! degree `Σnᵢ − 2`: a finite and an infinite end are treated alike, and a
 //! numerator of a higher degree is the case with the further factor `Z`.
+//!
+//! A single quadratic denominator is in
+//! [`quadratic_factor`](super::quadratic_factor).
 
 use std::collections::BTreeMap;
 
@@ -41,7 +44,7 @@ use crate::poly::paramfield::factored_expr;
 use crate::poly::polybridge::{fraction_parts, multipoly_to_expr};
 
 /// A polynomial in the parameters and `x` (the last variable).
-type MPoly = MultiPoly<GrevLex>;
+pub(super) type MPoly = MultiPoly<GrevLex>;
 
 /// `apart[i][j]`: the factors `i` and `j` are known not to be proportional.
 type Apart = Vec<Vec<bool>>;
@@ -93,9 +96,9 @@ struct Linear {
 /// The range in homogeneous coordinates `(X, Z)`: `(c, 1)` for a finite end
 /// `c`, `(1, 0)` for `+∞`, `(−1, 0)` for `−∞`.
 #[derive(Clone, Debug)]
-struct Ends {
-    x: [MPoly; 2],
-    z: [MPoly; 2],
+pub(super) struct Ends {
+    pub(super) x: [MPoly; 2],
+    pub(super) z: [MPoly; 2],
 }
 
 /// A factor of the value: `numer` over end values to their powers.
@@ -189,7 +192,9 @@ pub(super) fn linear_factor_integral(
     let mut parts = Vec::with_capacity(terms.len());
     let mut rational = false;
     for t in terms {
-        parts.push(match product_integral(arena, t, x, a, b) {
+        let product = product_integral(arena, t, x, a, b)
+            .or_else(|| quadratic_factor_integral(arena, t, x, a, b, depth));
+        parts.push(match product {
             Some(v) => {
                 rational = rational || walk::contains(arena, t, x);
                 v
@@ -439,22 +444,21 @@ fn is_nonzero(arena: &mut Arena, e: ExprId) -> bool {
     }
 }
 
-/// [`linear_factor_integral`] of one product.
-fn product_integral(
+/// The [`variables`] of `dependent` and of the range from `a` to `b`, and the
+/// range; `None` for one that is infinite at both ends.
+pub(super) fn variables_and_ends(
     arena: &mut Arena,
-    f: ExprId,
+    dependent: &[ExprId],
     x: ExprId,
     a: ExprId,
     b: ExprId,
-) -> Option<ExprId> {
-    let (mut coeff, dependent) = factorize(arena, f, x, Span { lo: a, hi: b });
+) -> Option<(Vec<ExprId>, Ends)> {
     let ends = [
         real_infinity(arena, a).is_none().then_some(a),
         real_infinity(arena, b).is_none().then_some(b),
     ];
-    let vars = variables(arena, &dependent, &ends, x)?;
+    let vars = variables(arena, dependent, &ends, x)?;
     let nv = vars.len();
-    let xi = nv.checked_sub(1)?;
     let ends = match ends {
         [Some(a), Some(b)] => Ends {
             x: [read_poly(arena, a, &vars)?, read_poly(arena, b, &vars)?],
@@ -470,6 +474,21 @@ fn product_integral(
         },
         _ => return None,
     };
+    Some((vars, ends))
+}
+
+/// [`linear_factor_integral`] of one product.
+fn product_integral(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    a: ExprId,
+    b: ExprId,
+) -> Option<ExprId> {
+    let (mut coeff, dependent) = factorize(arena, f, x, Span { lo: a, hi: b });
+    let (vars, ends) = variables_and_ends(arena, &dependent, x, a, b)?;
+    let nv = vars.len();
+    let xi = nv.checked_sub(1)?;
 
     // ── The numerator and the linear factors ────────────────────────
     let mut numer = MPoly::from_int(nv, 1);
@@ -687,7 +706,7 @@ fn variables(
 
 /// `expr` as a polynomial in `vars` ([`variables`]), within the bounds of
 /// this file.
-fn read_poly(arena: &Arena, expr: ExprId, vars: &[ExprId]) -> Option<MPoly> {
+pub(super) fn read_poly(arena: &Arena, expr: ExprId, vars: &[ExprId]) -> Option<MPoly> {
     let nv = vars.len();
     let mut done: FxHashMap<ExprId, MPoly> = FxHashMap::default();
     // (node, children already pushed?)
@@ -783,7 +802,7 @@ impl Linear {
 }
 
 /// `a·b` within the bounds of this file.
-fn times(a: &MPoly, b: &MPoly) -> Option<MPoly> {
+pub(super) fn times(a: &MPoly, b: &MPoly) -> Option<MPoly> {
     if a.num_terms().checked_mul(b.num_terms())? > MAX_PRODUCT {
         return None;
     }
@@ -791,7 +810,7 @@ fn times(a: &MPoly, b: &MPoly) -> Option<MPoly> {
 }
 
 /// `a^n` within the bounds of this file.
-fn power_of(a: &MPoly, n: u32) -> Option<MPoly> {
+pub(super) fn power_of(a: &MPoly, n: u32) -> Option<MPoly> {
     let mut out = MPoly::from_int(a.num_vars(), 1);
     for _ in 0..n {
         out = times(&out, a)?;
@@ -801,7 +820,7 @@ fn power_of(a: &MPoly, n: u32) -> Option<MPoly> {
 
 /// The proved sign of a polynomial in the parameters, read off its expanded
 /// or its factored form: one of the three signs, `≥ 0`, `≤ 0`, or unknown.
-fn sign_of_poly(arena: &mut Arena, p: &MPoly, vars: &[ExprId]) -> SignSet {
+pub(super) fn sign_of_poly(arena: &mut Arena, p: &MPoly, vars: &[ExprId]) -> SignSet {
     let expanded = multipoly_to_expr(arena, p, vars);
     let factored = factored_expr(arena, p, vars);
     let forms = [expanded, factored];
@@ -828,7 +847,11 @@ fn sign_of_poly(arena: &mut Arena, p: &MPoly, vars: &[ExprId]) -> SignSet {
 /// The irreducible factors of `p` that are not proved nonzero: empty when
 /// `p ≠ 0` for every admissible value.  `None` when one is 0 for all of them,
 /// by a relation between the indeterminates (`√2·√2 − 2`).
-fn undecided_factors(arena: &mut Arena, p: &MPoly, vars: &[ExprId]) -> Option<Vec<MPoly>> {
+pub(super) fn undecided_factors(
+    arena: &mut Arena,
+    p: &MPoly,
+    vars: &[ExprId],
+) -> Option<Vec<MPoly>> {
     let factors: Vec<MPoly> = match factor_multivariate_many(p) {
         Some((_, factors)) => factors.into_iter().map(|(g, _)| g).collect(),
         None => vec![p.clone()],
@@ -1307,7 +1330,7 @@ fn reduced(t: &Frac, table: &Table, scale: &Scale) -> Option<(MPoly, Denominator
 
 /// `p/q` with the greatest common divisor divided out and a positive leading
 /// coefficient below.
-fn lowest_terms(p: MPoly, q: MPoly) -> Option<(MPoly, MPoly)> {
+pub(super) fn lowest_terms(p: MPoly, q: MPoly) -> Option<(MPoly, MPoly)> {
     let g = MPoly::try_gcd(&p, &q)?;
     let (mut p, mut q) = (p.div_exact(&g)?, q.div_exact(&g)?);
     if q.leading_coeff()?.is_negative() {
@@ -1378,7 +1401,7 @@ fn case_condition(arena: &mut Arena, case: &Case, vars: &[ExprId]) -> ExprId {
 
 /// `(s, v)` with `g = 0 ⇔ s = v`: a parameter that `g` holds linearly with a
 /// constant coefficient, and its value; otherwise `(g, 0)`.
-fn relation_sides(arena: &mut Arena, g: &MPoly, vars: &[ExprId]) -> (ExprId, ExprId) {
+pub(super) fn relation_sides(arena: &mut Arena, g: &MPoly, vars: &[ExprId]) -> (ExprId, ExprId) {
     for (k, &s) in vars.iter().enumerate() {
         if g.degree_in(k) != 1 {
             continue;

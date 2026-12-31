@@ -1607,7 +1607,7 @@ fn solve_then_verify_solutions() {
 fn serde_roundtrip_integer() {
     let ctx = Context::new();
     let expr = ctx.int(42);
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{expr}"), format!("{back}"));
 }
@@ -1616,7 +1616,7 @@ fn serde_roundtrip_integer() {
 fn serde_roundtrip_symbol() {
     let ctx = Context::new();
     let expr = ctx.symbol("x");
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{expr}"), format!("{back}"));
 }
@@ -1626,7 +1626,7 @@ fn serde_roundtrip_complex_expr() {
     let ctx = Context::new();
     let x = ctx.symbol("x");
     let expr = &x.powi(2) + &x.sin() + 1;
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{expr}"), format!("{back}"));
 }
@@ -1635,7 +1635,7 @@ fn serde_roundtrip_complex_expr() {
 fn serde_roundtrip_infinity() {
     let ctx = Context::new();
     let expr = ctx.infinity();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{expr}"), format!("{back}"));
 }
@@ -1644,7 +1644,7 @@ fn serde_roundtrip_infinity() {
 fn serde_roundtrip_nan() {
     let ctx = Context::new();
     let expr = ctx.nan();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{expr}"), format!("{back}"));
 }
@@ -2028,7 +2028,7 @@ fn expand_then_simplify_preserves_value() {
 fn to_tree_and_back_pi() {
     let ctx = Context::new();
     let pi = ctx.pi();
-    let tree = pi.to_tree();
+    let tree = pi.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{pi}"), format!("{back}"), "pi roundtrip");
 }
@@ -2037,7 +2037,7 @@ fn to_tree_and_back_pi() {
 fn to_tree_and_back_e() {
     let ctx = Context::new();
     let e = ctx.e();
-    let tree = e.to_tree();
+    let tree = e.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{e}"), format!("{back}"), "e roundtrip");
 }
@@ -2046,7 +2046,7 @@ fn to_tree_and_back_e() {
 fn to_tree_and_back_i_unit() {
     let ctx = Context::new();
     let i = ctx.i_unit();
-    let tree = i.to_tree();
+    let tree = i.to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{i}"), format!("{back}"), "i roundtrip");
 }

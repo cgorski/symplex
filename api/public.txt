@@ -1976,7 +1976,7 @@ method   symplex::expr::Expr<Numeric>::to_rust_fn_with_options(&self, name: &str
 method   <S: Sort> symplex::expr::Expr<S>::to_srepr(&self) -> String  #[must_use]
 method   symplex::expr::Expr<Numeric>::to_svg(&self, var: &Ex, a: f64, b: f64) -> Result<String, SymplexError>
 method   symplex::expr::Expr<Numeric>::to_tikz(&self, var: &Ex, a: f64, b: f64) -> Result<String, SymplexError>
-method   <S: Sort> symplex::expr::Expr<S>::to_tree(&self) -> ExprTree  #[must_use]
+method   <S: Sort> symplex::expr::Expr<S>::to_tree(&self) -> Result<ExprTree, SymplexError>
 method   symplex::expr::Expr<Numeric>::together(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::trig_combine(&self) -> Ex  #[must_use]
 method   symplex::expr::Expr<Numeric>::trig_half_angle(&self) -> Ex  #[must_use]

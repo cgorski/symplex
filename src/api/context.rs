@@ -1078,7 +1078,7 @@ impl Context {
     ///
     /// let other = Context::new();
     /// other.declare(&formula.declarations())?;
-    /// let copy = other.from_tree(&formula.to_tree());
+    /// let copy = other.from_tree(&formula.to_tree()?);
     /// assert_eq!(copy.is_real(), Some(true));
     /// # Ok::<(), SymplexError>(())
     /// ```
@@ -1115,7 +1115,7 @@ impl Context {
     /// let ctx = Context::new();
     /// let x = ctx.symbol("x");
     /// let expr = &x.powi(2) + 1;
-    /// let tree = expr.to_tree();
+    /// let tree = expr.to_tree().unwrap();
     /// let back = ctx.from_tree(&tree);
     /// assert_eq!(format!("{back}"), format!("{expr}"));
     /// ```

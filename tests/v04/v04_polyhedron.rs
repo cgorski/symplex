@@ -353,7 +353,7 @@ fn certificates_cross_a_trust_boundary_as_json_and_are_reverified() {
     d.terms[0].weight = "2/1".to_string();
     assert!(PolyhedronCertificate::from_data(&other, &d).is_err());
     let mut d = c.to_data();
-    d.goal = (t * 2).to_tree();
+    d.goal = (t * 2).to_tree().unwrap();
     assert!(PolyhedronCertificate::from_data(&other, &d).is_err());
     let mut d = c.to_data();
     d.terms[0].hyps = vec![7];

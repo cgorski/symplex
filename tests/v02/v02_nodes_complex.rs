@@ -330,7 +330,7 @@ fn tree_json_round_trip() {
     let ctx = Context::new();
     let z = ctx.symbol("z");
     let e = &(&z.re() + &z.im()) * &(&z.conjugate() + &z.arg());
-    let tree = e.to_tree();
+    let tree = e.to_tree().unwrap();
     let json = serde_json::to_string(&tree).unwrap();
     assert!(json.contains("\"Conjugate\""));
     let tree2: symplex::tree::ExprTree = serde_json::from_str(&json).unwrap();

@@ -293,6 +293,11 @@ fn cut_crossing_excluded(
     if piece_nonnegative(arena, p, reals) && real_for_x_in(arena, u, x, reals, true) {
         return true;
     }
+    // With roots and logarithms that are real on the piece: `x + √(x² + a²)`,
+    // and `x + √(x² − a²)` on `[a, 2a]`.
+    if crate::transforms::realness::RealVariable::between(arena, x, p.lo, p.hi).is_real(arena, u) {
+        return true;
+    }
     if cut != Cut::ImaginaryOutside && imaginary_part_constant_polynomial(arena, u, x, reals) {
         return true;
     }

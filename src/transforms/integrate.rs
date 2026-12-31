@@ -1684,6 +1684,11 @@ fn integrate_node_uncached(
                 return wrap_with_constants(arena, result, &constants);
             }
 
+            // ── P(x)·Q(x)^{k/2} with an arc sine in the value ─────────
+            if let Some(result) = try_arc_sine_radical(arena, &dependent, var, var_sym, depth) {
+                return wrap_with_constants(arena, result, &constants);
+            }
+
             // ── Integration by parts: ∫ u·dv = u·v - ∫ v·du ───────────
             // Try when there are exactly 2 dependent factors:
             // one that's a by-parts candidate (u), and one that's directly

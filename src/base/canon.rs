@@ -717,7 +717,10 @@ fn zero_times_rest<'a>(
     }
     let mut memo = EverywhereMemo::default();
     for d in denominators {
-        if library_value_unknown_at_infinity(arena, d)
+        if matches!(
+            evaluated_constant(arena, d),
+            Everywhere::Zero | Everywhere::Undefined
+        ) || library_value_unknown_at_infinity(arena, d)
             || distribution_without_value(arena, d)
             || without_limit_at_complex_infinity(arena, d)
             || memo.zero_or_undefined(arena, d)
@@ -733,7 +736,10 @@ fn zero_times_rest<'a>(
         }
     }
     for f in applications {
-        if memo.infinite_or_undefined(arena, f)
+        if matches!(
+            evaluated_constant(arena, f),
+            Everywhere::Infinite | Everywhere::Undefined
+        ) || memo.infinite_or_undefined(arena, f)
             || not_finite_at_infinity(arena, f)
             || diverges_at_border(arena, f)
             || unevaluated_at_complex_infinity(arena, f)
@@ -2003,6 +2009,71 @@ impl EverywhereMemo {
     }
 }
 
+/// Most nodes of a constant that [`evaluated_constant`] evaluates: a constant
+/// written by hand has a few dozen.
+const EVALUATED_CONSTANT_NODES: usize = 256;
+
+/// Most bits of the numbers in it: `eval` writes a polynomial of a high order out, and
+/// `jacobi(999, 1/3, 1/5, 1/7)` took 55 s in a debug build.  Orders up to 63 pass.
+const EVALUATED_CONSTANT_BITS: u64 = 6;
+
+thread_local! {
+    /// Is [`evaluated_constant`] evaluating?  `eval` builds products of its own;
+    /// a zero beside a constant in them is not asked again.
+    static EVALUATING_A_CONSTANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Is `id` a function of constants whose special values the constructors do not all
+/// fold ([`Constants::Evaluated`](crate::base::func::Constants::Evaluated))?
+pub(crate) fn is_evaluated_constant(arena: &Arena, id: ExprId) -> bool {
+    use crate::base::func::Constants;
+    let head = arena.node(id).func_head();
+    head.is_some_and(|f| f.spec().constants == Constants::Evaluated) && arena.is_symbol_free(id)
+}
+
+/// What the constant `f` is proved to be by `eval`, for one with a function whose
+/// special values the constructors do not fold ([`Constants::Evaluated`]:
+/// `stirling2(0, 8)` is 0); [`Everywhere::Unknown`] for any other constant, and for one
+/// that `eval` leaves as it is.  Asked only beside a factor 0 or `zoo`, where an
+/// ordinary number is not all the same.  Up to 0.65 every such constant was taken for
+/// one, and `zoo·stirling2(0, 8)` was `zoo`.
+///
+/// [`Constants::Evaluated`]: crate::base::func::Constants::Evaluated
+fn evaluated_constant(arena: &mut Arena, f: ExprId) -> Everywhere {
+    /// Clears the flag, also when a panic unwinds.
+    struct Evaluating;
+    impl Drop for Evaluating {
+        fn drop(&mut self) {
+            EVALUATING_A_CONSTANT.with(|e| e.set(false));
+        }
+    }
+    if arena.as_num(f).is_some()
+        || !arena.is_symbol_free(f)
+        || EVALUATING_A_CONSTANT.with(std::cell::Cell::get)
+    {
+        return Everywhere::Unknown;
+    }
+    let nodes = crate::base::walk::post_order_ids(arena, f);
+    let small = |q: &Q| q.numer().bits().max(q.denom().bits()) <= EVALUATED_CONSTANT_BITS;
+    if nodes.len() > EVALUATED_CONSTANT_NODES
+        || !nodes.iter().any(|&id| is_evaluated_constant(arena, id))
+        || !nodes.iter().filter_map(|&id| arena.as_num(id)).all(small)
+    {
+        return Everywhere::Unknown;
+    }
+    EVALUATING_A_CONSTANT.with(|e| e.set(true));
+    let _evaluating = Evaluating;
+    let v = arena.eval_expr(f);
+    match arena.node(v) {
+        ExprNode::NaN => Everywhere::Undefined,
+        ExprNode::ComplexInfinity | ExprNode::Infinity | ExprNode::NegInfinity => {
+            Everywhere::Infinite
+        }
+        _ if arena.is_zero_structural(v) => Everywhere::Zero,
+        _ => Everywhere::Unknown,
+    }
+}
+
 /// The arguments of `node` when it is a function application into which
 /// [`everywhere`] looks: the elementary and special functions, library
 /// functions (`Lib`) and user functions (`Apply`), and a power with a
@@ -3139,7 +3210,12 @@ fn handle_mul_with_zoo(
         // A sum undefined at every point (`0/d + 1/d` with `d` vanishing)
         // makes `zoo·nan = nan` too, and so does `δ(i)` or `H(i)` (up to 0.61
         // `zoo·δ(i)` was `zoo`, while `zoo·δ(y)` at `y = i` is `nan`).
-        if memo.zero_or_undefined(arena, f) || distribution_without_value(arena, f) {
+        if matches!(
+            evaluated_constant(arena, f),
+            Everywhere::Zero | Everywhere::Undefined
+        ) || memo.zero_or_undefined(arena, f)
+            || distribution_without_value(arena, f)
+        {
             tracing::debug!("canon_mul: zoo times an identically zero or undefined factor → nan");
             return arena.nan;
         }
@@ -3150,7 +3226,11 @@ fn handle_mul_with_zoo(
         }
     }
     for d in denominators {
-        if memo.infinite_or_undefined(arena, d) {
+        if matches!(
+            evaluated_constant(arena, d),
+            Everywhere::Infinite | Everywhere::Undefined
+        ) || memo.infinite_or_undefined(arena, d)
+        {
             tracing::debug!("canon_mul: zoo over an identically infinite sum → nan");
             return arena.nan;
         }

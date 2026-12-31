@@ -457,7 +457,10 @@ fuzz_target!(|data: &[u8]| {
         let b = g.cond(depth);
         let s = b.to_string();
         if show {
-            eprintln!("fuzz_roundtrip (relation): {s}\n  tree: {:?}", b.to_tree());
+            eprintln!(
+                "fuzz_roundtrip (relation): {s}\n  tree: {:?}",
+                b.to_tree().unwrap()
+            );
         }
         if s.contains("RootSum(") {
             // `RootSum(p, t -> body)` does not parse yet (see the header).

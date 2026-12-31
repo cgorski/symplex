@@ -170,7 +170,7 @@ fn powers_of_a_parameter_that_may_be_negative_are_refused() {
     let proved = prove_nonnegative_on_polyhedron(&goal, &[x], Some(&param), &opts).unwrap();
     let mut data = proved.certificate().unwrap().to_data();
     assert!(PolyhedronCertificate::from_data(&ctx, &data).is_ok());
-    data.param.as_mut().unwrap().lower = ctx.int(-5).to_tree();
+    data.param.as_mut().unwrap().lower = ctx.int(-5).to_tree().unwrap();
     assert!(PolyhedronCertificate::from_data(&ctx, &data).is_err());
 }
 

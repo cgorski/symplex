@@ -2395,9 +2395,9 @@ fn mul_parts((a, b): (Part, Part), (c, d): (Part, Part)) -> (Part, Part) {
 ///   (`n·a^(n−1)`); `cosh` (`sinh a`, `a ≠ 0`); `sin` and `cos` where the
 ///   value is certified inside `(−1, 1)` (`cos a ≠ 0`, `sin a ≠ 0`).
 ///
-/// Anything else is not certified, and such a part is dropped as a part
-/// whose ball contains 0 is (`Γ(2 + i·e^(−10¹⁰))`: `Γ′(2) ≠ 0` is not
-/// asked).
+/// Anything else is not certified, and a number with such a part is refused
+/// (`Γ(2 + i·e^(−10¹⁰))`: `Γ′(2) ≠ 0` is not asked), up to 0.65 only for the
+/// values of a complex route.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn parts_below(
     arena: &Arena,

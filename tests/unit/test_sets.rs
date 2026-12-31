@@ -485,7 +485,7 @@ fn union_expr_type() {
 fn tree_roundtrip_empty_set() {
     let ctx = Context::new();
     let e = ctx.empty_set();
-    let tree = e.as_ex().to_tree();
+    let tree = e.as_ex().to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{back}"), "EmptySet");
 }
@@ -495,7 +495,7 @@ fn tree_roundtrip_interval() {
     let ctx = Context::new();
     let i = ctx.interval(&ctx.int(0), &ctx.int(5), IntervalKind::LeftOpen);
     let original = format!("{i}");
-    let tree = i.as_ex().to_tree();
+    let tree = i.as_ex().to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{back}"), original);
 }
@@ -505,7 +505,7 @@ fn tree_roundtrip_finite_set() {
     let ctx = Context::new();
     let s = ctx.finite_set(&[ctx.int(1), ctx.int(2), ctx.int(3)]);
     let original = format!("{s}");
-    let tree = s.as_ex().to_tree();
+    let tree = s.as_ex().to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{back}"), original);
 }
@@ -517,7 +517,7 @@ fn tree_roundtrip_union() {
     let b = ctx.interval(&ctx.int(2), &ctx.int(3), IntervalKind::Closed);
     let u = a.union(&b);
     let original = format!("{u}");
-    let tree = u.as_ex().to_tree();
+    let tree = u.as_ex().to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{back}"), original);
 }
@@ -526,7 +526,7 @@ fn tree_roundtrip_union() {
 fn tree_roundtrip_universal_set() {
     let ctx = Context::new();
     let u = ctx.universal_set();
-    let tree = u.as_ex().to_tree();
+    let tree = u.as_ex().to_tree().unwrap();
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{back}"), "UniversalSet");
 }

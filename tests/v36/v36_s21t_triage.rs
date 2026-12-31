@@ -666,7 +666,7 @@ fn a_deep_tree_is_made_and_printed() {
         for _ in 0..100_000 {
             e = (e + 1).sin();
         }
-        let tree = e.to_tree();
+        let tree = e.to_tree().unwrap();
         assert!(format!("{tree:?}").len() > 100_000);
         assert_eq!(ctx.from_tree(&tree), e);
         return;
@@ -679,7 +679,7 @@ fn a_deep_tree_is_made_and_printed() {
 #[test]
 fn the_debug_text_of_a_tree_is_that_of_a_derived_implementation() {
     let ctx = Context::new();
-    let tree = |s: &str| ctx.parse(s).unwrap().to_tree();
+    let tree = |s: &str| ctx.parse(s).unwrap().to_tree().unwrap();
     assert_eq!(
         format!("{:?}", tree("sin(x)^2")),
         "Pow { base: Sin { arg: Symbol { name: \"x\" } }, exp: Num { numer: \"2\", denom: \"1\" } }"
@@ -691,26 +691,31 @@ fn the_debug_text_of_a_tree_is_that_of_a_derived_implementation() {
     );
 }
 
-/// B-C18-09, the part that is left.  A deep tree is written as JSON.
-/// Before and now: `serde_json::to_string` overflows a stack of 8 MB between 100,000 and 1,000,000
-/// levels (a serializer calls itself for every level).
+/// B-C18-12, the part of B-C18-09 that was left.  A deep formula is written as JSON.
+/// Before: `to_json` of 1,000,000 levels overflowed a stack of 8 MB (a serializer of `serde` calls
+/// itself for every level), and ended the process.
+/// Oracle: `serde_json` for the text of the shallow ones; for the deep one its length.
 #[test]
-#[ignore = "B-C18-09: Serialize of a tree with 1,000,000 levels overflows the stack"]
 fn a_deep_tree_is_made_printed_and_written() {
     use symplex::tree::ExprTree;
     if in_the_child() {
         let ctx = Context::new();
         let mut e = ctx.symbol("x");
-        for _ in 0..100_000 {
+        for _ in 0..1_000_000 {
             e = e.sin();
         }
-        let mut deeper = e.to_tree();
-        for _ in 0..900_000 {
+        let level = r#"{"type":"Sin","arg":}"#.len();
+        let inside = r#"{"type":"Symbol","name":"x"}"#.len();
+        assert_eq!(e.to_json().unwrap().len(), 1_000_000 * level + inside);
+        // Through `serde` it is an error.
+        let mut deeper = ctx.symbol("x").to_tree().unwrap();
+        for _ in 0..1_000_000 {
             deeper = ExprTree::Sin {
                 arg: Box::new(deeper),
             };
         }
-        assert!(serde_json::to_string(&deeper).unwrap().len() > 1_000_000);
+        let refused = serde_json::to_string(&deeper).unwrap_err().to_string();
+        assert!(refused.contains("more than 1000 levels"), "{refused}");
         return;
     }
     assert!(survives_in_a_child(
@@ -823,7 +828,6 @@ fn the_compiled_log_gamma_is_accurate_near_its_minimum() {
 /// Before: `√2·√(2π)/(2√π)` stays as it is under `eval`; `simplify` gives 1.
 /// Oracle: `√2·√2·√π = 2√π`.
 #[test]
-#[ignore = "B-C03-02: eval leaves sqrt(2)*sqrt(2*pi)/(2*sqrt(pi)) unreduced"]
 fn a_product_of_roots_that_is_one_is_shown_as_one() {
     let ctx = Context::new();
     let e = ctx.parse("sqrt(2)*sqrt(2*pi)/(2*sqrt(pi))").unwrap();

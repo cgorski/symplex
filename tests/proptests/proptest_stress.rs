@@ -215,7 +215,7 @@ proptest! {
     /// to_tree / to_json never panics
     #[test]
     fn stress_serde(e in arb_expr(2)) {
-        let tree = e.to_tree();
+        let tree = e.to_tree().unwrap();
         let json = e.to_json().unwrap();
         prop_assert!(!json.is_empty());
         // Round-trip

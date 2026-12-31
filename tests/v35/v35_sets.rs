@@ -33,7 +33,7 @@ fn assert_root(e: &Ex, x: &Ex, r: &Ex) {
 fn families(ctx: &Context, set: &SetEx) -> Vec<(Ex, Ex)> {
     use symplex::tree::ExprTree;
     let mut out = Vec::new();
-    let mut stack = vec![set.as_ex().to_tree()];
+    let mut stack = vec![set.as_ex().to_tree().unwrap()];
     while let Some(t) = stack.pop() {
         match &t {
             ExprTree::SetUnion { sets } => stack.extend(sets.iter().cloned()),
@@ -237,7 +237,10 @@ fn image_set_node_prints_parses_and_substitutes() {
     let fresh = Context::new();
     assert_eq!(fresh.parse(&shown).unwrap().to_string(), shown);
     // tree / JSON round trip
-    assert_eq!(ctx.from_tree(&evens.as_ex().to_tree()), evens.as_ex());
+    assert_eq!(
+        ctx.from_tree(&evens.as_ex().to_tree().unwrap()),
+        evens.as_ex()
+    );
     assert_eq!(
         ctx.from_json(&evens.as_ex().to_json().unwrap()).unwrap(),
         evens.as_ex()

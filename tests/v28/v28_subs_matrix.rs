@@ -236,7 +236,7 @@ fn root_of_round_trips_through_display_and_tree() {
     for src in ["RootOf(x^5 - x + 1, 0)", "RootOf(x^5 - a*x + 1, x, 0)"] {
         let r = ctx.parse(src).unwrap();
         assert_eq!(r.to_string(), src);
-        assert_eq!(ctx.from_tree(&r.to_tree()), r, "{src}");
+        assert_eq!(ctx.from_tree(&r.to_tree().unwrap()), r, "{src}");
         let json = r.to_json().unwrap();
         assert_eq!(json.contains("\"var\""), src.contains(", x, "), "{json}");
     }

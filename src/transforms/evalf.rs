@@ -81,6 +81,7 @@ use wp::{Guard, Prec, RM, Recurred, Summed, Wp};
 
 mod accuracy;
 mod asymsum;
+mod axis;
 mod ball;
 pub(crate) mod bernoulli;
 mod bessel_debye;
@@ -497,9 +498,12 @@ struct Evaluated {
     /// The parts of the value that are 0 within an underflow bound and
     /// certainly not 0 ([`accuracy::PartsBelow`]).
     parts_below: accuracy::PartsBelow,
-    /// The value depends on one that only the scaled form of a complex
-    /// route holds below the exponent range ([`held_by_complex_route`]).
+    /// The value depends on one that is certainly not 0 below the exponent
+    /// range, whole or in a part, or that only the scaled form of a complex
+    /// route holds there ([`held_by_complex_route`]).
     untracked_below: bool,
+    /// Where such a value is proved to be real, or imaginary.
+    axis: Option<axis::Axis>,
     /// The nonzero terms some sum lost below its error bound
     /// ([`accuracy::Absorbed`]).
     absorbed: Option<accuracy::Absorbed>,
@@ -570,8 +574,8 @@ fn evaluate_tree_full(
     // The nodes with a part that is 0 within an underflow bound and
     // certainly not 0 (`accuracy::parts_below`).
     let mut below_parts: FxHashMap<ExprId, accuracy::PartsBelow> = FxHashMap::default();
-    // The nodes that are, or depend on, a value held below the range by a
-    // complex route alone ([`held_by_complex_route`]).
+    // The nodes that are, or depend on, a value certainly not 0 below the
+    // range, or held there by a complex route alone ([`held_by_complex_route`]).
     let mut untracked: rustc_hash::FxHashSet<ExprId> = rustc_hash::FxHashSet::default();
     // The nonzero terms the sums lost below their error bounds.
     let mut absorbed: Option<accuracy::Absorbed> = None;
@@ -777,7 +781,11 @@ fn evaluate_tree_full(
                 }
                 let underflowed =
                     accuracy::mag(&value).is_none() && accuracy::is_underflow(e.joint());
-                if (underflowed && held_by_complex_route(arena.node(id), cache))
+                let not_zero = nonzero.contains_key(&id)
+                    || below_parts.contains_key(&id)
+                    || matches!(exts.get(&id), Some(extended::Ext::Beyond(_)));
+                if not_zero
+                    || (underflowed && held_by_complex_route(arena.node(id), cache))
                     || (!untracked.is_empty()
                         && arena
                             .node(id)
@@ -802,6 +810,10 @@ fn evaluate_tree_full(
             }
         }
     }
+    // A real value has no imaginary part to lose, whatever its error says.
+    let axis = (untracked.contains(&root))
+        .then(|| axis::axis_of(arena, root, post_order, Cache::Balls(&balls)))
+        .flatten();
     let CBall { mid: value, err } = balls
         .remove(&root)
         .ok_or_else(|| SymplexError::unsupported("evalf: expression not found in cache"))?;
@@ -820,6 +832,7 @@ fn evaluate_tree_full(
         beyond,
         parts_below: below_parts.get(&root).copied().unwrap_or_default(),
         untracked_below: untracked.contains(&root),
+        axis,
         absorbed,
         exact_bits,
         second_bits,
@@ -2554,10 +2567,9 @@ fn held_by_complex_route(node: &ExprNode, cache: Cache<'_>) -> bool {
 }
 
 /// The error of a decimal result one part of which is 0 within its error
-/// while the value depends on a part below the exponent range that the
+/// while the value depends on one below the exponent range that the
 /// certificate of [`Adaptive::PartBelow`] does not follow through the
-/// expression ([`held_by_complex_route`]): the part may be 0 or not, and is
-/// not dropped.  (`(π + π·E₂(10¹⁰ − i))·(−3 + (1 + i)·K₀(10¹⁰))`: mpmath gives the
+/// expression: the part may be 0 or not, and is not dropped.  (`(π + π·E₂(10¹⁰ − i))·(−3 + (1 + i)·K₀(10¹⁰))`: mpmath gives the
 /// imaginary part `3.65e-4342944824`.)
 fn untracked_part_error(imaginary: bool) -> SymplexError {
     let part = if imaginary { "imaginary" } else { "real" };
@@ -2662,6 +2674,7 @@ fn evaluate_adaptive(
             beyond,
             parts_below,
             untracked_below,
+            axis,
             absorbed,
             exact_bits,
             second_bits,
@@ -2715,8 +2728,7 @@ fn evaluate_adaptive(
             // exponent range: no precision brings it back, and a result read
             // as a number does not drop it (D3).  Up to 0.58 it was dropped
             // as a part whose ball contains 0 is: `1 + i·e^(−10¹⁰)` printed
-            // `1`.  A part 0 within the underflow bound and not known to be
-            // nonzero is dropped as before.
+            // `1`.
             if search == ZeroSearch::Number && beyond.is_none() {
                 let below_im = zeroed.im && parts_below.im.is_some();
                 if below_im || (zeroed.re && parts_below.re.is_some()) {
@@ -2760,10 +2772,13 @@ fn evaluate_adaptive(
                 return Ok(Adaptive::Beyond(extended::Scaled { m: v, ..s }));
             }
             // A part about to be dropped without a certificate, in a number
-            // that depends on a value only a complex route's scaled form holds
-            // below the range: refused, as the whole expression was while
-            // that route failed ([`untracked_part_error`]).
-            if zero_part && search == ZeroSearch::Number && untracked_below {
+            // that depends on a value certainly not 0 below the range: refused
+            // ([`untracked_part_error`]).  Up to 0.65 only where a complex
+            // route held that value: `(i + e^(−3·10⁹))^(−1)` printed `-i`, and
+            // `Γ(π − i·e^(−3·10⁹)) + √2` a real number.
+            let may_be_lost = (zeroed.im && axis != Some(axis::Axis::Real))
+                || (zeroed.re && axis != Some(axis::Axis::Imaginary));
+            if may_be_lost && search == ZeroSearch::Number && untracked_below {
                 debug!(prec, "evalf: an untracked part below the exponent range");
                 return Err(untracked_part_error(zeroed.im));
             }

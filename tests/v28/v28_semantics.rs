@@ -143,17 +143,17 @@ fn a_function_pattern_is_substituted_into_sum_integral_and_limit_bodies() {
     // SymPy 1.14: `Limit(f(x)*y, x, 0).subs(f(x), sin(x)/x)` is
     // `Limit(y*sin(x)/x, x, 0, dir='+')`, `.doit()` `y`.
     let lim = ctx.from_tree(&ExprTree::Limit {
-        body: Box::new((&fx * &y).to_tree()),
-        var: Box::new(x.to_tree()),
-        point: Box::new(zero.to_tree()),
+        body: Box::new((&fx * &y).to_tree().unwrap()),
+        var: Box::new(x.to_tree().unwrap()),
+        point: Box::new(zero.to_tree().unwrap()),
     });
     let s = lim.subs(&fx, &(x.sin() / &x));
     assert_eq!(
         s,
         ctx.from_tree(&ExprTree::Limit {
-            body: Box::new((&y * x.sin() / &x).to_tree()),
-            var: Box::new(x.to_tree()),
-            point: Box::new(zero.to_tree()),
+            body: Box::new((&y * x.sin() / &x).to_tree().unwrap()),
+            var: Box::new(x.to_tree().unwrap()),
+            point: Box::new(zero.to_tree().unwrap()),
         })
     );
     // A variable slot, as before.  SymPy 1.14:
@@ -164,8 +164,8 @@ fn a_function_pattern_is_substituted_into_sum_integral_and_limit_bodies() {
     // its `ConditionSet._eval_subs` substitutes into the condition only
     // when `new` is a symbol or an applied undefined function.)
     let cs = ctx.from_tree(&ExprTree::ConditionSet {
-        var: Box::new(x.to_tree()),
-        condition: Box::new(fx.to_tree()),
+        var: Box::new(x.to_tree().unwrap()),
+        condition: Box::new(fx.to_tree().unwrap()),
     });
     let s = cs.subs(&fx, &(x.powi(2) - 1));
     assert_eq!(s.free_symbols(), Vec::<Ex>::new(), "{s}");

@@ -1288,6 +1288,8 @@ fn diff_known_apply(
             let h = arena.hermite(p_minus_1, x);
             arena.mul(&[two, param, h])
         }
+        // (the quotient below has no value where the argument is 0)
+        LibFn::Laguerre if arena.is_zero_structural(param) => arena.zero(),
         LibFn::Laguerre => {
             // Lₙ' = (n Lₙ − n Lₙ₋₁) / x
             let ln_ = arena.laguerre(param, x);

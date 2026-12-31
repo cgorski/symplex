@@ -514,6 +514,6 @@ fn deeply_nested_tree_converts_without_recursion() {
         .collect();
     for e in exprs {
         let src = e.to_string();
-        assert_eq!(ctx.from_tree(&e.to_tree()), e, "{src}");
+        assert_eq!(ctx.from_tree(&e.to_tree().unwrap()), e, "{src}");
     }
 }

@@ -2812,7 +2812,7 @@ mod tests {
                 json.contains(&format!("\"name\":\"{}\"", g.name())),
                 "{json}"
             );
-            let back = ctx.from_tree(&e.to_tree());
+            let back = ctx.from_tree(&e.to_tree().unwrap());
             assert_ne!(back.raw_id(), e.raw_id(), "{f:?}");
             ctx.with_arena_mut(|a| {
                 assert!(

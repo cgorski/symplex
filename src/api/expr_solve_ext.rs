@@ -1537,9 +1537,13 @@ fn ode_residual(ode: &Ex, chain: &[Ex], derivs: &[Ex]) -> Ex {
 /// both rejects: at the point itself a factor that is 0 there hides the wrong
 /// branch (`y′ = x·y·|y|`, `y(0) = −1`: `1/(−x²/2 − 1)` solves
 /// `y′ = −x·y·|y|`, and both sides are 0 at `x = 0`).
+///
+/// One side is enough where the equation is real at the condition: `y′ = √y`,
+/// `y(0) = 0` has `x²/4` for `x ≥ 0`.  Where it is not, the solution would have
+/// to cross the cut of the root there, and none goes through: up to 0.65
+/// `y′ = √y`, `y(0) = −1` had `(x/2 + i)²`, whose root is `−(x/2 + i)` for `x < 0`.
 fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition]) -> Truth {
     let (chain, derivs) = ode_derivatives(ode, candidate, func, var);
-    let max_order = derivs.len() - 1;
     let residual = ode_residual(ode, &chain, &derivs);
     let mut points: Vec<&Ex> = Vec::new();
     for ic in ics {
@@ -1565,12 +1569,7 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
         let decided = match decided {
             Some(Truth::True | Truth::False) => decided,
             _ => {
-                let mut r = ode.clone();
-                for k in (0..=max_order).rev() {
-                    let given = ics.iter().find(|ic| ic.order == k && ic.x == *x0);
-                    let at = given.map_or_else(|| derivs[k].subs(var, x0), |ic| ic.value.clone());
-                    r = r.subs(&chain[k], &at);
-                }
+                let r = equation_at(ode, &chain, &derivs, var, x0, ics);
                 if has_a_nonzero_digit(&r.subs(var, x0).eval()) {
                     Some(Truth::False)
                 } else {
@@ -1583,8 +1582,15 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
         }
         if branching && !holds.is_false() {
             let step = x0.context().rational(1, NEAR_THE_CONDITION);
-            let fails = |x: Ex| has_a_nonzero_digit(&residual.subs(var, &x).eval());
-            if fails(x0 + &step) && fails(x0 - &step) {
+            let near = [x0 + &step, x0 - &step];
+            let failures = near
+                .iter()
+                .filter(|x| has_a_nonzero_digit(&residual.subs(var, x).eval()))
+                .count();
+            let problem = || equation_at(ode, &chain, &without_highest(&derivs), var, x0, ics);
+            if failures == near.len()
+                || (failures > 0 && is_not_real_at(&problem(), var, near.iter().chain([x0])))
+            {
                 holds = Truth::False;
             }
         }
@@ -1597,10 +1603,49 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
 /// that holds less far than this (about 10⁻⁶) on both is refused.
 const NEAR_THE_CONDITION: i64 = 1 << 20;
 
+/// The equation `ode = 0` at the condition's `x₀`: the values given there, and
+/// `derivs` for the other derivatives.
+fn equation_at(
+    ode: &Ex,
+    chain: &[Ex],
+    derivs: &[Ex],
+    var: &Ex,
+    x0: &Ex,
+    ics: &[InitialCondition],
+) -> Ex {
+    let mut e = ode.clone();
+    for (k, (unknown, derivative)) in chain.iter().zip(derivs).enumerate().rev() {
+        let given = ics.iter().find(|ic| ic.order == k && ic.x == *x0);
+        let value = given.map_or_else(|| derivative.subs(var, x0), |ic| ic.value.clone());
+        e = e.subs(unknown, &value);
+    }
+    e
+}
+
+/// `derivs` with 0 for the highest: then [`equation_at`] is not real where no
+/// real solution goes through the condition.
+fn without_highest(derivs: &[Ex]) -> Vec<Ex> {
+    let mut derivs = derivs.to_vec();
+    if let Some(highest) = derivs.last_mut() {
+        *highest = highest.context().zero();
+    }
+    derivs
+}
+
+/// Has `e` an imaginary part with a certified sign at one of the `points`?
+fn is_not_real_at<'a>(e: &Ex, var: &Ex, points: impl IntoIterator<Item = &'a Ex>) -> bool {
+    points.into_iter().any(|x| {
+        let e = e.subs(var, x).eval();
+        let signs = e.inner.read().arena.part_signs(e.raw_id());
+        signs.is_some_and(|s| s.im.is_some())
+    })
+}
+
 /// Values of the parameters, allowed by their assumptions, for which
 /// `candidate` certainly fails the ODE `ode = 0`, which has a branch in the
-/// unknown ([`has_a_branch_of`]), at a condition or on both sides of it, as
-/// [`ode_holds_at`] asks for numbers; written for a message.  `None` when none
+/// unknown ([`has_a_branch_of`]), at a condition, on both sides of it, or on one
+/// where the equation is not real there, as [`ode_holds_at`] asks for numbers;
+/// written for a message.  `None` when none
 /// of the values tried is one, or there is nothing to ask: no parameter, or a
 /// constant of integration is left.
 ///
@@ -1639,20 +1684,14 @@ fn fails_for_parameters(
     let samples = crate::transforms::solve::parameter_samples(&mut ode.inner.write().arena, &ids);
     let (chain, derivs) = ode_derivatives(ode, candidate, func, var);
     let residual = ode_residual(ode, &chain, &derivs);
-    // For each condition the equation at its values, the highest derivative 0:
-    // not real where the equation has no real solution through them.
-    let order = derivs.len() - 1;
-    let problems: Vec<Ex> = ics
+    let slopes = without_highest(&derivs);
+    let at =
+        |derivs: &[Ex], ic: &InitialCondition| equation_at(ode, &chain, derivs, var, &ic.x, ics);
+    // The problem, and the residual with the values given (as `ode_holds_at`
+    // asks it): the root of a value on its cut has digits in this form only.
+    let problems: Vec<(Ex, Ex)> = ics
         .iter()
-        .map(|at| {
-            let mut e = ode.subs(&chain[order], &ode.context().zero());
-            for k in (0..order).rev() {
-                let given = ics.iter().find(|ic| ic.order == k && ic.x == at.x);
-                let value = given.map_or_else(|| derivs[k].subs(var, &at.x), |ic| ic.value.clone());
-                e = e.subs(&chain[k], &value);
-            }
-            e
-        })
+        .map(|ic| (at(&slopes, ic), at(&derivs, ic)))
         .collect();
     let finite = |e: &Ex| {
         crate::base::budget::aside(|| e.eval_complex64())
@@ -1670,7 +1709,7 @@ fn fails_for_parameters(
         let candidate = at_values(candidate);
         let fails = |x: &Ex| has_a_nonzero_digit(&residual.subs(var, x).eval());
         let (mut refuted, mut all_real) = (false, true);
-        for (ic, problem) in ics.iter().zip(&problems) {
+        for (ic, (problem, given)) in ics.iter().zip(&problems) {
             let x0 = at_values(&ic.x);
             if !finite(&candidate.subs(var, &x0).eval()) {
                 all_real = false;
@@ -1678,14 +1717,13 @@ fn fails_for_parameters(
             }
             let step = x0.context().rational(1, NEAR_THE_CONDITION);
             let near = [&x0 + &step, &x0 - &step];
-            refuted |= fails(&x0) || near.iter().all(fails);
-            // (certified: the imaginary part has a sign)
-            let problem = at_values(problem);
-            all_real &= !near.iter().chain([&x0]).any(|x| {
-                let e = problem.subs(var, x).eval();
-                let signs = e.inner.read().arena.part_signs(e.raw_id());
-                signs.is_some_and(|s| s.im.is_some())
-            });
+            let real = !is_not_real_at(&at_values(problem), var, near.iter().chain([&x0]));
+            all_real &= real;
+            let failures = near.iter().filter(|x| fails(x)).count();
+            refuted |= failures == near.len()
+                || (failures > 0 && !real)
+                || fails(&x0)
+                || has_a_nonzero_digit(&at_values(given).subs(var, &x0).eval());
         }
         if !refuted {
             holds_where_real |= all_real;
@@ -1717,7 +1755,7 @@ fn constant_solution(ode: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition]) ->
 }
 
 /// Does the equation `ode` have a power with an exponent that is no integer,
-/// an absolute value or a sign with the unknown `func` inside?  Then a formula
+/// a logarithm, an absolute value or a sign with the unknown `func` inside?  Then a formula
 /// can solve it on one branch only.
 fn has_a_branch_of(ode: &Ex, func: &Ex) -> bool {
     use crate::base::node::ExprNode;
@@ -1727,7 +1765,9 @@ fn has_a_branch_of(ode: &Ex, func: &Ex) -> bool {
     crate::base::walk::post_order_ids(arena, ode.raw_id())
         .into_iter()
         .any(|id| match *arena.node(id) {
-            ExprNode::Abs(u) | ExprNode::Sign(u) => crate::base::walk::contains(arena, u, func),
+            ExprNode::Abs(u) | ExprNode::Sign(u) | ExprNode::Ln(u) => {
+                crate::base::walk::contains(arena, u, func)
+            }
             ExprNode::Pow(base, exp) => {
                 !arena.as_num(exp).is_some_and(|q| q.is_integer())
                     && crate::base::walk::contains(arena, base, func)

@@ -15,7 +15,7 @@
 //! let expr = &x.powi(2) + &x + 1;
 //!
 //! // Serialize to tree
-//! let tree = expr.to_tree();
+//! let tree = expr.to_tree().unwrap();
 //!
 //! // Serialize to JSON
 //! let json = serde_json::to_string(&tree).unwrap();
@@ -51,7 +51,7 @@
 //! let formula = x.sqrt();
 //! let saved = Saved {
 //!     note: "a root".into(),
-//!     formula: formula.to_tree(),
+//!     formula: formula.to_tree().unwrap(),
 //!     symbols: formula.declarations(),
 //! };
 //! let text = serde_json::to_string(&saved).unwrap();
@@ -86,7 +86,11 @@ use crate::num::{Integer, Rational};
 /// to JSON or any serde-supported format. Use [`Ex::to_tree()`](crate::api::expr::Ex::to_tree) to
 /// convert from an expression handle, and [`Context::from_tree()`](crate::api::context::Context::from_tree) to
 /// convert back.
-#[derive(Serialize, Deserialize)]
+///
+/// A format of `serde` writes a tree by calling itself once per level, so a tree of more than
+/// 1,000 levels gives an error there; [`Ex::to_json`](crate::api::expr::Ex::to_json) writes one of
+/// any depth.
+#[derive(Deserialize)]
 #[serde(tag = "type")]
 pub enum ExprTree {
     /// A rational number with arbitrary-precision numerator and denominator.
@@ -568,7 +572,7 @@ pub enum ExprTree {
         /// from JSON) when it is the only symbol of `poly`.  A tree without
         /// it whose polynomial has several symbols (written before 0.29)
         /// takes the first symbol met in `poly`, as evaluation did then.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default)]
         var: Option<Box<ExprTree>>,
         /// The root index (0-based).
         index: Box<ExprTree>,
@@ -886,9 +890,10 @@ impl Clone for ExprTree {
     }
 }
 
-/// A field of a node, for [`Debug`](std::fmt::Debug).
+/// A field of a node, for [`Debug`](std::fmt::Debug) and the writers.
 enum Field<'t> {
-    Plain(&'t dyn std::fmt::Debug),
+    Text(&'t str),
+    Flags(u8),
     Tree(&'t ExprTree),
     Trees(&'t [ExprTree]),
     Pairs(&'t [(ExprTree, ExprTree)]),
@@ -952,6 +957,156 @@ impl std::fmt::Debug for ExprTree {
     }
 }
 
+/// Most levels of a tree that is written through `serde`, whose serializers call
+/// themselves once per level.  Measured with `serde_json` in a debug build: 5,000 levels
+/// overflow a stack of 4 MB and fit in 8 MB, so a level takes at most 1.7 KB, and a
+/// thread of the standard library has 2 MB.
+const MAX_SERIALIZED_LEVELS: usize = 1_000;
+
+/// The form that `#[derive(Serialize)]` gives an enum with `#[serde(tag = "type")]`.
+impl Serialize for ExprTree {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.is_deeper_than(MAX_SERIALIZED_LEVELS) {
+            return Err(serde::ser::Error::custom(format_args!(
+                "a tree of more than {MAX_SERIALIZED_LEVELS} levels cannot be written through \
+                 serde; `Ex::to_json` writes it"
+            )));
+        }
+        Field::Tree(self).serialize(s)
+    }
+}
+
+/// Without a look at the depth, which [`ExprTree`] takes once.
+impl Serialize for Field<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        match *self {
+            Field::Text(text) => s.serialize_str(text),
+            Field::Flags(flags) => s.serialize_u8(flags),
+            Field::Tree(tree) => {
+                let (name, fields) = tree.written_fields();
+                let mut node = s.serialize_struct("ExprTree", fields.len() + 1)?;
+                node.serialize_field("type", name)?;
+                for (key, field) in &fields {
+                    node.serialize_field(key, field)?;
+                }
+                node.end()
+            }
+            Field::Trees(trees) => s.collect_seq(trees.iter().map(Field::Tree)),
+            Field::Pairs(pairs) => s.collect_seq(pairs.iter().map(Field::Pair)),
+            Field::Pair((a, b)) => (Field::Tree(a), Field::Tree(b)).serialize(s),
+            Field::Maybe(Some(tree)) => s.serialize_some(&Field::Tree(tree)),
+            Field::Maybe(None) => s.serialize_none(),
+        }
+    }
+}
+
+/// The JSON text of `tree` with the fields of `declarations` in its root, as `serde_json`
+/// writes a [`SavedDocument`], over an explicit stack.  Up to 0.65 `serde_json` wrote it,
+/// and a formula of 1,000,000 levels overflowed a stack of 8 MB.
+pub(crate) fn document_text(
+    tree: &ExprTree,
+    declarations: Declarations,
+    pretty: bool,
+) -> Result<String, serde_json::Error> {
+    /// An object or an array whose items are being written.
+    struct Open<'t> {
+        /// The items still to write, the next one last.
+        rest: Vec<(Option<&'static str>, Field<'t>)>,
+        started: bool,
+        close: char,
+    }
+    let new_line = |out: &mut String, depth: usize| {
+        if pretty {
+            out.push('\n');
+            out.extend(std::iter::repeat_n("  ", depth));
+        }
+    };
+    let colon = if pretty { ": " } else { ":" };
+    let mut out = String::new();
+    let mut open: Vec<Open<'_>> = Vec::new();
+    let mut next = Some(Field::Tree(tree));
+    loop {
+        if let Some(field) = next.take() {
+            let (close, mut rest) = match field {
+                Field::Text(_) | Field::Flags(_) | Field::Maybe(None) => {
+                    out.push_str(&serde_json::to_string(&field)?);
+                    (None, Vec::new())
+                }
+                Field::Tree(tree) | Field::Maybe(Some(tree)) => {
+                    let (name, fields) = tree.written_fields();
+                    let mut rest = vec![(Some("type"), Field::Text(name))];
+                    rest.extend(fields.into_iter().map(|(key, field)| (Some(key), field)));
+                    (Some('}'), rest)
+                }
+                Field::Trees(trees) => {
+                    let items = trees.iter().map(|t| (None, Field::Tree(t)));
+                    (Some(']'), items.collect())
+                }
+                Field::Pairs(pairs) => {
+                    let items = pairs.iter().map(|p| (None, Field::Pair(p)));
+                    (Some(']'), items.collect())
+                }
+                Field::Pair((a, b)) => {
+                    let items = vec![(None, Field::Tree(a)), (None, Field::Tree(b))];
+                    (Some(']'), items)
+                }
+            };
+            if let Some(close) = close {
+                out.push(if close == '}' { '{' } else { '[' });
+                rest.reverse();
+                open.push(Open {
+                    rest,
+                    started: false,
+                    close,
+                });
+            }
+        }
+        let depth = open.len();
+        let Some(group) = open.last_mut() else {
+            return Ok(out);
+        };
+        if let Some((key, field)) = group.rest.pop() {
+            if group.started {
+                out.push(',');
+            }
+            group.started = true;
+            new_line(&mut out, depth);
+            if let Some(key) = key {
+                out.push('"');
+                out.push_str(key);
+                out.push('"');
+                out.push_str(colon);
+            }
+            next = Some(field);
+            continue;
+        }
+        if depth == 1 {
+            // The declarations, as an object without its braces.
+            let fields = DeclarationFields::new(&declarations);
+            let text = if pretty {
+                serde_json::to_string_pretty(&fields)?
+            } else {
+                serde_json::to_string(&fields)?
+            };
+            let inside = text
+                .strip_prefix('{')
+                .and_then(|t| t.strip_suffix('}'))
+                .unwrap_or_default()
+                .trim_end();
+            if !inside.is_empty() {
+                out.push(',');
+                out.push_str(inside);
+            }
+        }
+        if group.started {
+            new_line(&mut out, depth - 1);
+        }
+        out.push(group.close);
+        open.pop();
+    }
+}
+
 impl<'t> Field<'t> {
     /// Writes the field up to its first item, or all of it when it has none.
     fn begin(
@@ -959,12 +1114,16 @@ impl<'t> Field<'t> {
         f: &mut std::fmt::Formatter<'_>,
     ) -> Result<Option<OpenGroup<'t>>, std::fmt::Error> {
         let (head, close, mut rest) = match self {
-            Field::Plain(value) => {
-                write!(f, "{value:?}")?;
+            Field::Text(text) => {
+                write!(f, "{text:?}")?;
+                return Ok(None);
+            }
+            Field::Flags(flags) => {
+                write!(f, "{flags}")?;
                 return Ok(None);
             }
             Field::Tree(tree) => {
-                let (name, fields) = tree.debug_fields();
+                let (name, fields) = tree.named_fields();
                 f.write_str(name)?;
                 if fields.is_empty() {
                     return Ok(None);
@@ -1006,15 +1165,44 @@ impl<'t> Field<'t> {
 }
 
 impl ExprTree {
+    /// Has the tree more than `levels` levels?
+    fn is_deeper_than(&self, levels: usize) -> bool {
+        let mut stack = vec![(Field::Tree(self), 0)];
+        while let Some((field, above)) = stack.pop() {
+            match field {
+                Field::Tree(tree) | Field::Maybe(Some(tree)) => {
+                    if above == levels {
+                        return true;
+                    }
+                    let fields = tree.named_fields().1.into_iter();
+                    stack.extend(fields.map(|(_, field)| (field, above + 1)));
+                }
+                Field::Trees(trees) => stack.extend(trees.iter().map(|t| (Field::Tree(t), above))),
+                Field::Pairs(pairs) => stack.extend(pairs.iter().map(|p| (Field::Pair(p), above))),
+                Field::Pair((a, b)) => {
+                    stack.extend([a, b].map(|t| (Field::Tree(t), above)));
+                }
+                Field::Text(_) | Field::Flags(_) | Field::Maybe(None) => {}
+            }
+        }
+        false
+    }
+
+    /// [`named_fields`](Self::named_fields) without an absent one.
+    fn written_fields(&self) -> (&'static str, Vec<(&'static str, Field<'_>)>) {
+        let (name, mut fields) = self.named_fields();
+        fields.retain(|(_, field)| !matches!(field, Field::Maybe(None)));
+        (name, fields)
+    }
+
     /// The name of the variant and its fields, in order.
-    fn debug_fields(&self) -> (&'static str, Vec<(&'static str, Field<'_>)>) {
-        use Field::{Maybe, Pairs, Plain, Tree, Trees};
+    fn named_fields(&self) -> (&'static str, Vec<(&'static str, Field<'_>)>) {
+        use Field::{Flags, Maybe, Pairs, Text, Tree, Trees};
         match self {
-            ExprTree::Num { numer, denom } => (
-                "Num",
-                vec![("numer", Plain(numer)), ("denom", Plain(denom))],
-            ),
-            ExprTree::Symbol { name } => ("Symbol", vec![("name", Plain(name))]),
+            ExprTree::Num { numer, denom } => {
+                ("Num", vec![("numer", Text(numer)), ("denom", Text(denom))])
+            }
+            ExprTree::Symbol { name } => ("Symbol", vec![("name", Text(name))]),
             ExprTree::Pi => ("Pi", vec![]),
             ExprTree::E => ("E", vec![]),
             ExprTree::ImaginaryUnit => ("ImaginaryUnit", vec![]),
@@ -1023,7 +1211,7 @@ impl ExprTree {
             ExprTree::GoldenRatio => ("GoldenRatio", vec![]),
             ExprTree::PhysicalConstant { name, value } => (
                 "PhysicalConstant",
-                vec![("name", Plain(name)), ("value", Tree(value))],
+                vec![("name", Text(name)), ("value", Tree(value))],
             ),
             ExprTree::Infinity => ("Infinity", vec![]),
             ExprTree::NegInfinity => ("NegInfinity", vec![]),
@@ -1090,7 +1278,7 @@ impl ExprTree {
             ExprTree::Not { arg } => ("Not", vec![("arg", Tree(arg))]),
             ExprTree::Piecewise { pieces } => ("Piecewise", vec![("pieces", Pairs(pieces))]),
             ExprTree::Apply { name, args } => {
-                ("Apply", vec![("name", Plain(name)), ("args", Trees(args))])
+                ("Apply", vec![("name", Text(name)), ("args", Trees(args))])
             }
             ExprTree::Derivative { body, var } => {
                 ("Derivative", vec![("body", Tree(body)), ("var", Tree(var))])
@@ -1147,7 +1335,7 @@ impl ExprTree {
                 vec![
                     ("start", Tree(start)),
                     ("end", Tree(end)),
-                    ("flags", Plain(flags)),
+                    ("flags", Flags(*flags)),
                 ],
             ),
             ExprTree::FiniteSet { elements } => ("FiniteSet", vec![("elements", Trees(elements))]),
@@ -1790,26 +1978,33 @@ fn write_declarations<S: serde::Serializer>(
     declarations: &Declarations,
     s: S,
 ) -> Result<S::Ok, S::Error> {
-    #[derive(Serialize)]
-    struct Fields {
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        declarations: Vec<SavedDeclaration>,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        kinds: Vec<SavedKind>,
-    }
-    let mut fields = Fields {
-        declarations: declarations.0.iter().map(SavedDeclaration::new).collect(),
-        kinds: Vec::new(),
-    };
-    for d in &mut fields.declarations {
-        if let Some(kind) = d.kind.take() {
-            fields.kinds.push(SavedKind {
-                name: d.name.clone(),
-                kind,
-            });
+    DeclarationFields::new(declarations).serialize(s)
+}
+
+#[derive(Serialize)]
+struct DeclarationFields {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    declarations: Vec<SavedDeclaration>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    kinds: Vec<SavedKind>,
+}
+
+impl DeclarationFields {
+    fn new(declarations: &Declarations) -> Self {
+        let mut fields = DeclarationFields {
+            declarations: declarations.0.iter().map(SavedDeclaration::new).collect(),
+            kinds: Vec::new(),
+        };
+        for d in &mut fields.declarations {
+            if let Some(kind) = d.kind.take() {
+                fields.kinds.push(SavedKind {
+                    name: d.name.clone(),
+                    kind,
+                });
+            }
         }
+        fields
     }
-    fields.serialize(s)
 }
 
 /// An entry of [`KINDS`]: `{"name":"E","kind":"Energy"}`.  A list and not a
@@ -3020,7 +3215,19 @@ impl<S: crate::api::expr::Sort> crate::api::expr::Expr<S> {
     /// ```
     #[must_use = "returns the rendered string; does not modify in place"]
     pub fn to_srepr(&self) -> String {
-        self.to_tree().to_srepr()
+        match self.oversize_note() {
+            Some(note) => format!("<{note}>"),
+            None => self.written_out().to_srepr(),
+        }
+    }
+
+    /// What stands for a formula that is too large to write out, as in its
+    /// printed text.
+    fn oversize_note(&self) -> Option<String> {
+        use super::common::{beyond_print, oversize_note};
+        let inner = self.inner.read();
+        beyond_print(&inner.arena, &[self.raw_id()])
+            .map(|size| oversize_note(&inner.arena, self.raw_id(), size))
     }
 
     /// Graphviz DOT source for the expression tree (SymPy: `dotprint`).
@@ -3054,7 +3261,10 @@ impl<S: crate::api::expr::Sort> crate::api::expr::Expr<S> {
     /// ```
     #[must_use = "returns the rendered string; does not modify in place"]
     pub fn to_dot(&self) -> String {
-        self.to_tree().to_dot()
+        match self.oversize_note() {
+            Some(note) => format!("digraph {{\n    n0 [label=\"{note}\"];\n}}\n"),
+            None => self.written_out().to_dot(),
+        }
     }
 }
 

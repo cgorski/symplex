@@ -1376,7 +1376,7 @@ fn compact_transfers_every_node_kind_and_keeps_assumptions() {
     for (old, new) in roots.iter().zip(&copies) {
         assert_eq!(old.to_string(), new.to_string());
         assert_eq!(old.to_latex(), new.to_latex());
-        assert_eq!(old.to_tree(), new.to_tree(), "{old}");
+        assert_eq!(old.to_tree().unwrap(), new.to_tree().unwrap(), "{old}");
     }
     // tanh(1/2) + 2 + atan(1/2) + sqrt(pi) + 3: mpmath 1.3 at 30 digits
     // `tanh(1/2) + 2 + atan2(1, 2) + gamma(1/2) + 3` =
@@ -1399,7 +1399,7 @@ fn compact_transfers_every_node_kind_and_keeps_assumptions() {
 fn tree_round_trip_is_the_identity_for_every_node_kind() {
     let ctx = Context::new();
     for e in one_of_each_node_kind(&ctx) {
-        let tree = e.to_tree();
+        let tree = e.to_tree().unwrap();
         let back = ctx.from_tree(&tree);
         assert_eq!(back, e, "{e}: tree {tree:?}");
         // And through JSON.
@@ -1417,11 +1417,11 @@ fn tree_round_trip_preserves_factorial_and_binomial() {
     let ctx = Context::new();
     let n = ctx.symbol("n");
     let fact = (&n + 1).factorial();
-    let back = ctx.from_tree(&fact.to_tree());
+    let back = ctx.from_tree(&fact.to_tree().unwrap());
     assert_eq!(back, fact, "{back}");
     assert_eq!(back.subs(&n, &ctx.int(4)).eval(), ctx.int(120));
     let binom = n.binomial(&ctx.int(2));
-    let back = ctx.from_tree(&binom.to_tree());
+    let back = ctx.from_tree(&binom.to_tree().unwrap());
     assert_eq!(back, binom, "{back}");
     assert_eq!(back.subs(&n, &ctx.int(5)).eval(), ctx.int(10));
 }

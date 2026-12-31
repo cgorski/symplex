@@ -93,6 +93,7 @@ mod endpoints;
 mod gauss_kronrod;
 mod known_values;
 mod linear_factors;
+mod quadratic_factor;
 mod special_integrands;
 mod symmetry;
 use crate::num::{Complex64, Integer, Rational};
@@ -102,6 +103,7 @@ pub use gauss_kronrod::*;
 pub(crate) use known_values::nonnegative_for_positive;
 use known_values::*;
 use linear_factors::*;
+use quadratic_factor::quadratic_factor_integral;
 use special_integrands::*;
 use symmetry::zero_by_symmetry;
 
@@ -852,7 +854,7 @@ fn integrate_ordered(
         }
         Err(e) => Err(e),
     };
-    // ── Linear denominators with parameters of declared sign ────────
+    // ── Linear and quadratic denominators, parameters of declared sign ──
     // Where the analysis above cannot place a zero, or its value divides by
     // a parameter expression that may be 0.
     let open = match &result {
@@ -2440,6 +2442,137 @@ fn sign_changes_explained(
 
 /// Integrate `f` over one piece whose interior is free of breakpoints.
 fn integrate_piece(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    p: &Piece,
+    depth: usize,
+) -> Result<ExprId, SymplexError> {
+    let result = integrate_piece_as_written(arena, f, x, p, depth);
+    if matches!(result, Err(SymplexError::ComputationFailed { .. })) {
+        let g = with_real_roots_on(arena, f, x, p);
+        let parts = integrate_real_and_imaginary(arena, g.unwrap_or(f), x, p, depth);
+        return match (parts, g) {
+            (Some(Ok(v)), _) => Ok(v),
+            (None, Some(g)) => integrate_piece_as_written(arena, g, x, p, depth).or(result),
+            _ => result,
+        };
+    }
+    result
+}
+
+/// `∫ R dx + i·∫ S dx` for `f = R + i·S`, by the terms of `f` with and without
+/// the factor `i`: a limit of `x²·ln(1 − x)/2 − ln(1 − x)/2 + iπx²/2` at 1 is
+/// found for the two parts, not for the sum.  `None` when there are no two parts.
+fn integrate_real_and_imaginary(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    p: &Piece,
+    depth: usize,
+) -> Option<Result<ExprId, SymplexError>> {
+    let i = arena.i_unit();
+    if !walk::contains(arena, f, i) {
+        return None;
+    }
+    let whole = expand::expand(arena, f);
+    let ExprNode::Add(terms) = arena.node(whole).clone() else {
+        return None;
+    };
+    let (with_i, without): (Vec<ExprId>, Vec<ExprId>) =
+        terms.into_iter().partition(|&t| match arena.node(t) {
+            ExprNode::Mul(factors) => factors.contains(&i),
+            _ => t == i,
+        });
+    if with_i.is_empty() || without.is_empty() {
+        return None;
+    }
+    let without = arena.add(&without);
+    let with_i = arena.add(&with_i);
+    let without_i = arena.div(with_i, i);
+    let without_i = expand::expand(arena, without_i);
+    let mut parts = [without, without_i];
+    for part in &mut parts {
+        match integrate_part(arena, *part, x, p, depth) {
+            Ok(v) => *part = v,
+            Err(e) => return Some(Err(e)),
+        }
+    }
+    let imaginary = arena.mul(&[i, parts[1]]);
+    let sum = arena.add(&[parts[0], imaginary]);
+    Some(Ok(safe_eval(arena, sum)))
+}
+
+/// [`integrate_piece_as_written`], also of a constant.
+fn integrate_part(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    p: &Piece,
+    depth: usize,
+) -> Result<ExprId, SymplexError> {
+    let f = safe_eval(arena, f);
+    if walk::contains(arena, f, x) {
+        integrate_piece_as_written(arena, f, x, p, depth)
+    } else {
+        constant_over(arena, f, p.lo, p.hi)
+    }
+}
+
+/// Most roots and logarithms that [`with_real_roots_on`] rewrites.
+const MAX_REAL_ROOTS: usize = 8;
+
+/// `f` with `(−1)^q·(−g)^q` for every power `g^q`, `q` a fraction, and
+/// `ln(−g) + iπ` for every `ln g`, whose `g` is proved to be real and not
+/// positive on the piece `p`: the same function there, by the definition of the
+/// principal values.  `None` when nothing is rewritten.
+///
+/// The antiderivative of `√(x² − x)` is `… − ln(x + √(x² − x) − 1/2)/8`, which is
+/// one only where the root is real; on `[0, 1]` the integrand is `i·√(x − x²)`,
+/// and the antiderivative of that (`asin`) holds.  0.63 to 0.65 refused such
+/// integrals.
+fn with_real_roots_on(arena: &mut Arena, f: ExprId, x: ExprId, p: &Piece) -> Option<ExprId> {
+    use crate::transforms::realness::RealVariable;
+    let mut piece = RealVariable::between(arena, x, p.lo, p.hi);
+    let mut out = f;
+    for _ in 0..MAX_REAL_ROOTS {
+        let mut found = None;
+        for id in walk::post_order_ids(arena, out) {
+            let g = match *arena.node(id) {
+                ExprNode::Ln(g) => g,
+                ExprNode::Pow(g, q) if arena.as_num(q).is_some_and(|q| !q.is_integer()) => g,
+                _ => continue,
+            };
+            if walk::contains(arena, g, x) && piece.is_nonpositive(arena, g) {
+                found = Some((id, g));
+                break;
+            }
+        }
+        let Some((id, g)) = found else { break };
+        let minus_g = arena.neg(g);
+        let minus_g = expand::expand(arena, minus_g);
+        let new = match *arena.node(id) {
+            ExprNode::Pow(_, q) => {
+                let minus_one = arena.int(-1);
+                let (phase, root) = (arena.pow(minus_one, q), arena.pow(minus_g, q));
+                arena.mul(&[phase, root])
+            }
+            _ => {
+                let (i, pi) = (arena.i_unit(), arena.pi());
+                let (turn, real) = (arena.mul(&[i, pi]), arena.ln(minus_g));
+                arena.add(&[real, turn])
+            }
+        };
+        if new == id {
+            break;
+        }
+        out = arena.subs_structural(out, id, new);
+    }
+    (out != f).then(|| safe_eval(arena, out))
+}
+
+/// [`integrate_piece`] of the integrand in the form it has.
+fn integrate_piece_as_written(
     arena: &mut Arena,
     f: ExprId,
     x: ExprId,

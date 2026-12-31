@@ -78,7 +78,7 @@ fn json_without_declarations_is_the_text_of_the_tree() {
         "sqrt(2)*x",
     ] {
         let e = ctx.parse(source).unwrap();
-        let tree = e.to_tree();
+        let tree = e.to_tree().unwrap();
         assert_eq!(
             e.to_json().unwrap(),
             serde_json::to_string(&tree).unwrap(),
@@ -92,7 +92,10 @@ fn json_without_declarations_is_the_text_of_the_tree() {
     }
     let set = ctx.interval(&ctx.int(0), &ctx.symbol("b"), IntervalKind::LeftOpen);
     let json = set.to_json().unwrap();
-    assert_eq!(json, serde_json::to_string(&set.to_tree()).unwrap());
+    assert_eq!(
+        json,
+        serde_json::to_string(&set.to_tree().unwrap()).unwrap()
+    );
 }
 
 /// A program that reads the tree itself (as 0.61 does) skips the new field, whatever the root is.
@@ -111,7 +114,7 @@ fn a_reader_of_the_tree_skips_the_declarations() {
         let json = e.to_json().unwrap();
         assert!(json.contains("declarations"), "{json}");
         let tree: ExprTree = serde_json::from_str(&json).unwrap();
-        assert_eq!(tree, e.to_tree());
+        assert_eq!(tree, e.to_tree().unwrap());
     }
     // A root without fields of its own.
     let json = r#"{"type":"Pi","declarations":[{"name":"x","facts":["real"]}]}"#;

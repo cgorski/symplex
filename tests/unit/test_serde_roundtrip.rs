@@ -7,7 +7,7 @@ use symplex::tree::ExprTree;
 
 /// Assert that serializing to tree and back preserves the display form.
 fn assert_tree_roundtrip(expr: &Ex) {
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     let ctx = Context::new();
     let back = ctx.from_tree(&tree);
     assert_eq!(
@@ -43,7 +43,7 @@ fn assert_full_roundtrip(expr: &Ex) {
 fn roundtrip_integer() {
     let ctx = Context::new();
     let expr = ctx.int(42);
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     match &tree {
         ExprTree::Num { numer, denom } => {
             assert_eq!(numer, "42");
@@ -65,7 +65,7 @@ fn roundtrip_negative_integer() {
 fn roundtrip_rational() {
     let ctx = Context::new();
     let expr = ctx.rational(3, 7);
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     match &tree {
         ExprTree::Num { numer, denom } => {
             assert_eq!(numer, "3");
@@ -80,7 +80,7 @@ fn roundtrip_rational() {
 fn roundtrip_symbol() {
     let ctx = Context::new();
     let expr = ctx.symbol("alpha");
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     match &tree {
         ExprTree::Symbol { name } => assert_eq!(name, "alpha"),
         other => panic!("expected Symbol, got {other:?}"),
@@ -92,7 +92,7 @@ fn roundtrip_symbol() {
 fn roundtrip_pi() {
     let ctx = Context::new();
     let expr = ctx.pi();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::Pi);
     assert_full_roundtrip(&expr);
 }
@@ -101,7 +101,7 @@ fn roundtrip_pi() {
 fn roundtrip_e() {
     let ctx = Context::new();
     let expr = ctx.e();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::E);
     assert_full_roundtrip(&expr);
 }
@@ -110,7 +110,7 @@ fn roundtrip_e() {
 fn roundtrip_i_unit() {
     let ctx = Context::new();
     let expr = ctx.i_unit();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::ImaginaryUnit);
     assert_full_roundtrip(&expr);
 }
@@ -123,7 +123,7 @@ fn roundtrip_i_unit() {
 fn roundtrip_infinity() {
     let ctx = Context::new();
     let expr = ctx.infinity();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::Infinity);
     assert_full_roundtrip(&expr);
 }
@@ -132,7 +132,7 @@ fn roundtrip_infinity() {
 fn roundtrip_neg_infinity() {
     let ctx = Context::new();
     let expr = ctx.neg_infinity();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::NegInfinity);
     assert_full_roundtrip(&expr);
 }
@@ -142,7 +142,7 @@ fn roundtrip_complex_infinity() {
     // ComplexInfinity has no top-level constructor; build via from_tree.
     let ctx = Context::new();
     let expr = ctx.from_tree(&ExprTree::ComplexInfinity);
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::ComplexInfinity);
     // Also verify JSON path
     let json = expr.to_json().unwrap();
@@ -154,7 +154,7 @@ fn roundtrip_complex_infinity() {
 fn roundtrip_nan() {
     let ctx = Context::new();
     let expr = ctx.nan();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     assert_eq!(tree, ExprTree::NaN);
     let back = ctx.from_tree(&tree);
     assert_eq!(format!("{expr}"), format!("{back}"));
@@ -249,7 +249,7 @@ fn roundtrip_factorial() {
     let ctx = Context::new();
     let n = ctx.int(5);
     let expr = n.factorial();
-    let tree = expr.to_tree();
+    let tree = expr.to_tree().unwrap();
     // factorial is serialized as Apply { name: "factorial", args }
     match &tree {
         ExprTree::Apply { name, args } => {
@@ -280,11 +280,11 @@ fn roundtrip_bool_true_false() {
     let ctx = Context::new();
 
     let t = ctx.from_tree(&ExprTree::BoolTrue);
-    let tree_t = t.to_tree();
+    let tree_t = t.to_tree().unwrap();
     assert_eq!(tree_t, ExprTree::BoolTrue);
 
     let f = ctx.from_tree(&ExprTree::BoolFalse);
-    let tree_f = f.to_tree();
+    let tree_f = f.to_tree().unwrap();
     assert_eq!(tree_f, ExprTree::BoolFalse);
 }
 

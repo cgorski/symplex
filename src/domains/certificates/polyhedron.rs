@@ -499,12 +499,12 @@ impl PolyhedronCertificate {
     /// [`to_json`](Self::to_json) writes both.
     pub fn to_data(&self) -> PolyhedronCertificateData {
         PolyhedronCertificateData {
-            gens: self.goal.gens().iter().map(Ex::to_tree).collect(),
-            goal: self.goal.to_ex().to_tree(),
-            hyps: self.hyps.iter().map(|h| h.to_ex().to_tree()).collect(),
+            gens: self.goal.gens().iter().map(Ex::written_out).collect(),
+            goal: self.goal.to_ex().written_out(),
+            hyps: self.hyps.iter().map(|h| h.to_ex().written_out()).collect(),
             param: self.param.as_ref().map(|p| ParamBoundTree {
-                var: p.var.to_tree(),
-                lower: p.lo.to_tree(),
+                var: p.var.written_out(),
+                lower: p.lo.written_out(),
             }),
             lambda: self.lambda.iter().map(q_to_str).collect(),
             terms: self

@@ -282,6 +282,19 @@ impl RealVariable {
         self.shows(arena, e, Need::NonNegative)
     }
 
+    /// Is `e` proved real and not positive, in the same sense?
+    pub(crate) fn is_nonpositive(&mut self, arena: &mut Arena, e: ExprId) -> bool {
+        if let ExprNode::Ln(a) = *arena.node(e) {
+            // `ln a ≤ 0` for `0 ≤ a ≤ 1`.
+            let one = arena.one();
+            let below_one = arena.sub(one, a);
+            return self.is_nonnegative(arena, a) && self.is_nonnegative(arena, below_one);
+        }
+        let minus_e = arena.neg(e);
+        let minus_e = crate::transforms::expand::expand(arena, minus_e);
+        self.is_nonnegative(arena, minus_e)
+    }
+
     fn shows(&mut self, arena: &mut Arena, e: ExprId, need: Need) -> bool {
         let mut stack = vec![(e, need)];
         let mut seen = rustc_hash::FxHashSet::default();

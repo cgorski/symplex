@@ -146,7 +146,7 @@ fn lambertw_branch_output_round_trips() {
     assert_eq!(w.to_srepr(), "LambertW(Symbol('x'), Integer(-1))");
     let mathml = w.to_mathml().unwrap();
     assert!(mathml.contains("<msub><mi>W</mi>"), "{mathml}");
-    assert_eq!(ctx.from_tree(&w.to_tree()), w);
+    assert_eq!(ctx.from_tree(&w.to_tree().unwrap()), w);
 }
 
 /// `W_k′ = W_k/(x(1 + W_k))` on every branch (the chain rule applied).

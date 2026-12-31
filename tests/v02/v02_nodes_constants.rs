@@ -86,7 +86,7 @@ fn parse_names() {
 fn tree_json_round_trip() {
     let ctx = Context::new();
     let e = &(&ctx.euler_gamma() + &ctx.catalan()) * &ctx.golden_ratio();
-    let json = serde_json::to_string(&e.to_tree()).unwrap();
+    let json = serde_json::to_string(&e.to_tree().unwrap()).unwrap();
     assert!(
         json.contains("EulerGamma") && json.contains("Catalan") && json.contains("GoldenRatio")
     );

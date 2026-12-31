@@ -213,7 +213,8 @@ fn copies_keep_the_kind() -> Result<(), SymplexError> {
     let read = Context::new();
     let back = read.from_json(&formula.to_json()?).unwrap();
     let declared = Context::new();
-    let text = serde_json::to_string(&(formula.to_tree(), formula.declarations())).unwrap();
+    let text =
+        serde_json::to_string(&(formula.to_tree().unwrap(), formula.declarations())).unwrap();
     let (tree, declarations): (ExprTree, Declarations) = serde_json::from_str(&text).unwrap();
     assert_eq!(declarations, formula.declarations());
     declared.declare(&declarations)?;
@@ -931,4 +932,530 @@ fn a_singular_matrix_has_an_lu() {
         Matrix::new(vec![vec![one.clone(), ctx.zero()], vec![y.clone(), one]]).unwrap()
     );
     assert!((0..2).all(|j| u.get(1, j).simplify().is_zero_structural()));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Block 24, lane FREE.  "Before" is 0.65.0.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// `∫ f dx` over `[lo, hi]` with `values` put in for the parameters (declared
+/// positive), as a pair of doubles.
+fn free_integral(f: &str, lo: &str, hi: &str, values: &[(&str, &str)]) -> (f64, f64) {
+    let ctx = Context::new();
+    for (name, _) in values {
+        ctx.symbol_with(name, &[Assumption::Positive]).unwrap();
+    }
+    let [f, lo, hi] = [f, lo, hi].map(|s| ctx.parse(s).unwrap());
+    let mut v = f
+        .try_integrate_definite(&ctx.symbol("x"), &lo, &hi)
+        .unwrap_or_else(|e| panic!("{f} over [{lo}, {hi}]: {e}"));
+    for (name, value) in values {
+        v = v.subs(&ctx.symbol(name), &ctx.parse(value).unwrap());
+    }
+    let z = v.eval_complex64().unwrap_or_else(|e| panic!("{v}: {e}"));
+    (z.re, z.im)
+}
+
+#[track_caller]
+fn assert_close((re, im): (f64, f64), (r, i): (f64, f64)) {
+    assert!(
+        (re - r).abs() < 1e-12 * (1.0 + r.abs()) && (im - i).abs() < 1e-12 * (1.0 + i.abs()),
+        "{re} + {im}*I, not {r} + {i}*I"
+    );
+}
+
+/// B-C07-49.  Before: "no antiderivative in closed form and no matching known integral" for
+/// each, because the antiderivative that is found does not hold where the root is imaginary.
+/// Oracle: mpmath 1.3, `quad(f, [lo, zeros of the radicand, hi])` at 30 digits.
+#[test]
+fn an_integrand_that_is_imaginary_on_a_part_of_the_range_is_integrated() {
+    for (f, lo, hi, value) in [
+        (
+            "sqrt(x^2 - x)",
+            "0",
+            "2",
+            (0.840_316_775_024_935_5, 0.392_699_081_698_724_2),
+        ),
+        (
+            "ln(x^2 - 1)",
+            "0",
+            "2",
+            (-0.704_163_133_995_670_9, std::f64::consts::PI),
+        ),
+        ("x*ln(x - 1)", "0", "2", (-2.0, std::f64::consts::FRAC_PI_2)),
+        (
+            "sqrt((x - 1)/(x + 1))",
+            "0",
+            "1",
+            (0.0, 0.570_796_326_794_896_6),
+        ),
+        (
+            "1/sqrt(x^2 - 2*x - 3)",
+            "-1",
+            "2",
+            (0.0, -2.094_395_102_393_195_5),
+        ),
+        (
+            "sqrt(exp(x) - 2)",
+            "0",
+            "1",
+            (0.167_983_253_352_085_04, 0.492_900_960_560_922_05),
+        ),
+        // Answered before, and the same now.
+        (
+            "sqrt(x^2 - 1)",
+            "0",
+            "2",
+            (1.073_571_859_106_469, std::f64::consts::FRAC_PI_4),
+        ),
+        // The same integrand written out.
+        ("ln(1 - x) + pi*I", "0", "1", (-1.0, std::f64::consts::PI)),
+    ] {
+        assert_close(free_integral(f, lo, hi, &[]), value);
+    }
+}
+
+/// Before: "the antiderivative's branch cut at -2*x + 2*sqrt(a^2 - x^2)*I may be crossed along
+/// the path for complex values of the parameters", for the area of a quarter circle.
+/// Oracle: the area, and mpmath's `quad` at `a = 3`.
+#[test]
+fn the_area_of_a_quarter_circle_has_a_letter_for_its_radius() {
+    let ctx = Context::new();
+    let a = ctx.symbol_with("a", &[Assumption::Positive]).unwrap();
+    let x = ctx.symbol("x");
+    let f = ctx.parse("sqrt(a^2 - x^2)").unwrap();
+    let area = f.try_integrate_definite(&x, &ctx.zero(), &a).unwrap();
+    assert_eq!(area.to_string(), "1/4*a^2*pi");
+    assert_eq!(
+        f.integrate(&x).to_string(),
+        "1/2*a^2*asin(x/a) + 1/2*x*sqrt(a^2 - x^2)"
+    );
+    let three = [("a", "3")];
+    for (f, lo, hi, value) in [
+        ("(a^2 - x^2)^(3/2)", "0", "a", (47.712_938_426_394_98, 0.0)),
+        ("sqrt(a*x - x^2)", "0", "a", (3.534_291_735_288_517_4, 0.0)),
+        ("sqrt(x^2 + a^2)", "0", "a", (10.330_142_172_266_871, 0.0)),
+        (
+            "sqrt(x^2 - a^2)",
+            "0",
+            "2*a",
+            (9.662_146_731_958_22, 7.068_583_470_577_035),
+        ),
+    ] {
+        assert_close(free_integral(f, lo, hi, &three), value);
+    }
+    // A radius of open sign: `[0, a]` may run to the left.
+    let undeclared = Context::new();
+    let f = undeclared.parse("sqrt(b^2 - x^2)").unwrap();
+    let (x, b) = (undeclared.symbol("x"), undeclared.symbol("b"));
+    assert!(
+        f.try_integrate_definite(&x, &undeclared.zero(), &b)
+            .is_err()
+    );
+}
+
+/// B-C07-37.  Before: "cannot decide whether the singular point sqrt(-b/(a - b)) lies inside the
+/// interval", and the like.  Oracle: mpmath 1.3, `quad` at the values of the parameters, on
+/// both sides of the sign change of the discriminant and on it.
+#[test]
+fn a_quadratic_denominator_with_declared_parameters_is_integrated() {
+    let ctx = Context::new();
+    for name in ["a", "b"] {
+        ctx.symbol_with(name, &[Assumption::Positive]).unwrap();
+    }
+    let f = ctx.parse("1/(a*x^2 + b*(1 - x^2))").unwrap();
+    let v = f
+        .try_integrate_definite(&ctx.symbol("x"), &ctx.zero(), &ctx.one())
+        .unwrap();
+    assert_eq!(
+        v.to_string(),
+        "Piecewise(atan(sqrt(b*(a - b))/b)/sqrt(b*(a - b)) if a > b, \
+         atanh(sqrt(b*(-a + b))/b)/sqrt(b*(-a + b)) if b > a, 1/b if True)"
+    );
+    for (f, hi, a, b, value) in [
+        (
+            "1/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "3",
+            "2",
+            0.435_209_875_683_551_6,
+        ),
+        (
+            "1/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "2",
+            "3",
+            0.380_172_998_150_473_2,
+        ),
+        ("1/(a*x^2 + b*(1 - x^2))", "1", "2", "2", 0.5),
+        (
+            "(x + 1)/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "3",
+            "2",
+            0.637_942_429_737_633_8,
+        ),
+        (
+            "(x + 1)/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "2",
+            "3",
+            0.582_905_552_204_555_3,
+        ),
+        ("(x + 1)/(a*x^2 + b*(1 - x^2))", "1", "2", "2", 0.75),
+        (
+            "x^2/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "3",
+            "2",
+            0.129_580_248_632_896_8,
+        ),
+        (
+            "x^2/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "2",
+            "3",
+            0.140_518_994_451_419_52,
+        ),
+        (
+            "x^2/(a*x^2 + b*(1 - x^2))",
+            "1",
+            "2",
+            "2",
+            0.166_666_666_666_666_66,
+        ),
+        ("1/(x^2 + a*x + b)", "1", "1", "2", 0.367_906_804_422_172_33),
+        ("1/(x^2 + a*x + b)", "oo", "1", "2", 0.914_242_542_623_208),
+        ("1/(x^2 + a*x + b)", "1", "5", "2", 0.240_077_731_707_580_82),
+        ("1/(x^2 + a*x + b)", "oo", "5", "2", 0.568_061_849_848_315_5),
+        ("1/(x^2 + a*x + b)", "1", "2", "1", 0.5),
+        ("1/(x^2 + a*x + b)", "oo", "2", "1", 1.0),
+        ("x/(x^2 + a*x + b)", "1", "1", "2", 0.162_620_188_068_886_48),
+        ("x/(x^2 + a*x + b)", "1", "5", "2", 0.092_952_851_290_993_3),
+        ("x/(x^2 + a*x + b)", "1", "2", "1", 0.193_147_180_559_945_31),
+    ] {
+        assert_close(
+            free_integral(f, "0", hi, &[("a", a), ("b", b)]),
+            (value, 0.0),
+        );
+    }
+    // Over the square, by the reduction that divides by nothing but the discriminant.
+    for (f, hi, a, b, value) in [
+        (
+            "1/(a*x^2 + b*(1 - x^2))^2",
+            "1",
+            "3",
+            "2",
+            0.192_135_802_254_221_22,
+        ),
+        (
+            "1/(a*x^2 + b*(1 - x^2))^2",
+            "1",
+            "2",
+            "3",
+            0.146_695_499_691_745_53,
+        ),
+        ("1/(a*x^2 + b*(1 - x^2))^2", "1", "2", "2", 0.25),
+        (
+            "(2 - 3*x)/(x^2 + a*x + b)^2",
+            "1",
+            "1",
+            "2",
+            0.117_906_804_422_172_34,
+        ),
+        (
+            "(2 - 3*x)/(x^2 + a*x + b)^2",
+            "oo",
+            "1",
+            "2",
+            -0.085_757_457_376_791_91,
+        ),
+        (
+            "(2 - 3*x)/(x^2 + a*x + b)^2",
+            "1",
+            "5",
+            "2",
+            0.077_266_064_562_115_57,
+        ),
+        (
+            "(2 - 3*x)/(x^2 + a*x + b)^2",
+            "oo",
+            "5",
+            "2",
+            0.012_166_167_816_588_472,
+        ),
+        (
+            "(2 - 3*x)/(x^2 + a*x + b)^2",
+            "1",
+            "2",
+            "1",
+            0.333_333_333_333_333_3,
+        ),
+        (
+            "(2 - 3*x)/(x^2 + a*x + b)^2",
+            "oo",
+            "2",
+            "1",
+            0.166_666_666_666_666_66,
+        ),
+    ] {
+        assert_close(
+            free_integral(f, "0", hi, &[("a", a), ("b", b)]),
+            (value, 0.0),
+        );
+    }
+    // A zero of the denominator may lie in the range.
+    let open = ctx.parse("1/(x^2 - a*x + b)").unwrap();
+    assert!(
+        open.try_integrate_definite(&ctx.symbol("x"), &ctx.zero(), &ctx.one())
+            .is_err()
+    );
+}
+
+/// B-C09-11.  Before: `y' = sqrt(y)`, `y(0) = -1` had `(1/2*x + I)^2`, for which `y'(-1) = -1/2 + I`
+/// and `sqrt(y(-1)) = 1/2 - I`: it solves the equation for `x >= 0` only, and to the left of 0
+/// no solution goes through the point.  Oracle: the residual, with mpmath at `x0 ± 10^-3`.
+#[test]
+fn a_solution_on_one_side_of_a_negative_start_is_refused() {
+    let solve = |declared: &[(&str, Assumption)], rhs: &str, x0: &str, y0: &str| {
+        let ctx = Context::new();
+        for (name, a) in declared {
+            ctx.symbol_with(name, &[*a]).unwrap();
+        }
+        let x = ctx.symbol("x");
+        let y = ctx.function("y").unwrap().apply(&[&x]);
+        let ode = y.diff(&x) - ctx.parse(rhs).unwrap();
+        let start = InitialCondition {
+            order: 0,
+            x: ctx.parse(x0).unwrap(),
+            value: ctx.parse(y0).unwrap(),
+        };
+        ode.solve_ode_ivp(&y, &x, &[start]).map(|v| v.to_string())
+    };
+    for (rhs, x0, y0) in [
+        ("sqrt(y(x))", "0", "-1"),
+        ("x*sqrt(y(x))", "1", "-1"),
+        ("sqrt(1 - y(x)^2)", "0", "4"),
+        ("y(x)^(2/3)", "1", "-1"),
+        ("y(x) + sqrt(y(x))", "0", "-1"),
+        ("ln(y(x))*y(x)", "1", "-1"),
+    ] {
+        let refused = solve(&[], rhs, x0, y0);
+        assert!(refused.is_err(), "{rhs}, y({x0}) = {y0}: {refused:?}");
+    }
+    let (positive, negative) = (Assumption::Positive, Assumption::Negative);
+    assert!(solve(&[("c", negative)], "sqrt(y(x))", "0", "c").is_err());
+    assert_eq!(
+        solve(&[("c", positive)], "sqrt(y(x))", "0", "c").unwrap(),
+        "1/4*x^2 + x*sqrt(c) + c"
+    );
+    // Right before, and the same now: a start above 0, one at 0, where the
+    // real solution begins, and one off the axis.
+    for (y0, value) in [("4", "(1/2*x + 2)^2"), ("I", "(1/2*x + sqrt(I))^2")] {
+        assert_eq!(solve(&[], "sqrt(y(x))", "0", y0).unwrap(), value);
+    }
+    assert!(solve(&[], "sqrt(y(x))", "0", "0").is_ok());
+}
+
+/// B-C01-33.  Before: `None` for every question here but those about `E` and `pi`.
+/// Oracle: SymPy 1.14 (`sqrt(2).is_integer` is `False`), and arithmetic: `(1 + √2)² − 2√2 = 3`,
+/// `√(3 + 2√2) − √2 = 1`, `10^20 < 10^20 + √2 − 1 < 10^20 + 1`.
+#[test]
+fn a_constant_is_an_integer_or_not_by_its_value() {
+    let ctx = Context::new();
+    let ask = |s: &str| {
+        let e = ctx.parse(s).unwrap();
+        [
+            e.is_integer(),
+            e.is_even(),
+            e.is_odd(),
+            e.is_prime(),
+            e.is_composite(),
+        ]
+    };
+    let (yes, no) = (Some(true), Some(false));
+    for s in [
+        "sqrt(2)",
+        "2^(1/3)",
+        "sqrt(2) + sqrt(3)",
+        "exp(1)",
+        "ln(2)",
+        "gamma(1/3)",
+        "4 + exp(-1000)",
+        "10^20 + sqrt(2)",
+    ] {
+        assert_eq!(ask(s), [no; 5], "{s}");
+    }
+    assert_eq!(ask("(1 + sqrt(2))^2 - 2*sqrt(2)"), [yes, no, yes, yes, no]);
+    assert_eq!(ask("sqrt(3 + 2*sqrt(2)) - sqrt(2)"), [yes, no, yes, no, no]);
+    assert_eq!(ask("factorial(20)"), [yes, yes, no, no, yes]);
+    let root = ctx.parse("sqrt(2) + sqrt(3)").unwrap();
+    assert_eq!((root.is_rational(), root.is_irrational()), (no, yes));
+    // Not known to anybody, and a letter.
+    assert_eq!(ctx.parse("zeta(5)").unwrap().is_rational(), None);
+    assert_eq!(ctx.symbol("free").is_integer(), None);
+}
+
+/// B-C18-12.  `to_json` writes the text itself, and it is the one that `serde_json` wrote.
+/// Oracle: `serde_json` for the tree, compact and pretty, and the text of 0.65.0 for a symbol with
+/// a declaration.
+#[test]
+fn the_json_of_a_formula_is_that_of_serde_json() {
+    let ctx = Context::new();
+    for s in [
+        "x",
+        "-7/2",
+        "pi + E*I",
+        "besselj(0, x^2) + f(x, y)",
+        "Piecewise((x, x > 1), (1/x, True))",
+        "Integral(sin(x)^2, (x, 0, oo))",
+        "max(x, 1, y)",
+        "x > 1 & !(y = 2)",
+    ] {
+        let Ok(e) = ctx.parse(s) else { continue };
+        let tree = e.to_tree().unwrap();
+        assert_eq!(e.to_json().unwrap(), serde_json::to_string(&tree).unwrap());
+        assert_eq!(
+            e.to_json_pretty().unwrap(),
+            serde_json::to_string_pretty(&tree).unwrap()
+        );
+        assert_eq!(ctx.from_json(&e.to_json_pretty().unwrap()).unwrap(), e);
+    }
+    // The limit of depth for `serde` leaves room on the 2 MB of a test thread.
+    let deep = (0..999).fold(ctx.symbol("x"), |e, _| e.sin());
+    let tree = deep.to_tree().unwrap();
+    assert_eq!(
+        serde_json::to_string(&tree).unwrap(),
+        deep.to_json().unwrap()
+    );
+    assert!(serde_json::to_value(&tree).is_ok());
+    let p = ctx.symbol_with("p", &[Assumption::Positive]).unwrap();
+    assert_eq!(
+        p.to_json().unwrap(),
+        r#"{"type":"Symbol","name":"p","declarations":[{"name":"p","facts":["real","positive"]}]}"#
+    );
+    assert_eq!(
+        p.to_json_pretty().unwrap(),
+        "{\n  \"type\": \"Symbol\",\n  \"name\": \"p\",\n  \"declarations\": [\n    {\n      \
+         \"name\": \"p\",\n      \"facts\": [\n        \"real\",\n        \"positive\"\n      ]\n    }\n  ]\n}"
+    );
+}
+
+/// B-C18-14.  Before: `to_tree` of a formula that shares its parts many times over did not
+/// return, and neither did `to_srepr` and `to_dot`.  Oracle: 2^60 leaves by counting.
+#[test]
+fn a_formula_that_shares_its_parts_has_no_tree() {
+    let ctx = Context::new();
+    let shared = (0..60).fold(ctx.symbol("x"), |e, _| e.sin() + e.cos());
+    let refused = shared.to_tree().unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::SizeLimit, "{refused}");
+    assert!(shared.to_srepr().starts_with("<formula too large to print"));
+    assert!(shared.to_dot().contains("formula too large to print"));
+    // Fifteen steps are 2^16 leaves.
+    let small = (0..15).fold(ctx.symbol("x"), |e, _| e.sin() + e.cos());
+    assert_eq!(ctx.from_tree(&small.to_tree().unwrap()), small);
+}
+
+/// B-C01-03, the part that `eval` proves.  Before: `zoo`, `zoo`, `0`, `0`, `0`: the product took the
+/// constant for an ordinary number.  Oracle: `stirling2(0, 8) = 0`, `im(1) = 0`, `H(-1)` is a pole
+/// (mpmath `harmonic(-1)`: a pole), `δ(P₀(i)) = δ(1) = 0`, so each is `0·∞` or `0/0`.
+#[test]
+fn zero_times_a_constant_that_is_proved_infinite_has_no_value() {
+    let ctx = Context::new();
+    for s in [
+        "zoo*stirling2(0, 8)",
+        "im(subfactorial(2))/floor(7/10)",
+        "0/DiracDelta(legendre(0, I))",
+        "0/stirling2(0, 8)",
+        "0*harmonic(-1)",
+    ] {
+        assert_eq!(ctx.parse(s).unwrap(), ctx.nan(), "{s}");
+    }
+    // Ordinary numbers stay so.
+    for (s, value) in [
+        ("0*subfactorial(5)", ctx.zero()),
+        ("zoo*subfactorial(5)", ctx.complex_infinity()),
+        ("0*sin(1)", ctx.zero()),
+    ] {
+        assert_eq!(ctx.parse(s).unwrap(), value, "{s}");
+    }
+    // What rests on it: an equation that is `0 = 0`, one that is `zoo = 0`, and a derivative.
+    let x = ctx.symbol("x");
+    let solve = |s: &str| ctx.parse(s).unwrap().solve(&x).unwrap_err().kind();
+    // (before: the one root 0, twice)
+    assert_eq!(
+        solve("sinh(x*stirling2(0, 8))"),
+        ErrorKind::InfiniteSolutions
+    );
+    assert_eq!(solve("x/stirling2(0, 8)"), ErrorKind::NoSolution);
+    let constant = ctx.parse("laguerre(0, x*stirling2(0, 8))").unwrap();
+    assert_eq!(constant.diff(&x), ctx.zero());
+}
+
+/// B-C02-01.  Before: each printed its part in range only (`-I` for the first, a real number for
+/// the second), as if the value lay on the axis.  Oracle: mpmath, `(i + e^(-3·10⁹))^(-1)` has the
+/// real part `1.95e-1302883446`, `Γ(π - i·e^(-3·10⁹)) + √2` the imaginary part `-4.36e-1302883446`,
+/// the third `4.08e-4342944820`, the last `-6.15e-4342944819`.
+#[test]
+fn a_part_below_the_exponent_range_is_not_left_out_in_silence() {
+    let ctx = Context::new();
+    for s in [
+        "(I + exp(-3*10^9))^(-1)",
+        "gamma(pi - I*exp(-3*10^9)) + sqrt(2)",
+        "tan(I + pi*exp(-10^10)/3)",
+        "(5 + (1 + I)*exp(-10^10 - 2*I))*(5 + I*airyai(10^7))",
+    ] {
+        let printed = ctx.parse(s).unwrap().eval_decimal(20);
+        let reason = printed.unwrap_err().to_string();
+        assert!(
+            reason.contains("below the arbitrary-precision exponent range"),
+            "{s}: {reason}"
+        );
+    }
+    // A value that is real (or imaginary) loses nothing.
+    for (s, value) in [
+        ("pi - besselk(0, 10^10)", "3.1415926535897932385"),
+        ("cos(-I + I*E1(10^10))", "1.5430806348152437785"),
+        ("ln(5 + 2*airyai(10^7))", "1.6094379124341003746"),
+        (
+            "(10^20 + 2*airyai(10^7))^(-1) + 2/3",
+            "0.66666666666666666668",
+        ),
+        ("-I + I*exp(-10^10)", "-i"),
+        ("1 - betainc_regularized(14*10^29, 18, 0, 1/2)", "1"),
+    ] {
+        assert_eq!(
+            ctx.parse(s).unwrap().eval_decimal(20).unwrap(),
+            value,
+            "{s}"
+        );
+    }
+}
+
+/// The antiderivatives that rest on `asin(x/a)` for a positive `a` stay short: by parts, `∫ x²/√(1
+/// - a²x²) dx` leads to `∫ x·asin(a·x) dx` and back.  Oracle: differentiation, at `a = 1/2`.
+#[test]
+fn antiderivatives_with_an_arc_sine_of_a_letter_are_short() {
+    let ctx = Context::new();
+    let a = ctx.symbol_with("a", &[Assumption::Positive]).unwrap();
+    let x = ctx.symbol("x");
+    for f in [
+        "x/sqrt(a^2 - x^2)",
+        "x*sqrt(a^2 - x^2)",
+        "x^2/sqrt(1 - a^2*x^2)",
+        "x*asin(x/a)",
+        "x*acos(a*x)",
+        "x^2*acos(a*x)",
+        "x^4*asin(a*x)",
+        "(a^2 - x^2)^(3/2)",
+    ] {
+        let f = ctx.parse(f).unwrap();
+        let anti = f.integrate(&x);
+        assert!(anti.to_string().len() < 200, "{f}: {anti}");
+        let gap = (anti.diff(&x) - &f).subs(&a, &ctx.rational(1, 2));
+        for at in [ctx.rational(1, 7), ctx.rational(-2, 5)] {
+            let gap = gap.subs(&x, &at).eval_f64().unwrap();
+            assert!(gap.abs() < 1e-12, "{f} at {at}: {gap}");
+        }
+    }
 }

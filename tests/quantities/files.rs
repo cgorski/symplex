@@ -83,7 +83,8 @@ fn declarations_go_beside_a_tree() -> Result<(), SymplexError> {
     let x = ctx.symbol_with("x", &[Assumption::Positive])?;
     let n = ctx.symbol_with("n", &[Assumption::Integer, Assumption::NotZero])?;
     let formula = x.powi(3).sqrt() + &n * ctx.symbol("z");
-    let text = serde_json::to_string(&(formula.to_tree(), formula.declarations())).unwrap();
+    let text =
+        serde_json::to_string(&(formula.to_tree().unwrap(), formula.declarations())).unwrap();
 
     let (tree, declared): (ExprTree, Declarations) = serde_json::from_str(&text).unwrap();
     assert_eq!(declared, formula.declarations());
@@ -268,7 +269,7 @@ fn a_proof_that_uses_a_declaration_needs_it() -> Result<(), SymplexError> {
         .into_certificate()
         .unwrap();
     let mut json: serde_json::Value = serde_json::from_str(&proof.to_json()?).unwrap();
-    json["goal"] = serde_json::to_value(x.powi(2).sqrt().to_tree()).unwrap();
+    json["goal"] = serde_json::to_value(x.powi(2).sqrt().to_tree().unwrap()).unwrap();
     let mut read = |facts: &[&str]| {
         json["declarations"] = serde_json::json!([{ "name": "x", "facts": facts }]);
         BoxCertificate::from_json(&Context::new(), &json.to_string())

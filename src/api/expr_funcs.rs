@@ -1238,6 +1238,21 @@ impl Expr<Numeric> {
     /// such as `Γ(p)·Γ(1 − p) = π/sin(πp)`, a deeper certified evaluation),
     /// whose verdict the context remembers; only a proof counts.
     ///
+    /// Whether a constant is an integer, and with it even, odd, prime or
+    /// composite, is decided by its difference to the nearest integer: `√2` is
+    /// none of these, `(1 + √2)² − 2√2` is 3.  Up to 0.65 all these were `None`.
+    /// A sum or product of roots is rational or irrational by its minimal
+    /// polynomial.
+    ///
+    /// ```
+    /// use symplex::prelude::*;
+    /// let ctx = Context::new();
+    /// let root = ctx.int(2).sqrt();
+    /// assert_eq!(root.is_integer(), Some(false));
+    /// assert_eq!(root.is_irrational(), Some(true));
+    /// assert_eq!(((1 + &root).powi(2) - 2 * &root).is_prime(), Some(true));
+    /// ```
+    ///
     /// **Several properties at once** are a conjunction: `Some(true)` when
     /// every one is proved, `Some(false)` as soon as one is refuted, `None`
     /// otherwise, each property decided as it is when asked alone.  Up to
@@ -1280,19 +1295,26 @@ impl Expr<Numeric> {
                 }
             }
         }
+        let mut all = Truth::True;
+        let by_integer = open & Self::INTEGER_DECIDED;
+        if !by_integer.is_empty() && !self.is_literal() {
+            all = self.query_by_integer(by_integer);
+            open = open.difference(by_integer);
+            if all.is_false() {
+                return Some(false);
+            }
+        }
         if open.is_empty() {
-            return Some(true);
+            return all.known();
         }
         // What the rules leave open: the sign, zero and realness properties
         // of a constant by its value, primality of an integer literal by
         // the number-theory test.  Anything else stays open.
         let by_value = open & Self::VALUE_DECIDED;
         let primality = open & (Props::PRIME | Props::COMPOSITE);
-        let mut all = if open == (by_value | primality) {
-            Truth::True
-        } else {
-            Truth::Unknown
-        };
+        if open != (by_value | primality) {
+            all = all.and(Truth::Unknown);
+        }
         if !by_value.is_empty() {
             let mut facts = self.constant_facts();
             if by_value.intersects(Props::ZERO | Props::NONZERO)
@@ -1348,6 +1370,96 @@ impl Expr<Numeric> {
             }
         }
         all.known()
+    }
+
+    /// The properties [`query`](Self::query) decides for a constant from the
+    /// integer nearest to its value when the structural rules leave them open.
+    const INTEGER_DECIDED: Props = Props::INTEGER
+        .union(Props::EVEN)
+        .union(Props::ODD)
+        .union(Props::PRIME)
+        .union(Props::COMPOSITE)
+        .union(Props::RATIONAL)
+        .union(Props::IRRATIONAL);
+
+    fn is_literal(&self) -> bool {
+        matches!(
+            self.inner.read().arena.node(self.raw_id()),
+            ExprNode::Num(_)
+        )
+    }
+
+    /// Is the product of the root indices in `id` at most 64, a bound for the degree
+    /// of its minimal polynomial (`√2 + √3 + √5` has 8)?  The resultants for a mass of a
+    /// negative binomial law with `r = 1/593` do not end.
+    fn has_few_roots(arena: &crate::base::arena::Arena, id: crate::base::node::ExprId) -> bool {
+        let mut degree = Integer::from(1);
+        crate::base::walk::post_order_ids(arena, id)
+            .into_iter()
+            .all(|n| {
+                if let ExprNode::Pow(_, e) = arena.node(n)
+                    && let Some(e) = arena.as_num(*e)
+                {
+                    degree *= e.denom();
+                }
+                degree <= 64
+            })
+    }
+
+    /// The conjunction of `props`, some of [`INTEGER_DECIDED`](Self::INTEGER_DECIDED),
+    /// for a constant: those of the integer that it is, or none of an integer
+    /// where its difference to the nearest one is proved not to be 0.  Then a
+    /// number with a minimal polynomial of a degree above 1 is irrational.
+    fn query_by_integer(&self, props: Props) -> Truth {
+        // (integers beyond it are not told apart by their doubles)
+        const EXACT: f64 = 4_503_599_627_370_496.0;
+        if !self.is_constant() {
+            return Truth::Unknown;
+        }
+        let exact = self.eval();
+        if exact.is_literal() {
+            return Truth::from(exact.query(props));
+        }
+        let Ok(value) = budget::deciding(|| self.eval_f64()) else {
+            return Truth::Unknown;
+        };
+        let (nearest, apart) = if value.abs() < EXACT {
+            let nearest = value.round();
+            let apart = (value - nearest).abs() > 4.0 * f64::EPSILON * value.abs();
+            (self.context().from_f64(nearest).ok(), apart)
+        } else {
+            (Some(self.floor().eval()), false)
+        };
+        let Some(nearest) = nearest.filter(Ex::is_literal) else {
+            return Truth::Unknown;
+        };
+        if !apart {
+            match (self - &nearest).query(Props::ZERO) {
+                Some(true) => return Truth::from(nearest.query(props)),
+                Some(false) => {}
+                None => return Truth::Unknown,
+            }
+        }
+        let rationality = props & (Props::RATIONAL | Props::IRRATIONAL);
+        if props != rationality {
+            return Truth::False;
+        }
+        let degree = {
+            let mut inner = self.inner.write();
+            let arena = &mut inner.arena;
+            Self::has_few_roots(arena, self.raw_id())
+                .then(|| crate::poly::numfield::algebraic_minpoly(arena, self.raw_id()))
+                .flatten()
+                .and_then(|p| p.degree())
+        };
+        let rational = degree.map_or(Truth::Unknown, |d| Truth::from_bool(d == 1));
+        rationality.iter().fold(Truth::True, |all, p| {
+            all.and(if p == Props::RATIONAL {
+                rational
+            } else {
+                rational.not()
+            })
+        })
     }
 
     /// The properties [`query`](Self::query) decides for a constant from

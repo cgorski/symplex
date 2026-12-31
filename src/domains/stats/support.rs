@@ -58,32 +58,10 @@ pub struct Support {
     pieces: Vec<Piece>,
 }
 
-/// Is the value `v` an integer?  By its structure where that decides
-/// ([`Ex::is_integer`]), else for a number by its certified `f64`: one that is
-/// not within four ulps of an integer is none, and one that is, is by the zero
-/// test of the difference.  Up to 0.60.1 `2√2` was "undecided", and a die had
-/// the mass of an integer there.
+/// Is the value `v` an integer ([`Ex::is_integer`])?  Up to 0.60.1 `2√2` was
+/// "undecided", and a die had the mass of an integer there.
 pub(crate) fn is_lattice_point(v: &Ex) -> Truth {
-    // (integers beyond it are not told apart by their doubles)
-    const EXACT: f64 = 4_503_599_627_370_496.0;
-    let known = Truth::from(v.is_integer());
-    if known.is_known() || !v.free_symbols().is_empty() {
-        return known;
-    }
-    let Some(f) = crate::base::budget::deciding(|| v.eval_f64())
-        .ok()
-        .filter(|f| f.abs() < EXACT)
-    else {
-        return Truth::Unknown;
-    };
-    let nearest = f.round();
-    if (f - nearest).abs() > 4.0 * f64::EPSILON * f.abs() {
-        return Truth::False;
-    }
-    match v.context().from_f64(nearest) {
-        Ok(m) => Truth::from((v - m).is_zero()),
-        Err(_) => Truth::Unknown,
-    }
+    Truth::from(v.is_integer())
 }
 
 /// Is `e` the node `+∞`?
