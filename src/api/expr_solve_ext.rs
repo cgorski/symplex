@@ -1461,6 +1461,12 @@ fn linear_cc_lagrange_ivp(ode: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition
 /// residual below `10⁻⁸` counted as 0, so for `y(0) = 10⁻²⁰` the wrong
 /// branch (`y′(0) = −10⁻¹⁰`) passed as well; up to 0.54 a residual zero to
 /// every digit but not proved was taken when no candidate was proved.
+///
+/// Where the equation has a branch in the unknown (`√y`, `|y|`), a point
+/// close by on each side is asked too, and a certified nonzero residual on
+/// both rejects: at the point itself a factor that is 0 there hides the wrong
+/// branch (`y′ = x·y·|y|`, `y(0) = −1`: `1/(−x²/2 − 1)` solves
+/// `y′ = −x·y·|y|`, and both sides are 0 at `x = 0`).
 fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCondition]) -> Truth {
     let mut chain = vec![func.clone()];
     let mut max_order = 0;
@@ -1490,6 +1496,7 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
             .is_ok_and(|z| z.re.is_finite() && z.im.is_finite())
     };
     let mut holds = Truth::True;
+    let branching = has_a_branch_of(ode, func);
     for x0 in points {
         if !finite(&candidate.subs(var, x0)) {
             continue;
@@ -1518,8 +1525,40 @@ fn ode_holds_at(ode: &Ex, candidate: &Ex, func: &Ex, var: &Ex, ics: &[InitialCon
         if let Some(decided) = decided {
             holds = holds.and(decided);
         }
+        if branching && !holds.is_false() {
+            let step = x0.context().rational(1, NEAR_THE_CONDITION);
+            let fails = |x: Ex| has_a_nonzero_digit(&residual.subs(var, &x).eval());
+            if fails(x0 + &step) && fails(x0 - &step) {
+                holds = Truth::False;
+            }
+        }
     }
     holds
+}
+
+/// [`ode_holds_at`] looks at `x₀ ± 1/NEAR_THE_CONDITION` too.  A solution
+/// holds on one side of `x₀` at least, however short the other side is; one
+/// that holds less far than this (about 10⁻⁶) on both is refused.
+const NEAR_THE_CONDITION: i64 = 1 << 20;
+
+/// Does the equation `ode` have a power with an exponent that is no integer,
+/// an absolute value or a sign with the unknown `func` inside?  Then a formula
+/// can solve it on one branch only.
+fn has_a_branch_of(ode: &Ex, func: &Ex) -> bool {
+    use crate::base::node::ExprNode;
+    let func = ode.checked_id(func);
+    let inner = ode.inner.read();
+    let arena = &inner.arena;
+    crate::base::walk::post_order_ids(arena, ode.raw_id())
+        .into_iter()
+        .any(|id| match *arena.node(id) {
+            ExprNode::Abs(u) | ExprNode::Sign(u) => crate::base::walk::contains(arena, u, func),
+            ExprNode::Pow(base, exp) => {
+                !arena.as_num(exp).is_some_and(|q| q.is_integer())
+                    && crate::base::walk::contains(arena, base, func)
+            }
+            _ => false,
+        })
 }
 
 /// Has the constant `e` a certified nonzero digit?  The search for one stops

@@ -824,22 +824,37 @@ impl<S: Sort> Expr<S> {
     /// );
     /// assert_eq!(Context::new().from_json(&json).unwrap().is_integer(), Some(true));
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// A shared part of a formula is written at every place it occurs, so a
+    /// formula built in many steps can be small in memory and without end as
+    /// a text.  Beyond 10,000,000 nodes written out the call is refused with
+    /// a size error, as printing is.
     pub fn to_json(&self) -> Result<String, SymplexError> {
-        serde_json::to_string(&self.to_document())
+        serde_json::to_string(&self.to_document("to_json")?)
             .map_err(|e| SymplexError::computation_failed("to_json", e.to_string()))
     }
 
     /// Serialize this expression to a pretty-printed JSON string, with the
     /// content of [`to_json`](Self::to_json).
     pub fn to_json_pretty(&self) -> Result<String, SymplexError> {
-        serde_json::to_string_pretty(&self.to_document())
+        serde_json::to_string_pretty(&self.to_document("to_json_pretty")?)
             .map_err(|e| SymplexError::computation_failed("to_json_pretty", e.to_string()))
     }
 
-    /// This expression with the declarations of its symbols.
-    fn to_document(&self) -> crate::output::tree::SavedDocument {
+    /// This expression with the declarations of its symbols, for `operation`;
+    /// the size error when it is too large to write.
+    fn to_document(
+        &self,
+        operation: &'static str,
+    ) -> Result<crate::output::tree::SavedDocument, SymplexError> {
         let inner = self.inner.read();
-        crate::output::tree::expr_to_document(&inner.arena, self.id)
+        crate::output::common::check_printable(&inner.arena, &[self.id], operation)?;
+        Ok(crate::output::tree::expr_to_document(
+            &inner.arena,
+            self.id,
+        ))
     }
 
     /// Apply a transformation repeatedly until the expression stops changing,

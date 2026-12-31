@@ -168,16 +168,25 @@ fn a_mass_on_a_spring() {
     }
 }
 
-/// What was declared for `y` holds for `y(x)`: with a positive unknown `√(y²)` is `y` and `y′ = √(y²)` is
-/// solved, without the declaration it is refused, as for the symbol.  Before: both refused in `y(x)`.
-/// Oracle: `C1·eˣ` has the residual 0 where it is positive.
+/// What was declared for `y` holds for `y(x)`: with a positive unknown `√(y²)` is `y` and the answer of
+/// `y′ = √(y²)` is explicit, without the declaration it is implicit, `y·ln|y|/√(y²) − C1 − x = 0`, as for the
+/// symbol.  Before: both refused in `y(x)`.  Oracle: `C1·eˣ` has the residual 0 where it is positive; the
+/// implicit answer `F = 0` gives `y′ = −F_x/F_y`, which is `√(y²) = 2` at `y = 2` and at `y = −2`.
 #[test]
 fn a_declaration_goes_with_the_unknown() {
     let text = format!("{D1} - sqrt(y(x)^2)");
     let (ctx, x, y, yx) = setting();
     let (book, plain) = both(&ctx, &text);
-    assert!(book.try_solve_ode(&yx, &x).is_err());
-    assert!(plain.try_solve_ode(&y, &x).is_err());
+    let relation = plain.try_solve_ode(&y, &x).unwrap();
+    assert_eq!(
+        book.try_solve_ode(&yx, &x).unwrap().subs(&yx, &y),
+        relation
+    );
+    let slope = -relation.diff(&x) / relation.diff(&y);
+    for at in [2, -2] {
+        let value = slope.subs(&y, &ctx.int(at)).eval_f64().unwrap();
+        assert!((value - 2.0).abs() < 1e-14, "y = {at}: {value}");
+    }
 
     let ctx = Context::new();
     let x = ctx.symbol("x");
@@ -187,6 +196,45 @@ fn a_declaration_goes_with_the_unknown() {
     let answer = book.try_solve_ode(&yx, &x).unwrap();
     assert_eq!(answer.to_string(), "C1*exp(x)");
     assert_eq!(plain.try_solve_ode(&y, &x).unwrap(), answer);
+}
+
+/// An equation with a root or an absolute value of the unknown, with an initial value: the branch is
+/// the one of the equation on both sides of the point, also where a factor is 0 at the point itself.
+/// Before: the first group was refused; on the way to 0.64.0 `y′ = x·y·|y|`, `y(0) = −1` had `1/(−x²/2 − 1)`,
+/// which solves `y′ = −x·y·|y|`, and the second group, right in 0.63.0, was refused.
+/// Oracle: the initial value, and the residual at `x₀ ± 1/8`.
+#[test]
+fn an_initial_value_takes_the_branch_of_the_equation() {
+    for (rhs, x0, y0) in [
+        ("x*y(x)*abs(y(x))", 0, -1),
+        ("x*y(x)*abs(y(x))", 0, 1),
+        ("x^2*y(x)*abs(y(x))", 0, -1),
+        ("(x - 1)*y(x)*abs(y(x))", 1, -2),
+        ("y(x)*sqrt(y(x)^2)", 0, -1),
+        ("sqrt(y(x)^3)", 0, 1),
+        ("sqrt(2*y(x)^3)", 0, 1),
+        ("x*sqrt(y(x)^3)", 1, 2),
+        ("sqrt(y(x))*sqrt(y(x)^2)", 0, 1),
+        ("x*sqrt(y(x))", 0, 1),
+    ] {
+        let (ctx, x, _, yx) = setting();
+        let rhs = ctx.parse(rhs).unwrap();
+        let start = InitialCondition {
+            order: 0,
+            x: ctx.int(x0),
+            value: ctx.int(y0),
+        };
+        let answer = (yx.diff(&x) - &rhs)
+            .solve_ode_ivp(&yx, &x, &[start])
+            .unwrap_or_else(|e| panic!("{rhs}: {e}"));
+        let at = |e: &Ex, p: Ex| e.subs(&x, &p).eval_f64().unwrap();
+        assert!(at(&(&answer - ctx.int(y0)), ctx.int(x0)).abs() < 1e-14);
+        let residual = answer.diff(&x) - rhs.subs(&yx, &answer);
+        for near in [ctx.rational(1, 8), ctx.rational(-1, 8)] {
+            let r = at(&residual, ctx.int(x0) + near);
+            assert!(r.abs() < 1e-12, "{rhs}: {answer}: {r}");
+        }
+    }
 }
 
 /// An implicit answer contains the unknown as the caller writes it, and a refusal of the initial-value

@@ -210,6 +210,8 @@ pub(super) fn try_full_separable(
 ///    `(1 + C1·e^{2x})/(1 − C1·e^{2x})` (SymPy: `1/tanh(C1 − x)`; before,
 ///    the implicit `ln|y − 1|/2 − ln|y + 1|/2 − x − C1`).  Such families
 ///    are kept only if they verify ([`family_verifies`]).
+/// 3. Failing that too, with the radicals of powers of the unknown as
+///    powers of it ([`radicals_as_powers`]), as 1.
 pub(super) fn explicit_families(
     arena: &mut Arena,
     expr: ExprId,
@@ -266,7 +268,13 @@ pub(super) fn explicit_families(
             }
         }
         Some(direct) => direct,
-        None => stripped_families(arena)?,
+        None => match stripped_families(arena) {
+            Some(stripped) => stripped,
+            None => {
+                let plain = radicals_as_powers(arena, implicit, func)?;
+                explicit_roots(arena, plain)?
+            }
+        },
     };
     // A family `e^{k·C1 + r}` misses `C1·e^{r}` for `C1 ≤ 0`.
     for f in &mut fams {
@@ -453,6 +461,49 @@ fn has_abs(arena: &Arena, e: ExprId) -> bool {
         node.for_each_child(|c| stack.push(c));
     }
     false
+}
+
+/// `e` with the radicals `(k·y^p)^q` of the unknown `y = func`, `p` an
+/// integer, as powers of `y`, which they are for `y > 0`.  `None` when there is
+/// none, when a radical has another form, or when `y < 0` may be real too: an
+/// odd `p` or a fractional power of `y` itself says that it is not, `√(y²)`
+/// alone does not, and `y > 0` would lose solutions.
+///
+/// `y′ = √(y³)` has the implicit solution `−2y/√(y³) = x + C1`, which the
+/// solver does not solve for `y`; as `−2/√y = x + C1` it gives `(x/2 + C1/2)^(−2)`.
+fn radicals_as_powers(arena: &mut Arena, e: ExprId, func: ExprId) -> Option<ExprId> {
+    let (mut nested, mut only_positive) = (false, false);
+    for id in crate::base::walk::post_order_ids(arena, e) {
+        let ExprNode::Pow(base, q) = *arena.node(id) else {
+            continue;
+        };
+        if arena.as_num(q).is_none_or(Q::is_integer) {
+            continue;
+        }
+        if base == func {
+            only_positive = true;
+            continue;
+        }
+        for factor in collect_mul_factors(arena, base) {
+            match *arena.node(factor) {
+                ExprNode::Pow(b, p) if b == func => {
+                    let p = arena.as_num(p).filter(|p| p.is_integer())?;
+                    only_positive |= num_integer::Integer::is_odd(p.numer());
+                    nested = true;
+                }
+                _ if expr_contains(arena, factor, func) => return None,
+                _ => {}
+            }
+        }
+    }
+    if !(nested && only_positive) {
+        return None;
+    }
+    let positive = arena.positive_symbol("__ode_positive");
+    let e = crate::transforms::subs::subs(arena, e, func, positive);
+    let e = crate::simplify::powsimp::powdenest_with(arena, e, false);
+    let e = crate::transforms::eval::eval(arena, e);
+    Some(crate::transforms::subs::subs(arena, e, positive, func))
 }
 
 /// `e` with every `ln|u|` replaced by `ln u` and multiplied by the least

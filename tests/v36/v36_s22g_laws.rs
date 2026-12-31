@@ -431,10 +431,10 @@ fn doubled(ctx: &Context, steps: usize) -> Ex {
 }
 
 /// `B-C18-11`: 60 steps have 181 nodes in memory and about 10^19 characters in print; in
-/// 0.63.0 `format!("{e}")`, `{e:?}`, `to_latex`, `pretty`, `to_mathml`, `to_lean` and the
-/// code generators without common subexpressions did not return (stopped after 40 s).  Now a
-/// text says that the formula is too large and how large it is, and a `Result` is the size
-/// error.
+/// 0.63.0 `format!("{e}")`, `{e:?}`, `to_latex`, `pretty`, `to_mathml`, `to_lean`, `to_json`
+/// and the code generators without common subexpressions did not return (stopped after 40 s).
+/// Now a text says that the formula is too large and how large it is, and a `Result` is the
+/// size error.
 ///
 /// Oracle: the nodes written out are `4*2^n - 3` (`T(n+1) = 2*T(n) + 3`, `T(0) = 1`):
 /// 4611686018427387901 for n = 60.
@@ -487,6 +487,8 @@ fn printing_a_formula_with_shared_parts_ends() {
     };
     for (what, r) in [
         ("to_mathml", e.to_mathml()),
+        ("to_json", e.to_json()),
+        ("to_json_pretty", e.to_json_pretty()),
         ("to_lean", e.to_lean()),
         ("to_python", e.to_python()),
         ("rust", e.to_rust_fn_with_options("f", &["x"], &inline)),
