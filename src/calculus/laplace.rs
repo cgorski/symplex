@@ -781,7 +781,7 @@ fn try_special_forward(
 ) -> Result<Option<ExprId>, SymplexError> {
     let one = arena.one;
     let two = arena.int(2);
-    let expr = flatten_nested_power(arena, expr);
+    let expr = flatten_nested_power(arena, expr, t);
     match arena.node(expr).clone() {
         // t^ν → Γ(ν + 1)/s^{ν+1}, ν > −1 (non-integer or symbolic ν)
         ExprNode::Pow(base, nu) if base == t && !depends_on(arena, nu, t) => {
@@ -913,13 +913,20 @@ fn try_special_forward(
     }
 }
 
-/// `((b)^p)^q → b^{pq}` for numeric `p`, `q` — the form `1/√x` takes after
-/// canonicalization. Valid on the Laplace domain (`t > 0`, `Re s > 0`).
-fn flatten_nested_power(arena: &mut Arena, expr: ExprId) -> ExprId {
+/// `(b^p)^q → b^{pq}` for numeric `p`, `q` and a base `b` that is `≥ 0` for
+/// every `v > 0`: the variable `v` itself — the form `1/√x` takes after
+/// canonicalization — or what is proved so (`s + 1`).  True for `v = t > 0`.
+/// For `v = s` it holds where `s` is real and positive, not in the whole
+/// half-plane `Re s > 0` (`√(s³) = −s^{3/2}` at `arg s = 5π/12`); that is
+/// enough: a transform is analytic there, so its values on the real axis
+/// determine it and the function it belongs to.  Another base may change
+/// its sign (`√((1 − t)²)` is not `1 − t`) and stays.
+fn flatten_nested_power(arena: &mut Arena, expr: ExprId, v: ExprId) -> ExprId {
     if let ExprNode::Pow(inner, q) = arena.node(expr).clone()
         && let ExprNode::Pow(base, p) = arena.node(inner).clone()
         && arena.as_num(p).is_some()
         && arena.as_num(q).is_some()
+        && (base == v || crate::calculus::definite::nonnegative_for_positive(arena, base, v))
     {
         let pq = arena.mul(&[p, q]);
         let pq = crate::transforms::eval::eval(arena, pq);
@@ -1681,7 +1688,7 @@ fn try_special_inverse(
     let two = arena.int(2);
     let neg_one = arena.neg_one;
     let neg_half = arena.rational(-1, 2);
-    let expr = flatten_nested_power(arena, expr);
+    let expr = flatten_nested_power(arena, expr, s);
     match arena.node(expr).clone() {
         // s^{−ν} → t^{ν−1}/Γ(ν), ν > 0 non-integer or symbolic
         ExprNode::Pow(base, e) if base == s && !depends_on(arena, e, s) => {
@@ -1807,7 +1814,7 @@ fn try_special_inverse(
         ExprNode::Mul(children) => {
             let kids: Vec<ExprId> = children
                 .iter()
-                .map(|&k| flatten_nested_power(arena, k))
+                .map(|&k| flatten_nested_power(arena, k, s))
                 .collect();
             let inv_s = arena.pow(s, neg_one);
             // A sum inside a product (e.g. −(γ + ln s)/s): distribute and let

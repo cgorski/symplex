@@ -18,6 +18,9 @@ replaces `symplex::units`, which stays for now.  One change breaks
 programs: reading the JSON of an expression declares what the document says
 about its symbols.
 
+It also repairs the table of exact definite integrals, which returned wrong
+values for some everyday integrands with roots (first entry under "Fixed").
+
 `symplex-macros` is still 0.4.0.
 
 ### Breaking
@@ -74,6 +77,35 @@ about its symbols.
 
 ### Fixed
 
+- **`integrate_definite` returned wrong values for integrands with a root of a
+  power or of a product**, and so did `integrate_numeric` and
+  `integrate_numeric_decimal` where they fall back on the closed form.  The
+  table of known integrals forgot factors, and it took `(x^2)^(1/2)` for `x`
+  and `sqrt(c*d)` for `sqrt(c)*sqrt(d)` whatever the signs.  So it was in 0.60.0
+  and probably earlier.
+
+  | Integral | before | now |
+  |---|---|---|
+  | `x/sqrt(x*(1 - x))`, 0 to 1 | 4/3 | π/2 |
+  | `x*sqrt(x^2)/sqrt(1 - x^2)`, 0 to 1 | 1 | π/4 |
+  | `sqrt(x^2)*exp(-x^2)`, -∞ to ∞ | 0 | 1 |
+  | `x/(sinh(x)*cosh(x))`, 0 to ∞ | π²/4 | π²/8 |
+  | `cos(x)*sin(x)^(-9/10)`, 0 to π | 20 | 0 |
+  | `sqrt(c*d*x*(1 - x))`, 0 to 1, at `c = d = -1` | -π/8 | π/8 |
+
+  What builds on it was wrong too: the mean of `sqrt(X^2)` of a standard normal
+  law was 0 and is `sqrt(2/π)`.  A power of a power, or of a product, now comes
+  apart only where the signs are proved on the whole range.  Where they are
+  not, and no other method knows the integral, the call is refused.
+- **The same mistake in sums and in the Mellin transform.**  The sum of
+  `((-1/2)^(2*k))^(1/2)` over `k` from 0 to ∞ was 2/3 and is 2.  The transform of
+  `sqrt((1 - x^2)^2)/(1 + x^2)^2` was that of `(1 - x^2)/(1 + x^2)^2` and is
+  refused.
+- **Definite integrals of integrands that are not real on part of the range
+  could be wrong**: `sqrt(x^2 - 1)` from 0 to 2 was 1.0736, without its imaginary
+  part `π/4`, and `sqrt(x^3)` from -1 to 0 was `-2/5*I` for `2/5*I`.  An
+  antiderivative is now compared with the integrand where that is complex;
+  when it is none there, as for these two, the integral is refused.
 - **The JSON of an expression keeps what is declared about its symbols.**
   Before: `to_json` wrote only the names, so a formula in a positive `x`, read
   by `from_json` in a new context, had a plain `x`, and `sqrt(x^2)` was no
@@ -142,10 +174,15 @@ In the rest of the library, beside those of 0.62.0:
 - Whether an entry can be divided by is asked at sample points of the declared
   domain: an eigenvector can still be divided by a function that is 0 on a piece
   which none of the points meets.
+- Some definite integrals that are 0 by symmetry are refused now, among them
+  `x*sqrt(x^4 - 1)` from -1 to 1 and `cos(3*x)*sqrt(cos(x)^2)` from 0 to π; 0.62.0
+  found the 0 by a step that is wrong elsewhere.
+- `integrate` without bounds takes `sqrt(x^3)` for `x^(3/2)` for every `x`: right
+  where the integrand is real, not for `x < 0`.
 
 ### Measured
 
-16,029 tests pass, and 72,254 integrals of the Rubi collection as before (0
+16,043 tests pass, and 72,254 integrals of the Rubi collection as before (0
 wrong).  The 6.2 million printed results of the comparison corpus are those of
 0.62.0, and so are the values of the 103 everyday calculations of the timing
 probe, in the same time (2.9 s together).
@@ -167,6 +204,9 @@ For the repairs, answers that were wrong:
 | 512 image sets, empty or not | 82 | 0 |
 | 152 Z-transforms with long shifts: wrong, or a panic in a debug build | 35 | 0 |
 | 27 names of a parameter in 26 operations | 11 | 0 |
+| 7,140 definite integrals: products of up to four roots, powers, exponentials, logarithms and trigonometric or hyperbolic functions | 554 | 0 |
+| 544 infinite sums with a root of a power | 96 | 0 |
+| 600 numeric integrals of densities like `x^a*(1 - x)^b` and their substitutions | 72 | 0 |
 
 ## [0.62.0] - 2026-12-31
 

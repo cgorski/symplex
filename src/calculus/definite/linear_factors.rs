@@ -446,7 +446,7 @@ fn product_integral(
     a: ExprId,
     b: ExprId,
 ) -> Option<ExprId> {
-    let (mut coeff, dependent) = factorize(arena, f, x);
+    let (mut coeff, dependent) = factorize(arena, f, x, Span { lo: a, hi: b });
     let ends = [
         real_infinity(arena, a).is_none().then_some(a),
         real_infinity(arena, b).is_none().then_some(b),

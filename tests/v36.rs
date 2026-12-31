@@ -204,6 +204,8 @@ mod v36_s20v_symbol;
 mod v36_s20x_textbook;
 #[path = "v36/v36_s21c_dimensions.rs"]
 mod v36_s21c_dimensions;
+#[path = "v36/v36_s21i_table.rs"]
+mod v36_s21i_table;
 #[path = "v36/v36_s21t_triage.rs"]
 mod v36_s21t_triage;
 #[path = "v36/v36_w10_poly.rs"]

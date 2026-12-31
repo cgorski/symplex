@@ -205,7 +205,7 @@ pub(super) fn real_for_real_x(
 
 /// [`real_for_real_x`], and with `nonnegative_x` for `x ≥ 0` only: then
 /// also `x^q` for every rational `q` and `ln x` (real where defined).
-fn real_for_x_in(
+pub(super) fn real_for_x_in(
     arena: &mut Arena,
     e: ExprId,
     x: ExprId,

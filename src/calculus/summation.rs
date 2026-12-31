@@ -3328,8 +3328,70 @@ impl TermShape {
     }
 }
 
-/// Analyse the multiplicative structure of `body` with respect to `var`.
-pub(crate) fn term_shape(arena: &mut Arena, body: ExprId, var: ExprId) -> Option<TermShape> {
+/// What a reader of [`TermShape`] wants to know of a term with a fractional
+/// power of a product or of a power, which comes apart
+/// (`(u·v)^q = u^q·v^q`, `(b^p)^q = b^{pq}`) only where the parts are `≥ 0`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum TermRange {
+    /// The terms at every index `k ≥ lo`.
+    From(ExprId),
+    /// The terms at all large `k`.
+    Eventual,
+    /// The size of the terms: `|u·v|^q = |u|^q·|v|^q` always.
+    Modulus,
+}
+
+/// Is the `k`-free `e` proved `≥ 0`?
+fn const_nonnegative(arena: &mut Arena, e: ExprId) -> bool {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    match const_sign(arena, e) {
+        SignSet::UNKNOWN => {
+            Truth::from(AssumptionCache::new().query(arena, e, Props::NONNEGATIVE)).is_true()
+        }
+        sign => sign != SignSet::NEGATIVE,
+    }
+}
+
+/// Is `e` proved `≥ 0` at the indices of `range` (for [`TermRange::Modulus`]:
+/// may it be taken so)?
+fn nonnegative_in(arena: &mut Arena, e: ExprId, var: ExprId, range: TermRange) -> bool {
+    let mut open = vec![e];
+    while let Some(e) = open.pop() {
+        let lo = match range {
+            TermRange::Modulus => return true,
+            _ if !depends_on(arena, e, var) => {
+                if !const_nonnegative(arena, e) {
+                    return false;
+                }
+                continue;
+            }
+            TermRange::From(lo) => lo,
+            TermRange::Eventual => match rational_root_bound(arena, e, var) {
+                Some(bound) => arena.int(bound),
+                None => return false,
+            },
+        };
+        match arena.node(e).clone() {
+            ExprNode::Mul(children) => open.extend(children),
+            ExprNode::Pow(b, r) if arena.as_num(r).is_some() => open.push(b),
+            // `u! = Γ(u + 1) > 0` for a real `u ≥ 0`.
+            ExprNode::Factorial(u) if positive_on_range(arena, u, var, lo, true) => {}
+            ExprNode::Gamma(u) if positive_on_range(arena, u, var, lo, false) => {}
+            _ if positive_on_range(arena, e, var, lo, true) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Analyse the multiplicative structure of `body` with respect to `var` at
+/// the indices of `range`.
+pub(crate) fn term_shape(
+    arena: &mut Arena,
+    body: ExprId,
+    var: ExprId,
+    range: TermRange,
+) -> Option<TermShape> {
     let mut shape = TermShape {
         constant: arena.one,
         alternating: false,
@@ -3342,7 +3404,7 @@ pub(crate) fn term_shape(arena: &mut Arena, body: ExprId, var: ExprId) -> Option
     let mut consts: Vec<ExprId> = Vec::new();
     let factors = mul_factors(arena, body);
     for f in factors {
-        shape_factor(arena, f, var, &Q::one(), &mut shape, &mut consts)?;
+        shape_factor(arena, f, var, range, &Q::one(), &mut shape, &mut consts)?;
     }
     shape.constant = mul_all(arena, &consts);
     shape.constant = eval::eval(arena, shape.constant);
@@ -3402,11 +3464,15 @@ fn merge_pairs(mut v: Vec<(Q, Q)>) -> Vec<(Q, Q)> {
     out
 }
 
-/// Classify one multiplicative factor raised to the rational power `outer`.
+/// Classify one multiplicative factor raised to the rational power `outer`:
+/// `None` also where that power does not come apart at the indices of
+/// `range`.  Up to 0.62 it always did: `Σ_{k≥0} ((−1/2)^{2k})^{1/2}` was
+/// `Σ (−1/2)^k = 2/3` (it is `Σ (1/2)^k = 2`).
 fn shape_factor(
     arena: &mut Arena,
     f: ExprId,
     var: ExprId,
+    range: TermRange,
     outer: &Q,
     shape: &mut TermShape,
     consts: &mut Vec<ExprId>,
@@ -3424,24 +3490,26 @@ fn shape_factor(
         ExprNode::Pow(base, exp) => {
             if !depends_on(arena, exp, var) {
                 let p = as_rat(arena, exp)?;
-                let total = outer * p;
-                shape_factor(arena, base, var, &total, shape, consts)
+                let total = outer * &p;
+                if !(outer.is_integer()
+                    || (p > -Q::one() && p <= Q::one())
+                    || nonnegative_in(arena, base, var, range))
+                {
+                    return None;
+                }
+                shape_factor(arena, base, var, range, &total, shape, consts)
             } else {
                 if depends_on(arena, base, var) {
                     return None;
                 }
                 let (a, b) = linear_in_sym(arena, exp, var)?;
-                let a = a * outer;
-                let b = scale_const(arena, b, outer);
-                shape_geometric(arena, base, &a, b, shape, consts)
+                shape_geometric_power(arena, base, &a, b, outer, shape, consts)
             }
         }
         ExprNode::Exp(arg) => {
             let (a, b) = linear_in_sym(arena, arg, var)?;
             let e = arena.e_const;
-            let a = a * outer;
-            let b = scale_const(arena, b, outer);
-            shape_geometric(arena, e, &a, b, shape, consts)
+            shape_geometric_power(arena, e, &a, b, outer, shape, consts)
         }
         ExprNode::Factorial(arg) => {
             let e = outer.to_integer();
@@ -3486,24 +3554,76 @@ fn shape_factor(
         }
         ExprNode::Mul(ref inner) => {
             let inner: Vec<ExprId> = inner.to_vec();
+            if !outer.is_integer() {
+                let mut open = inner
+                    .iter()
+                    .filter(|&&g| !nonnegative_in(arena, g, var, range));
+                if open.next().is_some() && open.next().is_some() {
+                    return None;
+                }
+            }
             for g in inner {
-                shape_factor(arena, g, var, outer, shape, consts)?;
+                shape_factor(arena, g, var, range, outer, shape, consts)?;
             }
             Some(())
         }
         ExprNode::Add(_) => {
             // Polynomial in k with rational coefficients → linear factors.
             let p = polybridge::expr_to_poly(arena, f, var)?;
-            shape_polynomial(arena, &p, outer, shape, consts)
+            shape_polynomial(arena, &p, var, range, outer, shape, consts)
         }
         ExprNode::Neg(inner) => {
+            if !outer.is_integer() && !nonnegative_in(arena, inner, var, range) {
+                return None;
+            }
             let m1 = arena.neg_one;
             let c = pow_rat(arena, m1, outer);
             consts.push(c);
-            shape_factor(arena, inner, var, outer, shape, consts)
+            shape_factor(arena, inner, var, range, outer, shape, consts)
         }
         _ => None,
     }
+}
+
+/// `(base^(a·k + b))^q` with `base` and `b` free of the integer `k`.  For an
+/// integer `q` that is `base^(q(a·k + b))`; for any other rational `q` it
+/// is `c^(q·a·k)·(base^b)^q` when `base^(a·k) = c^(a·k)` with `c ≥ 0`: `c =
+/// base` proved `≥ 0`, or `c = |base|` for a real `base` and an even `a`.
+fn shape_geometric_power(
+    arena: &mut Arena,
+    base: ExprId,
+    a: &Q,
+    b: ExprId,
+    q: &Q,
+    shape: &mut TermShape,
+    consts: &mut Vec<ExprId>,
+) -> Option<()> {
+    use crate::base::assumptions::{AssumptionCache, Props};
+    let real = |arena: &mut Arena, e: ExprId| {
+        const_sign(arena, e) != SignSet::UNKNOWN
+            || Truth::from(AssumptionCache::new().query(arena, e, Props::REAL)).is_true()
+    };
+    let qa = a * q;
+    let nonnegative = base == arena.e_const || const_nonnegative(arena, base);
+    if q.is_integer() || (nonnegative && real(arena, b)) {
+        let qb = scale_const(arena, b, q);
+        return shape_geometric(arena, base, &qa, qb, shape, consts);
+    }
+    let c = if nonnegative {
+        base
+    } else if (a / rat_i(2)).is_integer() && real(arena, base) {
+        let c = arena.abs(base);
+        eval::eval(arena, c)
+    } else {
+        return None;
+    };
+    if !arena.is_zero_structural(b) {
+        let at_zero = pow_const(arena, base, b);
+        let at_zero = pow_rat(arena, at_zero, q);
+        consts.push(at_zero);
+    }
+    let zero = arena.zero;
+    shape_geometric(arena, c, &qa, zero, shape, consts)
 }
 
 /// `base^(a·k + b)` with `base` and `b` free of `k` (`b` may be symbolic).
@@ -3560,6 +3680,8 @@ fn shape_geometric(
 fn shape_polynomial(
     arena: &mut Arena,
     p: &Poly,
+    var: ExprId,
+    range: TermRange,
     outer: &Q,
     shape: &mut TermShape,
     consts: &mut Vec<ExprId>,
@@ -3567,6 +3689,20 @@ fn shape_polynomial(
     let (content, factors) = p.factor_over_z();
     if content.is_zero() {
         return None;
+    }
+    if !outer.is_integer() {
+        // The fractional power comes apart when one factor at most may be
+        // negative, and that one is not a power itself.
+        let mut open = usize::from(content.is_negative());
+        for (fac, mult) in &factors {
+            let g = poly_expr(arena, fac, var);
+            if !nonnegative_in(arena, g, var, range) {
+                open += *mult as usize;
+            }
+        }
+        if open > 1 {
+            return None;
+        }
     }
     if !content.is_one() {
         let c = rat_expr(arena, content);
@@ -3921,7 +4057,7 @@ fn binomial_sum_from_zero(
     if let Some(r) = binomial_poly_sum(arena, body, var, lo, hi) {
         return Some(r);
     }
-    let shape = term_shape(arena, body, var)?;
+    let shape = term_shape(arena, body, var, TermRange::From(lo))?;
     if shape.binomials.len() != 1 || !shape.facts.is_empty() {
         return None;
     }
@@ -4779,7 +4915,7 @@ fn infinite_sum(arena: &mut Arena, body: ExprId, var: ExprId, lo: ExprId) -> Sum
 
     // 4. Shape-based recognisers: p-series, then geometric / arithmetico-
     //    geometric (symbolic polynomial multipliers), then the power-series table.
-    let shape = term_shape(arena, body, var);
+    let shape = term_shape(arena, body, var, TermRange::From(lo));
     if let Some(shape) = &shape
         && let Some(r) = p_series_infinite(arena, shape, lo)
     {
@@ -4874,8 +5010,8 @@ fn shifted_power_series(
     let j = arena.add(&[var, ms]);
     let shifted = subs::subs(arena, body, var, j);
     let shifted = eval::eval(arena, shifted);
-    let shape2 = term_shape(arena, shifted, var)?;
     let lo2 = arena.int(lo_i.checked_add(s)?);
+    let shape2 = term_shape(arena, shifted, var, TermRange::From(lo2))?;
     power_series_infinite(arena, &shape2, var, lo2)
 }
 
@@ -5123,7 +5259,7 @@ fn alternating_rational_infinite(
 /// a hypergeometric monomial with a non-alternating sign and positive
 /// geometric base has the sign of its constant (`UNKNOWN` otherwise).
 fn eventual_sign(arena: &mut Arena, body: ExprId, var: ExprId) -> SignSet {
-    let Some(shape) = term_shape(arena, body, var) else {
+    let Some(shape) = term_shape(arena, body, var, TermRange::Eventual) else {
         return SignSet::UNKNOWN;
     };
     if shape.alternating || shape.numeric_base.is_negative() {
@@ -6158,8 +6294,8 @@ fn arena_neg_one(arena: &Arena) -> ExprId {
     arena.neg_one
 }
 
-/// Rewrite `(b^p)^q` factors with rational `p, q` as `b^(pq)` so that
-/// same-base powers (e.g. `√π · (√π)⁻¹`) cancel in the canonical `Mul`.
+/// Rewrite `(b^p)^q` factors as `b^(pq)` where that is the same number, so
+/// that same-base powers (e.g. `√π · (√π)⁻¹`) cancel in the canonical `Mul`.
 fn flatten_nested_pows(arena: &mut Arena, expr: ExprId) -> ExprId {
     let factors = mul_factors(arena, expr);
     let mut out: Vec<ExprId> = Vec::with_capacity(factors.len());
@@ -6168,11 +6304,14 @@ fn flatten_nested_pows(arena: &mut Arena, expr: ExprId) -> ExprId {
     let mut changed = false;
     for f in factors {
         if let ExprNode::Pow(base, exp) = arena.node(f).clone() {
-            // (b^p)^q → b^(pq) when q is an integer (always valid) or both
-            // exponents are rational.
+            // (b^p)^q → b^(pq) when q is an integer (always valid), for a
+            // rational p in (−1, 1] and for a rational p and b ≥ 0.
             if let ExprNode::Pow(b2, e2) = arena.node(base).clone()
                 && let Some(q) = as_rat(arena, exp)
-                && (q.is_integer() || as_rat(arena, e2).is_some())
+                && (q.is_integer()
+                    || as_rat(arena, e2).is_some_and(|p| {
+                        (p > -Q::one() && p <= Q::one()) || const_nonnegative(arena, b2)
+                    }))
             {
                 let qe = rat_expr(arena, q);
                 let pq = arena.mul(&[e2, qe]);

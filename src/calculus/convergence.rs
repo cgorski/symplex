@@ -41,7 +41,7 @@ use crate::base::numeric::Q;
 use crate::base::truth::SignSet;
 use crate::base::truth::Truth;
 use crate::base::walk;
-use crate::calculus::summation::{self, TermShape};
+use crate::calculus::summation::{self, TermRange, TermShape};
 use crate::poly::polybridge;
 use crate::transforms::eval;
 
@@ -554,7 +554,7 @@ pub(crate) fn growth_exponents(arena: &mut Arena, body: ExprId, var: ExprId) -> 
         1 => rest[0],
         _ => arena.mul(&rest),
     };
-    let shape: TermShape = summation::term_shape(arena, rest_expr, var)?;
+    let shape: TermShape = summation::term_shape(arena, rest_expr, var, TermRange::Modulus)?;
     if !shape.binomials.is_empty() {
         return None;
     }

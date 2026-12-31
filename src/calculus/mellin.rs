@@ -1278,8 +1278,7 @@ fn forward_substitution_rules(
         let inv_b = arena.div(one, b);
         let x_root = arena.pow(x, inv_b);
         let g = crate::transforms::subs::subs(arena, expr, x, x_root);
-        // (x^{1/b})^b → x is valid for x > 0 (the Mellin domain), hence `force`.
-        let g = crate::simplify::powsimp::powdenest_with(arena, g, true);
+        let g = flatten_powers_for_positive(arena, g, x);
         let g = crate::transforms::eval::eval(arena, g);
         if g == expr {
             continue;
@@ -1293,6 +1292,56 @@ fn forward_substitution_rules(
         }
     }
     Ok(None)
+}
+
+/// `(b^u)^v` as `b^(u·v)` and `(c·b^u)^v` as `c^v·b^(u·v)` for a real `u`
+/// where `b ≥ 0` for every `x > 0` (the Mellin domain): `x` itself, and
+/// what is proved so.  Up to 0.62 every nested power was flattened
+/// here, and `√((1 − x²)²)/(1 + x²)²` had the transform of
+/// `(1 − x²)/(1 + x²)²`.
+fn flatten_powers_for_positive(arena: &mut Arena, expr: ExprId, x: ExprId) -> ExprId {
+    let mut cache = rustc_hash::FxHashMap::default();
+    for id in crate::base::walk::post_order_ids(arena, expr) {
+        if !depends_on(arena, id, x) || id == x {
+            cache.insert(id, id);
+            continue;
+        }
+        let mut new = crate::base::walk::rebuild_with_cache(arena, id, &cache);
+        if let ExprNode::Pow(base, v) = *arena.node(new)
+            && base != x
+        {
+            let factors: Vec<ExprId> = match arena.node(base) {
+                ExprNode::Mul(children) => children.to_vec(),
+                _ => vec![base],
+            };
+            let mut parts = Vec::new();
+            let mut rest = Vec::new();
+            for c in factors {
+                let (b, u) = arena.as_base_exp(c);
+                let apart = depends_on(arena, c, x)
+                    && (u == arena.one()
+                        || arena.as_num(u).is_some()
+                        || param_sign(arena, u).is_some())
+                    && (b == x || crate::calculus::definite::nonnegative_for_positive(arena, b, x));
+                if apart {
+                    let uv = arena.mul(&[u, v]);
+                    let uv = crate::transforms::eval::eval(arena, uv);
+                    parts.push(arena.pow(b, uv));
+                } else {
+                    rest.push(c);
+                }
+            }
+            if !parts.is_empty() {
+                if !rest.is_empty() {
+                    let rest = arena.mul(&rest);
+                    parts.push(arena.pow(rest, v));
+                }
+                new = arena.mul(&parts);
+            }
+        }
+        cache.insert(id, new);
+    }
+    cache.get(&expr).copied().unwrap_or(expr)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

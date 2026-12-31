@@ -97,6 +97,7 @@ mod special_integrands;
 use branch_cuts::*;
 use endpoints::*;
 pub use gauss_kronrod::*;
+pub(crate) use known_values::nonnegative_for_positive;
 use known_values::*;
 use linear_factors::*;
 use special_integrands::*;
@@ -279,6 +280,11 @@ pub fn integrate_definite(
             "the closed form disagrees with adaptive quadrature (an antiderivative that jumps inside the interval?)",
         ));
     }
+    if contradicted_by_double_exponential(arena, f, x, a, b, numeric) {
+        return Err(failed(
+            "the closed form disagrees with double-exponential quadrature",
+        ));
+    }
     Ok(result)
 }
 
@@ -371,13 +377,7 @@ fn contradicted_by_quadrature(
     {
         return false;
     }
-    // The value as `evalf_f64` reads it: real when the imaginary part is
-    // below the 16th digit of the real part.  (This check can only refuse
-    // a closed form, so an `f64` reading is enough.)
-    let Some(v) = value
-        .filter(|z| z.im == 0.0 || z.im.abs() <= 1e-16 * z.re.abs())
-        .map(|z| z.re)
-    else {
+    let Some(v) = real_reading(value) else {
         return false;
     };
     let (Ok(lo), Ok(hi)) = (evalf::evalf_f64(arena, a), evalf::evalf_f64(arena, b)) else {
@@ -461,6 +461,167 @@ fn contradicted_by_quadrature(
         );
     }
     contradicted
+}
+
+/// The value as `evalf_f64` reads it: real when the imaginary part is below
+/// the 16th digit of the real part.  (The two comparisons with a quadrature
+/// can only refuse a closed form, so an `f64` reading is enough.)
+fn real_reading(value: Option<num_complex::Complex64>) -> Option<f64> {
+    value
+        .filter(|z| z.im == 0.0 || z.im.abs() <= 1e-16 * z.re.abs())
+        .map(|z| z.re)
+}
+
+/// Is `|y|` at most the `part`-th part of `size`?  For checks that can only
+/// refuse a value.
+fn negligible(y: f64, size: f64, part: f64) -> bool {
+    y.abs() <= part * size
+}
+
+/// Step of the coarser of the two trapezoidal sums of
+/// [`double_exponential`] and the largest `|t|` of its nodes:
+/// `exp(π/2·sinh 6) < 10³⁰⁸`, the `f64` range.
+const DE_STEP: f64 = 0.125;
+const DE_REACH: f64 = 6.0;
+/// The two sums agree when they differ by less than this part of `∫|f|`,
+/// and a closed form farther than the second number from them is wrong.
+const DE_AGREE: f64 = 1e-6;
+const DE_CONTRADICTS: f64 = 1e-4;
+
+/// Does double-exponential quadrature contradict the closed form `value` of
+/// `∫ₐᵇ f dx` where [`contradicted_by_quadrature`] has nothing to say: on an
+/// infinite range, or with an integrand that is not finite at an end?
+///
+/// At most 193 evaluations of the compiled integrand, twice that on the
+/// line, which is split at 0 (the kink of `√(x²)`).  An oscillating
+/// integrand, a jump, or `(1 − x)^{−9/10}`, whose mass next to 1 is between
+/// two `f64` numbers, says nothing.  Only a refusal rests on it.  It would
+/// have caught `∫₀¹ x·√(x²)/√(1−x²) dx = 1` (π/4) and `∫₋∞^∞ √(x²)·e^{−x²} dx
+/// = 0` (1), both returned up to 0.62.
+fn contradicted_by_double_exponential(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    a: ExprId,
+    b: ExprId,
+    value: Option<num_complex::Complex64>,
+) -> bool {
+    let Some(v) = real_reading(value).filter(|v| v.is_finite()) else {
+        return false;
+    };
+    let ExprNode::Symbol(sid) = *arena.node(x) else {
+        return false;
+    };
+    let (Some(p), Some(q)) = (point_value(arena, a), point_value(arena, b)) else {
+        return false;
+    };
+    if p == q
+        || walk::free_symbols(arena, f).iter().any(|&s| s != x)
+        || contains_node(arena, f, |n| matches!(n, ExprNode::DiracDelta(..)))
+    {
+        return false;
+    }
+    let name = arena.symbol_name(sid).to_string();
+    let Ok(func) = crate::output::lambdify::compile(arena, f, &[&name]) else {
+        return false;
+    };
+    let g = |t: f64| func(&[t]);
+    let (lo, hi, sign) = if p < q { (p, q, 1.0) } else { (q, p, -1.0) };
+    let (estimate, size) = if lo.is_infinite() && hi.is_infinite() {
+        let (Some(left), Some(right)) = (
+            double_exponential(&g, lo, 0.0),
+            double_exponential(&g, 0.0, hi),
+        ) else {
+            return false;
+        };
+        (left.0 + right.0, left.1 + right.1)
+    } else {
+        if lo.is_finite()
+            && hi.is_finite()
+            && (f64_narrow(lo, hi) || (g(lo).is_finite() && g(hi).is_finite()))
+        {
+            return false;
+        }
+        let Some(sums) = double_exponential(&g, lo, hi) else {
+            return false;
+        };
+        sums
+    };
+    let estimate = sign * estimate;
+    let contradicted = !negligible(v - estimate, size.max(v.abs()), DE_CONTRADICTS);
+    if contradicted {
+        tracing::debug!(
+            closed_form = v,
+            quadrature = estimate,
+            "integrate_definite: closed form contradicted by double-exponential quadrature"
+        );
+    }
+    contradicted
+}
+
+/// `(∫ g, ∫ |g|)` between `lo < hi`, one of them at least finite, by the
+/// trapezoidal rule in `t` after `x = lo + (hi − lo)/(1 + e^{−π·sinh t})` or
+/// `x = lo + e^{π/2·sinh t}` (`hi − e^{π/2·sinh t}`).  `None` unless the sums
+/// of steps [`DE_STEP`] and half of it agree and the terms at both ends of
+/// the nodes are negligible.
+fn double_exponential(g: &impl Fn(f64) -> f64, lo: f64, hi: f64) -> Option<(f64, f64)> {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let finite = lo.is_finite() && hi.is_finite();
+    // `g(x(t))·x′(t)`.
+    let term = |t: f64| {
+        let (s, c) = (t.sinh(), t.cosh());
+        let (x, dx) = if finite {
+            let e = (-PI * s.abs()).exp();
+            let d = (hi - lo) * e / (1.0 + e);
+            let x = if t < 0.0 { lo + d } else { hi - d };
+            (x, PI * c * d / (1.0 + e))
+        } else {
+            let e = (FRAC_PI_2 * s).exp();
+            let x = if lo.is_finite() { lo + e } else { hi - e };
+            (x, FRAC_PI_2 * c * e)
+        };
+        if finite && (x <= lo || x >= hi) {
+            return None;
+        }
+        let y = g(x) * dx;
+        y.is_finite().then_some(y)
+    };
+    let fine = DE_STEP / 2.0;
+    let last = (DE_REACH / fine) as usize;
+    let middle = term(0.0)?;
+    let (mut coarse, mut all, mut size) = (middle, middle, middle.abs());
+    // From the middle outwards until the terms are negligible, not a
+    // number, or the node is an end of the range in `f64`.
+    for side in [-1.0, 1.0] {
+        let mut small = 0;
+        let mut before = middle.abs();
+        for k in 1..=last {
+            let Some(y) = term(side * fine * k as f64) else {
+                break;
+            };
+            all += y;
+            size += y.abs();
+            if k % 2 == 0 {
+                coarse += y;
+            }
+            before = y.abs();
+            small = if negligible(before, size, 1e-9) {
+                small + 1
+            } else {
+                0
+            };
+            if small >= 4 && size > 0.0 {
+                break;
+            }
+        }
+        // What lies beyond the last node is about as large as its term.
+        if !negligible(before, size, DE_AGREE) {
+            return None;
+        }
+    }
+    let (coarse, all, size) = (coarse * DE_STEP, all * fine, size * fine);
+    (size > 0.0 && size.is_finite() && negligible(coarse - all, size, DE_AGREE))
+        .then_some((all, size))
 }
 
 /// An upper bound on `|c − v|` for the real constant `c` whose value
@@ -591,6 +752,11 @@ fn integrate_ordered(
         return Ok(v);
     }
 
+    // ── |x| written as a root over (−∞, ∞): twice the half-line, or 0 ──
+    if let Some(r) = root_of_square_by_parity(arena, f, x, a, b, depth) {
+        return r;
+    }
+
     // ── Breakpoint analysis → pieces ────────────────────────────────
     let result = match split_at_breakpoints(arena, f, x, a, b) {
         Ok(pieces) => {
@@ -623,17 +789,57 @@ fn integrate_ordered(
     result
 }
 
-/// `f = c·ln(x)·R(x)` with `R` rational over ℚ: `(c, R)` (`c` the
+/// `∫_{−∞}^{∞} f dx` of an even or odd `f` with a factor like `√(x²)`, by
+/// the half-line, where `√(x²)` is `x` and every rule for `[0, ∞)` applies
+/// (the pieces on both sides of the kink at 0 have the antiderivative
+/// alone).  `None` without such a factor, or when the half-line fails.
+fn root_of_square_by_parity(
+    arena: &mut Arena,
+    f: ExprId,
+    x: ExprId,
+    a: ExprId,
+    b: ExprId,
+    depth: usize,
+) -> Option<Result<ExprId, SymplexError>> {
+    let even_root = |n: &ExprNode| {
+        matches!(*n, ExprNode::Pow(base, q)
+            if arena.as_num(q).is_some_and(|q| !q.is_integer())
+                && matches!(*arena.node(base), ExprNode::Pow(_, m)
+                    if arena.as_num(m).is_some_and(is_even_integer)))
+    };
+    if real_infinity(arena, a) == Some(Sign::Negative)
+        && real_infinity(arena, b) == Some(Sign::Positive)
+        && contains_node(arena, f, even_root)
+    {
+        let parity = parity(arena, f, x)?;
+        let (zero, infinity) = (arena.zero(), arena.infinity());
+        return match integrate_range(arena, f, x, zero, infinity, depth + 1) {
+            Ok(half) if parity == Parity::Even => {
+                let two = arena.int(2);
+                let v = arena.mul(&[two, half]);
+                Some(Ok(safe_eval(arena, v)))
+            }
+            // Each half converges on its own.
+            Ok(_) => Some(Ok(zero)),
+            Err(e @ SymplexError::Divergent { .. }) => Some(Err(e)),
+            Err(_) => None,
+        };
+    }
+    None
+}
+
+/// `f = c·ln(x)·R(x)` on `span` with `R` rational over ℚ: `(c, R)` (`c` the
 /// `x`-free factors).
 fn log_times_rational(
     arena: &mut Arena,
     f: ExprId,
     x: ExprId,
+    span: Span,
 ) -> Option<(Vec<ExprId>, residue::RationalQ)> {
     if !contains_node(arena, f, |n| matches!(n, ExprNode::Ln(_))) {
         return None;
     }
-    let (coeff, dep) = factorize(arena, f, x);
+    let (coeff, dep) = factorize(arena, f, x, span);
     let mut found_log = false;
     let mut rest: Vec<ExprId> = Vec::new();
     for d in dep {
@@ -677,7 +883,7 @@ fn rational_log_by_keyhole(
     if classify_interval(arena, a, b) != IntervalShape::ZeroInf {
         return None;
     }
-    let (coeff, r) = log_times_rational(arena, f, x)?;
+    let (coeff, r) = log_times_rational(arena, f, x, Span { lo: a, hi: b })?;
     if r.degree_gap() < 2 || r.denom.coeff(0).is_zero() {
         return None;
     }
@@ -733,7 +939,7 @@ fn log_rational_tail_inverted(
     if !c.is_positive() {
         return None;
     }
-    let (coeff, r) = log_times_rational(arena, f, x)?;
+    let (coeff, r) = log_times_rational(arena, f, x, Span { lo: a, hi: b })?;
     let gap = r.degree_gap();
     if !(2..=64).contains(&gap) {
         return None;
@@ -812,7 +1018,13 @@ fn rational_trig_by_residues(
     }
     let mut values = Vec::with_capacity(terms.len());
     for t in terms {
-        values.push(rational_trig_term(arena, t, x, half_line)?);
+        values.push(rational_trig_term(
+            arena,
+            t,
+            x,
+            Span { lo: a, hi: b },
+            half_line,
+        )?);
     }
     let s = arena.add(&values);
     Some(safe_eval(arena, s))
@@ -822,9 +1034,15 @@ fn rational_trig_by_residues(
 /// expands.
 const MAX_RESIDUE_INTEGRAND_NODES: usize = 400;
 
-/// One term `c·R(x)·trig(kx)` of [`rational_trig_by_residues`].
-fn rational_trig_term(arena: &mut Arena, t: ExprId, x: ExprId, half_line: bool) -> Option<ExprId> {
-    let (coeff, dep) = factorize(arena, t, x);
+/// One term `c·R(x)·trig(kx)` of [`rational_trig_by_residues`] on `span`.
+fn rational_trig_term(
+    arena: &mut Arena,
+    t: ExprId,
+    x: ExprId,
+    span: Span,
+    half_line: bool,
+) -> Option<ExprId> {
+    let (coeff, dep) = factorize(arena, t, x, span);
     let mut trig: Option<(Trig, ExprId)> = None;
     let mut rest: Vec<ExprId> = Vec::new();
     for d in dep {
@@ -2263,6 +2481,12 @@ fn integrate_piece(
         let r = fallback_without_antiderivative(arena, f, x, p);
         return divergent_at_singular_end(arena, f, x, p, r);
     }
+    if is_not_antiderivative_off_the_reals(arena, f, anti, x, p) {
+        let r = Err(failed(
+            "the antiderivative is one only where the integrand is real",
+        ));
+        return divergent_at_singular_end(arena, f, x, p, r);
+    }
 
     // Parametric antiderivatives come wrapped in a Piecewise over the
     // parameter (e.g. ∫ xⁿ: n ≠ −1 vs n = −1).  Conditions that the
@@ -2467,6 +2691,98 @@ fn evaluate_antiderivative(
         )),
         None => fallback_without_antiderivative(arena, f, x, p),
     }
+}
+
+/// Is `F′ ≠ f` at a point of the piece `p` where a root or a logarithm in
+/// `f` is not real?  The integrator works for real integrands
+/// (`FtcVerdict` excuses a difference where `f` is complex): `ln|u|` for
+/// `∫ u′/u`, and `x^{3/2}` for `√(x³)`.  Up to 0.62 `∫₀² √(x² − 1) dx` was
+/// `1.0735…` without the imaginary part `π/4` of `[0, 1]`, and `∫₋₁⁰ √(x³) dx`
+/// was `−2i/5` for `2i/5`.
+///
+/// Read at two points; parameters get a value that fits their declared
+/// signs.  A point without a value says nothing.
+fn is_not_antiderivative_off_the_reals(
+    arena: &mut Arena,
+    f: ExprId,
+    anti: ExprId,
+    x: ExprId,
+    p: &Piece,
+) -> bool {
+    // Nothing else is complex at a real point.
+    let may_be_complex: Vec<ExprId> = walk::post_order_ids(arena, f)
+        .into_iter()
+        .filter(|&id| {
+            walk::contains(arena, id, x)
+                && match arena.node(id) {
+                    ExprNode::Pow(_, e) => !arena.as_num(*e).is_some_and(|r| r.is_integer()),
+                    ExprNode::Ln(_)
+                    | ExprNode::Asin(_)
+                    | ExprNode::Acos(_)
+                    | ExprNode::Acosh(_)
+                    | ExprNode::Atanh(_) => true,
+                    _ => false,
+                }
+        })
+        .collect();
+    if may_be_complex.is_empty() {
+        return false;
+    }
+    let mut values: Vec<(ExprId, ExprId)> = Vec::new();
+    let all = [f, p.lo, p.hi].map(|e| walk::free_symbols(arena, e));
+    for s in all.into_iter().flatten() {
+        if s == x || values.iter().any(|&(t, _)| t == s) {
+            continue;
+        }
+        let mut cache = AssumptionCache::new();
+        let mut is = |p: Props| Truth::from(cache.query(arena, s, p)).is_true();
+        let (negative, integer) = (is(Props::NEGATIVE), is(Props::INTEGER));
+        let k = values.len() as i64;
+        let v = if integer {
+            arena.int(if negative { -2 - k } else { 2 + k })
+        } else {
+            arena.rational(if negative { -13 - 4 * k } else { 13 + 4 * k }, 10)
+        };
+        values.push((s, v));
+    }
+    let with_values = |arena: &mut Arena, e: ExprId| {
+        values
+            .iter()
+            .fold(e, |e, &(s, v)| subs::subs(arena, e, s, v))
+    };
+    let (lo, hi) = (with_values(arena, p.lo), with_values(arena, p.hi));
+    let (Some(lo), Some(hi)) = (point_value(arena, lo), point_value(arena, hi)) else {
+        return false;
+    };
+    let grid = guard_grid(lo, hi);
+    let mut derivative = None;
+    for t in [grid[grid.len() / 5], grid[grid.len() * 3 / 4]] {
+        let Some(t) = crate::base::numeric::f64_to_ratio_exact(t) else {
+            continue;
+        };
+        let point = arena.num_ratio(t);
+        let value = |arena: &mut Arena, e: ExprId| {
+            let e = with_values(arena, e);
+            let e = subs::subs(arena, e, x, point);
+            evalf::evalf_complex64(arena, e).ok()
+        };
+        let complex = may_be_complex
+            .iter()
+            .any(|&id| value(arena, id).is_some_and(|z| !negligible(z.im, z.norm(), 1e-12)));
+        if !complex {
+            continue;
+        }
+        let Some(y) = value(arena, f) else {
+            continue;
+        };
+        let d = *derivative.get_or_insert_with(|| crate::transforms::diff::diff(arena, anti, x));
+        if let Some(d) = value(arena, d)
+            && !negligible((d - y).norm(), y.norm(), 1e-8)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// `F(hi⁻) − F(lo⁺)` for an antiderivative with `Piecewise` nodes whose
