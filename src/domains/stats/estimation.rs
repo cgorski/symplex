@@ -882,7 +882,7 @@ pub fn dirichlet_multinomial_posterior(
 /// `1 − 10⁻¹²` its `Beta(9, 6)` upper end was `0.99764814506449` for
 /// `0.9976481886981728`).  For a discrete law the upper end is the
 /// smallest atom `k` with `P(X > k) ≤ t` (scipy's `isf` convention); a
-/// [`Finite`](super::Finite) table, a die, a geometric law at
+/// [`Finite`] table, a die, a geometric law at
 /// `c = 1 − 2⁻⁵³` were an error until 0.29.
 ///
 /// # Errors
@@ -923,7 +923,7 @@ pub fn credible_interval(
 /// The posterior predictive of `n` further Bernoulli trials under a
 /// `Beta(prior_alpha, prior_beta)` posterior — the Beta-Binomial law
 /// `P(K = k) = C(n, k) B(k + α, n − k + β) / B(α, β)` on `0..=n`, as an
-/// exact [`Finite`](super::Finite) table (the Beta ratios reduce to
+/// exact [`Finite`] table (the Beta ratios reduce to
 /// rising factorials `α⁽ᵏ⁾ β⁽ⁿ⁻ᵏ⁾ / (α + β)⁽ⁿ⁾`, so rational `α, β` give
 /// rational masses).  `scipy.stats.betabinom.pmf(k, n, α, β)`.
 ///

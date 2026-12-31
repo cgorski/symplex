@@ -71,7 +71,7 @@
 //!
 //! # The unknown: `y(x)` or `y`
 //!
-//! The methods of [`Ex`](crate::api::expr::Ex) take the unknown in the
+//! The methods of [`Ex`] take the unknown in the
 //! textbook form, `y(x)` with its derivatives `y(x).diff(x)`, or as a plain
 //! symbol `y` with the formal derivatives `y.formal_diff(x)`; the answer is
 //! the same.  One equation has one form: `y` beside `y(x)` is refused, and so
@@ -183,7 +183,7 @@ pub struct OdeResult {
 /// The ODE is given as `expr = 0` where `expr` may contain:
 /// - `var` (the independent variable, typically `x`)
 /// - `func` (the dependent variable, typically `y`; a symbol — the methods
-///   of [`Ex`](crate::api::expr::Ex) take `y(x)` too)
+///   of [`Ex`] take `y(x)` too)
 /// - `Derivative(func, var)` (first derivative `y'`)
 /// - `Derivative(Derivative(func, var), var)` (second derivative `y''`)
 ///

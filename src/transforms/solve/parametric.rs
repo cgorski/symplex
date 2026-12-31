@@ -3,7 +3,7 @@
 //! [`solve`](super))?
 //!
 //! A candidate without parameters is put back into the equation and
-//! evaluated ([`residual_at`](super::residual_at)).  With parameters left in
+//! evaluated ([`residual_at`]).  With parameters left in
 //! the residual that gives no number, and up to 0.63 such a candidate was
 //! kept: `ln(a·x) + ln x = 1` for a positive `a` had the roots `±√(e/a)`,
 //! at the second of which the left side is `1 + 2πi`.  Two questions are

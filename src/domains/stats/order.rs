@@ -13,7 +13,7 @@
 //! for `Uniform(0, 1)` the `k`-th of `n` has mean `k/(n + 1)` exactly.
 //!
 //! For a discrete parent on a finite set of values the order statistic is
-//! enumerated exactly into a [`Finite`](super::Finite) table:
+//! enumerated exactly into a [`Finite`] table:
 //! `P(X_(k) = v) = P(X_(k) ≤ v) − P(X_(k) ≤ v⁻)` with
 //! `P(X_(k) ≤ v) = Σ_{j≥k} C(n, j) F(v)^j (1 − F(v))^{n−j}`.  On an
 //! infinite integer lattice the same difference `I_{F(x)} − I_{F(x−1)}` is
@@ -376,7 +376,7 @@ impl Family for OrderStatistic {
 /// The distribution of the `k`-th smallest of `n` independent draws from
 /// `dist`: an [`OrderStatistic`] family for a continuous parent (or a
 /// parent on an infinite integer lattice), and an exactly enumerated
-/// [`Finite`](super::Finite) table for a parent with finitely many values.
+/// [`Finite`] table for a parent with finitely many values.
 ///
 /// The first of one draw (`n = 1`) is the parent, which is returned as it
 /// is (up to 0.60.0 a family whose `variance()` for `Poisson(4)` was a
