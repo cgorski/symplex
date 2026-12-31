@@ -2889,7 +2889,7 @@ impl Distribution {
     /// [`continuous_quantile_f64`]: Self::continuous_quantile_f64
     fn classic_quantile_estimate(&self, p: f64, lo: f64, hi: f64) -> Option<f64> {
         let x = self.fresh_var("x", &[]);
-        let name = x.to_string();
+        let name = x.bare_name();
         let compiled = self.cdf(&x).compile(&[name.as_str()]).ok()?;
         let g = |v: f64| compiled.call(&[v]) - p;
         let (mut a, mut b) = match (lo.is_finite(), hi.is_finite()) {
@@ -3573,7 +3573,7 @@ impl Distribution {
         let Some(compiled) = self
             .0
             .density(&k_var)
-            .compile(&[k_var.to_string().as_str()])
+            .compile(&[k_var.bare_name().as_str()])
             .ok()
         else {
             return Ok(None);
@@ -4302,7 +4302,7 @@ impl Distribution {
                         self.name()
                     ))
                 })?;
-                let name = p.to_string();
+                let name = p.bare_name();
                 let q = q.compile(&[name.as_str()])?;
                 Ok(Box::new(move |rng: &mut Rng| q.call(&[rng.next_f64()])))
             }
@@ -4344,7 +4344,7 @@ impl Distribution {
                     )));
                 }
                 let x = self.fresh_var("x", &[]);
-                let name = x.to_string();
+                let name = x.bare_name();
                 let pmf = self.0.density(&x).compile(&[name.as_str()])?;
                 let mut values = Vec::new();
                 let mut k = lo_v;

@@ -34,6 +34,7 @@
 
 use std::fmt;
 
+use crate::base::errors::SymplexError;
 use crate::num::Integer;
 
 use crate::base::rng::XorShift64Star as XorShift;
@@ -926,8 +927,24 @@ impl<R: RingOps> DensePoly<R> {
     }
 
     /// `self^exp mod m` with an arbitrary-precision exponent.
-    #[must_use]
-    pub fn powmod_big(&self, exp: &Integer, m: &Self) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`SymplexError::InvalidArgument`] for a negative exponent.  (Up to 0.65
+    /// the exponent was a `BigUint`.)
+    pub fn powmod_big(&self, exp: &Integer, m: &Self) -> Result<Self, SymplexError> {
+        if exp.is_negative() {
+            return Err(SymplexError::invalid_argument(
+                "powmod_big",
+                format!("the exponent {exp} is negative"),
+            ));
+        }
+        Ok(self.powmod_bits(exp, m))
+    }
+
+    /// [`powmod_big`](Self::powmod_big) for an exponent the caller knows not to be negative.
+    pub(crate) fn powmod_bits(&self, exp: &Integer, m: &Self) -> Self {
+        debug_assert!(!exp.is_negative(), "negative exponent");
         let mut result = Self::one(self.ring.clone());
         let mut b = self.rem(m);
         let bits = exp.bits();
@@ -1219,7 +1236,7 @@ mod tests {
             &[25, 51, 64, 76, 31]
         );
         assert_eq!(
-            fp(101, &[2, 1]).powmod_big(&Integer::from(50), &f),
+            fp(101, &[2, 1]).powmod_big(&Integer::from(50), &f).unwrap(),
             fp(101, &[2, 1]).powmod(50, &f)
         );
         assert_eq!(x.powmod(0, &f).coeffs(), &[1]);

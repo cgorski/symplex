@@ -248,9 +248,13 @@ fn polyin_powmod_against_sympy() {
         &[25, 51, 64, 76, 31]
     );
     assert_eq!(
-        fp(101, &[2, 1]).powmod_big(&Integer::from(50), &f),
+        fp(101, &[2, 1]).powmod_big(&Integer::from(50), &f).unwrap(),
         fp(101, &[2, 1]).powmod(50, &f)
     );
+    // The exponent was a `BigUint` up to 0.65; no power is read out of the bits of a negative one.
+    for n in [-1, -50] {
+        assert!(fp(101, &[2, 1]).powmod_big(&Integer::from(n), &f).is_err());
+    }
     assert_eq!(x.powmod(0, &f).coeffs(), &[1]);
     // sympy: gf_pow_mod([1,0], 1000003, [1,0,0,-3,5], 1000003, ZZ)
     //        → 190351x³ + 352342x² + 144019x + 821714

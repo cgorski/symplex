@@ -1762,7 +1762,7 @@ impl<'a> SmallModulus<'a> {
 fn fp_powmod(a: &FpPoly, exp: &Integer, f: &FpPoly) -> FpPoly {
     match SmallModulus::new(f) {
         Some(m) => m.pow(a, exp),
-        None => a.powmod_big(exp, f),
+        None => a.powmod_bits(exp, f),
     }
 }
 

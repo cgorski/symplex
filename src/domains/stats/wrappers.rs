@@ -306,7 +306,7 @@ impl Family for Truncated {
         let ctx = self.context();
         let p = self.inner.fresh_var("p", &[]);
         if let Some(q) = Family::quantile(self, &p) {
-            let name = p.to_string();
+            let name = p.bare_name();
             return Some(
                 q.compile(&[name.as_str()]).map(|q| -> Sampler {
                     Box::new(move |rng: &mut Rng| q.call(&[rng.next_f64()]))
