@@ -236,6 +236,26 @@ mod v36_s24c_text;
 mod v36_s24d_ntheory;
 #[path = "v36/v36_s24n_numbers.rs"]
 mod v36_s24n_numbers;
+#[path = "v36/v36_s25a_sizes.rs"]
+mod v36_s25a_sizes;
+#[path = "v36/v36_s25b_calc.rs"]
+mod v36_s25b_calc;
+#[path = "v36/v36_s25c_stats.rs"]
+mod v36_s25c_stats;
+#[path = "v36/v36_s25d_budget.rs"]
+mod v36_s25d_budget;
+#[path = "v36/v36_s25e_repair.rs"]
+mod v36_s25e_repair;
+#[path = "v36/v36_s25f_poly.rs"]
+mod v36_s25f_poly;
+#[path = "v36/v36_s25g_decomp.rs"]
+mod v36_s25g_decomp;
+#[path = "v36/v36_s25h_rec_rules.rs"]
+mod v36_s25h_rec_rules;
+#[path = "v36/v36_s25i_ode.rs"]
+mod v36_s25i_ode;
+#[path = "v36/v36_s25j_sound.rs"]
+mod v36_s25j_sound;
 #[path = "v36/v36_w10_poly.rs"]
 mod v36_w10_poly;
 #[path = "v36/v36_w10b_domains.rs"]
