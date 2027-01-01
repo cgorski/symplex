@@ -1320,12 +1320,11 @@ fn jacobi_big(a: &Integer, n: &Integer) -> i8 {
     let eight = Integer::from(8);
     let four = Integer::from(4);
     while !a.is_zero() {
-        while a.is_even() {
-            a /= 2;
-            let r = n.mod_floor(&eight);
-            if r == three || r == five {
-                result = -result;
-            }
+        let twos = a.trailing_zeros().unwrap_or(0);
+        a >>= twos;
+        let r = n.mod_floor(&eight);
+        if twos % 2 == 1 && (r == three || r == five) {
+            result = -result;
         }
         std::mem::swap(&mut a, &mut n);
         if a.mod_floor(&four) == three && n.mod_floor(&four) == three {
@@ -2031,17 +2030,19 @@ pub fn primerange(a: impl Into<Integer>, b: impl Into<Integer>) -> Vec<Integer> 
     if a >= b {
         return vec![];
     }
-    let width = &b - &a;
-    if let (Some(lo), Some(hi)) = (a.to_u64(), b.to_u64())
-        && hi <= 100_000_000_000_000
-        && width <= 10_000_000u64
-    {
-        return segmented_sieve(lo, hi)
-            .into_iter()
-            .map(Integer::from)
-            .collect();
-    }
     let mut out = Vec::new();
+    if let (Some(mut lo), Some(hi)) = (a.to_u64(), b.to_u64())
+        && hi <= 100_000_000_000_000
+    {
+        // Segments of 10⁷ (a table of 10 MB each), whatever the width.  (Up
+        // to 0.66 a wider range tested its numbers one by one.)
+        while lo < hi {
+            let end = hi.min(lo + 10_000_000);
+            out.extend(segmented_sieve(lo, end).into_iter().map(Integer::from));
+            lo = end;
+        }
+        return out;
+    }
     let mut p = if isprime_big_internal(&a) {
         a.clone()
     } else {
@@ -2509,6 +2510,9 @@ pub fn crt(remainders: &[Integer], moduli: &[Integer]) -> Option<Integer> {
 
 /// Chinese Remainder Theorem — convenience wrapper for `i64` slices.
 ///
+/// `None` as [`crt`], **and when the least solution is above `i64::MAX`**
+/// (the moduli may multiply to more): [`crt`] has it.
+///
 /// # Examples
 ///
 /// ```
@@ -2883,11 +2887,8 @@ pub fn kronecker_symbol(a: impl Into<Integer>, n: impl Into<Integer>) -> i8 {
         }
     }
     // Factor out powers of two from n.
-    let mut twos = 0u32;
-    while n.is_even() {
-        n /= 2;
-        twos += 1;
-    }
+    let twos = n.trailing_zeros().unwrap_or(0);
+    n >>= twos;
     if twos > 0 {
         if a.is_even() {
             return 0;
@@ -2929,6 +2930,12 @@ pub fn is_quad_residue(a: impl Into<Integer>, n: impl Into<Integer>) -> bool {
     if n.is_odd() && isprime_big_internal(&n) {
         let am = a.mod_floor(&n);
         return am.is_zero() || jacobi_big(&am, &n) == 1;
+    }
+    // `(a/m) = −1` for the odd part `m` of `n` settles a "no" without the
+    // factors of `n`.
+    let odd_part = &n >> n.trailing_zeros().unwrap_or(0);
+    if jacobi_big(&a.mod_floor(&odd_part), &odd_part) == -1 {
+        return false;
     }
     // Solvable modulo every prime power; the roots are never listed.
     sqrt_mod_parts(&a, &n)
@@ -4030,6 +4037,10 @@ const MAX_CF_PERIOD: usize = 1 << 21;
 
 /// Convergents `hₙ/kₙ` of a continued fraction `[a₀; a₁, a₂, …]`.
 ///
+/// A convergent with `kₙ = 0` has no value and **is left out**, so that the
+/// list is shorter than `terms`: `[1; 0, 2]` has `1, 1/0, 3` and gives
+/// `[1, 3]`.  Terms `a₁, a₂, … ≥ 1` never do that.
+///
 /// # Examples
 ///
 /// ```
@@ -4051,10 +4062,12 @@ pub fn continued_fraction_convergents(terms: &[Integer]) -> Vec<Q> {
         let k_next = a * &k + &k_prev;
         h_prev = std::mem::replace(&mut h, h_next);
         k_prev = std::mem::replace(&mut k, k_next);
-        if k.is_zero() {
-            continue;
+        // `hₙ·kₙ₋₁ − hₙ₋₁·kₙ = ±1`: nothing to reduce, only the sign.
+        if k.is_positive() {
+            out.push(Rational::new_raw_reduced(h.clone(), k.clone()));
+        } else if k.is_negative() {
+            out.push(Rational::new_raw_reduced(-&h, -&k));
         }
-        out.push(Rational::from_parts(h.clone(), k.clone()));
     }
     out
 }
@@ -4407,7 +4420,10 @@ pub fn lcm_many(values: &[Integer]) -> Integer {
         if v.is_zero() {
             return Integer::zero();
         }
-        l = l.lcm(v);
+        // The gcd with the short remainder: `gcd(l, v)` itself is quadratic
+        // in the length of `l` (10,000 values of 64 bits: over a minute).
+        let g = (&l % v).gcd(v);
+        l *= (v / g).abs();
     }
     l
 }

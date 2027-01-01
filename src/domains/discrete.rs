@@ -36,7 +36,7 @@
 use crate::api::expr::Ex;
 use crate::base::errors::SymplexError;
 use crate::base::numeric::Q;
-use crate::domains::ntheory::{isprime, mod_inverse, primitive_root};
+use crate::domains::ntheory::{isprime, mod_inverse, primitive_root, rational_lcm_of_denominators};
 use crate::num::{Integer, Rational};
 
 /// The power of two at or above `len`.  A `Vec` holds at most `isize::MAX`
@@ -73,7 +73,8 @@ fn pad_pow2<T: Clone + Default>(a: &[T]) -> Vec<T> {
 /// lists `a` and `b` (index = degree).
 ///
 /// The result has `a.len() + b.len() − 1` entries, or none if either input
-/// is empty.  Exact over `ℚ`; `O(|a|·|b|)`.
+/// is empty.  Exact over `ℚ`; long lists are multiplied as two large
+/// integers (Kronecker substitution), short ones term by term.
 ///
 /// # Examples
 ///
@@ -95,6 +96,9 @@ pub fn convolution(a: &[Q], b: &[Q]) -> Vec<Q> {
     if a.is_empty() || b.is_empty() {
         return vec![];
     }
+    if let Some(out) = convolution_by_one_product(a, b) {
+        return out;
+    }
     let mut out = vec![Rational::zero(); a.len() + b.len() - 1];
     for (i, ai) in a.iter().enumerate() {
         if ai.is_zero() {
@@ -105,6 +109,89 @@ pub fn convolution(a: &[Q], b: &[Q]) -> Vec<Q> {
         }
     }
     out
+}
+
+/// Fewest terms `a[i]·b[j]` for which [`convolution`] considers one large
+/// product.
+const PACKED_MIN_TERMS: usize = 1024;
+
+/// [`convolution`] as one product of integers: over the common denominators
+/// the lists are the polynomials `A(x)`, `B(x)` with integer coefficients,
+/// and `A(X)·B(X)` for a power `X` of 256 beyond four times every result
+/// has the coefficients of `A·B` as its digits (Kronecker, 1882).
+///
+/// `None` when there are few terms, or when the slots, all as wide as the widest
+/// result, make the product dearer than the terms one by one.  (Term by
+/// term, lists of 2,048 and 1,024 integers took 2.7 s; two of 65,536 would
+/// take an hour and a half.)
+fn convolution_by_one_product(a: &[Q], b: &[Q]) -> Option<Vec<Q>> {
+    if a.len().saturating_mul(b.len()) < PACKED_MIN_TERMS {
+        return None;
+    }
+    let short = a.len().min(b.len());
+    let (a_ints, a_denom) = over_common_denominator(a);
+    let (b_ints, b_denom) = over_common_denominator(b);
+    let widest = |v: &[Integer]| v.iter().map(Integer::bits).max().unwrap_or(0);
+    // |c[k]| ≤ short·max|a|·max|b| < 2^(slot_bits − 2).
+    let length_bits = u64::from(usize::BITS - short.leading_zeros());
+    let slot_bits = widest(&a_ints) + widest(&b_ints) + length_bits + 2;
+    let slot = usize::try_from(slot_bits.div_ceil(8)).ok()?;
+    let len = a.len() + b.len() - 1;
+    // A product of w words costs about w^1.5 steps, a rational term about
+    // 256 of them (measured at 10⁴ to 10⁶ words).
+    let words = (len as u128) * (slot as u128) / 8;
+    if words.saturating_mul(words.isqrt()) > 256 * (a.len() as u128) * (b.len() as u128) {
+        return None;
+    }
+    let product = pack_slots(&a_ints, slot) * pack_slots(&b_ints, slot);
+    let denom = a_denom * b_denom;
+    let digits = unpack_slots(&product, len, slot);
+    Some(
+        digits
+            .into_iter()
+            .map(|c| Rational::from_parts(c, denom.clone()))
+            .collect(),
+    )
+}
+
+/// `(n, d)` with `v[i] = n[i]/d`, `d` the least common denominator.
+fn over_common_denominator(v: &[Q]) -> (Vec<Integer>, Integer) {
+    let d = rational_lcm_of_denominators(v);
+    let n = v.iter().map(|x| x.numer() * (&d / x.denom())).collect();
+    (n, d)
+}
+
+/// `Σ v[i]·256^(slot·i)`, for `|v[i]| < 256^slot/4`, written as bytes in
+/// two's complement: a negative entry borrows one from the next slot.
+fn pack_slots(v: &[Integer], slot: usize) -> Integer {
+    let fill = |negative: bool| if negative { 0xff } else { 0x00 };
+    let mut bytes: Vec<u8> = Vec::with_capacity(v.len() * slot + 1);
+    let mut borrow = false;
+    for (i, x) in v.iter().enumerate() {
+        let digit = if borrow { x - 1 } else { x.clone() };
+        borrow = digit.is_negative();
+        bytes.extend(digit.to_signed_bytes_le());
+        bytes.resize((i + 1) * slot, fill(borrow));
+    }
+    bytes.push(fill(borrow));
+    Integer::from_signed_bytes_le(&bytes)
+}
+
+/// The `len` entries [`pack_slots`] put into `packed`.
+fn unpack_slots(packed: &Integer, len: usize, slot: usize) -> Vec<Integer> {
+    let mut bytes = packed.to_signed_bytes_le();
+    bytes.resize(len * slot, if packed.is_negative() { 0xff } else { 0x00 });
+    let mut borrowed = false;
+    bytes
+        .chunks(slot)
+        .map(|chunk| {
+            let digit = Integer::from_signed_bytes_le(chunk);
+            let negative = digit.is_negative();
+            let x = if borrowed { digit + 1 } else { digit };
+            borrowed = negative;
+            x
+        })
+        .collect()
 }
 
 /// Cyclic convolution of length `n` (SymPy `convolution(a, b, cycle=n)`):
@@ -211,15 +298,37 @@ pub fn convolution_subset(a: &[Q], b: &[Q]) -> Vec<Q> {
         return vec![];
     }
     let n = pow2_at_least(a.len().max(b.len()));
-    let a = pad_pow2_to(a, n);
-    let b = pad_pow2_to(b, n);
-    let mut out = vec![Rational::zero(); n];
+    // Integers over the common denominators cost a fifth of rationals, as
+    // long as the denominators do not outgrow the entries.
+    let (a_ints, a_denom) = over_common_denominator(a);
+    let (b_ints, b_denom) = over_common_denominator(b);
+    let denom = a_denom * b_denom;
+    if denom.bits() > SUBSET_MAX_DENOM_BITS {
+        return subset_sums(&pad_pow2_to(a, n), &pad_pow2_to(b, n));
+    }
+    subset_sums(&pad_pow2_to(&a_ints, n), &pad_pow2_to(&b_ints, n))
+        .into_iter()
+        .map(|c| Rational::from_parts(c, denom.clone()))
+        .collect()
+}
+
+/// Longest common denominator [`convolution_subset`] computes over.
+const SUBSET_MAX_DENOM_BITS: u64 = 4096;
+
+/// `c[k] = Σ_{s ⊆ k} a[s]·b[k ∖ s]` for two lists of the same length `2ᵐ`.
+fn subset_sums<T>(a: &[T], b: &[T]) -> Vec<T>
+where
+    T: Clone + Default + PartialEq + std::ops::AddAssign,
+    for<'x> &'x T: std::ops::Mul<&'x T, Output = T>,
+{
+    let zero = T::default();
+    let mut out = vec![zero.clone(); a.len()];
     for (mask, slot) in out.iter_mut().enumerate() {
         let mut acc = &a[0] * &b[mask];
         // Enumerate the non-empty sub-masks s of mask.
         let mut s = mask;
         while s > 0 {
-            if !a[s].is_zero() {
+            if a[s] != zero {
                 acc += &a[s] * &b[mask ^ s];
             }
             s = (s - 1) & mask;
@@ -252,18 +361,16 @@ pub fn convolution_ex(a: &[Ex], b: &[Ex]) -> Vec<Ex> {
     if a.is_empty() || b.is_empty() {
         return vec![];
     }
-    let mut out: Vec<Option<Ex>> = vec![None; a.len() + b.len() - 1];
+    // Each sum is built once: term by term, every step sorts and stores the
+    // sum so far (two lists of 400 symbols took 3.6 s).
+    let mut terms: Vec<Vec<Ex>> = vec![Vec::new(); a.len() + b.len() - 1];
     for (i, ai) in a.iter().enumerate() {
         for (j, bj) in b.iter().enumerate() {
-            let term = ai * bj;
-            out[i + j] = Some(match out[i + j].take() {
-                Some(acc) => acc + term,
-                None => term,
-            });
+            terms[i + j].push(ai * bj);
         }
     }
-    // Every slot k receives at least one term (i = min(k, |a|−1)).
-    out.into_iter().flatten().collect()
+    let ctx = a[0].context();
+    terms.iter().map(|t| ctx.sum(t)).collect()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

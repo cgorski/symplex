@@ -636,13 +636,16 @@ pub fn frobenius_number(values: &[u64]) -> Option<i128> {
     dist[0] = 0;
     for &v in &vals[1..] {
         let d = ntheory::gcd(a, v).try_into().unwrap_or(1u64) as usize;
+        // `r + v` does not fit in 64 bits for a `v` near 2⁶⁴ (up to 0.66 the
+        // sum wrapped: a wrong number or `None`, a panic in a debug build).
+        let step = (v % a) as usize;
         for r0 in 0..d {
             // Walk the cycle r0 → r0 + v → … (mod a), twice to propagate.
             let mut r = r0;
             let mut best = dist[r];
             let cycle_len = a_us / d;
             for _ in 0..(2 * cycle_len) {
-                let next = (r + v as usize) % a_us;
+                let next = (r + step) % a_us;
                 let cand = best.saturating_add(v as u128);
                 if cand < dist[next] {
                     dist[next] = cand;
