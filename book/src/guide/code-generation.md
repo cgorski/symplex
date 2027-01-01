@@ -67,7 +67,7 @@ fn main() {
 | `math_backend` | `Std` | `Libm` → `libm::sin(x)`; `CfgGated` → `math::sin(x)` with a cfg-gated `mod math` that picks `std` or `libm` (for `no_std`) |
 | `inline` / `must_use` | `false` / `true` | attributes on the function |
 | `cse` | `true` | common subexpression elimination |
-| `use_mul_add` | `true` | fuse `a*b + c` into `mul_add`/`fma` (one rounding instead of two; disable for bit-exact unfused arithmetic); a sum that subtracts one product from another (`a*d - b*c`) is never fused, so that equal products leave 0 |
+| `use_mul_add` | `true` | fuse `a*b + c` into `mul_add`/`fma` (one rounding instead of two; disable for bit-exact unfused arithmetic); a sum that subtracts one product from another (`a*d - b*c`) is never fused, so that equal products leave 0 (C: clang is told so in the text; for `gcc` on a processor with fused multiply-add add `-ffp-contract=off`) |
 | `checked_domain` | `false` | `debug_assert!` domain checks (`ln(x)` needs `x > 0`, `sqrt` needs `x ≥ 0`, `lambertw` needs `x ≥ −1/e`) |
 | `emit_runtime` | `true` | emit the `mod symplex_rt` preamble when needed |
 | `unit_annotation` | `Comments` | how the units of arguments and results are written, where they are known: `Comments`, `Symplex`, `Uom`, `None`; see [Functions for other programs](./quantities.md#functions-for-other-programs) |

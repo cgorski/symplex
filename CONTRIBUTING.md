@@ -2956,7 +2956,9 @@ that does not end by itself goes into `is_open_form`.
 from `cse_for_args` or `cse_multi_for_args`, with the arguments of the function: a
 name that is there already is never given again.  A quotient is a division in
 every back end (`codegen::quotient`): never multiply by a rounded reciprocal,
-`49*(1/49)` is below 1.  A kernel in `numeric_rt.rs` and its port in `codegen_c.rs`
+`49*(1/49)` is below 1.  A sum that subtracts one product from another is never
+fused, and its C says so to clang (`UNFUSED` in `codegen_c.rs`): test C with
+`clang -mfma` too, which fuses as the compilers of 64-bit ARM do.  A kernel in `numeric_rt.rs` and its port in `codegen_c.rs`
 change together; a recurrence says what it does when a term leaves the range
 (`∞ - ∞` is NaN), a loop over an argument has an end that does not depend on it,
 and a sum `a + b` inside Γ is corrected with `sum_error`.

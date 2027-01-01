@@ -104,7 +104,8 @@ Compiled and generated code:
   It is written as a division now, `x / y` for `x * y.powi(-1)`; the text of every such function changes, and its values
   in the last digits.
 - **`sqrt(a*b - c*d)` was NaN in generated Rust and C where the products are equal,** or up to 5e-9, and the determinant of a singular
-  matrix was not 0: a fused multiply-add rounded one product and not the other.
+  matrix was not 0: a fused multiply-add rounded one product and not the other.  The C text of such a function tells clang
+  not to fuse either, which it does by itself on 64-bit ARM.
 - **`atan2(-y, x)` was -π at `y = 0`, `x < 0`,** in all back ends; it is π.
 - **An argument called like a temporary of `cse`** gave wrong values: `3*__cse_0 + sin(__cse_0*x) + exp(__cse_0*x)` at (2, 0.5) was 1.0 compiled and
   14.3 in Rust; it is 9.5598.
@@ -172,6 +173,9 @@ New, or not listed before.  In compiled and generated code:
 - A formula whose value exists although a part of it has none is NaN: `1/Gamma(x)` at -1, which is 0.  A comparison with a
   part that is not real is false: `Piecewise(1 if abs(ln(x)) > 1, 2 if True)` at -1 gives 2, it is 1.
 - A constant beyond the range of `f64` is ∞ or 0 without a word: `x*10^400` at 1e-200 is ∞.
+- `gcc` for a processor with fused multiply-add (`-march=native`, ARM) fuses `a*b - c*d` by itself: compile generated C with
+  `-ffp-contract=off` or `-std=c99`.
+- Generated C takes `lgamma` from the C library; that of MinGW has nine digits at 1.000000001.
 - `binomial`, `beta` and the factorials next to a pole have eleven to twelve digits.
 - `compile` simplifies the formula first and the generators do not: `exp(ln(x))` at -3 is -3 compiled and NaN in Rust and C.
 - `atan2(0, 0)` has no value in the library; compiled it is 0, π or -π, by the signs of the zeros.
