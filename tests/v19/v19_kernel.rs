@@ -101,7 +101,7 @@ fn clocked<T>(total: &mut Duration, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Reference RREF: plain Gauss–Jordan over `Ratio<BigInt>`.
+/// Reference RREF: plain Gauss–Jordan over `Rational`.
 fn naive_rref(a: &QMatrix) -> (QMatrix, Vec<usize>) {
     let mut rows = a.to_rows();
     let (n, m) = a.shape();
@@ -363,10 +363,13 @@ fn benchmark_shape_matches_naive_oracle() {
     // Until 0.28 a 10 s wall-clock bound on both together (~2.5 s alone in
     // a debug build, 6.5 s observed under a fully parallel `cargo nextest`),
     // almost all of it the oracle's.  Measured side by side instead: the
-    // kernel takes 1/130 of the oracle (15 ms against 2.0 s, debug build),
-    // the 0.14 regression (two hours) thousands of times the oracle.
+    // kernel took 1/140 of the oracle (14 ms against 1.9 s, debug build) up
+    // to 0.65, and takes 1/19 since 0.66 (6.7 ms against 0.13 s: both are
+    // faster with the library's own fractions, the oracle 15 times; 26 ms
+    // against 0.19 s on a busy runner of CI).  The 0.14 regression (two
+    // hours) took thousands of times the oracle.
     assert!(
-        kernel * 10 < oracle,
+        kernel * 2 < oracle,
         "kernel rref {kernel:?} vs naive Gauss–Jordan {oracle:?}"
     );
 }

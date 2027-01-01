@@ -13,8 +13,10 @@ use crate::perf_assert::assert_fast;
 use symplex::num::Integer;
 
 /// Generous for a debug build on a loaded CI machine: the release times
-/// are milliseconds.
-const LIMIT: Duration = Duration::from_secs(5);
+/// are milliseconds.  (The slowest, the integrand with 30-digit parameters,
+/// takes 2.2 s in a debug build since 0.66, 1.2 s before, and 0.20 s in a
+/// release build of both.)
+const LIMIT: Duration = Duration::from_secs(12);
 
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
     assert_fast!(LIMIT, f(), "{what}")
